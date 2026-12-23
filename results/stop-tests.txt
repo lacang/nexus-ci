@@ -1,0 +1,16 @@
+天枢 Nexus 停止生成实测记录（公共入口 http://120.53.91.20/nexus/，2026-12-24 00:39-00:40 CST）
+说明：以下为当时测试脚本输出原文。
+
+[1] Hermes：新建会话 -> 发送「请用终端工具运行 sleep 30，然后只回复“完成”。不要做其他事。」-> 4s 后 POST /api/agents/hermes/sessions/{sid}/stop
+stop response 200 {"ok":true}
+thread alive False secs 4.3
+event types ['status', 'status', 'tool', 'tool', 'status', 'done']
+done text ['']
+error []
+final [{'type': 'done', 'text': '', 'session_id': 'api_nexus_1798043574_051226'}]
+
+[2] DSH：新建会话 -> 发送同样任务 -> 5s 后 POST /api/agents/dsh/sessions/{sid}/stop
+stop 200 {"ok":true}
+alive False types ['status', 'meta', 'status', 'tool', 'tool', 'done']
+statuses ['DSH 已接单', 'DSH 正在执行']
+done [''] err []
