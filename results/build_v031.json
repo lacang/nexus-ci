@@ -107,7 +107,22 @@
   "quota": {
     "billing_api": "GitHub user billing API returned 404 with current token; 具体额度以 GitHub 控制台为准",
     "estimate_billed_minutes": "成功/失败 macOS job 共 5 个 × ceil 到分钟 × 10（macOS 倍率）≈ 50 included minutes；未购买/未授权任何付费计划",
-    "note": "私有仓库免费额度内；未产生任何付费消费；iOS 构建仅由版本标签或人工触发，同版本默认去重（tags 除外）；Linux 侧检查由本地脚本执行不占 macOS Runner"
+    "note": "私有仓库免费额度内；未产生任何付费消费；iOS 构建仅由版本标签或人工触发，同版本默认去重（tags 除外）；Linux 侧检查由本地脚本执行不占 macOS Runner",
+    "guard_test": "run 51414349649 仅 ubuntu guard，build skipped，0 macOS 分钟"
   },
-  "recorded_at": "2026-12-24T03:03:21+08:00"
+  "recorded_at": "2026-12-24T03:03:21+08:00",
+  "guard_dedupe_test": {
+    "run_id": 51414349649,
+    "workflow_dispatch": {
+      "version": "0.3.1",
+      "force": "false"
+    },
+    "guard_job": {
+      "runner": "ubuntu-latest",
+      "conclusion": "success"
+    },
+    "build_job": "skipped",
+    "macos_minutes_consumed": 0,
+    "conclusion": "同版本重复手动触发已在 Linux guard 拦截，未占用 macOS Runner"
+  }
 }
