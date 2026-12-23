@@ -65,8 +65,9 @@ jobs:
           set -euo pipefail
           curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
           unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
-          sudo ln -sf /tmp/xcodegen-dist/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
           xcodegen --version | tee xcodegen-version.txt
+          test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
       - name: Generate Xcode project
         if: steps.meta.outputs.skip != 'true'
         working-directory: ios
