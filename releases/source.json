@@ -1,0 +1,26 @@
+{
+  "name": "天枢个人源",
+  "identifier": "com.tianshu.nexus.source",
+  "subtitle": "天枢 Nexus 原生客户端私有分发",
+  "description": "个人自用；无签名 IPA，由 SideStore 使用本人 Apple ID 重签安装。",
+  "iconURL": "https://120.53.91.20:8082/nexus/static/icons/icon-512.png",
+  "headerURL": "",
+  "website": "https://120.53.91.20:8082/nexus/",
+  "tintColor": "#5eead4",
+  "featuredApps": [
+    "com.tianshu.nexus"
+  ],
+  "apps": [
+    {
+      "name": "天枢 Nexus",
+      "bundleIdentifier": "com.tianshu.nexus",
+      "developerName": "Tianshu",
+      "subtitle": "个人智能体统一控制中心",
+      "localizedDescription": "原生 SwiftUI 客户端：智能体、对话、任务、工程、设备、太医运维与消息。",
+      "iconURL": "https://120.53.91.20:8082/nexus/static/icons/icon-512.png",
+      "tintColor": "#5eead4",
+      "versions": []
+    }
+  ],
+  "news": []
+}

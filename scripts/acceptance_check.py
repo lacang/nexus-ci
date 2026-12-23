@@ -56,6 +56,9 @@ with c() as cli:
     r, dt = timed("/api/projects"); res["projects_http"], res["projects_s"] = r.status_code, dt; pj = r.json()
     res["projects_count"] = len(pj.get("projects", []))
     r = cli.get("/api/notifications"); res["notif_http"] = r.status_code; res["notif_unread"] = r.json().get("unread")
+    r = cli.get("/api/version"); res["version_http"] = r.status_code; res["version_available"] = r.json().get("available")
+    r = cli.get("/api/events/history?limit=5"); res["events_http"] = r.status_code; res["events_count"] = len(r.json().get("events", []))
+    r = cli.get("/releases/source.json"); res["source_http"] = r.status_code; res["source_ok"] = "天枢个人源" in r.text
     r = cli.get("/api/agents/hermes/sessions"); res["hermes_sessions_http"] = r.status_code; res["hermes_session_count"] = len(r.json().get("sessions", []))
     r = cli.get("/api/agents/dsh/sessions"); res["dsh_sessions_http"] = r.status_code; res["dsh_session_count"] = len(r.json().get("sessions", []))
     # 设备解锁 + 审计（不执行真实高危动作）
@@ -93,6 +96,7 @@ with c() as cli:
         and res["hermes_status"] == EXPECT_HERMES and res["dsh_status"] == EXPECT_DSH
         and (res["devices"].get("zero", {}).get("online") == (EXPECT_ZERO == "online"))
         and res["projects_http"] == 200 and res["aiops_ok"] and res["certs_ok"]
+        and res["version_http"] == 200 and res["events_http"] == 200 and res["source_http"] == 200 and res["source_ok"]
     )
 json.dump(res, open(os.environ.get("NEXUS_CHECK_OUT", "/tmp/nexus_acceptance.json"), "w"), ensure_ascii=False, indent=1)
 print(json.dumps(res, ensure_ascii=False, indent=1))

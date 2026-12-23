@@ -1,0 +1,11 @@
+v0.3 实时任务事件实测（2026-12-24 02:03 CST，公共 HTTPS 入口）
+操作：Hermes 新建会话发送「只回复四个字：事件通过」
+聊天 SSE 事件：status,status,delta,delta,status,done；文本：事件通过
+/api/events/history?task_id=api_nexus_1798048632_e92e67:
+  31 task.created (开始执行)
+  32 task.stage (Hermes 正在思考)
+  33 task.created (任务进行中：巡检发现)
+  35 task.deliverable (回复)
+  36 task.completed
+SSE 回放：GET /api/events/stream 带 Last-Event-ID: 34 → 回放 id 35,36 → : replay-done after=36
+结论：事件来自真实流/巡检；seq 单调；断线续接/回放通过；无虚假进度。

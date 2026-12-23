@@ -6,3 +6,10 @@ prototype/__pycache__/
 *.pyc
 .pytest_cache/
 *.log
+ios/NexusCore/.build/
+ios/build/
+ios/Payload/
+ios/*.xcodeproj/
+ios/Nexus-*.ipa
+releases/*.ipa
+*.xcuserstate

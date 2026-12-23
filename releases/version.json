@@ -1,0 +1,14 @@
+{
+  "latest": "0.3.0",
+  "current": "0.3.0-dev",
+  "available": false,
+  "min_ios": "16.0",
+  "published_at": null,
+  "ipa_url": null,
+  "sha256": null,
+  "notes": [
+    "v0.3.0 原生 SwiftUI 客户端源码与统一实时事件协议已就绪",
+    "IPA 尚未发布：Mac 本机缺 Xcode/iOS SDK，需 GitHub Actions macOS runner 或安装 Xcode 后构建",
+    "源码与构建流水线见 ios/ 与 .github/workflows/ios-unsigned-ipa.yml"
+  ]
+}

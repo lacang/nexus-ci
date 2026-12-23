@@ -477,8 +477,187 @@ def _record_task_journal(data: dict[str, Any]) -> None:
             pass
 
 
+# ---- v0.3 实时任务事件总线（SQLite 持久化 + SSE 回放/续接）----
+def _events_conn():
+    con = sqlite3.connect(EVENTS_DB, timeout=5)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("""CREATE TABLE IF NOT EXISTS task_events (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts INTEGER NOT NULL,
+        type TEXT NOT NULL,
+        agent TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        data TEXT NOT NULL
+    )""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_events_ts ON task_events(ts)")
+    return con
+
+
+def _init_events_db() -> None:
+    try:
+        con = _events_conn(); con.commit(); con.close()
+    except Exception:
+        pass
+
+
+def _insert_event_sync(etype: str, agent: str, task_id: str, data: dict[str, Any]) -> int:
+    global _event_inserts
+    con = _events_conn()
+    cur = con.execute("INSERT INTO task_events(ts,type,agent,task_id,data) VALUES(?,?,?,?,?)",
+                      (_now_ms(), etype, agent, task_id, json.dumps(data, ensure_ascii=False)))
+    seq = int(cur.lastrowid)
+    _event_inserts += 1
+    if _event_inserts % 100 == 0:
+        con.execute("DELETE FROM task_events WHERE seq <= (SELECT MAX(seq) - 5000 FROM task_events)")
+    con.commit(); con.close()
+    return seq
+
+
+async def _emit_event(etype: str, agent: str, task_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    try:
+        seq = await asyncio.to_thread(_insert_event_sync, etype, agent, task_id, data)
+    except Exception:
+        return None
+    ev = {"seq": seq, "ts": _now_ms(), "type": etype, "agent": agent, "task_id": task_id, "data": data}
+    for q in list(EVENT_SUBS):
+        try:
+            q.put_nowait(ev)
+        except Exception:
+            pass
+    return ev
+
+
+def _query_events_sync(after: int, max_seq: int, agent: str | None, task_id: str | None, limit: int = 1000) -> list[dict[str, Any]]:
+    con = _events_conn()
+    sql = "SELECT seq,ts,type,agent,task_id,data FROM task_events WHERE seq > ? AND seq <= ?"
+    args: list[Any] = [after, max_seq]
+    if agent:
+        sql += " AND agent = ?"; args.append(agent)
+    if task_id:
+        sql += " AND task_id = ?"; args.append(task_id)
+    sql += " ORDER BY seq ASC LIMIT ?"; args.append(limit)
+    rows = con.execute(sql, args).fetchall(); con.close()
+    out = []
+    for seq, ts, etype, ag, tid, data in rows:
+        try:
+            d = json.loads(data)
+        except Exception:
+            d = {}
+        out.append({"seq": seq, "ts": ts, "type": etype, "agent": ag, "task_id": tid, "data": d})
+    return out
+
+
+def _max_event_seq_sync() -> int:
+    try:
+        con = _events_conn(); r = con.execute("SELECT COALESCE(MAX(seq),0) FROM task_events").fetchone(); con.close()
+        return int(r[0] or 0)
+    except Exception:
+        return 0
+
+
+async def _watch_dsh_events(tid: str, key: str) -> None:
+    """轮询 DSH 会话真实历史事件，转为统一任务事件（工具/阶段/交付物）。"""
+    try:
+        if key not in _dsh_cursor:
+            base, err = await dsh_get("/m/api/history", {"sessionId": tid, "limit": 1}, timeout=6.0)
+            if err:
+                return
+            _dsh_cursor[key] = int((base or {}).get("after") or 0)
+            return
+        after = _dsh_cursor[key]
+        data, err = await dsh_get("/m/api/history", {"sessionId": tid, "after": after, "limit": 100}, timeout=6.0)
+        if err:
+            return
+        events = data.get("events") or []
+        for ev in events:
+            seq = int(ev.get("seq") or 0)
+            if seq <= after:
+                continue
+            after = seq
+            et = ev.get("type"); d = ev.get("data") or {}
+            if et == "tool/call":
+                await _emit_event("task.tool", "dsh", tid, {"phase": "started", "name": d.get("name") or d.get("toolName") or "工具",
+                                                           "call_id": d.get("callId") or d.get("toolCallId") or d.get("id"), "seq": seq})
+            elif et == "tool/result":
+                await _emit_event("task.tool", "dsh", tid, {"phase": "completed", "name": d.get("name") or d.get("toolName") or "工具",
+                                                           "call_id": d.get("callId") or d.get("toolCallId") or d.get("id"), "seq": seq,
+                                                           "is_error": bool(d.get("isError") or d.get("error"))})
+            elif et == "turn/start":
+                await _emit_event("task.stage", "dsh", tid, {"stage": f"第 {d.get('turn', '?')} 轮执行中", "turn": d.get("turn"), "started_at": _now_ms()})
+            elif et == "assistant/message":
+                text = d.get("text") or ""
+                if text:
+                    _dsh_last_msg[key] = text[:4000]
+            elif et == "turn/end":
+                reason = (d.get("reason") or {}).get("kind") if isinstance(d.get("reason"), dict) else str(d.get("reason") or "")
+                _dsh_turn_reason[key] = reason or ""
+                await _emit_event("task.stage", "dsh", tid, {"stage": "本轮结束" + (f" · {reason}" if reason else ""), "reason": reason})
+                if _dsh_last_msg.get(key):
+                    await _emit_event("task.deliverable", "dsh", tid, {"name": "回复", "text": _dsh_last_msg[key], "source": "assistant/message"})
+                    _dsh_last_msg.pop(key, None)
+        _dsh_cursor[key] = after
+    except Exception:
+        pass
+
+
+async def _task_event_watcher() -> None:
+    """后台真实任务事件巡检：创建/阶段/取消/完成/失败；DSH 额外轮询历史事件。"""
+    _init_events_db()
+    while True:
+        try:
+            data = await _build_tasks()
+            active = {f"{t['agent']}:{t['id']}": t for t in (data.get("active") or [])}
+            for key, t in active.items():
+                agent, tid = key.split(":", 1)
+                snap = {"title": t.get("title"), "stage": t.get("stage"), "status": t.get("status"),
+                        "detail": t.get("detail"), "updated_at": t.get("updated_at"), "tool_count": t.get("tool_count")}
+                prev = _last_task_snap.get(key)
+                if prev is None:
+                    await _emit_event("task.created", agent, tid, {"title": t.get("title"), "stage": t.get("stage"),
+                                                                    "status": t.get("status"), "detail": t.get("detail"),
+                                                                    "started_at": t.get("started_at"), "updated_at": t.get("updated_at")})
+                elif prev.get("stage") != snap["stage"] or prev.get("status") != snap["status"]:
+                    await _emit_event("task.stage", agent, tid, {"stage": snap["stage"], "previous_stage": prev.get("stage"),
+                                                                  "status": snap["status"], "detail": snap.get("detail")})
+                if agent == "dsh":
+                    await _watch_dsh_events(tid, key)
+                _last_task_snap[key] = snap
+            for key, prev in list(_last_task_snap.items()):
+                if key in active:
+                    continue
+                agent, tid = key.split(":", 1)
+                if key in _cancel_requested:
+                    _cancel_requested.discard(key)
+                else:
+                    reason = _dsh_turn_reason.get(key, "") if agent == "dsh" else ""
+                    if agent == "dsh" and reason and reason not in ("completed",):
+                        await _emit_event("task.failed", agent, tid, {"title": prev.get("title"), "reason": reason, "evidence": "DSH turn/end"})
+                    else:
+                        await _emit_event("task.completed", agent, tid, {"title": prev.get("title"), "stage": prev.get("stage"), "evidence": "任务离开运行列表"})
+                _last_task_snap.pop(key, None)
+                _dsh_cursor.pop(key, None)
+                _dsh_last_msg.pop(key, None)
+                _dsh_turn_reason.pop(key, None)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+        await asyncio.sleep(8)
+
+
 # ---- 工程档案中心（只读既有知识库，不复制、不建新库）----
 PROJECT_INDEX = Path("/opt/data/workspace/PROJECT_INDEX.md")
+EVENTS_DB = STATE / "events.db"
+RELEASES_DIR = Path("/opt/data/nexus/releases")
+RELEASES_DIR.mkdir(parents=True, exist_ok=True)
+EVENT_SUBS: set[asyncio.Queue] = set()
+_event_lock = asyncio.Lock()
+_last_task_snap: dict[str, dict[str, Any]] = {}
+_cancel_requested: set[str] = set()
+_dsh_cursor: dict[str, int] = {}
+_dsh_last_msg: dict[str, str] = {}
+_dsh_turn_reason: dict[str, str] = {}
+_event_inserts = 0
 
 
 def _project_dirs() -> list[dict[str, Any]]:
@@ -1383,11 +1562,13 @@ async def _poller():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _init_events_db()
     task = asyncio.create_task(_poller())
+    watcher = asyncio.create_task(_task_event_watcher())
     try:
         yield
     finally:
-        task.cancel()
+        task.cancel(); watcher.cancel()
         await CLIENT.aclose()
         await SSE_CLIENT.aclose()
 
@@ -1650,6 +1831,9 @@ async def _hermes_stream(sid: str, text: str, images: list[dict[str, Any]]) -> A
                     rid = data.get("run_id")
                     if rid:
                         _active_runs[sid] = rid
+                    if f"hermes:{sid}" not in _last_task_snap:
+                        await _emit_event("task.created", "hermes", sid, {"title": "Hermes 会话", "stage": "开始执行", "source": "chat/stream"})
+                    await _emit_event("task.stage", "hermes", sid, {"stage": "Hermes 正在思考", "source": "run.started"})
                     yield _sse({"type": "status", "stage": "Hermes 正在思考"})
                 elif event == "assistant.delta":
                     yield _sse({"type": "delta", "text": data.get("delta") or ""})
@@ -1658,18 +1842,26 @@ async def _hermes_stream(sid: str, text: str, images: list[dict[str, Any]]) -> A
                     if t:
                         yield _sse({"type": "delta", "text": t})
                 elif event in ("tool.started", "tool.completed", "tool.failed"):
-                    yield _sse({"type": "tool", "phase": event.split(".")[-1], "name": data.get("tool_name") or "工具"})
+                    tname = data.get("tool_name") or "工具"
+                    await _emit_event("task.tool", "hermes", sid, {"phase": event.split(".")[-1], "name": tname,
+                                                                   "call_id": data.get("tool_call_id") or data.get("call_id"),
+                                                                   "source": "chat/stream"})
+                    yield _sse({"type": "tool", "phase": event.split(".")[-1], "name": tname})
                 elif event == "tool.progress":
                     yield _sse({"type": "status", "stage": f"工具执行中 · {data.get('tool_name') or ''}".strip(" ·")})
                 elif event in ("approval.requested", "question.requested"):
                     yield _sse({"type": "status", "stage": "Hermes 等待你确认（请在 Hermes 客户端处理）"})
                 elif event == "assistant.completed":
                     final_text = data.get("content") or final_text
+                    if final_text:
+                        await _emit_event("task.deliverable", "hermes", sid, {"name": "回复", "text": final_text[:4000], "source": "assistant.completed"})
                     yield _sse({"type": "status", "stage": "Hermes 完成回复"})
                 elif event == "error":
                     yield _sse({"type": "error", "message": data.get("message") or "Hermes 运行失败"})
                 elif event == "done":
                     break
+            if f"hermes:{sid}" not in _cancel_requested:
+                await _emit_event("task.completed", "hermes", sid, {"title": "Hermes 会话", "evidence": "Hermes 本轮完成", "source": "chat/stream"})
             yield _sse({"type": "done", "text": final_text, "session_id": sid})
     except asyncio.CancelledError:
         raise
@@ -1789,6 +1981,8 @@ async def api_stop(agent: str, sid: str, request: Request):
         data, err = await dsh_post("/m/api/sessions/stop", {"sessionId": sid})
         if err:
             return JSONResponse({"error": "upstream_error", "detail": err}, status_code=502)
+        _cancel_requested.add(f"dsh:{sid}")
+        await _emit_event("task.cancelled", "dsh", sid, {"reason": "user_requested_stop", "source": "/m/api/sessions/stop"})
         return {"ok": True}
     if agent == "hermes":
         run_id = _active_runs.get(sid)
@@ -1797,6 +1991,8 @@ async def api_stop(agent: str, sid: str, request: Request):
         data, err = await hermes_post(f"/v1/runs/{quote(run_id, safe='')}/stop", {})
         if err:
             return JSONResponse({"error": "upstream_error", "detail": err}, status_code=502)
+        _cancel_requested.add(f"hermes:{sid}")
+        await _emit_event("task.cancelled", "hermes", sid, {"reason": "user_requested_stop", "source": "/v1/runs/{run_id}/stop"})
         return {"ok": True}
     return JSONResponse({"error": "unsupported_agent"}, status_code=400)
 
@@ -2060,9 +2256,84 @@ async def api_voice():
     return await _probe_voice()
 
 
+
+def _read_version_info() -> dict[str, Any]:
+    f = RELEASES_DIR / "version.json"
+    if f.exists():
+        try:
+            return json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"latest": "0.3.0", "available": False, "current": "0.3.0-dev", "notes": ["IPA 尚未发布；当前为源码与协议阶段"],
+            "ipa_url": None, "sha256": None, "published_at": None, "min_ios": "16.0"}
+
+
+@app.get("/api/version", dependencies=[Depends(require_auth)])
+async def api_version():
+    d = _read_version_info()
+    d["source"] = str(RELEASES_DIR / "version.json")
+    d["checked_at"] = _now_ms()
+    d.setdefault("min_ios", "16.0")
+    return d
+
+
+@app.get("/api/events/stream", dependencies=[Depends(require_auth)])
+async def api_events_stream(request: Request, after: int | None = None, agent: str | None = None, task_id: str | None = None):
+    """统一任务事件流：SSE，事件 id 单调递增；支持 Last-Event-ID / after 断线续接与历史回放；不伪造数据。"""
+    if after is None:
+        hdr = request.headers.get("last-event-id")
+        if hdr and hdr.strip().isdigit():
+            after = int(hdr.strip())
+    if after is None:
+        after = await asyncio.to_thread(_max_event_seq_sync)
+    q: asyncio.Queue = asyncio.Queue(maxsize=500)
+    EVENT_SUBS.add(q)
+
+    async def gen():
+        last_sent = after - 1
+        try:
+            max_seq = await asyncio.to_thread(_max_event_seq_sync)
+            rows = await asyncio.to_thread(_query_events_sync, after, max_seq, agent, task_id, 1000)
+            for ev in rows:
+                last_sent = max(last_sent, ev["seq"])
+                yield f"id: {ev['seq']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
+            yield f": replay-done after={last_sent}\n\n"
+            while True:
+                try:
+                    ev = await asyncio.wait_for(q.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                seq = ev["seq"]
+                if seq <= last_sent:
+                    continue
+                last_sent = seq
+                if agent and ev["agent"] != agent:
+                    continue
+                if task_id and ev["task_id"] != task_id:
+                    continue
+                yield f"id: {seq}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
+        except asyncio.CancelledError:
+            raise
+        finally:
+            EVENT_SUBS.discard(q)
+
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={
+        "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive",
+    })
+
+
+@app.get("/api/events/history", dependencies=[Depends(require_auth)])
+async def api_events_history(after: int = 0, limit: int = 200, agent: str | None = None, task_id: str | None = None):
+    max_seq = await asyncio.to_thread(_max_event_seq_sync)
+    rows = await asyncio.to_thread(_query_events_sync, max(0, after), max_seq, agent, task_id, max(1, min(limit, 1000)))
+    return {"events": rows, "max_seq": max_seq, "after": after}
+
+
 # ---------------------------------------------------------------------------
 # 静态 PWA
 # ---------------------------------------------------------------------------
+app.mount("/releases", StaticFiles(directory=str(RELEASES_DIR)), name="releases")
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
 

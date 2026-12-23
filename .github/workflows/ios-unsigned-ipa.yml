@@ -1,0 +1,51 @@
+name: iOS Unsigned IPA (SideStore)
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, e.g. 0.3.0"
+        required: true
+        default: "0.3.0"
+  push:
+    tags:
+      - "v*"
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          sw_vers
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build unsigned iOS app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tee build.log | tail -40
+      - name: Package unsigned IPA
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "Nexus.app" | head -1)
+          test -d "$APP"
+          VER="${{ github.event.inputs.version || github.ref_name }}"
+          VER="${VER#v}"
+          rm -rf Payload && mkdir -p Payload
+          cp -R "$APP" Payload/Nexus.app
+          zip -qry "Nexus-${VER}-unsigned.ipa" Payload
+          shasum -a 256 "Nexus-${VER}-unsigned.ipa" | tee "Nexus-${VER}.sha256"
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-unsigned-ipa
+          path: |
+            ios/Nexus-*.ipa
+            ios/Nexus-*.sha256
