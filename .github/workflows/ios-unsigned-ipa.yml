@@ -20,11 +20,13 @@ permissions:
   contents: read
   actions: read
 jobs:
-  build:
-    runs-on: macos-15
-    timeout-minutes: 40
+  guard:
+    # Linux-only version resolution / dedupe: consumes no macOS minutes.
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      skip: ${{ steps.meta.outputs.skip }}
     steps:
-      - uses: actions/checkout@v4
       - name: Resolve version and deduplicate
         id: meta
         env:
@@ -38,19 +40,25 @@ jobs:
           if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.3.1}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
-          # Deduplicate: skip when another successful run already built this exact version tag.
+          SKIP=false
           if [ "$FORCE" != "true" ] && [ "$REF_TYPE" != "tag" ]; then
-            n=$(gh api "repos/${{ github.repository }}/actions/workflows/ios-unsigned-ipa.yml/runs?event=push&status=success&per_page=100" \
-              --jq "[.workflow_runs[] | select(.head_branch == \"v${VER}\")] | length" 2>/dev/null || echo 0)
+            n=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "${{ github.api_url }}/repos/${{ github.repository }}/actions/workflows/ios-unsigned-ipa.yml/runs?event=push&status=success&per_page=100" \
+              | python3 -c "import json,sys; v=sys.argv[1]; d=json.load(sys.stdin); print(sum(1 for r in d.get('workflow_runs',[]) if r.get('head_branch')=='v'+v))" "$VER" 2>/dev/null || echo 0)
             if [ "${n:-0}" -gt 0 ]; then
-              echo "skip=true" >> "$GITHUB_OUTPUT"
+              SKIP=true
               echo "Version v${VER} already has a successful build; skipping (set force=true to rebuild)."
-              exit 0
             fi
           fi
-          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+  build:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
       - name: Select pinned Xcode 16.4 / iOS 18.5 SDK
-        if: steps.meta.outputs.skip != 'true'
         run: |
           set -euo pipefail
           sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
@@ -60,7 +68,6 @@ jobs:
           swift --version | tee -a toolchain.txt
           sw_vers | tee -a toolchain.txt
       - name: Install XcodeGen (pinned 2.49.1)
-        if: steps.meta.outputs.skip != 'true'
         run: |
           set -euo pipefail
           curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
@@ -69,11 +76,9 @@ jobs:
           xcodegen --version | tee xcodegen-version.txt
           test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
       - name: Generate Xcode project
-        if: steps.meta.outputs.skip != 'true'
         working-directory: ios
         run: xcodegen generate
       - name: Build unsigned arm64 iOS app
-        if: steps.meta.outputs.skip != 'true'
         working-directory: ios
         run: |
           set -o pipefail
@@ -84,10 +89,9 @@ jobs:
             build | tee build.log | tail -60
           echo "BUILD_SECONDS=$(( $(date +%s) - START ))" | tee build-meta.txt
       - name: Validate app bundle and package IPA
-        if: steps.meta.outputs.skip != 'true'
         working-directory: ios
         env:
-          VER: ${{ steps.meta.outputs.version }}
+          VER: ${{ needs.guard.outputs.version }}
         run: |
           set -euo pipefail
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "Nexus.app" | head -1)
@@ -108,10 +112,9 @@ jobs:
           SIZE=$(stat -f%z "Nexus-${VER}-unsigned.ipa")
           echo "IPA_SIZE=$SIZE" | tee -a build-meta.txt
       - name: Upload IPA artifact
-        if: steps.meta.outputs.skip != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-${{ steps.meta.outputs.version }}-unsigned-ipa
+          name: nexus-${{ needs.guard.outputs.version }}-unsigned-ipa
           path: |
             ios/Nexus-*.ipa
             ios/Nexus-*.sha256
@@ -125,7 +128,7 @@ jobs:
         run: |
           {
             echo "## Nexus iOS unsigned IPA"
-            echo "- version: ${{ steps.meta.outputs.version }}"
+            echo "- version: ${{ needs.guard.outputs.version }}"
             echo "- runner: macos-15 (Xcode 16.4, iOS 18.5 SDK)"
             echo "- status: ${{ job.status }}"
             if [ -f ios/build-meta.txt ]; then cat ios/build-meta.txt; fi

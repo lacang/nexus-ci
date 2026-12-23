@@ -196,7 +196,8 @@ versions = []
 for v in old_versions:
     if not isinstance(v, dict):
         continue
-    if v.get("version") == ver and (not v.get("buildVersion") or str(v.get("buildVersion")) == build):
+    # 同一 version 只保留本次发布的 build（SideStore versionID=version|buildVersion，避免同版本重复条目指向同一文件）
+    if v.get("version") == ver:
         continue
     versions.append(v)
 versions.insert(0, entry)

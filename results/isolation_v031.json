@@ -1,15 +1,15 @@
 {
   "meta": {
     "script": "scripts/qa_v031.py",
-    "started_at": "2026-12-24T02:47:22+08:00",
-    "finished_at": "2026-12-24T02:47:54+08:00",
+    "started_at": "2026-12-24T03:04:15+08:00",
+    "finished_at": "2026-12-24T03:04:43+08:00",
     "hostname": "9b6c9a0c93ff",
     "cwd": "/opt/data/nexus",
     "python": "3.14.9",
     "python_executable": "/opt/hermes/.venv/bin/python",
     "uname": "Linux 9b6c9a0c93ff 6.8.0-149-generic #149-Ubuntu SMP PREEMPT_DYNAMIC Fri Oct 23 13:21:10 UTC 2026 x86_64",
-    "git_head": "ab7bf9ba23a686158a769c0513055355681eb036",
-    "git_subject": "修复 XcodeGen 安装：保留 SettingPresets（避免 PRODUCT_NAME 为空导致 .app 冲突）",
+    "git_head": "3c8a6565dfb858302b4d2e112155dbf2be7e2e6e",
+    "git_subject": "v0.3.1：GitHub Actions 真机构建流水线、SideStore 私有分发、DSH RPC 增量流、Zero 事件总线、附件/预览/会话管理、语音编排与隔离验证",
     "qa_base": "http://127.0.0.1:3095",
     "public_base": "https://120.53.91.20:8082/nexus",
     "isolation_port": 3096,
@@ -25,11 +25,11 @@
   "failures": [],
   "fault_injection": {
     "command": "/opt/hermes/.venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 3096",
-    "cwd": "/tmp/nexus-qa-v031-j_9tc4z2",
+    "cwd": "/tmp/nexus-qa-v031-cwey0_cq",
     "env_overrides": {
       "NEXUS_DSH_BASE": "http://127.0.0.1:1",
       "NEXUS_HERMES_BASE": "http://127.0.0.1:8642",
-      "NEXUS_STATE_DIR": "/tmp/nexus-qa-v031-j_9tc4z2/state",
+      "NEXUS_STATE_DIR": "/tmp/nexus-qa-v031-cwey0_cq/state",
       "NEXUS_PASS_FILE": "/opt/data/.nexus_pass"
     },
     "copied_from": "/opt/data/nexus/prototype/server.py",
@@ -37,7 +37,7 @@
     "temp_healthz": 200,
     "login": 200,
     "agents_http": 200,
-    "agents_elapsed_s": 0.29,
+    "agents_elapsed_s": 0.364,
     "agents": {
       "hermes": {
         "status": "online",
@@ -57,17 +57,17 @@
       }
     },
     "tasks_http": 200,
-    "tasks_elapsed_s": 0.003,
+    "tasks_elapsed_s": 0.009,
     "tasks_errors": {
       "dsh": "DSH 不可达：ConnectError"
     },
     "tasks_active": 1,
     "tasks_scheduled": 22,
     "projects_http": 200,
-    "projects_elapsed_s": 0.075,
+    "projects_elapsed_s": 0.146,
     "projects_count": 12,
     "devices_http": 200,
-    "devices_elapsed_s": 3.145,
+    "devices_elapsed_s": 3.059,
     "devices": {
       "server": {
         "status": "online",
@@ -168,7 +168,7 @@
   },
   "temp_lifecycle": {
     "started": true,
-    "pid": 192785,
+    "pid": 211048,
     "exit_code": -15,
     "port_closed_after": true,
     "temp_dir_removed": true
@@ -176,7 +176,7 @@
   "production_after": {
     "nexus_3095_health": {
       "status": 200,
-      "elapsed_s": 0.01,
+      "elapsed_s": 0.009,
       "location": null,
       "content_type": "application/json",
       "server": "uvicorn"
@@ -192,7 +192,7 @@
       596
     ],
     "nexus_3095": [
-      133002
+      205990
     ]
   },
   "pids_after": {
@@ -203,7 +203,7 @@
       596
     ],
     "nexus_3095": [
-      133002
+      205990
     ]
   },
   "pids": {
@@ -227,10 +227,10 @@
     },
     "nexus_3095": {
       "before": [
-        133002
+        205990
       ],
       "after": [
-        133002
+        205990
       ],
       "unchanged": true
     }
@@ -240,7 +240,7 @@
   "network_regression": {
     "http_80_nexus": {
       "status": 308,
-      "elapsed_s": 0.013,
+      "elapsed_s": 0.012,
       "location": "https://120.53.91.20:8082/nexus/",
       "content_type": "text/html",
       "server": "nginx/1.24.0 (Ubuntu)"
@@ -254,7 +254,7 @@
     },
     "https_8082_healthz": {
       "status": 200,
-      "elapsed_s": 0.018,
+      "elapsed_s": 0.019,
       "location": null,
       "content_type": "application/json",
       "server": "nginx"
@@ -270,7 +270,7 @@
     "tls_443_c152_issuer_ok": true,
     "public_443_healthz": {
       "status": 200,
-      "elapsed_s": 0.01,
+      "elapsed_s": 0.009,
       "location": null,
       "content_type": "application/json",
       "server": "nginx",
@@ -289,7 +289,7 @@
     "mitv_internal_443_issuer_ok": true,
     "mitv_internal_443_healthz": {
       "status": 200,
-      "elapsed_s": 0.01,
+      "elapsed_s": 0.005,
       "location": null,
       "content_type": "application/json",
       "server": "nginx",
@@ -301,56 +301,56 @@
     "existing_services": {
       "main_80": {
         "status": 200,
-        "elapsed_s": 0.025,
+        "elapsed_s": 0.009,
         "location": null,
         "content_type": "text/html",
         "server": "nginx/1.24.0 (Ubuntu)"
       },
       "nexus_8082_https": {
         "status": 200,
-        "elapsed_s": 0.033,
+        "elapsed_s": 0.02,
         "location": null,
         "content_type": "text/html; charset=utf-8",
         "server": "nginx"
       },
       "plain_8082": {
         "status": 200,
-        "elapsed_s": 0.019,
+        "elapsed_s": 0.01,
         "location": null,
         "content_type": "text/html",
         "server": "nginx/1.24.0 (Ubuntu)"
       },
       "host_8081": {
         "status": 200,
-        "elapsed_s": 0.015,
+        "elapsed_s": 0.009,
         "location": null,
         "content_type": "text/html",
         "server": "nginx/1.24.0 (Ubuntu)"
       },
       "port_8083": {
         "status": 200,
-        "elapsed_s": 0.854,
+        "elapsed_s": 0.011,
         "location": null,
         "content_type": "text/html",
         "server": "nginx/1.24.0 (Ubuntu)"
       },
       "protected_dsh": {
         "status": 401,
-        "elapsed_s": 0.013,
+        "elapsed_s": 0.014,
         "location": null,
         "content_type": "text/plain; charset=utf-8",
         "server": "nginx/1.24.0 (Ubuntu)"
       },
       "protected_hermes": {
         "status": 401,
-        "elapsed_s": 0.015,
+        "elapsed_s": 0.017,
         "location": null,
         "content_type": "text/html",
         "server": "nginx/1.24.0 (Ubuntu)"
       },
       "protected_wb": {
         "status": 401,
-        "elapsed_s": 0.011,
+        "elapsed_s": 0.012,
         "location": null,
         "content_type": "text/html",
         "server": "nginx/1.24.0 (Ubuntu)"
@@ -385,11 +385,11 @@
       },
       "/releases/source.json": {
         "status": 200,
-        "bytes": 1950
+        "bytes": 2019
       },
       "/releases/version.json": {
         "status": 200,
-        "bytes": 904
+        "bytes": 932
       }
     },
     "local_files_scanned": 12,

@@ -1,123 +1,113 @@
 {
   "release": "v0.3.1",
+  "build_version": "3",
   "github_repo": "https://github.com/lacang/nexus (private)",
-  "build_run_id": 51409227117,
-  "build_url": "https://github.com/lacang/nexus/actions/runs/51409227117",
-  "runner": "macos-15 (arm64)",
-  "image": "macos-15-arm64 / 20261215.0602.1 / macOS 15.8.3",
+  "git_tag": "v0.3.1",
+  "build_commit": "3c8a6565 (v0.3.1 tag; built by run 51413497068)",
+  "build_run_id": 51413497068,
+  "build_url": "https://github.com/lacang/nexus/actions/runs/51413497068",
+  "runner": "macos-15 (arm64), image 20261215.0602.1 / macOS 15.8.3",
   "xcode": "16.4 (16F6)",
   "sdk": "iphoneos18.5 (22F76)",
   "xcodegen": "2.49.1",
   "swift": "6.1.2",
-  "build_seconds": 33,
-  "job_wall_seconds": 43,
-  "run_wall_seconds": 50,
+  "build_seconds": 32,
   "result": "success",
   "artifact": {
     "name": "nexus-0.3.1-unsigned-ipa",
-    "artifact_id": 17694268231,
+    "artifact_id": 17697400626,
     "ipa": "Nexus-0.3.1-unsigned.ipa",
-    "size": 1295152,
-    "sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
+    "size": 1454114,
+    "sha256": "e207fbc914969ff80b4ef92e75cdcb2040001af4da66b14a356b76a30b5333ee",
     "bundle_id": "com.tianshu.nexus",
     "version": "0.3.1",
-    "build": "2",
+    "build": "3",
     "arch": "arm64",
     "signed": false,
     "min_os": "16.0",
     "sdk_in_plist": "iphoneos18.5",
-    "xcode_in_plist": "1640"
+    "xcode_in_plist": "1640",
+    "contains": "SwiftUI 附件/交付物预览/会话重命名归档 + appVersion 0.3.1"
   },
   "published": {
     "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa",
     "source_url": "https://120.53.91.20:8082/nexus/releases/source.json",
     "version_url": "https://120.53.91.20:8082/nexus/releases/version.json",
-    "published_at": "2026-12-24T02:45:36+08:00",
-    "https_get_size": 1295152,
-    "https_sha256_verified": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1"
+    "published_at": "2026-12-23T19:02:14Z",
+    "https_get_size": 1454114,
+    "https_sha256_verified": "e207fbc914969ff80b4ef92e75cdcb2040001af4da66b14a356b76a30b5333ee",
+    "source_check": "OK errors=0 warnings=0",
+    "archive_build2_url": "https://120.53.91.20:8082/nexus/releases/archive/Nexus-0.3.1-build2-unsigned.ipa",
+    "archive_build2_sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1"
   },
-  "runs": [
+  "build_history": [
     {
       "run_id": 51408407458,
-      "url": "https://github.com/lacang/nexus/actions/runs/51408407458",
-      "event": "push",
-      "head_branch": "v0.3.0",
-      "status": "completed",
+      "event": "push tag v0.3.0",
       "conclusion": "success",
-      "created_at": "2026-12-23T18:35:32Z",
-      "updated_at": "2026-12-23T18:36:20Z",
-      "jobs": [
-        {
-          "name": "build",
-          "conclusion": "success",
-          "started_at": "2026-12-23T18:35:35Z",
-          "completed_at": "2026-12-23T18:36:20Z",
-          "runner_name": "GitHub Actions 1000001166"
-        }
-      ]
+      "note": "首次验证流水线（旧 workflow，意外由历史 tag 推送触发；产出 0.3.0 IPA artifact）"
     },
     {
       "run_id": 51408419856,
-      "url": "https://github.com/lacang/nexus/actions/runs/51408419856",
-      "event": "workflow_dispatch",
-      "head_branch": "master",
-      "status": "completed",
+      "event": "workflow_dispatch 0.3.1",
       "conclusion": "failure",
-      "created_at": "2026-12-23T18:35:35Z",
-      "updated_at": "2026-12-23T18:36:01Z",
-      "jobs": [
-        {
-          "name": "build",
-          "conclusion": "failure",
-          "started_at": "2026-12-23T18:35:40Z",
-          "completed_at": "2026-12-23T18:36:00Z",
-          "runner_name": "GitHub Actions 1000001167"
-        }
-      ]
+      "note": "构建失败：XcodeGen 仅符号链接导致 SettingPresets 缺失，PRODUCT_NAME 为空 (.app 冲突)"
     },
     {
       "run_id": 51408895207,
-      "url": "https://github.com/lacang/nexus/actions/runs/51408895207",
-      "event": "workflow_dispatch",
-      "head_branch": "master",
-      "status": "completed",
+      "event": "workflow_dispatch 0.3.1",
       "conclusion": "failure",
-      "created_at": "2026-12-23T18:37:56Z",
-      "updated_at": "2026-12-23T18:38:16Z",
-      "jobs": [
-        {
-          "name": "build",
-          "conclusion": "failure",
-          "started_at": "2026-12-23T18:38:00Z",
-          "completed_at": "2026-12-23T18:38:15Z",
-          "runner_name": "GitHub Actions 1000001168"
-        }
-      ]
+      "note": "移除 destination/ARCHS 后仍失败，定位到 XcodeGen 安装方式"
     },
     {
       "run_id": 51409227117,
-      "url": "https://github.com/lacang/nexus/actions/runs/51409227117",
+      "event": "workflow_dispatch 0.3.1",
+      "conclusion": "success",
+      "note": "修复 XcodeGen 安装（install.sh 保留 SettingPresets）；build 2；后因 iOS Swift 功能合入被 build 3 取代"
+    },
+    {
+      "run_id": 51413497068,
+      "event": "push tag v0.3.1",
+      "conclusion": "success",
+      "note": "最终 build 3：包含附件/预览/会话管理 Swift 变更与 appVersion 0.3.1；发布当前版本"
+    }
+  ],
+  "runs": [
+    {
+      "run_id": 51408407458,
+      "event": "push",
+      "head_branch": "v0.3.0",
+      "conclusion": "success"
+    },
+    {
+      "run_id": 51408419856,
       "event": "workflow_dispatch",
       "head_branch": "master",
-      "status": "completed",
-      "conclusion": "success",
-      "created_at": "2026-12-23T18:39:35Z",
-      "updated_at": "2026-12-23T18:40:25Z",
-      "jobs": [
-        {
-          "name": "build",
-          "conclusion": "success",
-          "started_at": "2026-12-23T18:39:41Z",
-          "completed_at": "2026-12-23T18:40:24Z",
-          "runner_name": "GitHub Actions 1000001169"
-        }
-      ]
+      "conclusion": "failure"
+    },
+    {
+      "run_id": 51408895207,
+      "event": "workflow_dispatch",
+      "head_branch": "master",
+      "conclusion": "failure"
+    },
+    {
+      "run_id": 51409227117,
+      "event": "workflow_dispatch",
+      "head_branch": "master",
+      "conclusion": "success"
+    },
+    {
+      "run_id": 51413497068,
+      "event": "push",
+      "head_branch": "v0.3.1",
+      "conclusion": "success"
     }
   ],
   "quota": {
     "billing_api": "GitHub user billing API returned 404 with current token; 具体额度以 GitHub 控制台为准",
-    "estimate_billed_minutes": "4 次 macOS job × ceil 到分钟 × 10（macOS 倍率）≈ 40 included minutes；未购买/未授权任何付费计划",
-    "note": "私有仓库免费额度内；未产生任何付费消费"
+    "estimate_billed_minutes": "成功/失败 macOS job 共 5 个 × ceil 到分钟 × 10（macOS 倍率）≈ 50 included minutes；未购买/未授权任何付费计划",
+    "note": "私有仓库免费额度内；未产生任何付费消费；iOS 构建仅由版本标签或人工触发，同版本默认去重（tags 除外）；Linux 侧检查由本地脚本执行不占 macOS Runner"
   },
-  "recorded_at": "2026-12-24T02:47:17+08:00"
+  "recorded_at": "2026-12-24T03:03:21+08:00"
 }

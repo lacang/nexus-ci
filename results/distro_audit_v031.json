@@ -655,5 +655,12 @@
     "scripts/publish_ipa.sh",
     "docs/24-中文安装与升级教程.md",
     "docs/25-iPhone真机验收清单-v031.md"
-  ]
+  ],
+  "final_build": {
+    "run_id": 51413497068,
+    "buildVersion": "3",
+    "ipa_size": 1454114,
+    "sha256": "e207fbc914969ff80b4ef92e75cdcb2040001af4da66b14a356b76a30b5333ee",
+    "note": "build 2 审计结论保留；最终发布为 build 3（已修复 appVersion 0.3.1，包含 iOS 附件/预览/会话管理）"
+  }
 }

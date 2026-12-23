@@ -1,15 +1,15 @@
 {
   "meta": {
     "script": "scripts/qa_v031.py",
-    "started_at": "2026-12-24T02:47:22+08:00",
-    "finished_at": "2026-12-24T02:47:54+08:00",
+    "started_at": "2026-12-24T03:04:15+08:00",
+    "finished_at": "2026-12-24T03:04:43+08:00",
     "hostname": "9b6c9a0c93ff",
     "cwd": "/opt/data/nexus",
     "python": "3.14.9",
     "python_executable": "/opt/hermes/.venv/bin/python",
     "uname": "Linux 9b6c9a0c93ff 6.8.0-149-generic #149-Ubuntu SMP PREEMPT_DYNAMIC Fri Oct 23 13:21:10 UTC 2026 x86_64",
-    "git_head": "ab7bf9ba23a686158a769c0513055355681eb036",
-    "git_subject": "修复 XcodeGen 安装：保留 SettingPresets（避免 PRODUCT_NAME 为空导致 .app 冲突）",
+    "git_head": "3c8a6565dfb858302b4d2e112155dbf2be7e2e6e",
+    "git_subject": "v0.3.1：GitHub Actions 真机构建流水线、SideStore 私有分发、DSH RPC 增量流、Zero 事件总线、附件/预览/会话管理、语音编排与隔离验证",
     "qa_base": "http://127.0.0.1:3095",
     "public_base": "https://120.53.91.20:8082/nexus",
     "isolation_port": 3096,
@@ -24,7 +24,6 @@
   "pass": true,
   "failures": [],
   "warnings": [
-    "iOS AppModel.appVersion=0.3.0 与 project.yml MARKETING_VERSION=0.3.1 不一致",
     "本地 HTTP 3095 登录 Cookie 非 Secure 属预期；HTTPS 入口 Secure 由 public_https 块验证"
   ],
   "auth": {
@@ -154,11 +153,11 @@
   "sse": {
     "local_3095": {
       "label": "local_3095",
-      "max_seq": 901,
-      "after": 899,
+      "max_seq": 1399,
+      "after": 1397,
       "expected_ids": [
-        900,
-        901
+        1398,
+        1399
       ],
       "last_event_id": {
         "status": 200,
@@ -166,35 +165,35 @@
         "cache_control": "no-cache, no-transform",
         "x_accel_buffering": "no",
         "ids": [
-          900,
-          901
+          1398,
+          1399
         ],
-        "replay_done": ": replay-done after=901",
+        "replay_done": ": replay-done after=1399",
         "events_have_valid_fields": true
       },
       "after_param": {
         "status": 200,
         "ids": [
-          900,
-          901
+          1398,
+          1399
         ],
-        "replay_done": ": replay-done after=901"
+        "replay_done": ": replay-done after=1399"
       },
       "default_open": {
         "status": 200,
         "ids": [],
-        "replay_done": ": replay-done after=900",
+        "replay_done": ": replay-done after=1398",
         "ok": true
       },
       "status": "pass"
     },
     "public_https_8082": {
       "label": "public_https_8082",
-      "max_seq": 901,
-      "after": 899,
+      "max_seq": 1399,
+      "after": 1397,
       "expected_ids": [
-        900,
-        901
+        1398,
+        1399
       ],
       "last_event_id": {
         "status": 200,
@@ -202,24 +201,24 @@
         "cache_control": "no-cache, no-transform",
         "x_accel_buffering": "",
         "ids": [
-          900,
-          901
+          1398,
+          1399
         ],
-        "replay_done": ": replay-done after=901",
+        "replay_done": ": replay-done after=1399",
         "events_have_valid_fields": true
       },
       "after_param": {
         "status": 200,
         "ids": [
-          900,
-          901
+          1398,
+          1399
         ],
-        "replay_done": ": replay-done after=901"
+        "replay_done": ": replay-done after=1399"
       },
       "default_open": {
         "status": 200,
         "ids": [],
-        "replay_done": ": replay-done after=900",
+        "replay_done": ": replay-done after=1398",
         "ok": true
       },
       "status": "pass"
@@ -233,9 +232,9 @@
       "available": true,
       "min_ios": "16.0",
       "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa",
-      "sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
+      "sha256": "e207fbc914969ff80b4ef92e75cdcb2040001af4da66b14a356b76a30b5333ee",
       "source": "/opt/data/nexus/releases/version.json",
-      "checked_at": 1798051646271
+      "checked_at": 1798052656306
     },
     "releases_version_json": {
       "status": 200,
@@ -243,7 +242,7 @@
       "current": "0.3.1",
       "available": true,
       "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa",
-      "sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
+      "sha256": "e207fbc914969ff80b4ef92e75cdcb2040001af4da66b14a356b76a30b5333ee",
       "min_ios": "16.0"
     },
     "source_json": {
@@ -272,14 +271,14 @@
     ],
     "ios_versions": {
       "project_yml_marketing_version": "0.3.1",
-      "app_model_version": "0.3.0"
+      "app_model_version": "0.3.1"
     },
     "ipa": {
       "status": "published",
       "available": true,
       "latest": "0.3.1",
       "reason": "",
-      "sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
+      "sha256": "e207fbc914969ff80b4ef92e75cdcb2040001af4da66b14a356b76a30b5333ee",
       "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa",
       "local_ipa_files": [
         "Nexus-0.3.1-unsigned.ipa"
@@ -287,12 +286,12 @@
       "checks": {
         "status": 200,
         "content_type": "application/octet-stream",
-        "content_length_header": 1295152,
-        "actual_bytes": 1295152,
-        "actual_sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
-        "expected_sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
-        "source_version_sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
-        "source_version_size": 1295152,
+        "content_length_header": 1454114,
+        "actual_bytes": 1454114,
+        "actual_sha256": "e207fbc914969ff80b4ef92e75cdcb2040001af4da66b14a356b76a30b5333ee",
+        "expected_sha256": "e207fbc914969ff80b4ef92e75cdcb2040001af4da66b14a356b76a30b5333ee",
+        "source_version_sha256": "e207fbc914969ff80b4ef92e75cdcb2040001af4da66b14a356b76a30b5333ee",
+        "source_version_size": 1454114,
         "content_length_match": true,
         "sha256_match_manifest": true,
         "sha256_match_source": true,
@@ -304,17 +303,17 @@
     "auth_required": {
       "/api/version": {
         "status": 200,
-        "elapsed_s": 0.002,
+        "elapsed_s": 0.005,
         "missing_keys": []
       },
       "/api/events/history?limit=5": {
         "status": 200,
-        "elapsed_s": 0.003,
+        "elapsed_s": 0.004,
         "missing_keys": []
       },
       "/api/agents": {
         "status": 200,
-        "elapsed_s": 0.435,
+        "elapsed_s": 0.477,
         "missing_keys": []
       },
       "/api/tasks": {
@@ -329,21 +328,21 @@
       },
       "/api/projects": {
         "status": 200,
-        "elapsed_s": 0.09,
+        "elapsed_s": 0.112,
         "missing_keys": []
       },
       "/api/ops": {
         "status": 200,
-        "elapsed_s": 2.106,
+        "elapsed_s": 1.265,
         "missing_keys": []
       },
       "/api/aiops": {
         "status": 200,
-        "elapsed_s": 0.002
+        "elapsed_s": 0.003
       },
       "/api/certificates": {
         "status": 200,
-        "elapsed_s": 0.008
+        "elapsed_s": 0.006
       },
       "/api/voice": {
         "status": 200,
@@ -351,12 +350,12 @@
       },
       "/api/notifications": {
         "status": 200,
-        "elapsed_s": 0.005,
+        "elapsed_s": 0.006,
         "missing_keys": []
       },
       "/api/me": {
         "status": 200,
-        "elapsed_s": 0.001,
+        "elapsed_s": 0.002,
         "missing_keys": []
       },
       "/api/security/status": {
@@ -388,11 +387,11 @@
       },
       "/releases/source.json": {
         "status": 200,
-        "bytes": 1919
+        "bytes": 2019
       },
       "/releases/version.json": {
         "status": 200,
-        "bytes": 860
+        "bytes": 932
       }
     }
   },
@@ -424,11 +423,11 @@
       },
       "/releases/source.json": {
         "status": 200,
-        "bytes": 1919
+        "bytes": 2019
       },
       "/releases/version.json": {
         "status": 200,
-        "bytes": 860
+        "bytes": 932
       }
     },
     "local_files_scanned": 12,

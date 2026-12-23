@@ -1,8 +1,8 @@
 # 25 · 天枢 Nexus v0.3.1 iPhone 真机验收清单
 
-> 版本基线：**v0.3.1 build 2**，Bundle ID `com.tianshu.nexus`，iOS 16.0+，arm64 无签名 IPA。
-> IPA：`releases/Nexus-0.3.1-unsigned.ipa`（1,295,152 字节；SHA-256 `b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1`）。
-> 构建证据：GitHub Actions run `51409227117`（macos-15 arm64 / Xcode 16.4 / iPhoneOS 18.5 SDK，success）；详见 `results/build_v031.json`。
+> 版本基线：**v0.3.1 build 3**，Bundle ID `com.tianshu.nexus`，iOS 16.0+，arm64 无签名 IPA。
+> IPA：`releases/Nexus-0.3.1-unsigned.ipa`（1,454,114 字节；SHA-256 `e207fbc914969ff80b4ef92e75cdcb2040001af4da66b14a356b76a30b5333ee`）。
+> 构建证据：GitHub Actions run `51413497068`（macos-15 arm64 / Xcode 16.4 / iPhoneOS 18.5 SDK，success）；详见 `results/build_v031.json`。
 > 本清单必须由真机操作者逐项勾选；**未执行的真机项目保持 `[ ]`，不得根据源码或构建结果推断通过**。
 
 ## 0. 四态定义与判定规则
@@ -24,7 +24,7 @@
 ## 1. 当前四态总览（2026-12-24 审计时点）
 
 - [x] **S1 源码完成**：功能源码齐全；存在已知缺陷项（见第 4 节：版本显示 0.3.0、推送无后台轮询、附件 mediaType 标注），不阻塞构建但需在验收判定时处理。
-- [x] **S2 iOS 构建完成**：run `51409227117` success；IPA 1,295,152 字节，SHA-256 已在线复核；Info.plist：`com.tianshu.nexus` / 0.3.1 / build 2 / MinimumOSVersion 16.0 / arm64 / 无签名 / `NSFaceIDUsageDescription` / `CFBundleURLSchemes=[nexus]` / 无 `NSAppTransportSecurity` 任意放行；`CFBundleIcons` 含 AppIcon；`DTSDKName=iphoneos18.5`、`DTXcode=1640`。
+- [x] **S2 iOS 构建完成**：run `51413497068` success；IPA 1,454,114 字节，SHA-256 已在线复核；Info.plist：`com.tianshu.nexus` / 0.3.1 / build 3 / MinimumOSVersion 16.0 / arm64 / 无签名 / `NSFaceIDUsageDescription` / `CFBundleURLSchemes=[nexus]` / 无 `NSAppTransportSecurity` 任意放行；`CFBundleIcons` 含 AppIcon；`DTSDKName=iphoneos18.5`、`DTXcode=1640`。
 - [ ] **S3 真机安装完成**：未执行（等待本人 iPhone）。
 - [ ] **S4 真机验收完成**：未执行。
 
@@ -35,20 +35,20 @@
 ### T0 源添加、安装、启动
 - [x] S1 源码完成：`releases/source.json` 通过 `scripts/check_source.py --online`（0 error / 0 warning）；`releases/version.json` `available=true`；IPA/下载链接/SHA 实测一致。
 - [x] S2 iOS 构建完成：IPA 存在且 Info.plist/arm64/图标/URL scheme 字段检查通过（`results/build_v031.json`）。
-- [ ] S3 真机安装完成：SideStore Sources 添加 `https://120.53.91.20:8082/nexus/releases/source.json`（或 `sidestore://source?url=...`）→ 天枢 Nexus 0.3.1 (2) → Install；桌面出现图标且能打开到登录页。
-- [ ] S4 真机验收完成：登录页默认服务器为 `https://120.53.91.20:8082/nexus`；输入 Nexus 口令能进入主界面；杀死 App 重开仍保持登录（除非 Keychain 丢失，见 K1）。
-- 证据：SideStore 源页截图、App 版本页“0.3.1 (2)”截图、安装时间 ______。
+- [ ] S3 真机安装完成：SideStore Sources 添加 `https://120.53.91.20:8082/nexus/releases/source.json`（或 `sidestore://source?url=...`）→ 天枢 Nexus 0.3.1 (3) → Install；桌面出现图标且能打开到登录页。
+- [ ] S4 真机验收完成：登录页默认服务器为 `https://120.53.91.20:8082/nexus`；输入 Nexus 口令能进入主界面；杀死 App 重开仍保持登录（除非 Keychain 丢失，重新登录即可）。
+- 证据：SideStore 源页截图、App 版本页“0.3.1 (3)”截图、安装时间 ______。
 
 ### T1 版本/Bundle ID/图标/arm64
 - [x] S1 源码完成：`ios/project.yml`：`PRODUCT_BUNDLE_IDENTIFIER=com.tianshu.nexus`、`MARKETING_VERSION=0.3.1`、`CURRENT_PROJECT_VERSION=2`、`TARGETED_DEVICE_FAMILY=1`；`ios/Assets.xcassets` 1024 图标；Info.plist 生成参数。
-- [x] S2 iOS 构建完成：IPA 内 `CFBundleIdentifier=com.tianshu.nexus`、`CFBundleShortVersionString=0.3.1`、`CFBundleVersion=2`、`MinimumOSVersion=16.0`、`UIRequiredDeviceCapabilities=[arm64]`、可执行文件 `cffaedfe` arm64、`CFBundleIcons` 含 `AppIcon`、无 `_CodeSignature`/`embedded.mobileprovision`。
+- [x] S2 iOS 构建完成：IPA 内 `CFBundleIdentifier=com.tianshu.nexus`、`CFBundleShortVersionString=0.3.1`、`CFBundleVersion=3`、`MinimumOSVersion=16.0`、`UIRequiredDeviceCapabilities=[arm64]`、可执行文件 `cffaedfe` arm64、`CFBundleIcons` 含 `AppIcon`、无 `_CodeSignature`/`embedded.mobileprovision`。
 - [ ] S3 真机安装完成：桌面图标正常（非白图标/无占位图）；App 名显示“天枢”。
-- [ ] S4 真机验收完成：SideStore 应用详情显示 0.3.1 (2)；无重复 Bundle ID 双图标。
+- [ ] S4 真机验收完成：SideStore 应用详情显示 0.3.1 (3)；无重复 Bundle ID 双图标。
 - 证据：IPA 校验输出、SideStore 应用详情截图。
 
 ### T2 SideStore 源兼容性 / SHA-256
 - [x] S1 源码完成：`scripts/check_source.py` 覆盖 AltStore/SideStore 字段、ISO8601、陌生/重复版本、news、`marketplaceID` 拒收检查、`headerURL` 空串检查、在线 URL 与 SHA 校验；`scripts/publish_ipa.sh` 生成 `buildVersion`、校验 IPA Bundle ID/版本/build/arm64、保留版本与 news 历史。
-- [x] S2 iOS 构建完成（发布侧）：`source.json` 0.3.1(2) 条目、`sha256=b5ed…46b1`、`size=1295152`、`minOSVersion=16.0`；线上 source 与本地一致；线上 IPA SHA-256 下载复算一致。
+- [x] S2 iOS 构建完成（发布侧）：`source.json` 0.3.1(3) 条目、`sha256=e207fb…33ee`、`size=1454114`、`minOSVersion=16.0`；线上 source 与本地一致；线上 IPA SHA-256 下载复算一致。
 - [ ] S3 真机安装完成：SideStore 能添加源并正常显示图标/名称/版本，不报“source 无法添加/解码失败”。
 - [ ] S4 真机验收完成：SideStore 安装/更新时哈希校验通过；若故意用错误源测试应为拒绝（可选，不要影响正式数据）。
 - 证据：`results/source_check_v031.txt`、SideStore 源页面截图。
@@ -125,10 +125,10 @@
 
 ### U1 覆盖安装数据保留
 - [—] S1 源码完成：外部行为（OS/SideStore 覆盖安装）；App 侧依赖固定 Bundle ID + 稳定 Keychain 访问组（本机 `UserDefaults` 草稿/服务器地址/Face ID 开关）。
-- [x] S2 iOS 构建完成：IPA Bundle ID 稳定为 `com.tianshu.nexus`、build 2；源条目的 `bundleIdentifier` 一致。
-- [ ] S3 真机安装完成：已在真机装 0.3.1(2) 并登录（升级测试前基线）。
+- [x] S2 iOS 构建完成：IPA Bundle ID 稳定为 `com.tianshu.nexus`、build 3；源条目的 `bundleIdentifier` 一致。
+- [ ] S3 真机安装完成：已在真机装 0.3.1(3) 并登录（升级测试前基线）。
 - [ ] S4 真机验收完成：升级前记录（登录状态、草稿、Face ID 开关、服务器地址、历史会话）；用 SideStore 更新/同 Bundle ID 覆盖安装新构建（不得删除 App）；升级后逐项核对：不重新登录（或记录 Keychain 丢失并重登）、草稿仍在、Face ID 状态不变、历史会话/任务/消息仍在；无第二个图标。
-- 证据：升级前后截图清单、SideStore Update 记录、版本/构建号（build 2 → 新 build）。
+- 证据：升级前后截图清单、SideStore Update 记录、版本/构建号（build 3 → 新 build）。
 
 ### U2 7 天续签
 - [—] S1/S2 非 App 构建项（SideStore 免费签名机制；App 设置页仅显示首次安装天数提醒）。
@@ -138,9 +138,9 @@
 
 ### U3 回滚
 - [x] S1 源码完成（维护侧）：`scripts/publish_ipa.sh` 支持 `--rollback` 并保留版本历史/保留 news；`scripts/check_source.py` 校验源与下载/SHA；文档见 `docs/24` 第 6 节。
-- [x] S2 iOS 构建完成（仅当前版本）：当前 `releases/` 只有 0.3.1(2)，**没有旧版 IPA**，因此当前不能做“App 版本回滚”真机测试；发布侧回滚可验证 `source.json`/`version.json` 状态但不伪造旧 IPA。
+- [x] S2 iOS 构建完成（仅当前版本）：当前 `releases/source.json` 只发布 0.3.1(3)；历史 build 2 归档在 `releases/archive/Nexus-0.3.1-build2-unsigned.ipa`（不在源版本列表，仅内部留档），**没有 v0.3.0 的 iOS IPA**，因此当前不能做跨版本 App 回滚真机测试；发布侧回滚可验证 `source.json`/`version.json` 状态但不伪造旧 IPA。
 - [ ] S3 真机安装完成：存在可回滚旧 IPA 后，覆盖安装旧版本成功（或明确记录“无旧包，无法执行”）。
-- [ ] S4 真机验收完成：① 记录旧版本 SHA/版本/build；② SideStore 导入/覆盖旧 IPA 安装成功、数据核对；③ 服务端接口兼容；④ 回滚后重新升级回 0.3.1(2) 成功；⑤ 若当前无旧包，本项只能标“未测试（缺旧 IPA）”，不能勾通过。
+- [ ] S4 真机验收完成：① 记录旧版本 SHA/版本/build；② SideStore 导入/覆盖旧 IPA 安装成功、数据核对；③ 服务端接口兼容；④ 回滚后重新升级回 0.3.1(3) 成功；⑤ 若当前无旧包，本项只能标“未测试（缺旧 IPA）”，不能勾通过。
 - 证据：旧 IPA 路径与 SHA、安装/数据核对截图、SideStore 记录。
 
 ### U4 退出登录与安全状态
@@ -156,10 +156,10 @@
 
 | 编号 | 缺陷/缺口 | 影响 | 处置 |
 |---|---|---|---|
-| K1 | `AppModel.appVersion = "0.3.0"`（`ios/NexusCore/Sources/NexusCore/AppModel.swift:77`），而 IPA 为 0.3.1 | 设置页“当前版本”显示 0.3.0；`updateAvailable` 把 latest=0.3.1 与 0.3.0 比较，误报“有新版本可用” | 修改源码为 0.3.1（或从 Bundle 读取）→ 重跑 GitHub Actions → 更新 `source.json`/`version.json` SHA 与 size；本轮未改源码，记录为待修 |
+| K1 | `AppModel.appVersion` 在 build 2 曾硬编码为 0.3.0 | 设置页“当前版本”误显示 0.3.0 | **build 3 已修复**：源码改为 0.3.1，Swift 包编译通过并重新通过 Actions run `51413497068` 构建；待真机确认设置页显示 0.3.1 |
 | K2 | 设置页文案称“应用内 SSE/轮询降级”，但代码无周期轮询（仅前台 SSE、回前台刷新、手动刷新） | 用户可能误以为后台会轮询；实际无后台推送/轮询 | 改文案或实现前台定时刷新；以 F5 实测为准 |
 | K3 | 附件上传把所有图片 `mediaType` 固定为 `image/jpeg` | PNG 等格式可能被服务端按 JPEG 处理失败/误标 | 按 `UniformTypeIdentifiers`/扩展名设置 mediaType；F7 中记录实测结果 |
-| K4 | 旧文档 `docs/15`、`docs/17`、`ios/README.md` 仍写 SideStore 0.6.4 稳定 | 用户可能装 0.6.4 遇登录 503 | 安装以 `docs/24` 为准：使用 0.7.0-alpha+；后续统一更新旧文档 |
+| K4 | 旧文档曾把 SideStore 0.6.4 写成稳定版 | 用户可能装 0.6.4 遇登录 503 | **已处理**：`docs/15`、`docs/17`、`ios/README.md` 已加更正说明；安装以 `docs/24` 为准：使用 0.7.0-alpha+ |
 | K5 | 服务端 HTTPS 使用 Let's Encrypt 公网 IP 短期证书（160h，当前至 2026-12-30 08:13 UTC） | 自动续期若失败，SideStore 取源/下载 IPA 与 App 登录都会失败 | 保持 `nexus-cert-maintain.timer` 与太医告警；真机 S4 时记录证书有效期 |
 | K6 | 无 APNs/后台推送（免费签名限制） | 后台收不到通知 | 预期降级；按 F5 验收前台 SSE/回前台刷新，不作为缺陷 |
 
@@ -167,8 +167,8 @@
 
 ## 6. 验收结论与签字
 
-- 源码完成：`[x]` 2026-12-24（存在 K1-K4 已知缺陷/待办）
-- iOS 构建完成：`[x]` run `51409227117`，IPA SHA-256 已复核
+- 源码完成：`[x]` 2026-12-24（K1、K4 已处理；K2/K3 为已知待改进项）
+- iOS 构建完成：`[x]` run `51413497068`，IPA SHA-256 已复核
 - 真机安装完成：`[ ]` 待执行
 - 真机验收完成：`[ ]` 待执行（必须 S3 完成且第 2–4 节所有必做项 S4 勾选）
 
