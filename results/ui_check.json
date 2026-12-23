@@ -1,0 +1,125 @@
+{
+ "login_overflow": {
+  "view": "",
+  "sw": 390,
+  "iw": 390,
+  "bodyW": 390,
+  "title": "",
+  "cards": 0,
+  "height": 844,
+  "appH": 844,
+  "overflow": false
+ },
+ "login_status": 200,
+ "home": {
+  "view": "",
+  "sw": 390,
+  "iw": 390,
+  "bodyW": 390,
+  "title": "夜深了，一切尽在掌控",
+  "cards": 5,
+  "height": 1834,
+  "appH": 844,
+  "overflow": false
+ },
+ "home_agents": [
+  "Hermes\n主助理",
+  "DSH\n工程执行体",
+  "Codex\n代码智能体",
+  "运维\n系统守护"
+ ],
+ "tasks": {
+  "view": "",
+  "sw": 390,
+  "iw": 390,
+  "bodyW": 390,
+  "title": "全局任务",
+  "cards": 5,
+  "height": 3063,
+  "appH": 844,
+  "overflow": false
+ },
+ "tasks_text": "TASKS\n全局任务\n\n只展示真实阶段与事件，不伪造进度百分比。\n\n任务\n工程\n全部\nHermes\nDSH\n正在执行 3\n刷新\nHermes\n定时任务执行中\n定时任务\n复刻产线夜间跑批（5 账号）\n调度：30 1 * * *\n更新于 刚刚\n详情\nHermes\n任务进行中\n会话\n诊断\nHermes 会话运行中 · 无工具调用\n更新于 刚刚\n详情\n停止\nDSH\n执行中\n会话\n天枢 Nexus：个人智能体统一移\nDSH 会话 · / · 3 个后台作业\n更新于 10 分钟前\n详情\n停止\n定时任务 23\nHermes\n复刻产线夜间跑批（5 账号）\n30 1 * * * · 上次 ok\n执行中\nHerm",
+ "projects_count": 12,
+ "projects_text": "PROJECTS\n工程中心\n\n只读接入现有项目总索引、PROJECT.md 与 Git 提交；不复制知识库、不新建台账。\n\n任务\n工程\n刷新\nPROJ-2026-123\n进行中\nP0\n天枢 Nexus · 个人智能体统一移动端\n最后提交 0228fc9 · 49 分钟前 · 天枢 Nexus 项目文档同步 v0.1.1 标签\n更新 2026-12-24\n项目详情\nPROJ-2026-122\n进行中\nP1\n记录我的一生 / Life Archive\n最后提交 c1d2dac ·",
+ "devices": {
+  "view": "",
+  "sw": 390,
+  "iw": 390,
+  "bodyW": 390,
+  "title": "设备中心",
+  "cards": 5,
+  "height": 1634,
+  "appH": 844,
+  "overflow": false
+ },
+ "devices_text": [
+  "云服务器",
+  "Mac",
+  "小米电视",
+  "天枢 Zero",
+  "C152 对讲机"
+ ],
+ "devices_zero_online": true,
+ "ops": {
+  "view": "",
+  "sw": 390,
+  "iw": 390,
+  "bodyW": 390,
+  "title": "运维中心",
+  "cards": 12,
+  "height": 3861,
+  "appH": 844,
+  "overflow": false
+ },
+ "ops_metric": [
+  "2.66/ 4 核",
+  "41%",
+  "50%",
+  "Linux 6.8.0-149-generic"
+ ],
+ "ops_has_aiops": true,
+ "ops_has_certs": true,
+ "ops_has_voice": true,
+ "messages": {
+  "view": "",
+  "sw": 390,
+  "iw": 390,
+  "bodyW": 390,
+  "title": "消息中心",
+  "cards": 0,
+  "height": 1398,
+  "appH": 844,
+  "overflow": false
+ },
+ "chat": {
+  "view": "",
+  "sw": 390,
+  "iw": 390,
+  "bodyW": 390,
+  "title": "",
+  "cards": 0,
+  "height": 844,
+  "appH": 844,
+  "overflow": false
+ },
+ "hermes_new_sid": "api_nexus_1798047377_4f6102",
+ "hermes_streaming_after_send": true,
+ "switched_to_dsh": "dsh",
+ "hermes_ui_reply": "界面通过",
+ "dsh_new_sid": "cb21063e-ff44-432b-a026-86da7f3c6460",
+ "dsh_ui_reply": "界面通过",
+ "chat_done": {
+  "view": "",
+  "sw": 390,
+  "iw": 390,
+  "bodyW": 390,
+  "title": "",
+  "cards": 0,
+  "height": 844,
+  "appH": 844,
+  "overflow": false
+ },
+ "sessions_sheet_count": 60,
+ "console_errors": []
+}

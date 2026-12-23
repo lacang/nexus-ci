@@ -1,58 +1,54 @@
-# 天枢 Nexus · 个人智能体统一移动端
+# 天枢 Nexus · 个人智能体统一移动端（v0.2 生产化）
 
-> 只服务一个人。一个手机入口，接入 Hermes、DSH、任务、设备与运维。不重复部署智能体、不建立第二套记忆、不破坏现有生产服务。
+> 只服务一个人。统一接入 Hermes、DSH、天枢 Zero、C152、MiTV、云服务器、Mac、工程档案与太医 AIOps。不重复部署智能体、不建第二套记忆、不破坏既有服务。
 
-## 当前状态（2026-12-24）
+## 当前状态（2026-12-24，v0.2.0）
 
 | 项 | 状态 |
 |---|---|
-| 独立仓库 | `/opt/data/nexus`（本地 Git 仓库，独立于 DSH / Hermes 源码） |
-| 可访问原型 | <http://120.53.91.20/nexus/>（自有口令登录，HTTP 80） |
-| 已真实接入 | Hermes（API Server 8642，真流式）、DSH（已装 `@dsh-mobile/mobile-remote` 3.5.0 的 `/m/api`，真实会话/任务/通知） |
-| 明确未接入 | Codex（本机无 CLI，Mac 凭据不可非交互读取）、天枢 Zero（设备未到手）、小米电视（云桥探测超时，按离线展示） |
-| 测试证据 | `docs/evidence/`（无头 Chrome 移动端 390×844 全流程、API 端到端） |
-| 生产影响 | 仅新增 `/nexus/` nginx location 与 3095 端口的独立进程；未改动 DSH/Hermes 进程、配置、数据 |
+| 安全 HTTPS 入口 | **<https://120.53.91.20:8082/nexus/>**（Let's Encrypt 公网 IP 短期证书，外网证书校验通过；HTTP 308 跳转 HTTPS；明文拒绝登录） |
+| 独立仓库 | `/opt/data/nexus`（tag `v0.2.0`；v0.1.1 为冻结回滚基线） |
+| 登录 | 口令在 `/opt/data/.nexus_pass`（600，v0.2 已轮换）；Secure/HttpOnly/SameSite=Strict Cookie + CSRF 头 + 5 次失败锁 5 分钟 + 会话撤销 + 审计 |
+| 已真实接入 | Hermes（真流式/停止/图片/任务/会话）、DSH（会话/任务/通知/用量/定时/停止/真实阶段）、天枢 Zero（Tailscale + 云桥心跳，0.4.8 在线）、C152（桥接服务）、MiTV 云桥（当前离线）、云服务器、Mac |
+| 已接入数据源 | 太医 AIOps（只读 SQLite：事故/修复/工作流/Token 台账/心跳）、工程档案（PROJECT_INDEX + PROJECT.md + Git）、证书状态、语音基础设施健康 |
+| 明确未完成 | 实时语音会话（仅健康检查与协议设计）、DSH 原生逐 token 流（`/m/api` 无增量，见报告）、PWA Web Push、文件附件、会话重命名/归档、Capacitor 原生壳、Codex（无 CLI）、iPhone 真机验收（需本人） |
+| 生产影响 | 新增 Nexus 服务；nginx 新增 8082 协议分流（TLS→Nexus，明文→原 ximai-dashboard 18082）、80 跳转、stream 模块（nginx 1.24.0 补丁升级）；443 C152 固定证书与 MiTV 云桥**未改动** |
 
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
-| `prototype/` | 可运行原型：`server.py`（FastAPI 适配层）+ `static/`（原生 PWA） |
-| `prototype/run.sh` | 独立启动脚本（默认端口 3095，状态目录 `prototype/.state/`） |
-| `docs/` | 审计、逆向研究、评分、架构、适配器规范、测试、路线图、部署回滚、真机清单、工程台账 |
-| `scripts/` | nginx 片段、无头浏览器 UI 验收脚本、冒烟测试 |
-| `research/` | 候选仓库浅克隆（已 `.gitignore`，仅作取证，不入库） |
-| `results/` | 本轮验收原始结果（`/tmp/nexus_e2e.json` 归档） |
+| `prototype/` | FastAPI 适配层 + 原生中文 PWA（零前端依赖） |
+| `prototype/run.sh` | 独立启动脚本（3095，状态目录 `prototype/.state/`） |
+| `docs/` | 审计、逆向研究、评分、架构、适配器、测试、路线图、部署回滚、真机清单、台账、v0.2 报告、语音协议 |
+| `scripts/` | nginx/HTTPS/证书维护配置、验收脚本、无头浏览器 UI 验收 |
+| `results/` | 验收原始结果（JSON/日志） |
+| `docs/evidence/` | 移动端 390×844 截图与 UI 结果 |
+| `research/` | 候选仓库浅克隆（不入库） |
 
-## 快速开始（服务器）
+## 快速开始
 
 ```bash
-cd /opt/data/nexus/prototype
-./run.sh                      # 启动，监听 0.0.0.0:3095
+cd /opt/data/nexus/prototype && ./run.sh      # 启动 3095
 curl -s http://127.0.0.1:3095/healthz
+cat /opt/data/.nexus_pass                     # 登录口令（600）
 ```
 
-登录口令文件：`/opt/data/.nexus_pass`（600，首次启动自动生成，不写入仓库和日志）。在手机浏览器打开 <http://120.53.91.20/nexus/>，输入该口令；Safari 分享 → 添加到主屏幕。
+手机访问 **<https://120.53.91.20:8082/nexus/>**，Safari 分享 → 添加到主屏幕（HTTPS 下离线壳/Service Worker 可用）。
 
-## 设计要点
-
-- **主干**：以现有 DSH 移动端体系（DSH WebUI + `mobile-remote` 的 `/m/api`）为主要工程底座与交互参考；Hermes 用其官方 API Server 真实接入。Nexus 本身是一层很薄的统一适配 PWA，不改两个上游的代码与数据。
-- **凭据**：DSH 手机口令、Hermes API Key 只由服务端从 600 文件读取，前端只拿到 HttpOnly 会话 Cookie。
-- **降级**：每个适配器独立超时、独立报错；一个上游离线只影响自己的卡片。
-- **任务**：展示真实阶段、工具事件与事件流；不计算、不伪造进度百分比。手机断开不影响服务器端任务。
-- **存储**：不新建对话数据库；会话唯一真源仍分别是 Hermes 与 DSH。Nexus 只保存登录密钥、已读标记、健康告警（`prototype/.state/`）。
-- **语音**：第一阶段未启用；架构预留独立语音通道与事件通知，见路线图。
+验收：`/opt/hermes/.venv/bin/python scripts/acceptance_check.py`；UI：`NEXUS_UI_BASE=http://127.0.0.1:3095/ scripts/ui_check.py`（需先起无头 Chrome，见脚本）。规则：`/opt/hermes/.venv/bin/python -m unittest prototype/tests/test_contract.py -v`。
 
 ## 文档索引
-
-1. [现有系统资产审计报告](docs/01-资产审计报告.md)
-2. [开源候选逆向研究报告](docs/02-逆向研究报告.md)
+1. [资产审计报告](docs/01-资产审计报告.md)
+2. [候选逆向研究报告](docs/02-逆向研究报告.md)
 3. [技术选型评分表](docs/03-技术选型评分表.md)
 4. [源码复用与许可证清单](docs/04-源码复用与许可证清单.md)
-5. [统一移动端架构设计](docs/05-架构设计.md)
-6. [接口与智能体适配器规范](docs/06-接口与适配器规范.md)
+5. [架构设计](docs/05-架构设计.md)
+6. [接口与适配器规范](docs/06-接口与适配器规范.md)
 7. [安全与性能测试报告](docs/07-安全与性能测试报告.md)
-8. [后续开发路线图](docs/08-后续路线图.md)
-9. [部署、维护与回滚说明](docs/09-部署维护与回滚.md)
+8. [后续路线图](docs/08-后续路线图.md)
+9. [部署、维护与回滚](docs/09-部署维护与回滚.md)
 10. [iPhone 真机验收清单](docs/10-iPhone真机验收清单.md)
 11. [工程台账](docs/11-工程台账.md)
+12. [v0.2 发布与验收报告](docs/12-v0.2发布与验收报告.md)
+13. [语音协议与解耦设计](docs/13-语音协议与解耦设计.md)

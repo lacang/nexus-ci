@@ -1,0 +1,7 @@
+[Unit]
+Description=Tianshu Nexus certificate maintenance (LE IP shortlived + Tailscale cert)
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nexus-cert-maintain.sh

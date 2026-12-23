@@ -47,12 +47,20 @@ class NexusContract(unittest.TestCase):
     def test_session_listing_and_logout(self):
         pw = open(PASS_FILE).read().strip()
         with _client() as c:
-            c.post("/api/login", json={"password": pw})
+            login = c.post("/api/login", json={"password": pw})
+            csrf = login.json().get("csrf", "")
+            self.assertTrue(csrf)
+            hdr = {"X-Nexus-CSRF": csrf}
             for agent in ("hermes", "dsh"):
                 r = c.get(f"/api/agents/{agent}/sessions")
                 self.assertEqual(r.status_code, 200, f"{agent} sessions failed")
                 self.assertIsInstance(r.json().get("sessions"), list)
-            self.assertEqual(c.post("/api/logout").status_code, 200)
+            self.assertEqual(c.get("/api/projects").status_code, 200)
+            self.assertEqual(c.get("/api/aiops").status_code, 200)
+            self.assertEqual(c.get("/api/certificates").status_code, 200)
+            self.assertEqual(c.post("/api/security/unlock", json={"password": pw}).status_code, 403)
+            self.assertEqual(c.post("/api/security/unlock", headers=hdr, json={"password": pw}).status_code, 200)
+            self.assertEqual(c.post("/api/logout", headers=hdr).status_code, 200)
             self.assertEqual(c.get("/api/agents").status_code, 401)
 
 

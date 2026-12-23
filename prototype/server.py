@@ -17,7 +17,9 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import time
+from datetime import datetime, timezone
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -120,6 +122,17 @@ _device_cache: dict[str, Any] = {"at": 0.0, "data": None}
 _host_cache: dict[str, Any] = {"at": 0.0, "data": None}
 _task_cache: dict[str, Any] = {"at": 0.0, "data": None}
 _login_fail: dict[str, tuple[int, float]] = {}
+
+# v0.2 状态与缓存
+AUDIT_FILE = STATE / "audit.jsonl"
+TASK_JOURNAL = STATE / "task_journal.jsonl"
+ELEVATED: dict[str, float] = {}
+_journal_seen: dict[str, str] = {}
+_cert_cache: dict[str, Any] = {"at": 0.0, "data": None}
+_aiops_cache: dict[str, Any] = {"at": 0.0, "data": None}
+_voice_cache: dict[str, Any] = {"at": 0.0, "data": None}
+_project_cache: dict[str, Any] = {"at": 0.0, "data": None}
+WORKSPACE = Path("/opt/data/workspace")
 
 
 # ---------------------------------------------------------------------------
@@ -248,6 +261,344 @@ def _origin_ok(request: Request) -> bool:
         return True
     host = request.headers.get("host", "")
     return origin.split("://", 1)[-1] == host
+
+
+# ---------------------------------------------------------------------------
+# v0.2 新增：安全策略 / 设备注册 / 证书 / 太医 AIOps / 语音 / 工程档案
+# ---------------------------------------------------------------------------
+def _client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        return xff.split(",")[0].strip()[:64]
+    return request.client.host if request.client else "?"
+
+
+def _audit(event: str, detail: str = "", request: Request | None = None) -> None:
+    try:
+        rec = {"ts": _now_ms(), "event": event, "detail": detail[:500], "ip": _client_ip(request) if request else None}
+        with open(AUDIT_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        if AUDIT_FILE.exists():
+            os.chmod(AUDIT_FILE, 0o600)
+    except Exception:
+        pass
+
+
+def _read_audit(limit: int = 30) -> list[dict[str, Any]]:
+    try:
+        lines = AUDIT_FILE.read_text(encoding="utf-8").splitlines()[-max(1, min(limit, 200)):]
+        return [json.loads(x) for x in lines if x.strip()]
+    except Exception:
+        return []
+
+
+def _csrf_for(cookie_value: str) -> str:
+    return hmac.new(SECRET.encode(), f"csrf:{cookie_value}".encode(), hashlib.sha256).hexdigest()
+
+
+def _session_key(request: Request) -> str:
+    c = request.cookies.get(COOKIE) or ""
+    return hashlib.sha256(c.encode()).hexdigest()[:24]
+
+
+def _is_https(request: Request) -> bool:
+    return request.headers.get("x-forwarded-proto", "").strip().lower() == "https"
+
+
+def _grant_elevation(request: Request, seconds: int = 600) -> int:
+    exp = time.time() + seconds
+    ELEVATED[_session_key(request)] = exp
+    return int(seconds)
+
+
+def _elevated_remaining(request: Request) -> int:
+    exp = ELEVATED.get(_session_key(request), 0.0)
+    if exp and exp > time.time():
+        return int(exp - time.time())
+    ELEVATED.pop(_session_key(request), None)
+    return 0
+
+
+def _require_elevated(request: Request):
+    if _elevated_remaining(request) <= 0:
+        return JSONResponse({"error": "elevation_required", "detail": "此操作属于高风险，需要先通过口令解锁敏感权限"}, status_code=403)
+    return None
+
+
+# ---- 设备探针（v0.2：纠正 Zero 判断，加入 C152；严格区分状态）----
+async def _probe_c152() -> dict[str, Any]:
+    rc, out, err = await ssh_server("systemctl is-active c152-bridge 2>/dev/null; echo ---; curl -sk -m 4 -o /dev/null -w '%{http_code}' https://172.17.0.1/healthz 2>/dev/null", timeout=8.0)
+    lines = [x.strip() for x in (out or "").splitlines() if x.strip()]
+    active = bool(lines and lines[0] == "active")
+    health = lines[-1] if lines else ""
+    return {
+        "online": active and health == "200",
+        "state": "online" if (active and health == "200") else ("fault" if active else "offline"),
+        "service": lines[0] if lines else "unknown", "internal_health_http": health,
+        "summary": "C152 对讲机桥接服务在线（设备端连接未单独验证）" if active else "C152 桥接服务未运行",
+        "source": "systemd c152-bridge + 内部 443 健康检查",
+    }
+
+
+async def _probe_certs(force: bool = False) -> dict[str, Any]:
+    if not force and _cache_fresh(_cert_cache, 60):
+        return _cert_cache["data"]
+    rc, out, err = await ssh_server("cat /var/lib/nexus-cert/status.json 2>/dev/null; echo; echo __T__; systemctl is-active nexus-cert-maintain.timer 2>/dev/null", timeout=8.0)
+    data: dict[str, Any] = {"ok": False, "error": "无法读取证书状态", "certs": []}
+    if rc == 0 and out:
+        main, _, tail = out.partition("__T__")
+        try:
+            raw = json.loads(main.strip().splitlines()[0]) if main.strip() else {}
+            for c in raw.get("certs", []):
+                item = dict(c)
+                na = c.get("not_after")
+                if na:
+                    try:
+                        dt = datetime.strptime(na, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+                        item["days_left"] = round((dt.timestamp() - time.time()) / 86400, 1)
+                        item["not_after_ts"] = int(dt.timestamp() * 1000)
+                    except Exception:
+                        pass
+                data["certs"].append(item)
+            data.update({"ok": bool(raw.get("ok")), "checked_at": raw.get("checked_at"), "errors": raw.get("errors", ""),
+                         "timer": tail.strip() if tail else "", "source": "/var/lib/nexus-cert/status.json（宿主机）"})
+        except Exception as exc:
+            data["error"] = f"证书状态解析失败: {str(exc)[:80]}"
+    else:
+        data["error"] = (err or "SSH 不可达")[:120]
+    data["fetched_at"] = _now_ms()
+    _cert_cache.update(at=time.time(), data=data)
+    return data
+
+
+def _read_aiops_sync() -> dict[str, Any]:
+    db = "/opt/data/pv-extra/taiyi/db/taiyi.db"
+    if not Path(db).exists():
+        return {"ok": False, "error": "太医数据库不可读（/opt/data/pv-extra/taiyi/db/taiyi.db 不存在）"}
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro&immutable=1", uri=True, timeout=2)
+        con.row_factory = sqlite3.Row
+
+        def q(sql: str, args: tuple = ()) -> list[dict[str, Any]]:
+            return [dict(r) for r in con.execute(sql, args).fetchall()]
+
+        hb = q("select ts, payload from heartbeat order by ts desc limit 1")
+        heartbeat = None
+        if hb:
+            try:
+                payload = json.loads(hb[0].get("payload") or "{}")
+            except Exception:
+                payload = {}
+            heartbeat = {"ts": hb[0].get("ts"), "status": payload.get("status"), "open_incidents": payload.get("open_incidents"),
+                         "host": payload.get("host"), "local": payload.get("local")}
+        open_inc = q("select id,title,severity,status,root_cause,first_seen,last_seen,operator_status,origin,incident_type from incidents where status!='resolved' order by last_seen desc limit 10")
+        recent_inc = q("select id,title,severity,status,root_cause,resolution,first_seen,last_seen,resolved_at from incidents order by last_seen desc limit 8")
+        repairs = q("select id,incident_id,action_id,status,ts,detail,rollback_status from actions order by ts desc limit 8")
+        workflows = q("select name,status,blocked_reason,next_action,updated_at from workflows order by updated_at desc")
+        devices = q("select id,name,kind,authorized,last_seen from devices order by last_seen desc")
+        token_daily = q("select day,sum(calls) as calls,sum(input_tokens) as input_tokens,sum(output_tokens) as output_tokens,sum(cache_read_tokens) as cache_read_tokens,sum(cost_amount) as cost_amount,cost_currency,cost_status from token_daily group by day order by day desc limit 7")
+        failed_jobs = q("select job,status,started_at,error from job_runs where status!='success' order by started_at desc limit 6")
+        interventions = q("select version,workflow,description,commit_ref,approved_by,rollback,created_at from interventions order by created_at desc limit 5")
+        alerts = q("select ts,kind,status,message,channel from alerts order by ts desc limit 6")
+        con.close()
+        return {
+            "ok": True, "heartbeat": heartbeat, "open_incidents": open_inc, "recent_incidents": recent_inc,
+            "repairs": repairs, "workflows": workflows, "devices": devices, "token_daily": token_daily,
+            "failed_jobs": failed_jobs, "interventions": interventions, "alerts": alerts,
+            "pending_approvals": [w for w in workflows if w.get("status") == "blocked"],
+            "source": "太医 AIOps /opt/taiyi-data/db/taiyi.db（只读）", "version": "1.2.3", "fetched_at": _now_ms(),
+        }
+    except Exception as exc:
+        return {"ok": False, "error": f"太医数据读取失败：{type(exc).__name__}: {str(exc)[:120]}"}
+
+
+async def _probe_aiops(force: bool = False) -> dict[str, Any]:
+    if not force and _cache_fresh(_aiops_cache, 20):
+        return _aiops_cache["data"]
+    data = await asyncio.to_thread(_read_aiops_sync)
+    _aiops_cache.update(at=time.time(), data=data)
+    return data
+
+
+async def _probe_voice(force: bool = False) -> dict[str, Any]:
+    if not force and _cache_fresh(_voice_cache, 30):
+        return _voice_cache["data"]
+    stt = None
+    try:
+        r = await CLIENT.get("http://127.0.0.1:8097/health", timeout=4.0)
+        if r.status_code == 200:
+            stt = r.json()
+    except Exception:
+        stt = None
+    rc, out, err = await ssh_server("systemctl is-active jarvis-voice-helper voicebox 2>/dev/null | tr '\\n' ' '", timeout=8.0)
+    svc = (out or "").strip().split()
+    relay_rc, relay_out, _ = await run_cmd(["pgrep", "-af", "voice_relay.py"], timeout=4.0)
+    data = {
+        "ok": stt is not None,
+        "services": [
+            {"name": "本地转写（faster-whisper）", "status": "online" if stt else "offline",
+             "detail": (f"模型 {stt.get('model')} · {'忙碌' if stt.get('busy') else '空闲'} · 已运行 {stt.get('uptime_s')}s" if stt else "健康检查失败")},
+            {"name": "Jarvis 语音助手（宿主机）", "status": "online" if (len(svc) > 0 and svc[0] == "active") else "offline",
+             "detail": "jarvis-voice-helper：%s" % (svc[0] if len(svc) > 0 else "未知")},
+            {"name": "voicebox 对讲中继（宿主机）", "status": "online" if (len(svc) > 1 and svc[1] == "active") else "offline",
+             "detail": "voicebox：%s" % (svc[1] if len(svc) > 1 else "未知")},
+            {"name": "容器 voice_relay", "status": "online" if relay_rc == 0 else "offline",
+             "detail": (relay_out.strip().splitlines()[0][:90] if relay_rc == 0 and relay_out.strip() else "未运行")},
+        ],
+        "realtime": {"enabled": False, "protocol_reserved": True,
+                     "note": "语音会话与工具调用解耦的协议已预留；实时语音会话（打断/连续对话/全双工）尚未启用，不伪造可用"},
+        "source": "本机 8097 健康检查 + 宿主机 systemd + 容器进程", "fetched_at": _now_ms(),
+    }
+    _voice_cache.update(at=time.time(), data=data)
+    return data
+
+
+def _record_task_journal(data: dict[str, Any]) -> None:
+    for t in data.get("active") or []:
+        key = f"{t.get('agent')}:{t.get('id')}"
+        snap = {
+            "title": t.get("title"), "status": t.get("status"), "stage": t.get("stage"),
+            "updated_at": t.get("updated_at"), "detail": t.get("detail"),
+            "jobs": len(t.get("jobs") or []),
+            "todos": (sum(1 for x in (t.get("todos") or []) if isinstance(x, dict) and x.get("status") == "completed"), len(t.get("todos") or [])),
+        }
+        sig = json.dumps(snap, sort_keys=True, ensure_ascii=False)
+        if _journal_seen.get(key) == sig:
+            continue
+        _journal_seen[key] = sig
+        try:
+            if TASK_JOURNAL.exists() and TASK_JOURNAL.stat().st_size > 2_000_000:
+                TASK_JOURNAL.replace(TASK_JOURNAL.with_suffix(".jsonl.1"))
+            rec = {"ts": _now_ms(), "agent": t.get("agent"), "id": t.get("id"), **snap}
+            with open(TASK_JOURNAL, "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            os.chmod(TASK_JOURNAL, 0o600)
+        except Exception:
+            pass
+
+
+# ---- 工程档案中心（只读既有知识库，不复制、不建新库）----
+PROJECT_INDEX = Path("/opt/data/workspace/PROJECT_INDEX.md")
+
+
+def _project_dirs() -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    try:
+        text = PROJECT_INDEX.read_text(encoding="utf-8")
+    except Exception:
+        return out
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        cols = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cols) < 6:
+            continue
+        m = re.search(r"PROJ-\d{4}-\d{3}", cols[0])
+        if not m:
+            continue
+        pid = m.group(0)
+        d = cols[4].strip().strip("`")
+        out.append({"id": pid, "name": cols[1].replace("**", "").strip(), "indexed_status": cols[2].replace("**", "").strip(),
+                    "priority": cols[3].replace("**", "").strip(), "dir": d, "updated": cols[5].strip()})
+    return out
+
+
+def _frontmatter(path: Path) -> dict[str, Any]:
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")[:6000]
+    except Exception:
+        return {}
+    if not text.startswith("---"):
+        return {}
+    parts = text.split("---", 2)
+    if len(parts) < 3:
+        return {}
+    meta: dict[str, Any] = {}
+    for line in parts[1].splitlines():
+        if ":" in line and not line.startswith(" ") and not line.startswith("-"):
+            k, v = line.split(":", 1)
+            meta[k.strip()] = v.strip().strip('"').strip("'")
+    return meta
+
+
+async def _build_projects(force: bool = False) -> dict[str, Any]:
+    if not force and _cache_fresh(_project_cache, 45):
+        return _project_cache["data"]
+    rows = await asyncio.to_thread(_project_dirs)
+    sem = asyncio.Semaphore(4)
+
+    async def one(row: dict[str, Any]) -> dict[str, Any]:
+        path = (WORKSPACE / row["dir"]).resolve()
+        item = dict(row)
+        pm = path / "PROJECT.md"
+        fm = _frontmatter(pm) if pm.exists() else {}
+        item.update({
+            "title": fm.get("title") or row["name"], "status": fm.get("status") or row["indexed_status"],
+            "priority": fm.get("priority") or row["priority"], "updated": fm.get("updated") or row.get("updated"),
+            "exists": path.exists(), "has_project_md": pm.exists(), "repo": fm.get("repo") or "",
+        })
+        async with sem:
+            rel = row["dir"]
+            rc, out, _ = await run_cmd(["git", "-C", str(WORKSPACE), "log", "-1", "--format=%h|%cI|%s", "--", rel], timeout=6.0)
+        if rc == 0 and out.strip():
+            parts = out.strip().split("|", 2)
+            item["last_commit"] = {"hash": parts[0], "at": parts[1] if len(parts) > 1 else "", "subject": parts[2] if len(parts) > 2 else ""}
+        else:
+            item["last_commit"] = None
+        return item
+
+    items = await asyncio.gather(*[one(r) for r in rows])
+    items = [x for x in items if x.get("exists")]
+    items.sort(key=lambda x: (x.get("updated") or "", x.get("id") or ""), reverse=True)
+    data = {"projects": items, "source": f"{PROJECT_INDEX} + PROJECT.md + git log（只读）", "fetched_at": _now_ms()}
+    _project_cache.update(at=time.time(), data=data)
+    return data
+
+
+async def _project_detail(pid: str) -> dict[str, Any]:
+    rows = [r for r in await asyncio.to_thread(_project_dirs) if r["id"] == pid]
+    if not rows:
+        return {"error": "not_found"}
+    row = rows[0]
+    path = (WORKSPACE / row["dir"]).resolve()
+    item = dict(row)
+    pm = path / "PROJECT.md"
+    fm = _frontmatter(pm) if pm.exists() else {}
+    item.update({"title": fm.get("title") or row["name"], "status": fm.get("status") or row["indexed_status"],
+                 "priority": fm.get("priority") or row["priority"], "updated": fm.get("updated") or row.get("updated")})
+    md = ""
+    if pm.exists():
+        try:
+            md = pm.read_text(encoding="utf-8", errors="ignore")[:24000]
+        except Exception:
+            md = ""
+    rc, out, _ = await run_cmd(["git", "-C", str(WORKSPACE), "log", "-1", "--format=%h|%cI|%s", "--", row["dir"]], timeout=6.0)
+    item["last_commit"] = None
+    if rc == 0 and out.strip():
+        parts = out.strip().split("|", 2)
+        item["last_commit"] = {"hash": parts[0], "at": parts[1] if len(parts) > 1 else "", "subject": parts[2] if len(parts) > 2 else ""}
+    keywords = [pid, row["name"]]
+    tokens = [t for t in re.split(r"[\s/·、（）()\-_]+", row["name"]) if len(t) >= 2][:4]
+    keywords += tokens
+    kw = [k.lower() for k in keywords if k]
+
+    def hit(text: str) -> bool:
+        t = (text or "").lower()
+        return any(k in t for k in kw)
+
+    h_sess, _ = await _hermes_sessions(40)
+    d_sess, _ = await _dsh_sessions(80)
+    related = []
+    for s in (h_sess + d_sess):
+        if hit(s.get("title") or "") or hit(s.get("preview") or ""):
+            related.append({"agent": s["agent"], "id": s["id"], "title": s.get("title"), "live": s.get("live"),
+                            "updated_at": s.get("updated_at")})
+    related.sort(key=lambda x: x.get("updated_at") or 0, reverse=True)
+    tasks = await _tasks_cached()
+    related_tasks = [t for t in (tasks.get("active") or []) + (tasks.get("scheduled") or []) if hit(t.get("title") or "")]
+    return {"project": item, "project_md": md, "related_sessions": related[:12], "related_tasks": related_tasks[:10],
+            "source": "workspace 只读", "fetched_at": _now_ms()}
+
 
 
 # ---------------------------------------------------------------------------
@@ -606,54 +957,115 @@ async def _probe_mitv() -> dict[str, Any]:
     return {"online": True, "result": data.get("result")}
 
 
-async def _probe_zero() -> dict[str, Any]:
-    readme = Path("/opt/data/zero-01/README.md")
-    if not readme.exists():
-        return {"online": False, "state": "未发现项目目录"}
-    text = readme.read_text(encoding="utf-8", errors="ignore")[:4000]
-    if "未到手" in text:
-        return {"online": False, "state": "设备未到手 · P0 调研与烧卡包已就绪"}
-    return {"online": False, "state": "项目存在，未配置在线探针"}
-
-
 def _cache_fresh(cache: dict[str, Any], ttl: float) -> bool:
     return bool(cache.get("data")) and (time.time() - cache["at"]) < ttl
+
+
+async def _probe_zero() -> dict[str, Any]:
+    readme = Path("/opt/data/tianshu-116/README.md")
+    version = ""
+    if readme.exists():
+        try:
+            first = readme.read_text(encoding="utf-8", errors="ignore").splitlines()[0]
+            m = re.search(r"天枢\s*([0-9][\w.]+)", first)
+            version = m.group(1) if m else ""
+        except Exception:
+            pass
+    ts_task = asyncio.create_task(ssh_server("tailscale status --json", timeout=7.0))
+    beat_task = asyncio.create_task(ssh_server(
+        "python3 -c \"import sqlite3; c=sqlite3.connect('file:/opt/hermes-agent/data/state.db?mode=ro', uri=True); r=c.execute('select max(last_heartbeat) from gateway_heartbeats').fetchone(); print(r[0] if r else '')\"",
+        timeout=7.0,
+    ))
+    (rc, out, err), (brc, bout, berr) = await asyncio.gather(ts_task, beat_task)
+    peer = None
+    if rc == 0 and out:
+        try:
+            d = json.loads(out)
+            for p in (d.get("Peer") or {}).values():
+                names = " ".join([str(p.get("HostName") or ""), str(p.get("DNSName") or "")]).lower()
+                if "cardputer-zero" in names or "cardputer" in names:
+                    peer = p
+                    break
+        except Exception:
+            pass
+    beat = None
+    try:
+        if brc == 0 and bout.strip():
+            beat = float(bout.strip().splitlines()[-1])
+    except Exception:
+        beat = None
+    now = time.time()
+    beat_age = int(now - beat) if beat else None
+    peer_online = bool(peer and peer.get("Online"))
+    online = peer_online and beat_age is not None and beat_age < 3600
+    if online:
+        summary = f"在线 · 天枢 {version or '0.4.x'} · 心跳 {beat_age} 秒前"
+        state = "online"
+    elif peer_online and beat_age is not None and beat_age >= 3600:
+        summary = f"Tailscale 在线，但云桥心跳已过期 {beat_age // 60} 分钟（{version or '天枢'}）"
+        state = "fault"
+    elif beat_age is not None and beat_age < 3600:
+        summary = f"云桥心跳正常（{beat_age} 秒前），Tailscale 未在线"
+        state = "fault"
+    else:
+        summary = "离线：未发现 Tailscale 在线节点，云桥心跳不可用"
+        state = "offline"
+    return {
+        "online": online, "state": state, "version": version or None, "summary": summary,
+        "tailscale": {"online": peer_online, "ip": (peer or {}).get("TailscaleIPs"), "host": (peer or {}).get("HostName"),
+                      "last_seen": (peer or {}).get("LastSeen"), "os": (peer or {}).get("OS")} if peer else None,
+        "heartbeat": beat, "heartbeat_age_sec": beat_age,
+        "source": "Tailscale peers + /opt/tianshu gateway heartbeats + /opt/data/tianshu-116",
+    }
+
 
 
 async def _build_devices(force: bool = False) -> dict[str, Any]:
     if not force and _cache_fresh(_device_cache, 40):
         return _device_cache["data"]
-    server_task = asyncio.create_task(_probe_server())
-    mac_task = asyncio.create_task(_probe_mac())
-    mitv_task = asyncio.create_task(_probe_mitv())
-    zero_task = asyncio.create_task(_probe_zero())
-    server, mac, mitv, zero = await asyncio.gather(server_task, mac_task, mitv_task, zero_task)
+    tasks = [_probe_server(), _probe_mac(), _probe_mitv(), _probe_zero(), _probe_c152()]
+    server, mac, mitv, zero, c152 = await asyncio.gather(*[asyncio.create_task(t) for t in tasks])
+    now = _now_ms()
+
+    def st(x: bool, alt: str = "offline") -> str:
+        return "online" if x else alt
+
     devices = [
         {
             "id": "server", "name": "云服务器", "type": "服务器", "icon": "server",
-            "subtitle": "120.53.91.20 · Ubuntu", "online": server.get("online"),
+            "subtitle": "120.53.91.20 · Ubuntu 24.04", "status": st(bool(server.get("online"))),
+            "online": bool(server.get("online")),
             "summary": (f"{server.get('ncpu','?')} 核 · 负载 {server.get('load',[0])[0]:.2f} · 内存 {server.get('mem_used',0)/1e9:.1f}/{server.get('mem_total',0)/1e9:.1f} GB" if server.get("online") else f"SSH 探测失败：{server.get('error','')}"),
-            "detail": server, "last_seen": _now_ms(), "actions": [],
+            "detail": server, "last_seen": now, "actions": [], "source": "SSH 只读采集",
         },
         {
             "id": "mac", "name": "Mac", "type": "电脑", "icon": "laptop",
-            "subtitle": "Tailscale / SSH 已配对", "online": mac.get("online"),
+            "subtitle": "SSH 已配对", "status": st(bool(mac.get("online"))), "online": bool(mac.get("online")),
             "summary": (f"macOS {mac.get('macos','?')} · {mac.get('model','')}" if mac.get("online") else f"SSH 探测失败：{mac.get('error','')}"),
-            "detail": mac, "last_seen": _now_ms(), "actions": [],
+            "detail": mac, "last_seen": now, "actions": [], "source": "SSH 只读采集",
         },
         {
             "id": "mitv", "name": "小米电视", "type": "客厅设备", "icon": "tv",
-            "subtitle": "MiTV A65 · 云桥接", "online": mitv.get("online"),
-            "summary": ("电视在线，可读取音量与播放状态" if mitv.get("online") else f"无响应：{mitv.get('error','')}"),
-            "detail": mitv, "last_seen": _now_ms(), "actions": [],
+            "subtitle": "MiTV A65 · 云桥接", "status": st(bool(mitv.get("online"))), "online": bool(mitv.get("online")),
+            "summary": ("电视在线，可读取音量与播放状态" if mitv.get("online") else f"离线/故障：{mitv.get('error','')}"),
+            "detail": mitv, "last_seen": now,
+            "actions": ["status", "volume_up", "volume_down", "open_mitvhub"], "requires_unlock": True,
+            "source": "既有 MiTV 云桥（tv_cloud.py）",
         },
         {
             "id": "zero", "name": "天枢 Zero", "type": "掌上终端", "icon": "chip",
-            "subtitle": "M5Stack Cardputer Zero", "online": zero.get("online"),
-            "summary": zero.get("state", "状态未知"), "detail": zero, "last_seen": _now_ms(), "actions": [],
+            "subtitle": "Cardputer Zero · 天枢 0.4.x", "status": zero.get("state", "offline"),
+            "online": bool(zero.get("online")), "summary": zero.get("summary", "状态未知"),
+            "detail": zero, "last_seen": now, "actions": [], "source": zero.get("source", ""),
+        },
+        {
+            "id": "c152", "name": "C152 对讲机", "type": "随身设备", "icon": "talk",
+            "subtitle": "C152 Bridge · 443 WSS", "status": c152.get("state", "offline"),
+            "online": bool(c152.get("online")), "summary": c152.get("summary", ""),
+            "detail": c152, "last_seen": now, "actions": [], "source": c152.get("source", ""),
         },
     ]
-    data = {"devices": devices, "fetched_at": _now_ms()}
+    data = {"devices": devices, "fetched_at": now}
     _device_cache.update(at=time.time(), data=data)
     return data
 
@@ -887,12 +1299,15 @@ async def _build_ops() -> dict[str, Any]:
 
     # 通知
     notes = await _build_notifications()
+    certificates, aiops, voice = await asyncio.gather(_probe_certs(), _probe_aiops(), _probe_voice())
 
     return {
         "host": host, "agents": [h_agent, d_agent], "usage": usage,
         "jobs": {"hermes": hermes_jobs, "dsh": dsh_sched,
                  "errors": {"hermes": hj_err, "dsh": dsch_err}},
         "guard": guard_record,
+        "certificates": certificates, "aiops": aiops, "voice": voice,
+        "audit": _read_audit(12),
         "notification_unread": notes.get("unread", 0),
         "fetched_at": _now_ms(),
     }
@@ -984,6 +1399,7 @@ async def _tasks_cached(force: bool = False) -> dict[str, Any]:
     if not force and _cache_fresh(_task_cache, 4):
         return _task_cache["data"]
     data = await _build_tasks()
+    _record_task_journal(data)
     _task_cache.update(at=time.time(), data=data)
     return data
 
@@ -1014,13 +1430,31 @@ async def healthz():
     return {"ok": True, "service": "tianshu-nexus", "time": _now_ms()}
 
 
+@app.middleware("http")
+async def _csrf_guard(request: Request, call_next):
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.url.path.startswith("/api/") and request.url.path != "/api/login":
+        cookie = request.cookies.get(COOKIE)
+        if not _verify(cookie):
+            return JSONResponse({"error": "unauthorized", "detail": "未登录或登录已过期"}, status_code=401)
+        token = request.headers.get("x-nexus-csrf", "")
+        if not cookie or not hmac.compare_digest(token, _csrf_for(cookie)):
+            return JSONResponse({"error": "csrf_failed", "detail": "请求校验失败，请刷新页面后重试"}, status_code=403)
+    resp = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        resp.headers.setdefault("Cache-Control", "no-store")
+    return resp
+
+
 @app.post("/api/login")
 async def login(request: Request):
+    if request.headers.get("x-forwarded-proto", "").strip().lower() == "http":
+        return JSONResponse({"error": "https_required", "detail": "公网禁止明文登录，请使用 HTTPS 入口"}, status_code=403)
     if not _origin_ok(request):
         return JSONResponse({"error": "bad_origin"}, status_code=403)
-    ip = request.client.host if request.client else "?"
+    ip = _client_ip(request)
     fails, until = _login_fail.get(ip, (0, 0.0))
     if time.time() < until:
+        _audit("login_rate_limited", f"ip={ip}", request)
         return JSONResponse({"error": "rate_limited", "detail": "尝试过多，请稍后再试", "retry_after": int(until - time.time()) + 1}, status_code=429)
     try:
         body = await request.json()
@@ -1030,19 +1464,24 @@ async def login(request: Request):
     if not _password_ok(given):
         fails += 1
         if fails >= 5:
-            _login_fail[ip] = (0, time.time() + 60)
+            _login_fail[ip] = (0, time.time() + 300)
         else:
             _login_fail[ip] = (fails, 0.0)
+        _audit("login_failed", f"ip={ip} count={fails}", request)
         return JSONResponse({"error": "bad_password", "detail": "口令不正确"}, status_code=401)
     _login_fail.pop(ip, None)
     exp = int(time.time()) + COOKIE_AGE
-    resp = JSONResponse({"ok": True})
-    resp.set_cookie(COOKIE, _sign(exp), max_age=COOKIE_AGE, httponly=True, samesite="strict", path="/")
+    cookie_value = _sign(exp)
+    https = _is_https(request)
+    resp = JSONResponse({"ok": True, "csrf": _csrf_for(cookie_value), "secure": https})
+    resp.set_cookie(COOKIE, cookie_value, max_age=COOKIE_AGE, httponly=True, samesite="strict", path="/", secure=https)
+    _audit("login_ok", f"https={https}", request)
     return resp
 
 
 @app.post("/api/logout")
 async def logout(request: Request):
+    _audit("logout", "", request)
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(COOKIE, path="/")
     return resp
@@ -1050,7 +1489,62 @@ async def logout(request: Request):
 
 @app.get("/api/me")
 async def me(request: Request):
-    return {"authenticated": _verify(request.cookies.get(COOKIE))}
+    cookie = request.cookies.get(COOKIE)
+    ok = _verify(cookie)
+    return {"authenticated": ok, "csrf": _csrf_for(cookie) if ok and cookie else None,
+            "elevated_remaining": _elevated_remaining(request) if ok else 0}
+
+
+@app.post("/api/security/unlock", dependencies=[Depends(require_auth)])
+async def api_security_unlock(request: Request):
+    if not _origin_ok(request):
+        return JSONResponse({"error": "bad_origin"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    ip = _client_ip(request)
+    fails, until = _login_fail.get("unlock:" + ip, (0, 0.0))
+    if time.time() < until:
+        return JSONResponse({"error": "rate_limited", "detail": "尝试过多，请稍后再试"}, status_code=429)
+    if not _password_ok(str(body.get("password") or "")):
+        fails += 1
+        _login_fail["unlock:" + ip] = ((0, time.time() + 300) if fails >= 5 else (fails, 0.0))
+        _audit("unlock_failed", f"ip={ip}", request)
+        return JSONResponse({"error": "bad_password", "detail": "口令不正确"}, status_code=401)
+    _login_fail.pop("unlock:" + ip, None)
+    remaining = _grant_elevation(request, 600)
+    _audit("unlock_ok", f"seconds={remaining}", request)
+    return {"ok": True, "elevated_remaining": remaining}
+
+
+@app.post("/api/security/revoke-all", dependencies=[Depends(require_auth)])
+async def api_security_revoke_all(request: Request):
+    global SECRET
+    if not _origin_ok(request):
+        return JSONResponse({"error": "bad_origin"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not _password_ok(str(body.get("password") or "")):
+        _audit("revoke_all_failed", "", request)
+        return JSONResponse({"error": "bad_password", "detail": "口令不正确"}, status_code=401)
+    new_secret = secrets.token_hex(32)
+    SECRET_FILE.write_text(new_secret)
+    os.chmod(SECRET_FILE, 0o600)
+    SECRET = new_secret
+    ELEVATED.clear()
+    _audit("revoke_all_ok", "会话签名密钥已轮换，全部历史会话失效", request)
+    resp = JSONResponse({"ok": True, "detail": "全部历史会话已撤销，请重新登录"})
+    resp.delete_cookie(COOKIE, path="/")
+    return resp
+
+
+@app.get("/api/security/status", dependencies=[Depends(require_auth)])
+async def api_security_status(request: Request):
+    return {"elevated_remaining": _elevated_remaining(request), "audit": _read_audit(40),
+            "password_file": str(NEXUS_PASS_FILE), "https": _is_https(request)}
 
 
 @app.get("/api/agents", dependencies=[Depends(require_auth)])
@@ -1084,6 +1578,9 @@ async def api_create_session(agent: str, request: Request):
         body = {}
     title = str(body.get("title") or "新会话")[:60]
     if agent == "hermes":
+        # Hermes 要求会话标题全局唯一；默认标题加时间戳，避免 409 invalid_title
+        if not body.get("title") or title in ("新会话", "未命名", "未命名会话"):
+            title = f"新会话 {time.strftime('%m-%d %H:%M:%S')}"
         sid = f"api_nexus_{int(time.time())}_{uuid.uuid4().hex[:6]}"
         data, err = await hermes_post("/api/sessions", {"id": sid, "title": title, "source": "api_server"})
         if err:
@@ -1309,23 +1806,111 @@ async def api_tasks(force: bool = False):
     return await _tasks_cached(force=force)
 
 
+
+def _journal_append_detail(agent: str, tid: str, snap: dict[str, Any]) -> None:
+    key = f"detail:{agent}:{tid}"
+    sig = json.dumps(snap, sort_keys=True, ensure_ascii=False)
+    if _journal_seen.get(key) == sig:
+        return
+    _journal_seen[key] = sig
+    try:
+        rec = {"ts": _now_ms(), "agent": agent, "id": tid, "kind": "detail", **snap}
+        with open(TASK_JOURNAL, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        os.chmod(TASK_JOURNAL, 0o600)
+    except Exception:
+        pass
+
+
 @app.get("/api/tasks/{agent}/{tid}", dependencies=[Depends(require_auth)])
 async def api_task_detail(agent: str, tid: str, kind: str = "session"):
     if agent == "dsh":
-        s_data, s_err = await _dsh_sessions(120)
+        s_task = asyncio.create_task(_dsh_sessions(120))
+        h_task = asyncio.create_task(dsh_get("/m/api/history", {"sessionId": tid, "limit": 200}))
+        j_task = asyncio.create_task(dsh_get("/m/api/jobs", {"sessionId": tid})) if kind == "session" else None
+        t_task = asyncio.create_task(dsh_get("/m/api/todos", {"sessionId": tid})) if kind == "session" else None
+        u_task = asyncio.create_task(dsh_get("/m/api/usage", {"sessionId": tid})) if kind == "session" else None
+        g_task = asyncio.create_task(dsh_get("/m/api/goal", {"sessionId": tid})) if kind == "session" else None
+        sa_task = asyncio.create_task(dsh_get("/m/api/subagents", {"parentSessionId": tid})) if kind == "session" else None
+        s_data, _ = await s_task
+        h_data, h_err = await h_task
+        jobs = await j_task if j_task else (None, None)
+        todos = await t_task if t_task else (None, None)
+        usage = await u_task if u_task else (None, None)
+        goal = await g_task if g_task else (None, None)
+        subagents = await sa_task if sa_task else (None, None)
         session = next((s for s in s_data if s["id"] == tid), None)
-        h_data, h_err = await dsh_get("/m/api/history", {"sessionId": tid, "limit": 200})
-        jobs, je = await dsh_get("/m/api/jobs", {"sessionId": tid}) if kind == "session" else (None, None)
-        todos, te = await dsh_get("/m/api/todos", {"sessionId": tid}) if kind == "session" else (None, None)
         if h_err:
             return JSONResponse({"error": "upstream_error", "detail": h_err}, status_code=502)
-        _msgs, acts, timeline = project_dsh_events((h_data or {}).get("events") or [])
+        events = (h_data or {}).get("events") or []
+        _msgs, acts, timeline = project_dsh_events(events)
+        todo_list = (todos[0] or {}).get("todos") if todos and not todos[1] else None
+        job_list = (jobs[0] or {}).get("jobs") if jobs and not jobs[1] else None
+        usage_obj = (usage[0] or {}).get("usage") if usage and not usage[1] else None
+        goal_obj = (goal[0] or {}).get("goal") if goal and not goal[1] else None
+        sub_list = None
+        if subagents and not subagents[1]:
+            raw = subagents[0] or {}
+            sub_list = raw.get("subagents") or raw.get("agents") or raw.get("items") or []
+        # 当前工具：工具调用尚未配对结果
+        open_calls: dict[str, str] = {}
+        for ev in events:
+            et = ev.get("type")
+            d0 = ev.get("data") or {}
+            cid = str(d0.get("callId") or d0.get("toolCallId") or d0.get("id") or d0.get("name") or "tool")
+            if et == "tool/call":
+                open_calls[cid] = d0.get("name") or d0.get("toolName") or "工具"
+            elif et == "tool/result":
+                open_calls.pop(cid, None)
+        completed = []
+        if todo_list:
+            completed += [{"label": str(t.get("content") or t.get("title") or ""), "kind": "todo"} for t in todo_list if isinstance(t, dict) and t.get("status") == "completed"]
+        for tl in timeline:
+            if tl.get("type") == "tool" and tl.get("label", "").startswith("工具完成"):
+                completed.append({"label": tl.get("label"), "ts": tl.get("ts")})
+        completed = completed[-12:]
+        blockers = []
+        for ev in events:
+            if ev.get("type") in ("approval/request", "request/approval", "request/question"):
+                blockers.append({"kind": "approval", "label": "等待审批/用户输入", "ts": ev.get("time")})
+        for j in job_list or []:
+            if isinstance(j, dict) and j.get("status") in ("failed", "error", "cancelled"):
+                blockers.append({"kind": "job", "label": f"后台作业 {j.get('label') or j.get('kind')}：{j.get('status')}", "ts": j.get("finishedAt")})
+        last_assistant = None
+        for ev in reversed(events):
+            if ev.get("type") == "assistant/message" and (ev.get("data") or {}).get("text"):
+                last_assistant = {"text": (ev.get("data") or {}).get("text"), "ts": ev.get("time"), "seq": ev.get("seq")}
+                break
+        last_turn_end = None
+        for ev in reversed(events):
+            if ev.get("type") == "turn/end":
+                last_turn_end = ev
+                break
+        started_at = (session or {}).get("created_at")
+        now = _now_ms()
+        running = bool((session or {}).get("live"))
+        blockers = blockers[-6:]
+        deliverables = []
+        if last_assistant and last_turn_end and (last_assistant.get("seq") or 0) < (last_turn_end.get("seq") or 0):
+            deliverables.append({"type": "message", "name": "最终回复", "text": last_assistant["text"][:4000], "ts": last_assistant.get("ts")})
+        protocol = {
+            "goal": (goal_obj.get("title") if isinstance(goal_obj, dict) else None) or (session or {}).get("title") or "DSH 任务",
+            "goal_detail": goal_obj if isinstance(goal_obj, dict) else None,
+            "stage": ("执行中" if running else ("已完成" if last_turn_end and (last_turn_end.get("data") or {}).get("reason", {}).get("kind") == "completed" else ("已结束" if last_turn_end else "等待中"))),
+            "current_tools": [{"name": v} for v in open_calls.values()],
+            "completed": completed, "blockers": blockers,
+            "subtasks": sub_list or [], "jobs": job_list or [],
+            "started_at": started_at, "elapsed_sec": max(0, int((now - (started_at or now)) / 1000)) if running else None,
+            "tokens": usage_obj, "cost": None,
+            "deliverables": deliverables, "last_output": last_assistant,
+            "timeline_count": len(timeline), "source": "DSH /m/api/history + jobs + todos + usage + goal",
+        }
+        _journal_append_detail("dsh", tid, {"title": (session or {}).get("title"), "stage": protocol["stage"], "deliverables": len(deliverables)})
         return {
             "agent": "dsh", "id": tid, "title": (session or {}).get("title") or "DSH 任务",
             "session": session, "timeline": timeline, "activities": acts,
-            "jobs": (jobs or {}).get("jobs") if isinstance(jobs, dict) else None,
-            "todos": (todos or {}).get("todos") if isinstance(todos, dict) else None,
-            "fetched_at": _now_ms(),
+            "jobs": job_list, "todos": todo_list, "protocol": protocol,
+            "fetched_at": now,
         }
     if agent == "hermes":
         if kind == "job":
@@ -1335,21 +1920,39 @@ async def api_task_detail(agent: str, tid: str, kind: str = "session"):
                 return JSONResponse({"error": "not_found", "detail": "未找到该定时任务"}, status_code=404)
             return {"agent": "hermes", "id": tid, "kind": "job", "title": job.get("name"), "job": _hermes_job_view(job),
                     "timeline": [], "activities": [], "fetched_at": _now_ms()}
-        m_data, m_err = await hermes_get(f"/api/sessions/{quote(tid, safe='')}/messages", {"limit": 200})
+        m_task = asyncio.create_task(hermes_get(f"/api/sessions/{quote(tid, safe='')}/messages", {"limit": 200}))
+        s_task = asyncio.create_task(_hermes_sessions(120))
+        m_data, m_err = await m_task
+        s_list, _ = await s_task
         if m_err:
             return JSONResponse({"error": "upstream_error", "detail": m_err}, status_code=502)
         msgs, acts = project_hermes_messages(m_data.get("data") or [])
-        s_list, _ = await _hermes_sessions(100)
         session = next((s for s in s_list if s["id"] == tid), None)
         timeline = []
         for m in msgs:
             timeline.append({"type": "user" if m["role"] == "user" else "assistant",
                              "label": "收到指令" if m["role"] == "user" else "回复",
                              "text": m["text"][:300], "ts": m["ts"]})
+        now = _now_ms()
+        live = bool((session or {}).get("live"))
+        last_assistant = next((m for m in reversed(msgs) if m["role"] == "assistant"), None)
+        completed = [{"label": f"{a.get('name')} · 工具完成", "ts": a.get("ts")} for a in acts if a.get("type") == "tool/result"][-10:]
+        started_at = (session or {}).get("created_at")
+        tokens = {"inputTokens": None, "outputTokens": None, "total": (session or {}).get("tokens"), "messages": (session or {}).get("message_count")}
+        protocol = {
+            "goal": (session or {}).get("title") or "Hermes 任务", "goal_detail": None,
+            "stage": "运行中" if live else ("已完成" if msgs else "无消息"),
+            "current_tools": [], "completed": completed, "blockers": [], "subtasks": [], "jobs": [],
+            "started_at": started_at, "elapsed_sec": max(0, int((now - (started_at or now)) / 1000)) if live else None,
+            "tokens": tokens, "cost": (session or {}).get("cost") if session else None,
+            "deliverables": ([{"type": "message", "name": "最终回复", "text": last_assistant["text"][:4000], "ts": last_assistant.get("ts")}] if last_assistant and not live else []),
+            "last_output": last_assistant if last_assistant else None,
+            "timeline_count": len(timeline), "source": "Hermes API Server /api/sessions + messages + jobs",
+        }
+        _journal_append_detail("hermes", tid, {"title": (session or {}).get("title"), "stage": protocol["stage"], "deliverables": len(protocol["deliverables"])})
         return {"agent": "hermes", "id": tid, "kind": "session", "title": (session or {}).get("title") or "Hermes 任务",
-                "session": session, "timeline": timeline[-120:], "activities": acts, "fetched_at": _now_ms()}
+                "session": session, "timeline": timeline[-120:], "activities": acts, "protocol": protocol, "fetched_at": now}
     return JSONResponse({"error": "unsupported_agent"}, status_code=400)
-
 
 @app.get("/api/devices", dependencies=[Depends(require_auth)])
 async def api_devices(force: bool = False):
@@ -1382,6 +1985,79 @@ async def api_notifications_read(request: Request):
     read_ids.update(ids)
     _save_json(READ_FILE, list(read_ids)[-2000:])
     return {"ok": True, "read": len(ids)}
+
+
+
+# ---------------------------------------------------------------------------
+# v0.2 新接口：安全/设备控制/工程/AIOps/语音
+# ---------------------------------------------------------------------------
+DEVICE_ACTIONS: dict[str, dict[str, list[str]]] = {
+    "mitv": {"status": ["status"], "volume_up": ["volume", "up"], "volume_down": ["volume", "down"], "open_mitvhub": ["open-mitvhub"]},
+}
+
+
+@app.post("/api/devices/{device}/action", dependencies=[Depends(require_auth)])
+async def api_device_action(device: str, request: Request):
+    if not _origin_ok(request):
+        return JSONResponse({"error": "bad_origin"}, status_code=403)
+    guard = _require_elevated(request)
+    if guard is not None:
+        return guard
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    action = str(body.get("action") or "")
+    args = DEVICE_ACTIONS.get(device, {}).get(action)
+    if not args:
+        return JSONResponse({"error": "action_not_allowed", "detail": "该设备动作不在服务端白名单中"}, status_code=403)
+    script = "/opt/data/mitvcinema/tv_cloud.py"
+    if device == "mitv" and not Path(script).exists():
+        return JSONResponse({"error": "bridge_missing", "detail": "MiTV 云桥脚本不存在"}, status_code=503)
+    rc, out, err = await run_cmd(["python3", script, *args], timeout=22.0)
+    last = (out or "").strip().splitlines()[-1] if (out or "").strip() else ""
+    try:
+        data = json.loads(last) if last else {}
+    except Exception:
+        data = {}
+    ok = bool(data.get("ok"))
+    _audit("device_action", f"device={device} action={action} ok={ok}", request)
+    if not ok:
+        return JSONResponse({"error": "action_failed", "detail": data.get("error") or (err.strip()[:160] if err else "设备无响应"), "device": device, "action": action}, status_code=502)
+    return {"ok": True, "device": device, "action": action, "result": data.get("result"), "audit": "recorded"}
+
+
+@app.get("/api/security/audit", dependencies=[Depends(require_auth)])
+async def api_audit(limit: int = 40):
+    return {"items": _read_audit(limit), "source": str(AUDIT_FILE)}
+
+
+@app.get("/api/projects", dependencies=[Depends(require_auth)])
+async def api_projects(force: bool = False):
+    return await _build_projects(force=force)
+
+
+@app.get("/api/projects/{pid}", dependencies=[Depends(require_auth)])
+async def api_project_detail(pid: str):
+    d = await _project_detail(pid)
+    if d.get("error") == "not_found":
+        return JSONResponse({"error": "not_found", "detail": "未找到该项目编号"}, status_code=404)
+    return d
+
+
+@app.get("/api/aiops", dependencies=[Depends(require_auth)])
+async def api_aiops():
+    return await _probe_aiops()
+
+
+@app.get("/api/certificates", dependencies=[Depends(require_auth)])
+async def api_certs():
+    return await _probe_certs()
+
+
+@app.get("/api/voice", dependencies=[Depends(require_auth)])
+async def api_voice():
+    return await _probe_voice()
 
 
 # ---------------------------------------------------------------------------

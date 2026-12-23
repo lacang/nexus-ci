@@ -1,13 +1,20 @@
 {
+ "http_redirect": {
+  "status": 308,
+  "location": "https://120.53.91.20:8082/nexus/"
+ },
  "noauth_agents": 401,
  "bad_password": 401,
  "forged_cookie": 401,
  "login": 200,
+ "csrf_issued": true,
  "cookie_flags": {
   "httponly": true,
   "samesite=strict": true,
-  "path=/": true
+  "path=/": true,
+  "secure": true
  },
+ "csrf_reject": 403,
  "security_headers": {
   "x-content-type-options": true,
   "referrer-policy": true,
@@ -16,54 +23,64 @@
   "permissions-policy": true
  },
  "agents_http": 200,
- "agents_s": 0.967,
+ "agents_s": 0.501,
  "hermes_status": "online",
  "dsh_status": "online",
  "codex_status": "unavailable",
  "ops_status": "online",
  "tasks_http": 200,
- "tasks_s": 1.569,
- "tasks_active": 3,
+ "tasks_s": 0.009,
+ "tasks_active": 2,
  "tasks_scheduled": 23,
  "tasks_errors": {},
  "devices_http": 200,
  "devices_s": 0.004,
- "devices": [
-  [
-   "server",
-   true
-  ],
-  [
-   "mac",
-   true
-  ],
-  [
-   "mitv",
-   false
-  ],
-  [
-   "zero",
-   false
-  ]
- ],
+ "devices": {
+  "server": {
+   "status": "online",
+   "online": true
+  },
+  "mac": {
+   "status": "online",
+   "online": true
+  },
+  "mitv": {
+   "status": "offline",
+   "online": false
+  },
+  "zero": {
+   "status": "online",
+   "online": true
+  },
+  "c152": {
+   "status": "online",
+   "online": true
+  }
+ },
  "ops_http": 200,
- "ops_s": 0.619,
+ "ops_s": 1.667,
  "host_online": true,
- "usage_hermes_sessions": 200,
- "usage_dsh_sessions": 8,
+ "aiops_ok": true,
+ "aiops_open_incidents": 1,
+ "certs_ok": true,
+ "cert_timer": "active",
+ "cert_min_days": 6.6,
+ "voice_ok": true,
+ "realtime_enabled": false,
+ "audit_count": 12,
+ "projects_http": 200,
+ "projects_s": 0.127,
+ "projects_count": 12,
  "notif_http": 200,
- "notif_s": 0.007,
- "notif_unread": 7,
+ "notif_unread": 12,
  "hermes_sessions_http": 200,
  "hermes_session_count": 60,
  "dsh_sessions_http": 200,
  "dsh_session_count": 60,
+ "unlock_http": 200,
+ "elevated_now": true,
  "secret_leaks": [],
  "manifest_ok": true,
  "sw_http": 200,
- "expect": {
-  "hermes": "online",
-  "dsh": "online"
- },
  "pass": true
 }

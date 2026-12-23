@@ -1,0 +1,20 @@
+{
+ "login": 200,
+ "agents_http": 200,
+ "agents": {
+  "hermes": "online",
+  "dsh": "offline",
+  "codex": "unavailable",
+  "ops": "online"
+ },
+ "tasks_http": 200,
+ "tasks_dsh_error": "DSH 不可达：ConnectError",
+ "projects_http": 200,
+ "projects_n": 12,
+ "devices_http": 200,
+ "zero": [
+  "online"
+ ],
+ "csrf_ok": 200,
+ "pass": true
+}

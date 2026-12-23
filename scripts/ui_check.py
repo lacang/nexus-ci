@@ -3,7 +3,7 @@ import base64, json, os, subprocess, sys, time, urllib.request
 from pathlib import Path
 import websocket
 
-BASE = os.environ.get("NEXUS_UI_BASE", "http://127.0.0.1:3095/")
+BASE = os.environ.get("NEXUS_UI_BASE", "https://120.53.91.20:8082/nexus/")
 OUT = Path(os.environ.get("NEXUS_UI_OUT", "/opt/data/nexus/docs/evidence"))
 OUT.mkdir(parents=True, exist_ok=True)
 PW = Path("/opt/data/.nexus_pass").read_text().strip()
@@ -92,13 +92,23 @@ time.sleep(0.6)
 results["tasks"] = metrics("tasks")
 results["tasks_text"] = ev("document.querySelector('#view-tasks').innerText.slice(0,300)")
 shot("03-tasks.png")
+# 工程中心
+ev("document.querySelector('[data-action=\"task-mode\"][data-mode=\"projects\"]').click()")
+wait_for("document.querySelector('#view-tasks .agent-chip.nexus') && document.querySelectorAll('#view-tasks .task-card').length>0", 25, "projects")
+time.sleep(0.4)
+results["projects_count"] = ev("document.querySelectorAll('#view-tasks .task-card').length")
+results["projects_text"] = ev("document.querySelector('#view-tasks').innerText.slice(0,240)")
+shot("13-projects.png")
+ev("document.querySelector('[data-action=\"task-mode\"][data-mode=\"tasks\"]').click()")
+time.sleep(0.4)
 
 # devices
 ev("document.querySelector('.tab[data-view=\"devices\"]').click()")
-wait_for("document.querySelectorAll('#view-devices .device-card').length>=4", 30, "devices")
+wait_for("document.querySelectorAll('#view-devices .device-card').length>=5", 30, "devices")
 time.sleep(0.4)
 results["devices"] = metrics("devices")
 results["devices_text"] = ev("Array.from(document.querySelectorAll('#view-devices .device-name')).map(x=>x.innerText)")
+results["devices_zero_online"] = ev("document.querySelector('#view-devices').innerText.includes('天枢 0.4.8')")
 shot("04-devices.png")
 
 # ops
@@ -107,6 +117,9 @@ wait_for("document.querySelector('#view-ops.active') && (document.querySelector(
 time.sleep(0.6)
 results["ops"] = metrics("ops")
 results["ops_metric"] = ev("Array.from(document.querySelectorAll('#view-ops .metric-value')).map(x=>x.innerText)")
+results["ops_has_aiops"] = ev("document.querySelector('#view-ops').innerText.includes('太医 AIOps')")
+results["ops_has_certs"] = ev("document.querySelector('#view-ops').innerText.includes('证书状态')")
+results["ops_has_voice"] = ev("document.querySelector('#view-ops').innerText.includes('语音基础设施')")
 shot("05-ops.png")
 
 # messages
@@ -177,6 +190,6 @@ for e in events:
             errs.append(ent.get("text", "")[:200])
 results["console_errors"] = errs[:20]
 json.dump(results, open(OUT / "ui_check.json", "w"), ensure_ascii=False, indent=1)
-print(json.dumps({k: results[k] for k in ("login_status", "switched_to_dsh", "hermes_ui_reply", "dsh_ui_reply", "console_errors", "sessions_sheet_count") if k in results}, ensure_ascii=False, indent=1))
+print(json.dumps({k: results[k] for k in ("login_status", "switched_to_dsh", "hermes_ui_reply", "dsh_ui_reply", "console_errors", "sessions_sheet_count", "projects_count", "devices_zero_online", "ops_has_aiops", "ops_has_certs", "ops_has_voice") if k in results}, ensure_ascii=False, indent=1))
 print("OVERFLOWS", [(k, v.get("overflow")) for k, v in results.items() if isinstance(v, dict) and "overflow" in v])
 ws.close()

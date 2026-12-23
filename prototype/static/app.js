@@ -30,6 +30,10 @@ const state = {
   currentAgent: safeGet('nexus.agent') || 'hermes',
   chats: { hermes: newChat(), dsh: newChat() },
   taskFilter: 'all',
+  taskMode: 'tasks',
+  projects: null,
+  elevatedRemaining: 0,
+  csrf: null,
   seq: 0,
   loginBusy: false,
 };
@@ -83,7 +87,17 @@ function toast(msg, ms = 2600) {
   clearTimeout(toast._t);
   toast._t = setTimeout(() => el.classList.add('hidden'), ms);
 }
+function haptic(ms = 8) {
+  try {
+    if (!navigator.vibrate) return;
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    navigator.vibrate(ms);
+  } catch { /* ignore */ }
+}
+
 function showLogin() {
+  state.csrf = null;
+  state.elevatedRemaining = 0;
   $('#app')?.classList.add('hidden');
   $('#login')?.classList.remove('hidden');
   setTimeout(() => $('#loginPass')?.focus(), 120);
@@ -92,6 +106,7 @@ function showLogin() {
 async function api(path, opts = {}) {
   const { method = 'GET', body, signal } = opts;
   const init = { method, credentials: 'same-origin', signal, headers: {} };
+  if (method !== 'GET' && state.csrf) init.headers['X-Nexus-CSRF'] = state.csrf;
   if (body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
@@ -188,9 +203,16 @@ function deviceIcon(type) {
     laptop: '<rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/>',
     tv: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
     chip: '<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+    talk: '<rect x="7" y="3" width="10" height="18" rx="3"/><path d="M11 7h2M10 12h4M10 16h4"/>',
   };
   return `<svg viewBox="0 0 24 24">${icons[type] || icons.server}</svg>`;
 }
+function deviceIconId(id) { return deviceIcon(id === 'server' ? 'server' : id === 'mac' ? 'laptop' : id === 'mitv' ? 'tv' : id === 'c152' ? 'talk' : 'chip'); }
+function deviceStatusText(d) {
+  const t = { online: '在线', offline: '离线', fault: '故障', unconfigured: '未配置', unavailable: '未接入' };
+  return t[d.status || (d.online ? 'online' : 'offline')] || '离线';
+}
+function deviceDotClass(d) { return d.status === 'online' ? 'online' : d.status === 'fault' ? 'fault' : d.online === false ? 'offline' : ''; }
 
 /* ---------------- 渲染：首页 ---------------- */
 function renderHome() {
@@ -433,6 +455,8 @@ function switchAgent(agent) {
   if (!state.chats[agent] || !agentMeta(agent).can_chat) return;
   state.currentAgent = agent;
   safeSet('nexus.agent', agent);
+  const ta = $('#chatInput');
+  if (ta) { ta.value = safeGet('nexus.draft.' + agent) || ''; autoGrow(); }
   renderChatHeader();
   renderChatMessages(true);
   ensureChat(agent);
@@ -451,9 +475,10 @@ async function openChat(agent, sessionId = null) {
 }
 
 async function streamChat(agent, sid, payload, onEvent) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (state.csrf) headers['X-Nexus-CSRF'] = state.csrf;
   const res = await fetch(`api/agents/${agent}/sessions/${encodeURIComponent(sid)}/message`, {
-    method: 'POST', credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(payload),
   });
   if (res.status === 401) { showLogin(); throw new Error('未登录或登录已过期'); }
   if (!res.ok) {
@@ -498,7 +523,9 @@ async function sendMessage() {
   chat.streaming = true;
   chat.attach = [];
   input.value = '';
+  safeSet('nexus.draft.' + agent, '');
   autoGrow();
+  haptic(10);
   renderChatHeader();
   renderChatMessages(true);
   const sid = chat.sessionId;
@@ -608,6 +635,21 @@ async function attachImage(file) {
   renderChatHeader();
 }
 
+function renderSessionList(agent, query = '') {
+  const chat = state.chats[agent];
+  const q = (query || '').trim().toLowerCase();
+  const list = (chat.sessions || []).filter((x) => !q || (x.title || '').toLowerCase().includes(q) || (x.preview || '').toLowerCase().includes(q)).map((x) => `
+    <button class="session-item ${x.id === chat.sessionId ? 'current' : ''}" data-action="switch-session" data-agent="${agent}" data-sid="${esc(x.id)}">
+      <i class="dot ${x.live ? 'busy' : ''}"></i>
+      <div class="si-body">
+        <div class="si-title">${esc(x.title || '未命名会话')}</div>
+        <div class="si-sub">${x.live ? '运行中 · ' : ''}${timeAgo(x.updated_at)}${x.message_count ? ' · ' + x.message_count + ' 条消息' : ''}</div>
+      </div>
+    </button>`).join('') || '<div class="empty">没有匹配的会话</div>';
+  const box = $('#sessionList');
+  if (box) box.innerHTML = list;
+}
+
 async function openSessionsSheet() {
   const agent = state.currentAgent;
   const chat = state.chats[agent];
@@ -617,17 +659,16 @@ async function openSessionsSheet() {
     const res = await api(`api/agents/${agent}/sessions`);
     chat.sessions = res.sessions || [];
   } catch (e) { toast(e.message); }
-  const list = (chat.sessions || []).map((s) => `
-    <button class="session-item ${s.id === chat.sessionId ? 'current' : ''}" data-action="switch-session" data-agent="${agent}" data-sid="${esc(s.id)}">
-      <i class="dot ${s.live ? 'busy' : ''}"></i>
-      <div class="si-body">
-        <div class="si-title">${esc(s.title || '未命名会话')}</div>
-        <div class="si-sub">${s.live ? '运行中 · ' : ''}${timeAgo(s.updated_at)}${s.message_count ? ' · ' + s.message_count + ' 条消息' : ''}</div>
-      </div>
-    </button>`).join('') || '<div class="empty">暂无历史会话</div>';
   $('#sheetBody').innerHTML = `
-    <button class="btn primary" data-action="new-session" style="margin-bottom:12px">＋ 新建会话</button>
-    <div>${list}</div>`;
+    <button class="btn primary" data-action="new-session" style="margin-bottom:10px">＋ 新建会话</button>
+    <input id="sessionSearch" class="sheet-input" placeholder="搜索会话标题…" autocomplete="off" autocapitalize="off">
+    <div id="sessionList"></div>`;
+  renderSessionList(agent, '');
+  const inp = $('#sessionSearch');
+  if (inp) {
+    inp.addEventListener('input', () => renderSessionList(agent, inp.value));
+    inp.addEventListener('click', (ev) => ev.stopPropagation());
+  }
 }
 
 /* ---------------- 渲染：任务 ---------------- */
@@ -651,15 +692,94 @@ function filterByAgent(list) {
   return list.filter((x) => x.agent === state.taskFilter);
 }
 
+async function loadProjects(force = false) {
+  try {
+    state.projects = await api(`api/projects${force ? '?force=true' : ''}`);
+    if (state.view === 'tasks' && state.taskMode === 'projects') renderTasks();
+  } catch (e) {
+    if (e.code !== 401) { toast(`工程档案加载失败：${e.message}`); state.projects = state.projects || { projects: [] }; if (state.view === 'tasks' && state.taskMode === 'projects') renderTasks(); }
+  }
+}
+
+function renderProjectsView() {
+  const el = $('#view-tasks');
+  const header = `<div class="hero" style="padding-bottom:2px"><div class="hero-kicker">PROJECTS</div><h1>工程中心</h1>
+    <p>只读接入现有项目总索引、PROJECT.md 与 Git 提交；不复制知识库、不新建台账。</p></div>
+    <div class="agent-switch" style="padding:12px 0 10px">
+      <button class="agent-pill" style="--pill-c:var(--accent)" data-action="task-mode" data-mode="tasks">任务</button>
+      <button class="agent-pill active" style="--pill-c:var(--accent-2)" data-action="task-mode" data-mode="projects">工程</button>
+      <button class="chip-btn" style="margin-left:auto" data-action="refresh-projects">刷新</button>
+    </div>`;
+  if (!state.projects) {
+    el.innerHTML = header + `<div class="empty"><span class="spinner"></span> 正在读取工程档案…</div>`;
+    loadProjects();
+    return;
+  }
+  const list = state.projects.projects || [];
+  const cards = list.map((p) => {
+    const st = p.status || '';
+    const cls = /已完成|完成/.test(st) ? 'ok' : /暂停|归档|阻塞/.test(st) ? 'warn' : 'running';
+    const lc = p.last_commit;
+    return `<div class="card task-card">
+      <div class="task-top"><span class="agent-chip nexus">${esc(p.id)}</span><span class="stage-pill ${cls === 'ok' ? '' : cls}">${esc(st || '未知状态')}</span>
+        <span style="margin-left:auto;font-size:10px;color:var(--faint)">${esc(p.priority || '')}</span></div>
+      <div class="task-title">${esc(p.title || p.name)}</div>
+      <div class="task-detail">${lc ? `最后提交 <span class="mono">${esc(lc.hash)}</span> · ${esc(timeAgo(lc.at))} · ${esc((lc.subject || '').slice(0, 48))}` : '暂无 Git 提交记录'}</div>
+      <div class="task-foot">
+        <span class="task-time">更新 ${esc(p.updated || timeAgo(p.updated) || '—')}</span>
+        <div class="task-actions"><button class="btn small" data-action="view-project" data-id="${esc(p.id)}">项目详情</button></div>
+      </div>
+    </div>`;
+  }).join('') || '<div class="empty">暂无工程档案</div>';
+  el.innerHTML = header + `<div class="task-list">${cards}</div>
+    <div class="faint" style="font-size:10.5px;text-align:center;margin-top:14px">来源：${esc(state.projects.source || '')} · 采样 ${clock(state.projects.fetched_at)}</div><div style="height:8px"></div>`;
+}
+
+async function openProjectDetail(pid) {
+  openSheet('工程详情', `<div class="empty" style="border:0"><span class="spinner"></span> 读取项目档案…</div>`);
+  try {
+    const d = await api(`api/projects/${encodeURIComponent(pid)}`);
+    const p = d.project || {};
+    $('#sheetTitle').textContent = `${p.id} · ${p.title || p.name || ''}`;
+    const lc = p.last_commit;
+    const relS = (d.related_sessions || []).map((x) => `<div class="mini-task"><i class="dot ${x.live ? 'busy' : ''}"></i><div class="mt-body"><div class="mt-title">${esc(x.title || '未命名会话')}</div><div class="mt-sub">${esc(agentName(x.agent))} · ${esc(timeAgo(x.updated_at))}</div></div><button class="btn small" data-action="open-session" data-agent="${esc(x.agent)}" data-sid="${esc(x.id)}">打开</button></div>`).join('') || '<div class="faint" style="font-size:11.5px;padding:6px 0">未匹配到相关会话</div>';
+    const relT = (d.related_tasks || []).map((t) => `<div class="kv-row"><span class="k">${esc(agentName(t.agent))} · ${esc(t.title)}</span><span class="v">${esc(t.stage || t.status || '')}</span></div>`).join('') || '<div class="faint" style="font-size:11.5px;padding:6px 0">未匹配到相关任务</div>';
+    $('#sheetBody').innerHTML = `
+      <div class="card" style="margin-bottom:12px">
+        <div class="kv-row"><span class="k">状态</span><span class="v">${esc(p.status || '—')}</span></div>
+        <div class="kv-row"><span class="k">优先级</span><span class="v">${esc(p.priority || '—')}</span></div>
+        <div class="kv-row"><span class="k">最近更新</span><span class="v">${esc(p.updated || '—')}</span></div>
+        <div class="kv-row"><span class="k">最后提交</span><span class="v mono">${lc ? esc(lc.hash) + ' · ' + esc(clock(lc.at)) : '—'}</span></div>
+        <div class="kv-row"><span class="k">提交说明</span><span class="v" style="text-align:right;font-weight:500">${esc(lc?.subject || '—')}</span></div>
+        <div class="kv-row"><span class="k">项目目录</span><span class="v faint" style="font-size:10.5px">${esc(p.dir || '')}</span></div>
+        <div class="kv-row"><span class="k">工程进度</span><span class="v" style="text-align:left">${esc(p.status || '—')}（不计算虚构百分比）</span></div>
+      </div>
+      <div class="sec-head" style="margin-top:4px"><h2>相关会话</h2><span class="sec-sub">${(d.related_sessions || []).length}</span></div>
+      <div class="card" style="margin-bottom:12px">${relS}</div>
+      <div class="sec-head"><h2>相关任务</h2></div>
+      <div class="card" style="margin-bottom:12px">${relT}</div>
+      <div class="sec-head"><h2>工程文档（PROJECT.md）</h2></div>
+      <div class="card md" style="max-height:46vh;overflow:auto">${mdToHtml(d.project_md || '无文档')}</div>
+      <div class="faint" style="font-size:10px;text-align:center;margin-top:10px">只读来源：${esc(d.source || '')}</div>`;
+  } catch (e) {
+    $('#sheetBody').innerHTML = `<div class="err-box">${esc(e.message)}</div>`;
+  }
+}
+
 function renderTasks() {
   const el = $('#view-tasks');
   const data = state.tasks;
   if (!data) { el.innerHTML = `<div class="empty" style="margin-top:24px"><span class="spinner"></span> 正在读取任务…</div>`; return; }
+  if (state.taskMode === 'projects') { renderProjectsView(); return; }
   const active = filterByAgent(data.active || []);
   const scheduled = filterByAgent(data.scheduled || []);
   const history = filterByAgent(data.history || []);
   const errs = Object.entries(data.errors || {}).filter(([, v]) => v).map(([k, v]) => `${k === 'hermes' ? 'Hermes' : 'DSH'}：${v}`);
-  const filter = `<div class="agent-switch" style="padding:2px 0 12px">
+  const modeTabs = `<div class="agent-switch" style="padding:12px 0 8px">
+    <button class="agent-pill active" style="--pill-c:var(--accent)" data-action="task-mode" data-mode="tasks">任务</button>
+    <button class="agent-pill" style="--pill-c:var(--accent-2)" data-action="task-mode" data-mode="projects">工程</button>
+  </div>`;
+  const filter = modeTabs + `<div class="agent-switch" style="padding:2px 0 12px">
     ${['all', 'hermes', 'dsh'].map((k) => `<button class="agent-pill ${state.taskFilter === k ? 'active' : ''}" style="--pill-c:${k === 'all' ? 'var(--accent)' : agentColor(k)}" data-action="task-filter" data-filter="${k}">${k === 'all' ? '全部' : agentName(k)}</button>`).join('')}
   </div>`;
 
@@ -723,6 +843,31 @@ async function openTaskDetail(agent, id, kind = 'session') {
   try {
     const d = await api(`api/tasks/${agent}/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}`);
     $('#sheetTitle').textContent = d.title || '任务详情';
+    let protoHtml = '';
+    const pr = d.protocol;
+    if (pr) {
+      const tok = pr.tokens || {};
+      const tokText = (tok.inputTokens !== null && tok.inputTokens !== undefined)
+        ? `输入 ${fmtTokens(tok.inputTokens)} · 输出 ${fmtTokens(tok.outputTokens)} · 缓存读 ${fmtTokens(tok.cacheReadTokens || 0)}${tok.reasoningTokens ? ' · 推理 ' + fmtTokens(tok.reasoningTokens) : ''}`
+        : (tok.total ? `合计约 ${fmtTokens(tok.total)} tokens · ${tok.messages ?? '—'} 条消息` : '暂无统计');
+      const costText = pr.cost === null || pr.cost === undefined ? '未获取（不估算）' : `$${Number(pr.cost).toFixed(4)}`;
+      const elapsed = pr.elapsed_sec !== null && pr.elapsed_sec !== undefined ? `${Math.floor(pr.elapsed_sec / 60)} 分 ${pr.elapsed_sec % 60} 秒` : '—';
+      const list = (arr, fmt) => arr && arr.length ? arr.map(fmt).join('') : '<div class="faint" style="font-size:11px;padding:4px 0">无</div>';
+      protoHtml = `<div class="card" style="margin-bottom:12px">
+        <div class="kv-row"><span class="k">任务目标</span><span class="v" style="text-align:left">${esc(pr.goal || '—')}</span></div>
+        <div class="kv-row"><span class="k">当前阶段</span><span class="v">${esc(pr.stage || '—')}</span></div>
+        <div class="kv-row"><span class="k">已运行时间</span><span class="v mono">${elapsed}</span></div>
+        <div class="kv-row"><span class="k">Token 统计</span><span class="v" style="text-align:right;font-weight:500">${esc(tokText)}</span></div>
+        <div class="kv-row"><span class="k">费用</span><span class="v">${esc(costText)}</span></div>
+        <div class="kv-row"><span class="k">当前工具</span><span class="v">${(pr.current_tools || []).map((x) => esc(x.name)).join('、') || '无'}</span></div>
+        <div class="kv-row"><span class="k">当前阻塞</span><span class="v ${(pr.blockers || []).length ? 'warn' : ''}">${(pr.blockers || []).map((x) => esc(x.label)).join('；') || '无'}</span></div>
+      </div>
+      <div class="sec-head" style="margin-top:4px"><h2>已完成事项</h2><span class="sec-sub">${(pr.completed || []).length}</span></div>
+      <div class="card" style="margin-bottom:12px">${list(pr.completed, (x) => `<div class="kv-row"><span class="k">✓ ${esc(x.label || '')}</span><span class="v faint">${x.ts ? esc(clock(x.ts)) : ''}</span></div>`)}</div>
+      ${(pr.subtasks || []).length ? `<div class="sec-head"><h2>子任务 / 并行成员</h2></div><div class="card" style="margin-bottom:12px">${list(pr.subtasks, (x) => `<div class="kv-row"><span class="k">${esc(x.title || x.name || x.id || '子任务')}</span><span class="v">${esc(x.status || '')}</span></div>`)}</div>` : ''}
+      ${(pr.deliverables || []).length ? `<div class="sec-head"><h2>最终交付物</h2></div><div class="card md" style="margin-bottom:12px">${mdToHtml(pr.deliverables.map((x) => x.text || '').join('\n\n'))}</div>` : ''}
+      <div class="faint" style="font-size:10px;margin-bottom:10px">数据来源：${esc(pr.source || '')}</div>`;
+    }
     const timeline = (d.timeline || []).map((t) => `
       <div class="timeline-item">
         <i class="tl-dot ${esc(t.type || '')}"></i>
@@ -753,7 +898,7 @@ async function openTaskDetail(agent, id, kind = 'session') {
         <div class="kv-row"><span class="k">${t.status === 'completed' ? '✓' : t.status === 'in_progress' ? '◐' : '○'} ${esc(t.content || t.title || '')}</span><span class="v">${esc(t.status || '')}</span></div>`).join('')}</div>`;
     }
     const openBtn = d.session ? `<button class="btn primary" style="margin-bottom:12px" data-action="open-session" data-agent="${d.agent}" data-sid="${esc(d.id)}">在对话中打开</button>` : '';
-    $('#sheetBody').innerHTML = `${openBtn}${extra}
+    $('#sheetBody').innerHTML = `${openBtn}${protoHtml}${extra}
       <div class="sec-head" style="margin-top:6px"><h2>事件时间线</h2><span class="sec-sub">${(d.timeline || []).length} 条</span></div>
       <div class="card">${timeline}</div>`;
   } catch (e) {
@@ -782,6 +927,21 @@ async function loadDevices(force = false) {
   }
 }
 
+function deviceControls(d) {
+  if (!d.actions || !d.actions.length) return '';
+  if (!(state.elevatedRemaining > 0)) {
+    return `<div class="dev-unlock">
+      <input id="unlockPass" type="password" placeholder="输入口令解锁设备控制" autocomplete="off" autocapitalize="off">
+      <button class="btn small primary" data-action="unlock-device">解锁 10 分钟</button>
+      <div class="faint" style="font-size:10.5px;line-height:1.5;width:100%">高风险设备操作需要服务端二次授权（10 分钟有效），每次动作写入审计。</div>
+    </div>`;
+  }
+  const labels = { status: '查询状态', volume_up: '音量 +', volume_down: '音量 −', open_mitvhub: '打开 MiTV Hub' };
+  return `<div class="dev-unlock"><span class="faint" style="font-size:10.5px">已解锁，剩余 ${Math.ceil(state.elevatedRemaining / 60)} 分钟</span>
+    ${d.actions.map((a) => `<button class="btn small" data-action="device-action" data-device="${d.id}" data-act="${a}">${labels[a] || a}</button>`).join('')}
+  </div>`;
+}
+
 function renderDevices() {
   const el = $('#view-devices');
   const data = state.devices;
@@ -795,36 +955,47 @@ function renderDevices() {
           <dt>启动时间</dt><dd>${esc(d.detail.boot || '—')}</dd>
           <dt>CPU 负载</dt><dd class="mono">${(d.detail.load || []).map((x) => x.toFixed(2)).join(' / ')}</dd>
           <dt>磁盘</dt><dd class="mono">${esc(d.detail.disk_pct || '—')}%</dd>
+          <dt>数据来源</dt><dd>${esc(d.source || '')}</dd>
         </dl>`;
       } else if (d.id === 'mac' && d.detail?.online) {
-        kv = `<dl class="device-kv"><dt>系统</dt><dd>macOS ${esc(d.detail.macos || '—')}</dd><dt>型号</dt><dd>${esc(d.detail.model || '—')}</dd><dt>运行时长</dt><dd>${esc((d.detail.uptime || '').replace(/^\s*up\s*/, ''))}</dd></dl>`;
+        kv = `<dl class="device-kv"><dt>系统</dt><dd>macOS ${esc(d.detail.macos || '—')}</dd><dt>型号</dt><dd>${esc(d.detail.model || '—')}</dd><dt>运行时长</dt><dd>${esc((d.detail.uptime || '').replace(/^\s*up\s*/, ''))}</dd><dt>数据来源</dt><dd>${esc(d.source || '')}</dd></dl>`;
       } else if (d.id === 'mitv') {
-        kv = `<dl class="device-kv"><dt>接入方式</dt><dd>现有 MiTV 云桥（只读探测）</dd><dt>状态</dt><dd>${esc(d.online ? '可控制' : (d.detail?.error || '无响应'))}</dd></dl>`;
+        kv = `<dl class="device-kv"><dt>接入方式</dt><dd>既有 MiTV 云桥（只读 + 白名单控制）</dd><dt>当前状态</dt><dd>${esc(d.online ? '可控制' : (d.detail?.error || '无响应'))}</dd><dt>数据来源</dt><dd>${esc(d.source || '')}</dd></dl>`;
       } else if (d.id === 'zero') {
-        kv = `<dl class="device-kv"><dt>阶段</dt><dd>${esc(d.summary || '—')}</dd><dt>接入方式</dt><dd>设备到手后经 Hermes 协议接入</dd></dl>`;
+        const ts = d.detail?.tailscale || {};
+        const age = d.detail?.heartbeat_age_sec;
+        kv = `<dl class="device-kv">
+          <dt>固件版本</dt><dd>天枢 ${esc(d.detail?.version || '0.4.x')}</dd>
+          <dt>Tailscale</dt><dd>${ts.online ? '在线 · ' + esc((ts.ip || []).join(', ')) : '未在线'}</dd>
+          <dt>云桥心跳</dt><dd>${age !== null && age !== undefined ? esc(age) + ' 秒前' : '不可用'}</dd>
+          <dt>数据来源</dt><dd>${esc(d.source || '')}</dd>
+        </dl>`;
+      } else if (d.id === 'c152') {
+        kv = `<dl class="device-kv"><dt>桥接服务</dt><dd>${esc(d.detail?.service || '—')}</dd><dt>内部 443 健康</dt><dd>HTTP ${esc(d.detail?.internal_health_http || '—')}</dd><dt>说明</dt><dd>设备端是否在线未单独验证，不伪造</dd><dt>数据来源</dt><dd>${esc(d.source || '')}</dd></dl>`;
       }
     } catch { /* ignore */ }
     return `<div class="card device-card">
       <div class="device-head">
-        <div class="device-icon">${deviceIcon(d.id === 'server' ? 'server' : d.id === 'mac' ? 'laptop' : d.id === 'mitv' ? 'tv' : 'chip')}</div>
+        <div class="device-icon">${deviceIconId(d.id)}</div>
         <div style="min-width:0;flex:1">
-          <div class="device-name"><i class="dot ${dotClass(d.online)}"></i>${esc(d.name)}</div>
-          <div class="device-type">${esc(d.type || '')} · ${esc(d.subtitle || '')}</div>
+          <div class="device-name"><i class="dot ${deviceDotClass(d)}"></i>${esc(d.name)}</div>
+          <div class="device-type">${esc(d.type || '')} · ${esc(d.subtitle || '')} · ${esc(deviceStatusText(d))}</div>
         </div>
       </div>
       <div class="device-summary">${esc(d.summary || '')}</div>
       ${kv}
+      ${deviceControls(d)}
     </div>`;
   }).join('');
   el.innerHTML = `
     <div class="hero" style="padding-bottom:2px">
       <div class="hero-kicker">DEVICES</div>
       <h1>设备中心</h1>
-      <p>复用现有设备接口；高风险操作未在本原型开放（保留确认与审计位）。</p>
+      <p>统一注册与心跳视图：在线 / 离线 / 故障 / 未配置 / 未接入严格区分；控制操作需服务端解锁与审计。</p>
     </div>
     <div class="sec-head" style="margin-top:8px"><h2>我的设备</h2><button class="sec-sub link" data-action="refresh-devices">重新探测</button></div>
     <div class="device-list">${cards || '<div class="empty">暂无设备</div>'}</div>
-    <div class="faint" style="font-size:10.5px;text-align:center;margin-top:14px">探测时间 ${clock(data.fetched_at)} · 结果缓存 20 秒</div>
+    <div class="faint" style="font-size:10.5px;text-align:center;margin-top:14px">探测时间 ${clock(data.fetched_at)} · 结果缓存 40 秒 · 后台每 45 秒预热</div>
     <div style="height:8px"></div>`;
 }
 
@@ -923,6 +1094,49 @@ function renderOps() {
       <span class="v ${j.running ? 'warn' : j.last_status === 'ok' || j.enabled ? 'ok' : j.last_status ? 'bad' : ''}">${esc(j.running ? '执行中' : j.last_status === 'ok' ? '正常' : j.last_status || (j.enabled ? '已启用' : '暂停'))}</span>
     </div>`).join('') || '<div class="empty" style="padding:14px">暂无定时任务</div>';
 
+  const certs = d.certificates || {};
+  const certRows = (certs.certs || []).map((c) => {
+    const dl = typeof c.days_left === 'number' ? c.days_left : null;
+    const cls = dl === null ? '' : dl < 2 ? 'bad' : dl < 7 ? 'warn' : 'ok';
+    return `<div class="kv-row"><span class="k">${esc(c.host || c.path || '证书')}</span><span class="v ${cls}">${dl === null ? '未知' : dl + ' 天后到期'} · ${esc(c.not_after || '')}</span></div>`;
+  }).join('') || '<div class="empty" style="padding:14px">暂无证书数据</div>';
+  const certHtml = `<div class="card">${certRows}
+    <div class="kv-row"><span class="k">自动续期定时器</span><span class="v ${certs.timer === 'active' ? 'ok' : 'bad'}">${esc(certs.timer || '未知')}</span></div>
+    <div class="kv-row"><span class="k">最近维护</span><span class="v">${esc(certs.checked_at || certs.error || '—')}</span></div>
+    <div class="faint" style="font-size:10px;margin-top:8px">来源：${esc(certs.source || '')} · 短期 IP 证书需每 2 天内续期</div>
+  </div>`;
+
+  const ai = d.aiops || {};
+  let aiopsHtml = '';
+  if (!ai.ok) {
+    aiopsHtml = `<div class="err-box">太医 AIOps 数据不可读：${esc(ai.error || '未知错误')}</div>`;
+  } else {
+    const hb = ai.heartbeat || {};
+    const openInc = (ai.open_incidents || []).map((x) => `<div class="kv-row"><span class="k" style="text-align:left"><b>${esc(x.title || x.id)}</b><br><span class="faint" style="font-size:10.5px">${esc((x.root_cause || '').slice(0, 90))}</span></span><span class="v ${x.severity === 'critical' ? 'bad' : x.severity === 'high' ? 'warn' : ''}">${esc(x.severity || '')} · ${esc(x.status || '')}</span></div>`).join('') || '<div class="faint" style="font-size:11.5px;padding:6px 0">当前无未解决事故</div>';
+    const repairs = (ai.repairs || []).slice(0, 5).map((x) => `<div class="kv-row"><span class="k">${esc(x.action_id || '动作')} <span class="faint">${esc((x.incident_id || '').slice(0, 22))}</span></span><span class="v ${x.status === 'success' ? 'ok' : 'bad'}">${esc(x.status || '')} · ${esc(timeAgo(Number(x.ts) * 1000))}</span></div>`).join('') || '<div class="faint" style="font-size:11.5px;padding:6px 0">暂无自动修复记录</div>';
+    const blocked = (ai.pending_approvals || ai.workflows?.filter((w) => w.status === 'blocked') || []).map((w) => `<div class="kv-row"><span class="k">${esc(w.name || '工作流')}<br><span class="faint" style="font-size:10.5px">${esc((w.blocked_reason || '').slice(0, 80))}</span></span><span class="v warn">阻塞待处理</span></div>`).join('') || '<div class="faint" style="font-size:11.5px;padding:6px 0">无阻塞工作流</div>';
+    const td = (ai.token_daily || []).slice(0, 3).map((x) => `<div class="kv-row"><span class="k">${esc(x.day)} · ${esc(x.calls)} 次调用</span><span class="v">${fmtTokens(Number(x.input_tokens || 0) + Number(x.output_tokens || 0))} tokens · 费用 ${esc(x.cost_status || '未知')}</span></div>`).join('');
+    aiopsHtml = `<div class="card">
+      <div class="kv-row"><span class="k">太医心跳</span><span class="v ${hb.status === 'ok' || hb.status === 'healthy' ? 'ok' : 'warn'}">${esc(hb.status || '未知')} · ${esc(hb.local || clock(Number(hb.ts) * 1000) || '—')}</span></div>
+      <div class="kv-row"><span class="k">版本</span><span class="v">v${esc(ai.version || '1.2.x')} · 打开事故 ${Number(hb.open_incidents ?? (ai.open_incidents || []).length)}</span></div>
+      <div class="sec-head" style="margin:12px 0 4px"><h2 style="font-size:12.5px">未解决事故</h2></div>${openInc}
+      <div class="sec-head" style="margin:12px 0 4px"><h2 style="font-size:12.5px">自动修复记录</h2></div>${repairs}
+      <div class="sec-head" style="margin:12px 0 4px"><h2 style="font-size:12.5px">待审批 / 阻塞工作流</h2></div>${blocked}
+      <div class="sec-head" style="margin:12px 0 4px"><h2 style="font-size:12.5px">最近 Token 台账</h2></div>${td || '<div class="faint" style="font-size:11.5px">暂无</div>'}
+      <div class="faint" style="font-size:10px;margin-top:8px">来源：${esc(ai.source || '')} · 采样 ${clock(ai.fetched_at)}</div>
+    </div>`;
+  }
+
+  const voice = d.voice || {};
+  const voiceHtml = (voice.services || []).map((x) => `<div class="kv-row"><span class="k">${esc(x.name)}</span><span class="v ${x.status === 'online' ? 'ok' : 'bad'}">${esc(x.status === 'online' ? '在线' : '离线')}</span></div><div class="faint" style="font-size:10.5px;margin:-4px 0 8px">${esc(x.detail || '')}</div>`).join('') || '<div class="faint" style="font-size:11.5px">暂无语音服务数据</div>';
+  const voiceExtra = `<div class="card">${voiceHtml}
+    <div class="kv-row"><span class="k">实时语音会话</span><span class="v warn">${voice.realtime?.enabled ? '已启用' : '未启用（协议预留）'}</span></div>
+    <div class="faint" style="font-size:10.5px;margin-top:6px;line-height:1.6">${esc(voice.realtime?.note || '')}</div>
+    <div class="faint" style="font-size:10px;margin-top:6px">来源：${esc(voice.source || '')}</div>
+  </div>`;
+
+  const auditRows = (d.audit || []).slice(0, 8).map((x) => `<div class="kv-row"><span class="k">${esc(x.event || '')} <span class="faint">${esc((x.detail || '').slice(0, 44))}</span></span><span class="v faint" style="font-size:10.5px">${esc(timeAgo(x.ts))}${x.ip ? ' · ' + esc(x.ip) : ''}</span></div>`).join('') || '<div class="empty" style="padding:14px">暂无审计记录</div>';
+
   const g = d.guard;
   const guardHtml = g ? `
     <div class="kv-row"><span class="k">守护检查</span><span class="v ${g.http === '401' || g.http === '200' || g.http === '302' || g.http === '403' ? 'ok' : 'bad'}">${esc(g.checked_at || '—')}</span></div>
@@ -943,8 +1157,16 @@ function renderOps() {
     <div class="card">${usageHtml}</div>
     <div class="sec-head"><h2>定时任务</h2><span class="sec-sub">${allJobs.filter((j) => j.enabled).length} 项启用</span></div>
     <div class="card">${jobRows}</div>
+    <div class="sec-head"><h2>证书状态</h2><span class="sec-sub">Let's Encrypt IP 短期证书 + Tailscale 证书</span></div>
+    ${certHtml}
+    <div class="sec-head"><h2>太医 AIOps</h2><span class="sec-sub">复用既有运维工程</span></div>
+    ${aiopsHtml}
+    <div class="sec-head"><h2>语音基础设施</h2><span class="sec-sub">只读健康检查</span></div>
+    ${voiceExtra}
     <div class="sec-head"><h2>服务守护</h2></div>
     <div class="card">${guardHtml}</div>
+    <div class="sec-head"><h2>操作审计</h2><span class="sec-sub">最近 8 条</span></div>
+    <div class="card">${auditRows}</div>
     <div class="faint" style="font-size:10.5px;text-align:center;margin-top:14px">采样于 ${clock(d.fetched_at)} · 主机指标缓存 15 秒</div>
     <div style="height:8px"></div>`;
 }
@@ -1027,9 +1249,11 @@ async function setView(view) {
     if (!state.devices || !state.agents.hermes) { $('#view-home').innerHTML = `<div class="empty" style="margin-top:24px"><span class="spinner"></span> 正在连接智能体…</div>`; }
     await loadHome();
   } else if (view === 'chat') {
+    if (!state.chats[state.currentAgent]) state.currentAgent = 'hermes';
+    const ta = $('#chatInput');
+    if (ta && !ta.value) { ta.value = safeGet('nexus.draft.' + state.currentAgent) || ''; autoGrow(); }
     renderChatHeader();
     renderChatMessages();
-    if (!state.chats[state.currentAgent]) state.currentAgent = 'hermes';
     await ensureChat(state.currentAgent);
   } else if (view === 'tasks') {
     renderTasks();
@@ -1127,6 +1351,8 @@ async function doLogin() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || (res.status === 429 ? '尝试过多，请稍后再试' : '口令不正确'));
+    state.csrf = data.csrf || null;
+    state.elevatedRemaining = 0;
     $('#loginPass').value = '';
     await enterApp();
   } catch (e) {
@@ -1216,8 +1442,36 @@ document.addEventListener('click', async (ev) => {
       await clickNotification(target);
     } else if (action === 'read-all') {
       await markRead([], true);
+    } else if (action === 'task-mode') {
+      state.taskMode = target.dataset.mode || 'tasks';
+      renderTasks();
+      if (state.taskMode === 'projects' && !state.projects) loadProjects();
+    } else if (action === 'refresh-projects') {
+      state.projects = null; renderTasks(); await loadProjects(true);
+    } else if (action === 'view-project') {
+      openProjectDetail(target.dataset.id);
+    } else if (action === 'unlock-device') {
+      const input = $('#unlockPass');
+      const password = input ? input.value : '';
+      if (!password) { toast('请输入口令'); return; }
+      try {
+        const r = await api('api/security/unlock', { method: 'POST', body: { password } });
+        state.elevatedRemaining = r.elevated_remaining || 600;
+        toast('设备控制已解锁 10 分钟（已记录审计）');
+        if (state.view === 'devices') renderDevices();
+      } catch (e) { toast(e.message); }
+    } else if (action === 'device-action') {
+      const device = target.dataset.device, act = target.dataset.act;
+      try {
+        target.disabled = true;
+        const r = await api(`api/devices/${encodeURIComponent(device)}/action`, { method: 'POST', body: { action: act } });
+        toast(`动作完成：${act}`);
+      } catch (e) {
+        if (e.code === 403 || /elevation_required/.test(e.message) || /解锁/.test(e.message)) { state.elevatedRemaining = 0; if (state.view === 'devices') renderDevices(); }
+        toast(e.message);
+      } finally { target.disabled = false; }
     } else if (action === 'logout') {
-      try { await fetch('api/logout', { method: 'POST', credentials: 'same-origin' }); } catch { /* ignore */ }
+      try { await fetch('api/logout', { method: 'POST', credentials: 'same-origin', headers: state.csrf ? { 'X-Nexus-CSRF': state.csrf } : {} }); } catch { /* ignore */ }
       state.chats = { hermes: newChat(), dsh: newChat() };
       state.notifications = null; state.tasks = null; state.devices = null; state.ops = null;
       showLogin();
@@ -1251,7 +1505,12 @@ function bind() {
     if (chat.streaming) stopGeneration(); else sendMessage();
   });
   const ta = $('#chatInput');
-  ta?.addEventListener('input', autoGrow);
+  ta?.addEventListener('input', () => {
+    autoGrow();
+    const agent = state.currentAgent;
+    safeSet('nexus.draft.' + agent, ta.value);
+  });
+  ta?.addEventListener('focus', () => { setTimeout(() => { const box = $('#chatMessages'); if (box) box.scrollTop = box.scrollHeight; }, 260); });
   ta?.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) {
       ev.preventDefault();
@@ -1287,7 +1546,7 @@ async function boot() {
   }
   try {
     const me = await fetch('api/me', { credentials: 'same-origin' }).then((r) => r.json());
-    if (me.authenticated) { await enterApp(); } else showLogin();
+    if (me.authenticated) { state.csrf = me.csrf || null; state.elevatedRemaining = me.elevated_remaining || 0; await enterApp(); } else showLogin();
   } catch {
     showLogin();
   }
