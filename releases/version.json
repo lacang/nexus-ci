@@ -1,16 +1,23 @@
 {
-  "latest": "0.3.1",
-  "current": "0.3.1",
-  "build": "3",
+  "latest": "0.3.2",
+  "current": "0.3.2",
+  "build": "4",
   "available": true,
   "min_ios": "16.0",
-  "published_at": "2026-12-23T19:02:14Z",
-  "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa",
-  "sha256": "e207fbc914969ff80b4ef92e75cdcb2040001af4da66b14a356b76a30b5333ee",
+  "published_at": "2026-12-23T22:51:54Z",
+  "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.2-unsigned.ipa",
+  "sha256": "3bfb69665ab720d7c8f9ec7b84e8f082f6d21b22db5515ffcdd08bd387c349f9",
   "notes": [
-    "v0.3.1 最终构建 build 3：GitHub Actions（macos-15 / Xcode 16.4 / iOS 18.5 SDK）产出 arm64 无签名 IPA；包含附件/交付物预览/会话重命名归档；固定 Bundle ID com.tianshu.nexus，覆盖安装保留数据。"
+    "v0.3.2 兼容修复：CFBundleName / CFBundleDisplayName 改为纯英文 Tianshu Nexus（修复 SideSign.DeveloperPortalError 10），Bundle ID 保持 com.tianshu.nexus 可覆盖升级；应用界面与源名称保持中文。"
   ],
   "history": [
+    {
+      "version": "0.3.2",
+      "buildVersion": "4",
+      "date": "2026-12-23T22:51:54Z",
+      "sha256": "3bfb69665ab720d7c8f9ec7b84e8f082f6d21b22db5515ffcdd08bd387c349f9",
+      "downloadURL": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.2-unsigned.ipa"
+    },
     {
       "version": "0.3.1",
       "buildVersion": "3",

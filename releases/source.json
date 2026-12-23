@@ -21,6 +21,16 @@
       "tintColor": "#5eead4",
       "versions": [
         {
+          "version": "0.3.2",
+          "buildVersion": "4",
+          "date": "2026-12-23T22:51:54Z",
+          "localizedDescription": "v0.3.2 兼容修复：CFBundleName / CFBundleDisplayName 改为纯英文 Tianshu Nexus（修复 SideSign.DeveloperPortalError 10），Bundle ID 保持 com.tianshu.nexus 可覆盖升级；应用界面与源名称保持中文。",
+          "downloadURL": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.2-unsigned.ipa",
+          "size": 1454113,
+          "minOSVersion": "16.0",
+          "sha256": "3bfb69665ab720d7c8f9ec7b84e8f082f6d21b22db5515ffcdd08bd387c349f9"
+        },
+        {
           "version": "0.3.1",
           "buildVersion": "3",
           "date": "2026-12-23T19:02:14Z",
@@ -34,6 +44,14 @@
     }
   ],
   "news": [
+    {
+      "title": "天枢 Nexus 0.3.2",
+      "identifier": "nexus-0.3.2-4-1798066314",
+      "caption": "v0.3.2 兼容修复：CFBundleName / CFBundleDisplayName 改为纯英文 Tianshu Nexus（修复 SideSign.DeveloperPortalError 10），Bundle ID 保持 com.tianshu.nexus 可覆盖升级；应用界面与源名称保持中文。",
+      "date": "2026-12-23T22:51:54Z",
+      "tintColor": "#5eead4",
+      "appID": "com.tianshu.nexus"
+    },
     {
       "title": "天枢 Nexus 0.3.1",
       "identifier": "nexus-0.3.1-3-1798052534",

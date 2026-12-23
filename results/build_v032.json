@@ -1,0 +1,76 @@
+{
+  "release": "v0.3.2",
+  "build_version": "4",
+  "git_tag": "v0.3.2",
+  "build_commit": "1923b04c",
+  "build_run_id": 51457243563,
+  "build_url": "https://github.com/lacang/nexus/actions/runs/51457243563",
+  "event": "push",
+  "result": "success",
+  "runner": "macos-15 (arm64), image 20261215.0602.1 / macOS 15.8.3",
+  "xcode": "16.4 (16F6)",
+  "sdk": "iphoneos18.5 (22F76)",
+  "xcodegen": "2.49.1",
+  "swift": "6.1.2",
+  "build_seconds": 37,
+  "jobs": [
+    {
+      "name": "guard",
+      "conclusion": "success",
+      "started_at": "2026-12-23T22:50:37Z",
+      "completed_at": "2026-12-23T22:50:40Z"
+    },
+    {
+      "name": "build",
+      "conclusion": "success",
+      "started_at": "2026-12-23T22:50:42Z",
+      "completed_at": "2026-12-23T22:51:29Z"
+    }
+  ],
+  "fix": "CFBundleName/CFBundleDisplayName = Tianshu Nexus (ASCII); Bundle ID stable com.tianshu.nexus",
+  "artifact": {
+    "name": "nexus-0.3.2-unsigned-ipa",
+    "artifact_id": 17715046594,
+    "ipa": "Nexus-0.3.2-unsigned.ipa",
+    "size": 1454113,
+    "sha256": "3bfb69665ab720d7c8f9ec7b84e8f082f6d21b22db5515ffcdd08bd387c349f9",
+    "bundle_id": "com.tianshu.nexus",
+    "version": "0.3.2",
+    "build": "4",
+    "arch": "arm64",
+    "signed": false,
+    "min_os": "16.0",
+    "sdk_in_plist": "iphoneos18.5",
+    "xcode_in_plist": "1640",
+    "CFBundleName": "Tianshu Nexus",
+    "CFBundleDisplayName": "Tianshu Nexus",
+    "CFBundleExecutable": "Nexus",
+    "all_ascii_names": true
+  },
+  "published": {
+    "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.2-unsigned.ipa",
+    "source_url": "https://120.53.91.20:8082/nexus/releases/source.json",
+    "version_url": "https://120.53.91.20:8082/nexus/releases/version.json",
+    "published_at": "2026-12-23T22:53:00Z",
+    "https_get_size": 1454113,
+    "https_sha256_verified": "3bfb69665ab720d7c8f9ec7b84e8f082f6d21b22db5515ffcdd08bd387c349f9",
+    "source_check": "OK errors=0 warnings=0",
+    "source_name": "天枢个人源",
+    "app_name": "天枢 Nexus",
+    "source_versions": [
+      "0.3.2 (4)",
+      "0.3.1 (3)"
+    ]
+  },
+  "regression_guard": {
+    "workflow_step": "Validate app bundle and package IPA: ASCII check on CFBundleName/CFBundleDisplayName (LC_ALL=C [^ -~])",
+    "workflow_capture": "ASCII_OK CFBundleName=Tianshu Nexus / ASCII_OK CFBundleDisplayName=Tianshu Nexus",
+    "publish_script": "scripts/publish_ipa.sh rejects non-ASCII CFBundleName/CFBundleDisplayName",
+    "negative_test": "旧 build 2 IPA（CFBundleDisplayName=天枢）在临时目录发布被拒绝：exit=1，未改动 releases"
+  },
+  "quota": {
+    "estimate": "本次 1 个 macOS job（47s）≈ 10 免费分钟；guard 在 ubuntu-latest，不占 macOS 分钟；未产生付费消费",
+    "paid_spend": 0
+  },
+  "recorded_at": "2026-12-24T06:53:02+08:00"
+}
