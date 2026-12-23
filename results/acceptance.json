@@ -1,0 +1,69 @@
+{
+ "noauth_agents": 401,
+ "bad_password": 401,
+ "forged_cookie": 401,
+ "login": 200,
+ "cookie_flags": {
+  "httponly": true,
+  "samesite=strict": true,
+  "path=/": true
+ },
+ "security_headers": {
+  "x-content-type-options": true,
+  "referrer-policy": true,
+  "x-frame-options": true,
+  "content-security-policy": true,
+  "permissions-policy": true
+ },
+ "agents_http": 200,
+ "agents_s": 0.967,
+ "hermes_status": "online",
+ "dsh_status": "online",
+ "codex_status": "unavailable",
+ "ops_status": "online",
+ "tasks_http": 200,
+ "tasks_s": 1.569,
+ "tasks_active": 3,
+ "tasks_scheduled": 23,
+ "tasks_errors": {},
+ "devices_http": 200,
+ "devices_s": 0.004,
+ "devices": [
+  [
+   "server",
+   true
+  ],
+  [
+   "mac",
+   true
+  ],
+  [
+   "mitv",
+   false
+  ],
+  [
+   "zero",
+   false
+  ]
+ ],
+ "ops_http": 200,
+ "ops_s": 0.619,
+ "host_online": true,
+ "usage_hermes_sessions": 200,
+ "usage_dsh_sessions": 8,
+ "notif_http": 200,
+ "notif_s": 0.007,
+ "notif_unread": 7,
+ "hermes_sessions_http": 200,
+ "hermes_session_count": 60,
+ "dsh_sessions_http": 200,
+ "dsh_session_count": 60,
+ "secret_leaks": [],
+ "manifest_ok": true,
+ "sw_http": 200,
+ "expect": {
+  "hermes": "online",
+  "dsh": "online"
+ },
+ "pass": true
+}

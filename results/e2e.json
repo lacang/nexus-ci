@@ -1,0 +1,126 @@
+{
+ "bad_password": 401,
+ "no_cookie": 401,
+ "login": 200,
+ "set_cookie": true,
+ "agents_ok": 200,
+ "agents": [
+  [
+   "hermes",
+   "online",
+   4
+  ],
+  [
+   "dsh",
+   "online",
+   12
+  ],
+  [
+   "codex",
+   "unavailable",
+   null
+  ],
+  [
+   "ops",
+   "online",
+   null
+  ]
+ ],
+ "devices_status": 200,
+ "devices": [
+  [
+   "server",
+   false,
+   "SSH 探测失败：无法解析主机指标"
+  ],
+  [
+   "mac",
+   true,
+   "macOS 15.8.4 · MacBookPro12,1"
+  ],
+  [
+   "mitv",
+   false,
+   "无响应：timeout"
+  ],
+  [
+   "zero",
+   false,
+   "设备未到手 · P0 调研与烧卡包已就绪"
+  ]
+ ],
+ "ops_status": 200,
+ "ops_host_online": false,
+ "ops_usage": {
+  "hermes": {
+   "sessions": 200,
+   "input": 5049089,
+   "output": 921459,
+   "cache_read": 170356352,
+   "cost_usd": 0.0,
+   "scope": "API Server 最近 200 个会话"
+  },
+  "dsh": {
+   "sessions": 3,
+   "input": 1346418,
+   "output": 452570,
+   "cache_read": 70282880,
+   "reasoning": 0,
+   "scope": "DSH 最近 12 个会话（成功读取 3 个）"
+  },
+  "errors": {}
+ },
+ "ops_jobs_counts": [
+  22,
+  1
+ ],
+ "notifs": 200,
+ "notif_unread": 2,
+ "hermes_sid": "api_nexus_1798043324_f01e68",
+ "hermes_stream_status": 200,
+ "hermes_events": [
+  "status",
+  "status",
+  "delta",
+  "delta",
+  "status",
+  "done"
+ ],
+ "hermes_text": "验收通过",
+ "hermes_error": null,
+ "hermes_secs": 6.1,
+ "hermes_history": [
+  [
+   "user",
+   "只回复四个字：验收通过"
+  ],
+  [
+   "assistant",
+   "验收通过"
+  ]
+ ],
+ "dsh_create_status": 200,
+ "dsh_sid": "10965b5e-d9f4-4c27-9241-0ce5a6d4bdab",
+ "dsh_stream_status": 200,
+ "dsh_events": [
+  "status",
+  "meta",
+  "status",
+  "delta",
+  "done"
+ ],
+ "dsh_text": "验收通过",
+ "dsh_error": null,
+ "dsh_secs": 4.2,
+ "dsh_history": [
+  [
+   "user",
+   "只回复四个字：验收通过"
+  ],
+  [
+   "assistant",
+   "验收通过"
+  ]
+ ],
+ "hermes_stop_idle": 409
+}
