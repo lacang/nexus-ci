@@ -13,3 +13,4 @@ ios/*.xcodeproj/
 ios/Nexus-*.ipa
 releases/*.ipa
 *.xcuserstate
+releases/archive/

@@ -517,3 +517,54 @@ a { color: var(--accent); }
 .agent-pill { flex: 0 0 auto; }
 .stage-pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
 .stage-pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+
+
+/* ---------- v0.3.1 附件 / 交付物预览 / 会话管理 ---------- */
+.attach-preview { flex-wrap: wrap; align-items: center; }
+.attach-item.file {
+  width: auto; min-width: 96px; max-width: 180px; height: 58px;
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  padding: 6px 22px 6px 9px; background: var(--card); border-radius: 12px;
+}
+.attach-file-icon { font-size: 9px; font-weight: 700; letter-spacing: 0.5px; color: var(--accent); }
+.attach-file-name { font-size: 10px; color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 130px; }
+.attach-item.file button { top: 4px; right: 4px; }
+.msg-attachments { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.msg-attach-chip {
+  font-size: 10.5px; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--card); color: var(--text-soft); max-width: 210px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;
+}
+.preview-pane { border-radius: 14px; }
+.preview-pane.md { font-size: 14px; line-height: 1.7; }
+.preview-pre {
+  margin: 0; padding: 12px 13px; border-radius: 13px; background: rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--border); font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px; line-height: 1.65; color: var(--text-soft); white-space: pre-wrap; word-break: break-word;
+  max-height: 58dvh; overflow: auto;
+}
+[data-theme="light"] .preview-pre { background: rgba(255, 255, 255, 0.82); }
+.preview-image { max-width: 100%; max-height: 60dvh; object-fit: contain; border-radius: 12px; display: block; margin: 0 auto; }
+.preview-meta { font-size: 10.5px; color: var(--muted); margin-bottom: 8px; line-height: 1.5; }
+.deliverable-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.deliverable-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.deliverable-row:first-child { padding-top: 0; }
+.deliverable-name { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.deliverable-actions { display: flex; gap: 6px; flex-shrink: 0; }
+a.btn { text-decoration: none; }
+.session-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.session-control { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+.sheet-select {
+  padding: 6px 8px; border-radius: 10px; border: 1px solid var(--border-strong);
+  background: var(--card); color: var(--text); font-size: 12px; outline: none;
+}
+.session-arch-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); }
+.session-item { padding: 7px 7px 7px 9px; }
+.session-item.archived { opacity: 0.74; border-style: dashed; }
+.session-main {
+  display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0;
+  background: transparent; border: 0; padding: 4px 2px; text-align: left; color: inherit;
+}
+.session-ops { display: flex; gap: 2px; flex-shrink: 0; }
+.sess-op { width: 28px; height: 28px; font-size: 12px; color: var(--muted); }
+.arch-badge { font-size: 9px; font-weight: 500; color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }

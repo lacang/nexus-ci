@@ -1,10 +1,10 @@
 {
+  "version": 1,
   "name": "天枢个人源",
   "identifier": "com.tianshu.nexus.source",
   "subtitle": "天枢 Nexus 原生客户端私有分发",
   "description": "个人自用；无签名 IPA，由 SideStore 使用本人 Apple ID 重签安装。",
   "iconURL": "https://120.53.91.20:8082/nexus/static/icons/icon-512.png",
-  "headerURL": "",
   "website": "https://120.53.91.20:8082/nexus/",
   "tintColor": "#5eead4",
   "featuredApps": [
@@ -19,8 +19,28 @@
       "localizedDescription": "原生 SwiftUI 客户端：智能体、对话、任务、工程、设备、太医运维与消息。",
       "iconURL": "https://120.53.91.20:8082/nexus/static/icons/icon-512.png",
       "tintColor": "#5eead4",
-      "versions": []
+      "versions": [
+        {
+          "version": "0.3.1",
+          "buildVersion": "2",
+          "date": "2026-12-24T02:45:36+08:00",
+          "localizedDescription": "v0.3.1 首个 GitHub Actions（Xcode 16.4 / iOS 18.5 SDK）构建的 arm64 无签名 IPA；固定 Bundle ID com.tianshu.nexus；覆盖安装保留数据；SideStore 添加源后安装/更新。",
+          "downloadURL": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa",
+          "size": 1295152,
+          "minOSVersion": "16.0",
+          "sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1"
+        }
+      ]
     }
   ],
-  "news": []
+  "news": [
+    {
+      "title": "天枢 Nexus 0.3.1",
+      "identifier": "nexus-0.3.1-1798051536",
+      "caption": "v0.3.1 首个 GitHub Actions（Xcode 16.4 / iOS 18.5 SDK）构建的 arm64 无签名 IPA；固定 Bundle ID com.tianshu.nexus；覆盖安装保留数据；SideStore 添加源后安装/更新。",
+      "date": "2026-12-24T02:45:36+08:00",
+      "tintColor": "#5eead4",
+      "appID": "com.tianshu.nexus"
+    }
+  ]
 }

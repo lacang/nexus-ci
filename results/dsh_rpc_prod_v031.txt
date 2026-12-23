@@ -1,0 +1,29 @@
+DSH 官方 RPC 增量流实测（Nexus v0.3.1）
+generated_at=2026-12-24 02:59:59 +0800
+DSH_BASE=http://127.0.0.1:3080
+launch_log=/opt/data/cache/dsh-web.log（token 不写入本文件）
+
+[1] 直接调用线上 DSH 官方 RPC
+session_id=session-89703658-cd65-429c-bbbd-693dd5fc7834
+auth=GET /connect?token=<redacted>&interactions=none -> 302 + API Cookie
+prompt_url=POST http://127.0.0.1:3080/api/session/prompt
+stream_url=WS ws://127.0.0.1:3080/api/remote.mux endpoint=session/follow
+follow_cursor_at_open=2
+elapsed_s=3.646
+first_delta_s=3.634
+delta_count=1
+delta_text='收到'
+turn_end=True
+raw_frame_sequence=event:agent/inbox/spliced@3,event:turn/start@4,event:agent/inbox/spliced@5,event:step/start@6,event:system/message@7,event:user/message@8,event:user/message@9,event:user/message@10,event:user/message@11,event:user/message@12,event:request/header@13,event:request/context@14,assistant-stream:start,event:session/title@15,event:session/title-llm-request@16,assistant-stream:chunk:block-start,assistant-stream:chunk:text-delta,assistant-stream:chunk:block-end,assistant-stream:chunk:usage,assistant-stream:chunk:finish,event:assistant/message@17,assistant-stream:end,event:step/end@18,event:turn/end@19
+normalized_event_sequence=status,status,delta,assistant_message,status,turn_end
+
+[2] 经 Nexus 临时端口副本（/api/agents/dsh/sessions/{sid}/message）
+session_id=bd81b972-afef-4dec-b354-78d2f9572d81
+url=POST http://127.0.0.1:3095/api/agents/dsh/sessions/bd81b972-afef-4dec-b354-78d2f9572d81/message
+elapsed_s=4.950
+first_delta_s=4.936
+delta_count=1
+delta_text='收到'
+done=True
+sse_sequence=status:DSH 已接单:dsh_rpc,meta:dsh_rpc:queue,status:DSH 正在执行:dsh_rpc.turn_start,status:DSH 正在生成:dsh_rpc.assistant_stream,delta:dsh_rpc.assistant_stream.text_delta,status:DSH 回复已生成:dsh_rpc.assistant_stream,done
+statuses=DSH 已接单 | DSH 正在执行 | DSH 正在生成 | DSH 回复已生成

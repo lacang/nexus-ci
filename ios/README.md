@@ -15,7 +15,7 @@
 ## 安装（SideStore）
 1. iPhone 需 iOS 15.0+（SideStore 官方要求；本 App 最低 iOS 16.0）、设置锁屏密码。
 2. 电脑安装 [iLoader](https://github.com/nab138/iloader)（当前 v2.4.5，MIT）并用 USB 连接 iPhone；登录本人 Apple ID（仅本地使用，不存云端）。
-3. 安装 SideStore（当前稳定版 0.6.4，0.7.0-alpha 为预发布）与 LocalDevVPN（App Store 或 AltStore PAL；要求 iOS 15.0+；每次安装/更新/刷新前需开启）。
+3. 安装 SideStore（**0.6.4 已被官方标记 DO NOT USE（登录 503）**；使用 0.7.0-alpha 或更新版本）与 LocalDevVPN（App Store 或 AltStore PAL；要求 iOS 15.0+；每次安装/更新/刷新前需开启）。详见 `docs/24-中文安装与升级教程.md`。
 4. 在 iPhone 信任开发者证书，打开 LocalDevVPN 连接，登录 SideStore。
 5. SideStore → Sources → 添加 `https://120.53.91.20:8082/nexus/releases/source.json` → 安装「天枢 Nexus」。
 6. 免费 Apple 账号限制：同时最多 3 个自签 App、每 7 天需刷新；打开 SideStore 刷新即可续期（本 App 设置页会提示）。

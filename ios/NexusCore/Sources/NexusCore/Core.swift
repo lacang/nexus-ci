@@ -137,6 +137,97 @@ public struct MessageRow: Codable, Equatable {
     public var ts: Int?
 }
 
+// MARK: - v0.3.1 附件 / 会话覆盖层模型
+public struct AttachmentItem: Codable, Identifiable, Equatable {
+    public var id: String
+    public var name: String?
+    public var media_type: String?
+    public var kind: String?
+    public var size: Int?
+    public var sha256: String?
+    public var created_at: Int?
+    public var agent: String?
+    public var session_id: String?
+    public var server_path: String?
+    public var download_url: String?
+    public var preview_url: String?
+    public var ref: String?
+}
+
+public struct AttachmentListResponse: Codable {
+    public var items: [AttachmentItem]?
+    public var count: Int?
+    public var total_bytes: Int?
+    public var max_file_bytes: Int?
+    public var allowed_extensions: [String]?
+}
+
+public struct AttachmentUploadResponse: Codable {
+    public var ok: Bool?
+    public var attachment: AttachmentItem?
+}
+
+public struct AttachmentPreview: Codable {
+    public var ok: Bool?
+    public var id: String?
+    public var name: String?
+    public var media_type: String?
+    public var size: Int?
+    public var kind: String?
+    public var text: String?
+    public var truncated: Bool?
+    public var url: String?
+    public var note: String?
+    public var download_url: String?
+}
+
+public struct PendingAttachment: Identifiable, Equatable {
+    public let id: UUID
+    public var name: String
+    public var mimeType: String
+    public var data: Data
+    public init(id: UUID = UUID(), name: String, mimeType: String, data: Data) {
+        self.id = id; self.name = name; self.mimeType = mimeType; self.data = data
+    }
+}
+
+public struct SessionOverlayItem: Codable, Equatable {
+    public var agent: String?
+    public var session_id: String?
+    public var title: String?
+    public var archived: Bool?
+    public var archived_set: Bool?
+    public var updated_at: Int?
+    public var renamed_at: Int?
+    public var archived_at: Int?
+}
+
+public struct SessionOverlayListResponse: Codable {
+    public var items: [SessionOverlayItem]?
+    public var count: Int?
+    public var source: String?
+}
+
+public struct SessionOverlayUpdateResponse: Codable {
+    public var ok: Bool?
+    public var overlay: SessionOverlayItem?
+}
+
+public func nexusMimeType(forFileName name: String) -> String {
+    let ext = (name as NSString).pathExtension.lowercased()
+    switch ext {
+    case "png": return "image/png"
+    case "jpg", "jpeg": return "image/jpeg"
+    case "webp": return "image/webp"
+    case "gif": return "image/gif"
+    case "md", "markdown": return "text/markdown"
+    case "json": return "application/json"
+    case "csv": return "text/csv"
+    case "pdf": return "application/pdf"
+    default: return "text/plain"
+    }
+}
+
 public struct SessionsResponse: Codable { public var agent: String?; public var sessions: [SessionItem]? }
 public struct MessagesResponse: Codable {
     public var agent: String?
@@ -579,6 +670,45 @@ public struct APIClient {
             throw APIError.invalidResponse
         }
         return (cookie, csrf, login.secure ?? false)
+    }
+
+    // MARK: v0.3.1 附件上传（multipart/form-data，复用 Cookie + CSRF）
+    public func uploadAttachment(agent: String, sid: String, name: String, mimeType: String, data: Data) async throws -> AttachmentItem {
+        let enc = { (v: String) -> String in v.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? v }
+        let boundary = "----NexusBoundary\(UUID().uuidString)"
+        let safeName = name.replacingOccurrences(of: "\"", with: "_")
+            .replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "")
+        var body = Data()
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"\(safeName)\"\r\n".utf8))
+        body.append(Data("Content-Type: \(mimeType)\r\n\r\n".utf8))
+        body.append(data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        let path = "api/agents/\(enc(agent))/sessions/\(enc(sid))/attachments"
+        var req = URLRequest(url: url(path))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 60
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        if let cookie { req.setValue(cookie, forHTTPHeaderField: "Cookie") }
+        if let csrf { req.setValue(csrf, forHTTPHeaderField: "X-Nexus-CSRF") }
+        req.httpBody = body
+        let (respData, resp) = try await APIClient.plainSession.data(for: req)
+        guard let http = resp as? HTTPURLResponse else { throw APIError.invalidResponse }
+        if http.statusCode >= 400 {
+            throw APIError.http(http.statusCode, APIClient.errorMessage(respData, status: http.statusCode))
+        }
+        do {
+            let decoded = try JSONDecoder().decode(AttachmentUploadResponse.self, from: respData)
+            guard let item = decoded.attachment else { throw APIError.invalidResponse }
+            return item
+        } catch let e as APIError { throw e } catch { throw APIError.decoding(String(describing: error)) }
+    }
+
+    public func attachmentURL(agent: String, sid: String, attachmentId: String, inline: Bool = false) -> URL {
+        let enc = { (v: String) -> String in v.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? v }
+        let suffix = inline ? "?inline=1" : ""
+        return url("api/agents/\(enc(agent))/sessions/\(enc(sid))/attachments/\(enc(attachmentId))/download\(suffix)")
     }
 
     public func logout(passwordless: Bool = true) async {

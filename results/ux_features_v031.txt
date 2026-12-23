@@ -1,0 +1,43 @@
+# Nexus v0.3.1 UX 功能实测（附件 / 交付物预览 / 会话管理）
+时间: 2026-12-24T02:51:36+08:00
+仓库: /opt/data/nexus
+命令: /opt/hermes/.venv/bin/python -m unittest prototype/tests/test_ux_features.py -v
+集成方式: 测试包装 app 使用 server.app.include_router(features_api.init_features(server.STATE))，与主会话集成步骤一致
+环境: 临时目录 mktemp(nexus-ux-test-*)、临时端口、uvicorn --lifespan off、临时 NEXUS_STATE_DIR/NEXUS_PASS_FILE、上游地址指向 127.0.0.1:9
+生产 .state 是否被测试创建附件目录: NO
+
+===== unittest 输出 =====
+test_01_auth_and_csrf (prototype.tests.test_ux_features.UxFeaturesTest.test_01_auth_and_csrf) ... ok
+test_02_upload_markdown_and_security (prototype.tests.test_ux_features.UxFeaturesTest.test_02_upload_markdown_and_security) ... ok
+test_03_base64_text_json_and_preview (prototype.tests.test_ux_features.UxFeaturesTest.test_03_base64_text_json_and_preview) ... ok
+test_04_session_isolation_and_download_auth (prototype.tests.test_ux_features.UxFeaturesTest.test_04_session_isolation_and_download_auth) ... ok
+test_05_overlay_rename_archive_sort_unarchive (prototype.tests.test_ux_features.UxFeaturesTest.test_05_overlay_rename_archive_sort_unarchive) ... ok
+test_06_frontend_hooks_served (prototype.tests.test_ux_features.UxFeaturesTest.test_06_frontend_hooks_served) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 1.166s
+
+OK
+
+===== 语法检查 =====
+py_compile OK
+node --check app.js OK
+
+===== Markdown 安全渲染抽查（node 提取 mdToHtml） =====
+raw_script_tag=false
+javascript_href=false
+escaped_script=true
+escaped_img=true
+safe_https_link=true
+
+===== 文件清单 =====
+-rw-r--r-- 1 hermes hermes 17989 Dec 24 02:50 docs/22-附件交付物与会话管理.md
+-rw-r--r-- 1 hermes hermes 31116 Dec 24 02:48 ios/NexusCore/Sources/NexusCore/AppModel.swift
+-rw-r--r-- 1 hermes hermes 32646 Dec 24 02:48 ios/NexusCore/Sources/NexusCore/Core.swift
+-rw-r--r-- 1 hermes hermes 88271 Dec 24 02:49 ios/NexusCore/Sources/NexusCore/Views.swift
+-rw-r--r-- 1 hermes hermes 25586 Dec 24 02:46 prototype/features_api.py
+-rw-r--r-- 1 hermes hermes 97647 Dec 24 02:46 prototype/static/app.js
+-rw-r--r-- 1 hermes hermes  6308 Dec 24 02:46 prototype/static/index.html
+-rw-r--r-- 1 hermes hermes 37354 Dec 24 02:46 prototype/static/styles.css
+-rw-r--r-- 1 hermes hermes  1628 Dec 24 02:50 prototype/static/sw.js
+-rw-r--r-- 1 hermes hermes 20186 Dec 24 02:51 prototype/tests/test_ux_features.py

@@ -8,8 +8,9 @@ public struct ChatMessage: Identifiable, Equatable {
     public var text: String
     public var ts: Int
     public var interrupted: Bool
-    public init(id: UUID = UUID(), role: String, text: String, ts: Int = Int(Date().timeIntervalSince1970 * 1000), interrupted: Bool = false) {
-        self.id = id; self.role = role; self.text = text; self.ts = ts; self.interrupted = interrupted
+    public var attachments: [AttachmentItem]
+    public init(id: UUID = UUID(), role: String, text: String, ts: Int = Int(Date().timeIntervalSince1970 * 1000), interrupted: Bool = false, attachments: [AttachmentItem] = []) {
+        self.id = id; self.role = role; self.text = text; self.ts = ts; self.interrupted = interrupted; self.attachments = attachments
     }
 }
 
@@ -68,13 +69,19 @@ public final class AppModel: ObservableObject {
     @Published public var drafts: [String: String] = [:]
     @Published public var chatError: String?
 
+    // v0.3.1 附件 / 会话本地覆盖层
+    @Published public var attachments: [String: [AttachmentItem]] = [:]
+    @Published public var sessionOverlay: [String: SessionOverlayItem] = [:]
+    @Published public var showArchivedSessions = false
+    @Published public var sessionSort = "updated"
+
     // 原生能力
     @Published public var biometricEnabled: Bool
     @Published public var locked = false
     @Published public var biometricAvailable = false
     @Published public var elevatedRemaining = 0
 
-    public static let appVersion = "0.3.0"
+    public static let appVersion = "0.3.1"
     private var eventTask: Task<Void, Never>?
     private var lastEventRefresh: Date = .distantPast
 
@@ -326,9 +333,11 @@ public final class AppModel: ObservableObject {
         do {
             let r: SessionsResponse = try await client.decode(SessionsResponse.self, path: "api/agents/\(agent)/sessions")
             let list = r.sessions ?? []
+            await loadOverlay(agent)
             chatSessions[agent] = list
             if currentSessionId[agent] == nil || !list.contains(where: { $0.id == currentSessionId[agent] }) {
-                currentSessionId[agent] = list.first?.id
+                let pick = list.first(where: { !sessionArchived(agent, $0) }) ?? list.first
+                currentSessionId[agent] = pick?.id
             }
             if let sid = currentSessionId[agent] {
                 await loadMessages(agent, sid: sid)
@@ -350,6 +359,109 @@ public final class AppModel: ObservableObject {
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
         } catch {}
+    }
+
+    // MARK: v0.3.1 会话本地覆盖层（重命名 / 归档 / 取消归档）
+    public func loadOverlay(_ agent: String) async {
+        guard let r: SessionOverlayListResponse = try? await client.decode(SessionOverlayListResponse.self, path: "api/sessions/overlay?agent=\(agent)") else { return }
+        for item in (r.items ?? []) {
+            if let sid = item.session_id {
+                sessionOverlay["\(agent):\(sid)"] = item
+            }
+        }
+    }
+
+    public func sessionTitle(_ agent: String, _ s: SessionItem) -> String {
+        if let o = sessionOverlay["\(agent):\(s.id)"], let t = o.title, !t.isEmpty { return t }
+        return s.title ?? "未命名会话"
+    }
+
+    public func sessionArchived(_ agent: String, _ s: SessionItem) -> Bool {
+        if let o = sessionOverlay["\(agent):\(s.id)"], o.archived_set == true { return o.archived == true }
+        return s.archived == true
+    }
+
+    public func visibleSessions(_ agent: String, search: String = "") -> [SessionItem] {
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered = (chatSessions[agent] ?? []).filter { s in
+            if !showArchivedSessions && sessionArchived(agent, s) { return false }
+            if q.isEmpty { return true }
+            return sessionTitle(agent, s).lowercased().contains(q) || (s.preview ?? "").lowercased().contains(q)
+        }
+        return filtered.sorted { a, b in
+            if sessionSort == "title" { return sessionTitle(agent, a).localizedCaseInsensitiveCompare(sessionTitle(agent, b)) == .orderedAscending }
+            if sessionSort == "created" { return (a.created_at ?? 0) > (b.created_at ?? 0) }
+            return (a.updated_at ?? 0) > (b.updated_at ?? 0)
+        }
+    }
+
+    @discardableResult
+    public func renameSession(_ agent: String, _ sid: String, title: String) async -> String? {
+        await updateOverlay(agent, sid, title: title, archived: nil)
+    }
+
+    @discardableResult
+    public func archiveSession(_ agent: String, _ sid: String) async -> String? {
+        await updateOverlay(agent, sid, title: nil, archived: true)
+    }
+
+    @discardableResult
+    public func unarchiveSession(_ agent: String, _ sid: String) async -> String? {
+        await updateOverlay(agent, sid, title: nil, archived: false)
+    }
+
+    private func updateOverlay(_ agent: String, _ sid: String, title: String?, archived: Bool?) async -> String? {
+        var payload: [String: Any] = [:]
+        if let title { payload["title"] = title }
+        if let archived { payload["archived"] = archived }
+        guard !payload.isEmpty else { return nil }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: payload)
+            let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
+            let r: SessionOverlayUpdateResponse = try await client.decode(SessionOverlayUpdateResponse.self, path: "api/agents/\(agent)/sessions/\(enc)/overlay", method: "PATCH", body: body)
+            if let o = r.overlay, let oid = o.session_id {
+                sessionOverlay["\(agent):\(oid)"] = o
+            }
+            return nil
+        } catch {
+            return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    // MARK: v0.3.1 附件
+    public func attachmentsKey(_ agent: String, _ sid: String) -> String { "\(agent):\(sid)" }
+
+    public func loadAttachments(_ agent: String, _ sid: String) async {
+        do {
+            let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
+            let r: AttachmentListResponse = try await client.decode(AttachmentListResponse.self, path: "api/agents/\(agent)/sessions/\(enc)/attachments")
+            attachments[attachmentsKey(agent, sid)] = r.items ?? []
+        } catch let e as APIError {
+            if e.statusCode == 401 { handleUnauthorized() }
+        } catch {}
+    }
+
+    public func attachmentPreview(agent: String, sid: String, id: String) async throws -> AttachmentPreview {
+        let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
+        return try await client.decode(AttachmentPreview.self, path: "api/agents/\(agent)/sessions/\(enc)/attachments/\(id)/preview")
+    }
+
+    public func attachmentData(agent: String, sid: String, id: String, inline: Bool = false) async throws -> Data {
+        let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
+        let suffix = inline ? "?inline=1" : ""
+        let (data, _) = try await client.raw("api/agents/\(agent)/sessions/\(enc)/attachments/\(id)/download\(suffix)")
+        return data
+    }
+
+    public func deleteAttachment(agent: String, sid: String, id: String) async -> String? {
+        do {
+            let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
+            _ = try await client.raw("api/agents/\(agent)/sessions/\(enc)/attachments/\(id)", method: "DELETE")
+            await loadAttachments(agent, sid)
+            return nil
+        } catch {
+            return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
     }
 
     public func selectSession(_ agent: String, _ sid: String) async {
@@ -382,22 +494,37 @@ public final class AppModel: ObservableObject {
         UserDefaults.standard.set(text, forKey: "nexus.draft.\(agent)")
     }
 
-    public func send(_ agent: String, text: String, images: [Data] = []) async {
+    public func send(_ agent: String, text: String, images: [Data] = [], files: [PendingAttachment] = []) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !images.isEmpty else { return }
+        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
         guard streaming[agent] != true else { return }
         if currentSessionId[agent] == nil || currentSessionId[agent]?.isEmpty == true {
             _ = await newSession(agent)
         }
         guard let sid = currentSessionId[agent], !sid.isEmpty else { return }
-        messages[agent, default: []].append(ChatMessage(role: "user", text: trimmed.isEmpty ? "［图片］" : trimmed))
+        // 先上传到 Nexus 附件托管；任一失败则不发送
+        var uploaded: [AttachmentItem] = []
+        for f in files {
+            do {
+                let item = try await client.uploadAttachment(agent: agent, sid: sid, name: f.name, mimeType: f.mimeType, data: f.data)
+                uploaded.append(item)
+            } catch {
+                chatError = "附件上传失败：\((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
+                return
+            }
+        }
+        let refs = uploaded.compactMap { $0.ref }.joined(separator: "\n")
+        var sendText = trimmed
+        if !refs.isEmpty { sendText = trimmed.isEmpty ? refs : trimmed + "\n\n" + refs }
+        let localText = trimmed.isEmpty ? (files.isEmpty ? "［图片］" : "［附件］") : trimmed
+        messages[agent, default: []].append(ChatMessage(role: "user", text: localText, attachments: uploaded))
         setDraft("", for: agent)
         streaming[agent] = true
         pendingText[agent] = ""
         pendingStatus[agent] = "正在连接…"
         chatError = nil
         Haptics.impact()
-        var payload: [String: Any] = ["text": trimmed]
+        var payload: [String: Any] = ["text": sendText]
         if !images.isEmpty {
             payload["images"] = images.enumerated().map { idx, data in
                 ["data": data.base64EncodedString(), "mediaType": "image/jpeg", "name": "image-\(idx + 1).jpg"]

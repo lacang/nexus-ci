@@ -1,0 +1,300 @@
+{
+  "schema": "nexus.codex_probe.v031",
+  "generated_at": "2026-12-24T02:58:10+08:00",
+  "mode": {
+    "live_llm_calls": true,
+    "read_only_checks": true,
+    "secrets_redacted": true
+  },
+  "summary": {
+    "verdict": "real_path_verified",
+    "codex_roundtrip_ok": true,
+    "ark_chat_ok": true,
+    "ark_responses_ok": true,
+    "openai_api_key_available": false,
+    "container_has_codex": false
+  },
+  "local": {
+    "hostname": "9b6c9a0c93ff",
+    "codex_cli_in_path": null,
+    "codex_cli_common_paths": [],
+    "codex_home_exists": false,
+    "codex_home": "/opt/data/home/.codex",
+    "env_relevant_keys": [],
+    "openai_api_key_env_present": false,
+    "ark_api_key_env_present": false,
+    "proxy_env_keys": [
+      "NODE_USE_ENV_PROXY",
+      "NO_PROXY",
+      "TELEGRAM_PROXY",
+      "http_proxy",
+      "https_proxy",
+      "no_proxy"
+    ],
+    "ark_note": {
+      "path": "/opt/data/.codex_ark_connect.md",
+      "exists": true,
+      "mode": "0o600",
+      "key_present": true,
+      "key_length": 46,
+      "key_is_ark_prefix": true,
+      "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+      "model": "deepseek-v4-1-flash-261017",
+      "key_matches_ark_ds4vf_key": true
+    }
+  },
+  "container_network": {
+    "ark_models_unauth": {
+      "ok": false,
+      "status": 401,
+      "ms": 47
+    },
+    "openai_models_unauth": {
+      "ok": false,
+      "status": 401,
+      "ms": 1986
+    }
+  },
+  "vps": {
+    "ssh_ok": true,
+    "codex_path": "/usr/local/bin/codex",
+    "version": "codex-cli 0.173.0",
+    "login_status": "chatgpt",
+    "auth": {
+      "auth_mode": "chatgpt",
+      "has_openai_api_key": false,
+      "has_tokens": true,
+      "token_fields": [
+        "access_token",
+        "account_id",
+        "id_token",
+        "login_owner_id",
+        "oauth_provenance",
+        "refresh_token"
+      ],
+      "has_last_refresh": true
+    },
+    "config": {
+      "model": "gpt-5.6-luna",
+      "model_provider_default": "openai",
+      "model_providers": []
+    },
+    "daemon": {
+      "status": "running",
+      "backend": "pid",
+      "managedCodexVersion": "0.180.0",
+      "appServerVersion": "0.180.0",
+      "cliVersion": "0.173.0",
+      "socket_exists": true
+    },
+    "proxy_env": {
+      "HTTPS_PROXY": false,
+      "HTTP_PROXY": false,
+      "ALL_PROXY": false
+    },
+    "network": {
+      "chatgpt_direct": "000",
+      "chatgpt_via_proxy": "200",
+      "ark_models_unauth": "401",
+      "use_proxy_for_checks": "http://127.0.0.1:7893"
+    },
+    "codex_cloud_list": {
+      "rc": 0,
+      "summary": "No tasks found.",
+      "ok": true
+    },
+    "gateway": {
+      "script_exists": true,
+      "health_without_token": 401,
+      "auth_required": true
+    },
+    "app_server_processes": 3
+  },
+  "mac": {
+    "ssh_ok": true,
+    "codex_path": "/Users/xuanbo/.local/bin/codex",
+    "version": "codex-cli 0.179.0",
+    "login_status": "chatgpt",
+    "auth": {
+      "auth_mode": "chatgpt",
+      "has_openai_api_key": false,
+      "has_tokens": true,
+      "has_last_refresh": true
+    },
+    "config": {
+      "model": "gpt-5.6-luna",
+      "model_provider_default": "openai",
+      "model_providers": [
+        "volcengine_ark"
+      ]
+    },
+    "ark_api_key_env_present": false,
+    "network": {
+      "chatgpt_via_proxy_7890": "000",
+      "ark_models_unauth": "401"
+    },
+    "desktop_embedded_version": "codex-cli 0.144.0-alpha.4",
+    "app_server_processes": 1
+  },
+  "codex_appserver": {
+    "health": {
+      "id": "codex",
+      "status": "online",
+      "version": "0.173.0",
+      "auth": "chatgpt",
+      "latency_ms": 1201,
+      "detail": "codex app-server ssh target reachable"
+    },
+    "initialize": {
+      "ok": true,
+      "user_agent": "nexus-codex-adapter/0.173.0 (Ubuntu 24.4.0; x86_64) unknown (nexus-codex-adapter; 0.3.1)",
+      "platform_os": "linux"
+    },
+    "roundtrip": {
+      "ok": true,
+      "requested": "Reply with exactly: NEXUS_PROBE_OK",
+      "reply": "NEXUS_PROBE_OK",
+      "reply_exact": true,
+      "status": "completed",
+      "terminal_event": "turn/completed",
+      "session_id": "01a2a444-5787-7b51-a7b4-ba713bc6903a",
+      "turn_id": "01a2a444-57e2-7120-92f9-b69fc0b7918f",
+      "usage": {
+        "totalTokens": 12142,
+        "inputTokens": 12132,
+        "cachedInputTokens": 10368,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 10,
+        "reasoningOutputTokens": 0
+      },
+      "delta_events": 6,
+      "elapsed_ms": 16718
+    }
+  },
+  "paths": {
+    "local_container_codex_cli": {
+      "available": false,
+      "detail": "容器内 PATH 与常见路径均无 codex；无 ~/.codex"
+    },
+    "codex_cli_chatgpt_vps": {
+      "available": true,
+      "verified": true,
+      "transport": "SSH -> codex app-server --listen stdio:// (JSON-RPC/JSONL)",
+      "health": {
+        "id": "codex",
+        "status": "online",
+        "version": "0.173.0",
+        "auth": "chatgpt",
+        "latency_ms": 1201,
+        "detail": "codex app-server ssh target reachable"
+      },
+      "roundtrip": {
+        "ok": true,
+        "requested": "Reply with exactly: NEXUS_PROBE_OK",
+        "reply": "NEXUS_PROBE_OK",
+        "reply_exact": true,
+        "status": "completed",
+        "terminal_event": "turn/completed",
+        "session_id": "01a2a444-5787-7b51-a7b4-ba713bc6903a",
+        "turn_id": "01a2a444-57e2-7120-92f9-b69fc0b7918f",
+        "usage": {
+          "totalTokens": 12142,
+          "inputTokens": 12132,
+          "cachedInputTokens": 10368,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 10,
+          "reasoningOutputTokens": 0
+        },
+        "delta_events": 6,
+        "elapsed_ms": 16718
+      }
+    },
+    "codex_cli_chatgpt_mac": {
+      "available": true,
+      "verified": false,
+      "detail": "CLI 0.179.0 已登录 ChatGPT；本轮未用 Mac 做真实轮次",
+      "version": "codex-cli 0.179.0",
+      "login_status": "chatgpt"
+    },
+    "codex_cli_ark_provider": {
+      "available": true,
+      "verified": false,
+      "detail": "Mac config.toml 已定义 volcengine_ark (wire_api=responses, env_key=ARK_API_KEY)，但 SSH 环境未见 ARK_API_KEY；跨机注入未由本脚本自动验证",
+      "config_providers": [
+        "volcengine_ark"
+      ]
+    },
+    "ark_openai_compatible_direct": {
+      "available": true,
+      "verified": true,
+      "note": "ARK 是模型 API，不是 Codex 智能体；可作 Codex CLI 自定义 provider 或独立模型通道",
+      "live": {
+        "model": "deepseek-v4-1-flash-261017",
+        "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+        "chat_completions": {
+          "ok": true,
+          "http_status": 200,
+          "latency_ms": 891,
+          "reply": "ARK_OK",
+          "reply_exact": true,
+          "total_tokens": 13
+        },
+        "responses": {
+          "ok": true,
+          "http_status": 200,
+          "latency_ms": 794,
+          "reply": "ARK_OK",
+          "reply_exact": true,
+          "total_tokens": 40
+        }
+      }
+    },
+    "openai_api": {
+      "available": false,
+      "verified": false,
+      "detail": "本地无 OPENAI_API_KEY；VPS/Mac auth.json 均 auth_mode=chatgpt 且无 API key；未带 key 访问 api.openai.com/v1/models 返回 401"
+    },
+    "codex_cloud": {
+      "available": true,
+      "verified": true,
+      "detail": {
+        "rc": 0,
+        "summary": "No tasks found.",
+        "ok": true
+      }
+    },
+    "existing_vps_gateway_8651": {
+      "available": true,
+      "verified": false,
+      "detail": "C152 任务网关存在且仅 127.0.0.1，未带 token 探测 401；容器内无 CODEX_GATEWAY_TOKEN 配置，且它是单任务异步接口",
+      "gateway": {
+        "script_exists": true,
+        "health_without_token": 401,
+        "auth_required": true
+      }
+    }
+  },
+  "blockers": [
+    {
+      "id": "no_local_codex",
+      "detail": "Nexus 容器内无 codex CLI、无 /opt/data/home/.codex；适配器必须经 SSH 使用 VPS/Mac 的 Codex"
+    },
+    {
+      "id": "no_openai_api_key",
+      "detail": "缺 OPENAI_API_KEY；需用户提供或授权开通 API 计费"
+    },
+    {
+      "id": "ark_key_not_env",
+      "detail": "ARK 可用 key 只在 /opt/data/.codex_ark_connect.md(600)/.ark_ds4vf_key，未注入进程环境；使用需从本地文件注入，不能写入日志"
+    },
+    {
+      "id": "chatgpt_needs_proxy",
+      "detail": "VPS 直连 chatgpt 不通；Codex ChatGPT 登录态请求依赖 127.0.0.1:7893 代理"
+    }
+  ],
+  "notes": [
+    "本文件不含任何 API key、token、cookie、邮箱或 auth.json 原文。",
+    "Codex ChatGPT 登录态由远端 Codex 管理；适配器不读取 auth.json。",
+    "ARK key 只来自 /opt/data/.codex_ark_connect.md（600），live 模式仅用于本地脚本直连探测。"
+  ]
+}

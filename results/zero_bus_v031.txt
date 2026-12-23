@@ -1,0 +1,155 @@
+Nexus v0.3.1 · Zero 事件总线接入实测结果
+日期：2026-12-24（CST）
+成员：zero-bus
+产物：prototype/adapters/zero_bus.py、prototype/tests/test_zero_bus.py、docs/20-zero事件总线.md、results/zero_bus_v031.txt
+约束执行：未修改 prototype/server.py；未重启任何服务；未改生产配置/凭据；未 git commit/push；未写生产 prototype/.state/events.db（真实同步验证写入 /tmp DB）。
+
+================================================================
+一、Zero 在线与 taskd 真实数据源探测（实测）
+================================================================
+[设备在线]
+- Tailscale peer: cardputer-zero, Online=true, IP=100.92.67.38, OS=linux,
+  LastSeen=2026-12-23T08:00:00.1Z（生产云服务器 tailscale status --json）
+- 设备 SSH（既有 id_zero 通道）：可达，hostname=GrayX,
+  Linux 6.18.39+rpt-rpi-v8 aarch64
+- 设备实装：tianshu-zero-next 0.4.22-7 arm64；/usr/bin/tianshu-next 151423 字节
+- 云桥心跳：/opt/hermes-agent/data/state.db gateway_heartbeats.max(last_heartbeat)
+  =1798051465.210652，探测时 age=55s（未过期）
+[taskd 服务与位置]
+- 生产云服务器：systemd tianshu-taskd = active
+- 代码：/opt/tianshu/taskd.py（65943 字节）
+- socket：/run/tianshu-task.sock（600）；Nexus 容器内可读路径 /opt/data/tianshu-task.sock
+- DB：/var/lib/tianshu/tasks.db（600，94208 字节，伴随 WAL/SHM）
+- 本地 socket RPC ping（/opt/data/tianshu-task.sock）：
+  {"ok": true, "pong": true}
+  stats: {"states": {"cancelled": 2, "done": 19}, "max_event_seq": 104}
+- SSH 只读 SQLite 统计与 socket 统计一致。
+[真实格式]
+- tasks 列（23）：id, origin, device_id, conversation_session_id, hermes_run_id,
+  title, level, state, progress, result_text, error, created_at, updated_at,
+  heartbeat_at, cancel_requested, delivered, speak_pending, idempotency_key,
+  origin_utterance_id, attempt, session_id, prompt, context_snapshot
+- task_events 列（6）：seq, task_id, type, payload_json, created_at, delivered_at
+  （RPC 返回时 payload_json 解析为 payload；seq 为 taskd 自增主键）
+[真实数量/分布]
+- 任务 21 条；状态 done=19, cancelled=2；origin 全部 voice
+- 事件 104 条；seq 范围 1..104；类型：
+  task.created=21, task.started=20, task.progress=39, task.completed=19,
+  task.cancelled=2, task.cancel_requested=2, task.stopping=1
+- 最新任务（脱敏）：id=task_2eaf1a4d10af49bd, state=done, origin=voice,
+  level=C, created_at=1797998488.6134863, updated_at=1797999388.643893,
+  prompt长度=144, result_text长度=2299（正文不落盘）
+- 最新事件（脱敏）：seq=104, task_id=task_2eaf1a4d10af49bd,
+  type=task.completed, created_at=1797999388.6462657, payload 含 result_text/error/state
+- 事件 payload 键（实测）：
+  task.created: id, level, origin, state, task_id, title, utterance_id
+  task.started: run_id, state, task_id
+  task.progress: progress, state, task_id
+  task.completed: error, result_text, state, task_id
+  task.cancelled: conversation_session_id, device_id, error, origin, result_text,
+                  session_id, state, task_id
+  task.cancel_requested: task_id, state, origin, device_id, conversation_session_id, session_id
+  task.stopping: cancel_requested, conversation_session_id, device_id, origin,
+                 session_id, state, task_id
+
+================================================================
+二、适配器实现（prototype/adapters/zero_bus.py）
+================================================================
+- 默认源：TaskdSocketSource(/opt/data/tianshu-task.sock)，JSON-lines 只读 RPC
+  ping/list_tasks/events/stats，无需凭据/SSH；回退：SqliteZeroSource(只读 SQLite)；测试：FixtureSource。
+- 归一化：agent="zero"，task_id 沿用 Zero 原 ID；事件 ts=created_at*1000；
+  data 固定含 source="zero.taskd", zero_type, zero_seq, zero_task_id, zero_created_at。
+- 映射：task.created→task.created；task.started/progress/needs_approval/
+  approval_resolved/steer_requested/cancel_requested/stopping/cancel_pending→task.stage；
+  task.completed→有 result_text 时拆为 task.deliverable(≤4000 字)+task.completed，否则仅
+  task.completed；task.failed→task.failed；task.cancelled→task.cancelled；
+  task.interrupted→task.failed；未知类型→task.stage(unmapped=true 保留截断 payload)。
+- 写 events.db：与 server.py _insert_event_sync 完全兼容的 task_events 表结构
+  (seq, ts, type, agent, task_id, data)，AUTOINCREMENT 保证 seq 单调；WAL+busy_timeout。
+- 去重/游标：私有表 zero_bus_seen(source_key, zero_seq, part) 主键去重；
+  zero_bus_state 保存游标与最近同步摘要；不改主表结构。
+- 提供：sync_once(...)、sync_once_async、run_sync_loop(...)、replay_events(...)、
+  ZeroBusService(source/db_path/source_key/event_sink)、make_router(...)、router。
+- 路由：GET /api/zero/status、GET /api/zero/tasks、GET /api/zero/tasks/{task_id}、
+  POST /api/zero/sync、GET /api/zero/events；支持 auth_dependency 或 include_router dependencies。
+- 支持 event_sink 注入（提交后回调新事件，供主会话推现有 SSE 队列）与
+  insert_event 注入替代默认写表。
+
+================================================================
+三、测试结果
+================================================================
+命令：/opt/hermes/.venv/bin/python -m unittest prototype/tests/test_zero_bus.py -v
+结果：Ran 7 tests in 0.252s — OK（7/7 通过）
+
+  test_normalize_event_mapping ... ok
+  test_normalize_task ... ok
+  test_real_taskd_socket_sync ...
+    [real] tasks=21 source_events=104 normalized_inserted=123 cursor=104
+           seq_range=1..123 stats={'states': {'cancelled': 2, 'done': 19}, 'max_event_seq': 104}
+    ok
+  test_run_sync_loop_once ... ok
+  test_service_tasks_detail_and_router ... ok
+  test_sqlite_source_real_schema ... ok
+  test_sync_dedup_seq_monotonic_and_replay ... ok
+
+覆盖：归一化/时间戳/结果拆分/未知类型、任务视图、去重（重复全量 inserted=0 skipped=123）、
+seq 严格递增、增量追加只写新事件、回放 after/limit/task_id、真实 schema SQLite 读取、
+FastAPI 路由与 401 鉴权、异步同步循环、真实生产 socket 只读同步（全量夹具离线亦可跑）。
+
+================================================================
+四、真实数据 CLI 实测（写入 /tmp/zero_bus_evidence.db，未动生产 events.db）
+================================================================
+1) 状态探测
+python prototype/adapters/zero_bus.py status --db /tmp/zero_bus_evidence.db
+ -> ok=true, source={transport:taskd_socket,path:/opt/data/tianshu-task.sock,
+    present:true,online:true,pong:true,stats:{states:{cancelled:2,done:19},max_event_seq:104}}
+2) 首次全量同步
+python prototype/adapters/zero_bus.py sync --db /tmp/zero_bus_evidence.db --full
+ -> ok=true, fetched_tasks=21, fetched_events=104, inserted=123, skipped=0,
+    cursor=104, seq_range=1..123, errors=[], duration_ms=14
+    （123 = 104 源事件 + 19 条带 result_text 的 completed 拆出的 deliverable）
+3) 再次全量同步（幂等去重）
+ -> ok=true, fetched_tasks=21, fetched_events=104, inserted=0, skipped=123, cursor=104
+4) 回放
+python prototype/adapters/zero_bus.py replay --db /tmp/zero_bus_evidence.db --after 120 --limit 10
+ -> max_seq=123, after=120, n=3
+    121 task.completed  task_5b5adf96549c494f zero_seq=103 completed 已完成
+    122 task.deliverable task_2eaf1a4d10af49bd zero_seq=104 completed 已完成
+    123 task.completed  task_2eaf1a4d10af49bd zero_seq=104 completed 已完成
+
+================================================================
+五、集成方式（供主会话，无需改本适配器）
+================================================================
+from fastapi import Depends
+from adapters.zero_bus import default_service, make_router, run_sync_loop
+
+# 可选：新事件实时推现有 SSE 队列
+# default_service.event_sink = lambda ev: [q.put_nowait(ev) for q in list(EVENT_SUBS)]
+
+app.include_router(make_router(default_service, auth_dependency=require_auth))
+# lifespan 中（可选独立循环，15s 间隔）：
+# zero_sync = asyncio.create_task(run_sync_loop(default_service, 15))
+# 退出时 zero_sync.cancel()
+# 或仅由现有巡检定时调用 default_service.sync() / POST /api/zero/sync
+
+环境变量（均有默认值）：NEXUS_STATE_DIR/NEXUS_EVENTS_DB（DB 路径）、
+NEXUS_ZERO_TASKD_SOCKET（默认 /opt/data/tianshu-task.sock）、
+NEXUS_ZERO_TASKD_DB（默认 /var/lib/tianshu/tasks.db）、
+NEXUS_ZERO_SOURCE=socket|sqlite|auto、NEXUS_ZERO_SOURCE_KEY（默认 zero-taskd）、
+NEXUS_ZERO_SYNC_INTERVAL（默认 15）。
+
+================================================================
+六、缺口/限制
+================================================================
+1. 只读接入：不调用 taskd create_task/cancel/steer/approval；任务视图 can_stop=false。
+2. 未改 server.py：Zero 任务经 /api/zero/tasks 独立暴露，尚未合并进 /api/tasks；
+   路由默认无鉴权，主会话必须挂 require_auth。
+3. 实时 SSE 需主会话设置 event_sink 推 EVENT_SUBS；否则新事件仅落库，等回放/重连可见。
+4. 总线 deliverable.text 截断 4000 字（带 truncated 标记）；详情接口返回源 result_text 全文。
+5. context_snapshot 永不输出；真实样本未落盘完整正文/凭据。
+6. 当前真实 21 任务均为终态；needs_approval/approval_resolved/steer_requested 等
+   分支真实库中 0 条，映射依据 taskd.py 源码与离线夹具验证，待未来真实触发复验。
+7. taskd 清库重置 seq 时需先清理对应 source_key 的 zero_bus_seen/zero_bus_state，
+   否则同 seq 会被去重拦截（已在文档说明）。
+8. 未改 docs/14、docs/17 旧缺口描述（避免碰其他成员文件）；未部署/未重启服务，
+   当前运行中的 Nexus 尚未加载新路由与同步循环。

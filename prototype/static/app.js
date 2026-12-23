@@ -36,6 +36,10 @@ const state = {
   csrf: null,
   seq: 0,
   loginBusy: false,
+  sessionShowArchived: false,
+  sessionSort: 'updated',
+  taskDeliverables: [],
+  previewText: '',
 };
 
 function agentMeta(id) {
@@ -79,6 +83,12 @@ function fmtBytes(n) {
   if (gb >= 1) return `${gb.toFixed(1)} GB`;
   return `${(n / 1024 ** 2).toFixed(0)} MB`;
 }
+function fmtSize(n) {
+  if (n === null || n === undefined) return '—';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
 function toast(msg, ms = 2600) {
   const el = $('#toast');
   if (!el) return;
@@ -121,6 +131,78 @@ async function api(path, opts = {}) {
     throw e;
   }
   return data;
+}
+
+const ATTACH_MAX_BYTES = 10 * 1024 * 1024;
+const ATTACH_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+const ATTACH_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'txt', 'log', 'csv', 'md', 'markdown', 'json', 'pdf'];
+
+function fileExt(name) {
+  const m = /(?:^|\.)([A-Za-z0-9]+)$/.exec(String(name || ''));
+  return m ? m[1].toLowerCase() : '';
+}
+
+async function uploadAttachment(agent, sid, file) {
+  const fd = new FormData();
+  fd.append('file', file, file.name || 'file');
+  const headers = {};
+  if (state.csrf) headers['X-Nexus-CSRF'] = state.csrf;
+  const res = await fetch(`api/agents/${encodeURIComponent(agent)}/sessions/${encodeURIComponent(sid)}/attachments`, {
+    method: 'POST', credentials: 'same-origin', headers, body: fd,
+  });
+  if (res.status === 401) { showLogin(); const e = new Error('未登录或登录已过期'); e.code = 401; throw e; }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.error || `附件上传失败（${res.status}）`);
+  return data.attachment;
+}
+
+async function fetchSessions(agent) {
+  const [sres, ores] = await Promise.all([
+    api(`api/agents/${agent}/sessions`),
+    api(`api/sessions/overlay?agent=${encodeURIComponent(agent)}`).catch(() => ({ items: [] })),
+  ]);
+  const overlay = {};
+  for (const o of (ores.items || [])) overlay[o.session_id] = o;
+  const seen = new Set();
+  const merged = (sres.sessions || []).map((s) => {
+    seen.add(s.id);
+    const o = overlay[s.id];
+    if (!o) return { ...s, archived: !!s.archived, _overlay: null };
+    const archived = o.archived_set ? !!o.archived : !!s.archived;
+    return { ...s, title: o.title || s.title, archived, _overlay: o };
+  });
+  // 本地覆盖层中有、但上游列表未返回的会话（例如上游隐藏已归档）仍保留，不丢弃
+  for (const o of (ores.items || [])) {
+    if (seen.has(o.session_id)) continue;
+    merged.push({
+      id: o.session_id, title: o.title || '未命名会话', agent, live: false,
+      archived: !!o.archived, updated_at: o.updated_at, created_at: o.updated_at,
+      _overlay: o, _localOnly: true,
+    });
+  }
+  return merged;
+}
+
+function sortSessionItems(list) {
+  const arr = list.slice();
+  if (state.sessionSort === 'title') {
+    arr.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'));
+  } else if (state.sessionSort === 'created') {
+    arr.sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
+  } else {
+    arr.sort((a, b) => (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0));
+  }
+  return arr;
+}
+
+function applyOverlayLocal(agent, sid, overlay) {
+  const chat = state.chats[agent];
+  if (!chat || !overlay) return;
+  const item = (chat.sessions || []).find((x) => x.id === sid);
+  if (!item) return;
+  if (overlay.title) item.title = overlay.title;
+  if (overlay.archived_set) item.archived = !!overlay.archived;
+  item._overlay = overlay;
 }
 
 /* ---------------- Markdown ---------------- */
@@ -312,7 +394,7 @@ function renderChatHeader() {
   }).join('');
   const sess = (chat.sessions || []).find((s) => s.id === chat.sessionId);
   $('#chatTitle').textContent = chat.sessionId
-    ? `${sess?.title || '会话'}${sess?.live ? ' · 运行中' : ''}${chat.streaming ? ' · 生成中' : ''}`
+    ? `${sess?.title || '会话'}${sess?.archived ? ' · 已归档' : ''}${sess?.live ? ' · 运行中' : ''}${chat.streaming ? ' · 生成中' : ''}`
     : `${agentName(agent)} · 新会话`;
   $('#chatInput').placeholder = `给 ${agentName(agent)} 发消息…`;
   const sendBtn = $('#btnSend');
@@ -328,7 +410,9 @@ function renderChatHeader() {
   const attach = $('#attachPreview');
   if (chat.attach.length) {
     attach.classList.remove('hidden');
-    attach.innerHTML = chat.attach.map((im, i) => `<div class="attach-item"><img src="${im.preview}" alt=""><button data-action="remove-attach" data-idx="${i}" aria-label="移除">✕</button></div>`).join('');
+    attach.innerHTML = chat.attach.map((it, i) => it.kind === 'image'
+      ? `<div class="attach-item"><img src="${it.preview}" alt=""><button data-action="remove-attach" data-idx="${i}" aria-label="移除">✕</button></div>`
+      : `<div class="attach-item file" title="${esc(it.name)}"><div class="attach-file-icon">${esc((fileExt(it.name) || 'FILE').toUpperCase())}</div><div class="attach-file-name">${esc(it.name)}</div><button data-action="remove-attach" data-idx="${i}" aria-label="移除">✕</button></div>`).join('');
   } else attach.classList.add('hidden');
 }
 
@@ -351,8 +435,9 @@ function renderChatMessages(autoscroll = false) {
   }
   chat.messages.forEach((m, idx) => {
     if (m.role === 'user') {
+      const chips = (m.attachments || []).map((a) => `<button class="msg-attach-chip" data-action="preview-attachment" data-agent="${esc(a._agent || agent)}" data-sid="${esc(a._sid || chat.sessionId || '')}" data-id="${esc(a.id)}" data-name="${esc(a.name || '')}">📎 ${esc(a.name || '附件')}</button>`).join('');
       parts.push(`<div class="msg user">
-        <div class="bubble">${esc(m.text)}${m.images?.length ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${m.images.map((im) => `<img src="${im.url}" alt="" style="max-width:120px;border-radius:10px">`).join('')}</div>` : ''}</div>
+        <div class="bubble">${esc(m.text)}${m.images?.length ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${m.images.map((im) => `<img src="${im.url}" alt="" style="max-width:120px;border-radius:10px">`).join('')}</div>` : ''}${chips ? `<div class="msg-attachments">${chips}</div>` : ''}</div>
       </div>`);
     } else {
       parts.push(`<div class="msg assistant" style="--accent-c:${c}">
@@ -361,6 +446,7 @@ function renderChatMessages(autoscroll = false) {
           <div class="bubble md">${mdToHtml(m.text)}</div>
           <div class="meta"><span>${clock(m.ts)}</span>
             <button data-action="copy-msg" data-agent="${agent}" data-idx="${idx}">复制</button>
+            <button data-action="preview-msg" data-agent="${agent}" data-idx="${idx}">预览</button>
             ${idx === chat.messages.length - 1 && !chat.streaming ? `<button data-action="regen" data-agent="${agent}">重新生成</button>` : ''}
           </div>
         </div>
@@ -401,8 +487,7 @@ async function ensureChat(agent, opts = {}) {
   if (!chat) return;
   if (!chat.sessions || opts.refreshSessions) {
     try {
-      const res = await api(`api/agents/${agent}/sessions`);
-      chat.sessions = res.sessions || [];
+      chat.sessions = await fetchSessions(agent);
     } catch (e) {
       if (e.code !== 401) toast(`会话列表加载失败：${e.message}`);
       chat.sessions = chat.sessions || [];
@@ -413,7 +498,10 @@ async function ensureChat(agent, opts = {}) {
     chat.sessionId = opts.sessionId;
     chat.loadedFor = null;
   }
-  if (!chat.sessionId && chat.sessions.length && !opts.newOnly) chat.sessionId = chat.sessions[0].id;
+  if (!chat.sessionId && chat.sessions.length && !opts.newOnly) {
+    const pick = chat.sessions.find((s) => !s.archived) || chat.sessions[0];
+    chat.sessionId = pick.id;
+  }
   if (chat.sessionId && (chat.loadedFor !== chat.sessionId || opts.forceMessages)) {
     await loadChatMessages(agent, chat.sessionId);
   }
@@ -512,13 +600,37 @@ async function sendMessage() {
   if (chat.streaming) return;
   const input = $('#chatInput');
   const text = input.value.trim();
-  const images = chat.attach.slice();
-  if (!text && !images.length) return;
+  const attachments = chat.attach.slice();
+  if (!text && !attachments.length) return;
   if (!chat.sessionId) {
     try { await createChatSession(agent); } catch (e) { toast(`新建会话失败：${e.message}`); return; }
   }
   if (!chat.sessionId) return;
-  chat.messages.push({ role: 'user', text: text || '［图片］', images: images.map((i) => ({ url: i.preview })), ts: Date.now() });
+  const sid = chat.sessionId;
+  const agentLocal = agent;
+  // 先上传到 Nexus 附件托管（会话隔离），失败不发送
+  const uploaded = [];
+  try {
+    for (const it of attachments) {
+      if (!it.file) continue;
+      const meta = await uploadAttachment(agentLocal, sid, it.file);
+      uploaded.push({ ...meta, _agent: agentLocal, _sid: sid });
+    }
+  } catch (e) {
+    toast(`附件上传失败：${e.message}`);
+    return;
+  }
+  let sendText = text;
+  if (uploaded.length) {
+    const refs = uploaded.map((a) => a.ref || `[附件] ${a.name} (id=${a.id})`).join('\n');
+    sendText = sendText ? `${sendText}\n\n${refs}` : refs;
+  }
+  const images = attachments.filter((i) => i.kind === 'image' && i.data).map((i) => ({ data: i.data, mediaType: i.mediaType, name: i.name, preview: i.preview }));
+  chat.messages.push({
+    role: 'user', text: text || (attachments.length ? '［附件］' : '［图片］'),
+    images: images.map((i) => ({ url: i.preview })),
+    attachments: uploaded, ts: Date.now(),
+  });
   chat.pending = { role: 'assistant', text: '', status: '正在连接…', tools: [], error: null, ts: Date.now() };
   chat.streaming = true;
   chat.attach = [];
@@ -528,12 +640,10 @@ async function sendMessage() {
   haptic(10);
   renderChatHeader();
   renderChatMessages(true);
-  const sid = chat.sessionId;
-  const agentLocal = agent;
   let gotDone = false;
   try {
     await streamChat(agentLocal, sid, {
-      text,
+      text: sendText,
       images: images.map((i) => ({ data: i.data, mediaType: i.mediaType, name: i.name })),
     }, (ev) => {
       const c = state.chats[agentLocal];
@@ -593,8 +703,7 @@ async function sendMessage() {
 async function refreshAfterSend(agent) {
   const chat = state.chats[agent];
   try {
-    const res = await api(`api/agents/${agent}/sessions`);
-    chat.sessions = res.sessions || [];
+    chat.sessions = await fetchSessions(agent);
     if (state.view === 'chat' && state.currentAgent === agent) renderChatHeader();
   } catch { /* ignore */ }
 }
@@ -620,34 +729,60 @@ function autoGrow() {
   ta.style.height = `${Math.min(118, Math.max(40, ta.scrollHeight))}px`;
 }
 
-async function attachImage(file) {
+async function attachFile(file) {
   if (!file) return;
-  if (!file.type.startsWith('image/')) { toast('仅支持图片附件'); return; }
-  if (file.size > 8 * 1024 * 1024) { toast('单张图片不能超过 8MB'); return; }
-  const dataUrl = await new Promise((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onload = () => resolve(String(fr.result));
-    fr.onerror = () => reject(new Error('读取图片失败'));
-    fr.readAsDataURL(file);
-  });
+  const ext = fileExt(file.name);
+  if (!ATTACH_EXTENSIONS.includes(ext)) {
+    toast(`不支持的文件类型（${ext ? '.' + ext : '无扩展名'}），支持图片/文本/Markdown/JSON/CSV/PDF`);
+    return;
+  }
+  if (file.size === 0) { toast('文件为空'); return; }
+  const isImage = ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext) && (file.type || '').startsWith('image/');
+  if (isImage && file.size > ATTACH_IMAGE_MAX_BYTES) { toast('图片不能超过 8MB'); return; }
+  if (file.size > ATTACH_MAX_BYTES) { toast('单个附件不能超过 10MB'); return; }
   const chat = state.chats[state.currentAgent];
-  chat.attach.push({ data: dataUrl.split(',')[1], mediaType: file.type || 'image/png', name: file.name || 'image', preview: dataUrl });
+  if (chat.attach.length >= 5) { toast('每条消息最多添加 5 个附件'); return; }
+  if (isImage) {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result));
+      fr.onerror = () => reject(new Error('读取图片失败'));
+      fr.readAsDataURL(file);
+    });
+    chat.attach.push({ kind: 'image', file, name: file.name || 'image', size: file.size, mediaType: file.type || 'image/png', data: dataUrl.split(',')[1], preview: dataUrl });
+  } else {
+    chat.attach.push({ kind: 'file', file, name: file.name || 'file', size: file.size, mediaType: file.type || '', preview: null, data: null });
+  }
   renderChatHeader();
 }
 
 function renderSessionList(agent, query = '') {
   const chat = state.chats[agent];
   const q = (query || '').trim().toLowerCase();
-  const list = (chat.sessions || []).filter((x) => !q || (x.title || '').toLowerCase().includes(q) || (x.preview || '').toLowerCase().includes(q)).map((x) => `
-    <button class="session-item ${x.id === chat.sessionId ? 'current' : ''}" data-action="switch-session" data-agent="${agent}" data-sid="${esc(x.id)}">
-      <i class="dot ${x.live ? 'busy' : ''}"></i>
-      <div class="si-body">
-        <div class="si-title">${esc(x.title || '未命名会话')}</div>
-        <div class="si-sub">${x.live ? '运行中 · ' : ''}${timeAgo(x.updated_at)}${x.message_count ? ' · ' + x.message_count + ' 条消息' : ''}</div>
+  const all = chat.sessions || [];
+  const archivedCount = all.filter((x) => x.archived).length;
+  const visible = all.filter((x) => (state.sessionShowArchived || !x.archived)
+    && (!q || (x.title || '').toLowerCase().includes(q) || (x.preview || '').toLowerCase().includes(q)));
+  const list = sortSessionItems(visible).map((x) => `
+    <div class="session-item ${x.id === chat.sessionId ? 'current' : ''} ${x.archived ? 'archived' : ''}">
+      <button class="session-main" data-action="switch-session" data-agent="${agent}" data-sid="${esc(x.id)}">
+        <i class="dot ${x.live ? 'busy' : ''}"></i>
+        <div class="si-body">
+          <div class="si-title">${esc(x.title || '未命名会话')}${x.archived ? ' <span class="arch-badge">已归档</span>' : ''}</div>
+          <div class="si-sub">${x.live ? '运行中 · ' : ''}${timeAgo(x.updated_at)}${x.message_count ? ' · ' + x.message_count + ' 条消息' : ''}${x._localOnly ? ' · 本地覆盖' : ''}</div>
+        </div>
+      </button>
+      <div class="session-ops">
+        <button class="icon-btn sess-op" data-action="rename-session" data-agent="${agent}" data-sid="${esc(x.id)}" title="重命名" aria-label="重命名">✎</button>
+        ${x.archived
+          ? `<button class="icon-btn sess-op" data-action="unarchive-session" data-agent="${agent}" data-sid="${esc(x.id)}" title="取消归档" aria-label="取消归档">↩</button>`
+          : `<button class="icon-btn sess-op" data-action="archive-session" data-agent="${agent}" data-sid="${esc(x.id)}" title="归档" aria-label="归档">▣</button>`}
       </div>
-    </button>`).join('') || '<div class="empty">没有匹配的会话</div>';
+    </div>`).join('') || `<div class="empty">${archivedCount && !state.sessionShowArchived ? `没有匹配的会话（有 ${archivedCount} 个已归档，勾选“显示归档”查看）` : '没有匹配的会话'}</div>`;
   const box = $('#sessionList');
   if (box) box.innerHTML = list;
+  const cnt = $('#sessionArchCount');
+  if (cnt) cnt.textContent = archivedCount ? `(${archivedCount})` : '';
 }
 
 async function openSessionsSheet() {
@@ -656,18 +791,98 @@ async function openSessionsSheet() {
   if (chat.streaming) { toast('正在生成中，完成后再切换会话'); return; }
   openSheet('会话历史', `<div class="empty" style="border:0"><span class="spinner"></span></div>`);
   try {
-    const res = await api(`api/agents/${agent}/sessions`);
-    chat.sessions = res.sessions || [];
+    chat.sessions = await fetchSessions(agent);
   } catch (e) { toast(e.message); }
   $('#sheetBody').innerHTML = `
     <button class="btn primary" data-action="new-session" style="margin-bottom:10px">＋ 新建会话</button>
     <input id="sessionSearch" class="sheet-input" placeholder="搜索会话标题…" autocomplete="off" autocapitalize="off">
+    <div class="session-controls">
+      <label class="session-control">排序
+        <select id="sessionSort" class="sheet-select">
+          <option value="updated">最近活动</option>
+          <option value="created">创建时间</option>
+          <option value="title">标题</option>
+        </select>
+      </label>
+      <label class="session-arch-toggle"><input type="checkbox" id="sessionShowArchived"> 显示归档 <span id="sessionArchCount"></span></label>
+    </div>
     <div id="sessionList"></div>`;
+  const sortSel = $('#sessionSort');
+  if (sortSel) sortSel.value = state.sessionSort;
+  const archChk = $('#sessionShowArchived');
+  if (archChk) archChk.checked = state.sessionShowArchived;
   renderSessionList(agent, '');
   const inp = $('#sessionSearch');
   if (inp) {
     inp.addEventListener('input', () => renderSessionList(agent, inp.value));
     inp.addEventListener('click', (ev) => ev.stopPropagation());
+  }
+  if (sortSel) sortSel.addEventListener('change', () => {
+    state.sessionSort = sortSel.value || 'updated';
+    renderSessionList(agent, inp ? inp.value : '');
+  });
+  if (archChk) archChk.addEventListener('change', () => {
+    state.sessionShowArchived = !!archChk.checked;
+    renderSessionList(agent, inp ? inp.value : '');
+  });
+}
+
+/* ---------------- 附件 / 交付物预览 ---------------- */
+function renderDeliverableBody(item) {
+  const text = String(item?.text ?? '');
+  const name = String(item?.name || '');
+  const type = String(item?.type || '').toLowerCase();
+  if (type === 'image' || /\.(png|jpe?g|webp|gif)$/i.test(name)) {
+    const u = text.trim();
+    if (/^(https?:\/\/|api\/|\/api\/|data:image\/)/.test(u)) {
+      return `<div class="preview-pane"><img class="preview-image" src="${esc(u)}" alt="${esc(name)}"></div>`;
+    }
+  }
+  if (type === 'json' || /\.json$/i.test(name)) {
+    let pretty = text;
+    try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch { /* 保留原文 */ }
+    return `<div class="preview-pane"><pre class="preview-pre">${esc(pretty)}</pre></div>`;
+  }
+  if (type === 'text' || /\.(txt|log|csv)$/i.test(name)) {
+    return `<div class="preview-pane"><pre class="preview-pre">${esc(text)}</pre></div>`;
+  }
+  return `<div class="preview-pane md">${mdToHtml(text)}</div>`;
+}
+
+function openDeliverablePreview(title, item) {
+  if (!item) return;
+  state.previewText = String(item.text ?? '');
+  openSheet(item.name || title || '交付物预览', `
+    <div class="preview-meta">类型：${esc(item.type || 'markdown')} · 安全渲染（HTML 已转义，链接仅允许 http/https）</div>
+    ${renderDeliverableBody(item)}
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn small" data-action="copy-text-inline">复制文本</button></div>`);
+}
+
+async function openAttachmentPreview(agent, sid, aid, name) {
+  if (!agent || !sid || !aid) return;
+  openSheet(name || '附件预览', `<div class="empty" style="border:0"><span class="spinner"></span> 正在加载附件…</div>`);
+  try {
+    const p = await api(`api/agents/${encodeURIComponent(agent)}/sessions/${encodeURIComponent(sid)}/attachments/${encodeURIComponent(aid)}/preview`);
+    state.previewText = p.text || '';
+    $('#sheetTitle').textContent = p.name || name || '附件预览';
+    let body;
+    if (p.kind === 'image') body = `<div class="preview-pane"><img class="preview-image" src="${esc(p.url)}" alt="${esc(p.name || '')}"></div>`;
+    else if (p.kind === 'markdown') body = `<div class="preview-pane md">${mdToHtml(p.text || '')}</div>`;
+    else if (p.kind === 'json') {
+      let pretty = p.text || '';
+      try { pretty = JSON.stringify(JSON.parse(pretty), null, 2); } catch { /* 保留原文 */ }
+      body = `<div class="preview-pane"><pre class="preview-pre">${esc(pretty)}</pre></div>`;
+    } else if (p.kind === 'text') body = `<div class="preview-pane"><pre class="preview-pre">${esc(p.text || '')}</pre></div>`;
+    else body = `<div class="empty">${esc(p.note || '此类型不支持在线预览，请下载查看')}</div>`;
+    const meta = `<div class="preview-meta">${esc(p.media_type || '')} · ${fmtSize(p.size)}${p.truncated ? ' · 内容超过 256KB，仅显示前 256KB' : ''}</div>`;
+    $('#sheetBody').innerHTML = `${meta}${body}
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <a class="btn small" href="${esc(p.download_url)}" download>下载原件</a>
+        ${p.kind !== 'image' ? '<button class="btn small" data-action="copy-text-inline">复制文本</button>' : ''}
+        <button class="btn small danger" data-action="delete-attachment" data-agent="${esc(agent)}" data-sid="${esc(sid)}" data-id="${esc(aid)}">删除附件</button>
+      </div>`;
+  } catch (e) {
+    $('#sheetBody').innerHTML = `<div class="err-box">${esc(e.message || '附件预览加载失败')}</div>`;
   }
 }
 
@@ -842,6 +1057,7 @@ async function openTaskDetail(agent, id, kind = 'session') {
   openSheet('任务详情', `<div class="empty" style="border:0"><span class="spinner"></span> 读取真实事件…</div>`);
   try {
     const d = await api(`api/tasks/${agent}/${encodeURIComponent(id)}?kind=${encodeURIComponent(kind)}`);
+    state.taskDeliverables = (d.protocol && d.protocol.deliverables) || [];
     $('#sheetTitle').textContent = d.title || '任务详情';
     let protoHtml = '';
     const pr = d.protocol;
@@ -865,7 +1081,7 @@ async function openTaskDetail(agent, id, kind = 'session') {
       <div class="sec-head" style="margin-top:4px"><h2>已完成事项</h2><span class="sec-sub">${(pr.completed || []).length}</span></div>
       <div class="card" style="margin-bottom:12px">${list(pr.completed, (x) => `<div class="kv-row"><span class="k">✓ ${esc(x.label || '')}</span><span class="v faint">${x.ts ? esc(clock(x.ts)) : ''}</span></div>`)}</div>
       ${(pr.subtasks || []).length ? `<div class="sec-head"><h2>子任务 / 并行成员</h2></div><div class="card" style="margin-bottom:12px">${list(pr.subtasks, (x) => `<div class="kv-row"><span class="k">${esc(x.title || x.name || x.id || '子任务')}</span><span class="v">${esc(x.status || '')}</span></div>`)}</div>` : ''}
-      ${(pr.deliverables || []).length ? `<div class="sec-head"><h2>最终交付物</h2></div><div class="card md" style="margin-bottom:12px">${mdToHtml(pr.deliverables.map((x) => x.text || '').join('\n\n'))}</div>` : ''}
+      ${(pr.deliverables || []).length ? `<div class="sec-head"><h2>最终交付物</h2><span class="sec-sub">${pr.deliverables.length} 项 · 点击预览</span></div><div class="card" style="margin-bottom:12px">${pr.deliverables.map((x, i) => `<div class="deliverable-row"><div class="deliverable-name">${esc(x.name || `交付物 ${i + 1}`)}${x.type ? ` · ${esc(x.type)}` : ''}</div><div class="deliverable-actions"><button class="btn small" data-action="preview-deliverable" data-idx="${i}">预览</button><button class="btn small" data-action="copy-deliverable" data-idx="${i}">复制</button></div></div>`).join('')}</div>` : ''}
       <div class="faint" style="font-size:10px;margin-bottom:10px">数据来源：${esc(pr.source || '')}</div>`;
     }
     const timeline = (d.timeline || []).map((t) => `
@@ -1429,6 +1645,55 @@ document.addEventListener('click', async (ev) => {
       const chat = state.chats[state.currentAgent];
       chat.attach.splice(Number(target.dataset.idx), 1);
       renderChatHeader();
+    } else if (action === 'preview-attachment') {
+      await openAttachmentPreview(target.dataset.agent, target.dataset.sid, target.dataset.id, target.dataset.name || '');
+    } else if (action === 'delete-attachment') {
+      const agent = target.dataset.agent, sid = target.dataset.sid, aid = target.dataset.id;
+      if (!window.confirm('确认删除这个附件？删除后不可恢复。')) return;
+      await api(`api/agents/${encodeURIComponent(agent)}/sessions/${encodeURIComponent(sid)}/attachments/${encodeURIComponent(aid)}`, { method: 'DELETE' });
+      const chat = state.chats[agent];
+      if (chat) {
+        for (const m of chat.messages || []) {
+          if (m.attachments) m.attachments = m.attachments.filter((a) => a.id !== aid);
+        }
+        renderChatMessages();
+      }
+      closeSheet();
+      toast('附件已删除');
+    } else if (action === 'preview-msg') {
+      const agent = target.dataset.agent;
+      const m = state.chats[agent]?.messages?.[Number(target.dataset.idx)];
+      if (m) openDeliverablePreview('消息预览', { name: `消息 · ${clock(m.ts)}`, type: 'markdown', text: m.text });
+    } else if (action === 'preview-deliverable') {
+      const item = (state.taskDeliverables || [])[Number(target.dataset.idx)];
+      if (item) openDeliverablePreview(item.name || '交付物预览', item);
+    } else if (action === 'copy-deliverable') {
+      const item = (state.taskDeliverables || [])[Number(target.dataset.idx)];
+      if (item) copyText(item.text || '');
+    } else if (action === 'copy-text-inline') {
+      copyText(state.previewText || '');
+    } else if (action === 'rename-session') {
+      const agent = target.dataset.agent, sid = target.dataset.sid;
+      const item = (state.chats[agent]?.sessions || []).find((x) => x.id === sid);
+      const cur = item?.title || '未命名会话';
+      const next = window.prompt('重命名会话（仅本地覆盖，不修改上游会话）', cur);
+      if (next === null) return;
+      const title = next.trim();
+      if (!title) { toast('标题不能为空'); return; }
+      if (title.length > 80) { toast('会话标题不能超过 80 字'); return; }
+      const r = await api(`api/agents/${encodeURIComponent(agent)}/sessions/${encodeURIComponent(sid)}/overlay`, { method: 'PATCH', body: { title } });
+      applyOverlayLocal(agent, sid, r.overlay);
+      renderSessionList(agent, $('#sessionSearch')?.value || '');
+      renderChatHeader();
+      toast('已重命名');
+    } else if (action === 'archive-session' || action === 'unarchive-session') {
+      const agent = target.dataset.agent, sid = target.dataset.sid;
+      const archived = action === 'archive-session';
+      const r = await api(`api/agents/${encodeURIComponent(agent)}/sessions/${encodeURIComponent(sid)}/overlay`, { method: 'PATCH', body: { archived } });
+      applyOverlayLocal(agent, sid, r.overlay);
+      renderSessionList(agent, $('#sessionSearch')?.value || '');
+      renderChatHeader();
+      toast(archived ? '已归档（可在“显示归档”中查看或取消归档）' : '已取消归档');
     } else if (action === 'refresh-tasks') {
       state.tasks = null; renderTasks(); await loadTasks(true);
     } else if (action === 'refresh-devices') {
@@ -1521,7 +1786,7 @@ function bind() {
   $('#fileInput')?.addEventListener('change', async (ev) => {
     const f = ev.target.files?.[0];
     ev.target.value = '';
-    if (f) { try { await attachImage(f); } catch (e) { toast(e.message); } }
+    if (f) { try { await attachFile(f); } catch (e) { toast(e.message); } }
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !$('#app').classList.contains('hidden')) {

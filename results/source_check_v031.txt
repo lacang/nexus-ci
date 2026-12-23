@@ -1,0 +1,9 @@
+INFO  source.version [version]: source 格式版本 = 1（不填时 SideStore 按 1 处理）
+INFO  online [source.iconURL]: HTTP 200: https://120.53.91.20:8082/nexus/static/icons/icon-512.png
+INFO  online [source.website]: HTTP 206: https://120.53.91.20:8082/nexus/
+INFO  online [apps[0].iconURL]: HTTP 200: https://120.53.91.20:8082/nexus/static/icons/icon-512.png
+INFO  online [apps[0].versions[0].downloadURL]: HTTP 200: https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa
+INFO  online [apps[0].versions[0].downloadURL]: SHA-256 校验通过: b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1
+INFO  online.source [source.url]: 线上 source.json 与本地一致: https://120.53.91.20:8082/nexus/releases/source.json
+
+OK: errors=0 warnings=0 (/opt/data/nexus/releases/source.json)

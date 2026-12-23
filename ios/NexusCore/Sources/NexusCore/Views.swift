@@ -368,8 +368,13 @@ struct ChatView: View {
     @State private var showSessions = false
     @State private var sessionSearch = ""
     @State private var pickerImages: [Data] = []
+    @State private var pickerFiles: [PendingAttachment] = []
     @State private var showPicker = false
     @State private var pickerError: String?
+    @State private var selectedAttachment: SelectedAttachment?
+    @State private var showRename = false
+    @State private var renameSid = ""
+    @State private var renameText = ""
 
     private var agent: String { model.currentAgent }
     private var p: Palette { Palette(scheme) }
@@ -383,13 +388,18 @@ struct ChatView: View {
     private var currentSession: SessionItem? {
         (model.chatSessions[agent] ?? []).first { $0.id == model.currentSessionId[agent] }
     }
+    private var importTypes: [UTType] {
+        var types: [UTType] = [.image, .plainText, .json, .commaSeparatedText, .pdf]
+        if let md = UTType(filenameExtension: "md") { types.append(md) }
+        return types
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 agentBar
                 HStack {
-                    Text(currentSession?.title ?? "\(model.agentName(agent)) · 新会话").font(.caption).foregroundStyle(p.muted).lineLimit(1)
+                    Text(currentSession.map { model.sessionTitle(agent, $0) } ?? "\(model.agentName(agent)) · 新会话").font(.caption).foregroundStyle(p.muted).lineLimit(1)
                     Spacer()
                     Button("会话") { showSessions = true }.font(.caption)
                     Button("＋") { Task { _ = await model.newSession(agent) } }.font(.footnote.weight(.semibold))
@@ -401,15 +411,25 @@ struct ChatView: View {
             .background(NexusBackground())
             .navigationTitle("对话")
             .sheet(isPresented: $showSessions) { sessionsSheet }
-            .fileImporter(isPresented: $showPicker, allowedContentTypes: [.image]) { result in
+            .sheet(item: $selectedAttachment) { sel in
+                AttachmentPreviewSheet(model: model, selection: sel)
+            }
+            .fileImporter(isPresented: $showPicker, allowedContentTypes: importTypes) { result in
                 switch result {
                 case .success(let url):
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    if let data = try? Data(contentsOf: url), data.count <= 8_000_000 {
-                        pickerImages.append(data); pickerError = nil
+                    let ext = url.pathExtension.lowercased()
+                    let imageExts = ["png", "jpg", "jpeg", "webp", "gif"]
+                    guard let data = try? Data(contentsOf: url) else { pickerError = "文件读取失败"; return }
+                    if imageExts.contains(ext) {
+                        if data.count <= 8_000_000 { pickerImages.append(data); pickerError = nil }
+                        else { pickerError = "图片不能超过 8MB" }
                     } else {
-                        pickerError = "图片读取失败或超过 8MB"
+                        if data.count <= 10_000_000 {
+                            pickerFiles.append(PendingAttachment(name: url.lastPathComponent, mimeType: nexusMimeType(forFileName: url.lastPathComponent), data: data))
+                            pickerError = nil
+                        } else { pickerError = "单个附件不能超过 10MB" }
                     }
                 case .failure(let err):
                     pickerError = err.localizedDescription
@@ -451,7 +471,11 @@ struct ChatView: View {
                         }.frame(maxWidth: .infinity).padding(.vertical, 40)
                     }
                     ForEach(msgs) { msg in
-                        MessageRowView(msg: msg, agentName: model.agentName(agent), p: p)
+                        MessageRowView(msg: msg, agentName: model.agentName(agent), p: p, onAttachment: { item in
+                            let a = item.agent ?? agent
+                            let sid = item.session_id ?? model.currentSessionId[agent] ?? ""
+                            selectedAttachment = SelectedAttachment(item: item, agent: a, sid: sid)
+                        })
                     }
                     if streaming {
                         VStack(alignment: .leading, spacing: 6) {
@@ -476,12 +500,24 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(spacing: 6) {
-            if !pickerImages.isEmpty {
+            if !pickerImages.isEmpty || !pickerFiles.isEmpty {
                 HStack(spacing: 6) {
-                    Label("已选 \(pickerImages.count) 张图片", systemImage: "photo").font(.caption).foregroundStyle(p.muted)
-                    Button("清除") { pickerImages = [] }.font(.caption)
+                    Label("已选 \(pickerImages.count) 张图片 · \(pickerFiles.count) 个文件", systemImage: "paperclip").font(.caption).foregroundStyle(p.muted)
+                    Button("清除") { pickerImages = []; pickerFiles = [] }.font(.caption)
                     Spacer()
                 }.padding(.horizontal, 16)
+                if !pickerFiles.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(pickerFiles) { f in
+                                HStack(spacing: 4) {
+                                    Text(f.name).font(.caption2).lineLimit(1)
+                                    Button { pickerFiles.removeAll { $0.id == f.id } } label: { Image(systemName: "xmark.circle.fill").font(.caption2) }.buttonStyle(.plain)
+                                }.padding(.horizontal, 8).padding(.vertical, 4).background(RoundedRectangle(cornerRadius: 8).fill(p.card))
+                            }
+                        }.padding(.horizontal, 16)
+                    }
+                }
             }
             if let err = pickerError { Text(err).font(.caption).foregroundStyle(p.bad).padding(.horizontal, 16) }
             HStack(alignment: .bottom, spacing: 6) {
@@ -499,9 +535,11 @@ struct ChatView: View {
                     } else {
                         let text = model.draft(for: agent)
                         let imgs = pickerImages
+                        let files = pickerFiles
                         Task {
-                            await model.send(agent, text: text, images: imgs)
+                            await model.send(agent, text: text, images: imgs, files: files)
                             pickerImages = []
+                            pickerFiles = []
                         }
                     }
                 } label: {
@@ -514,28 +552,60 @@ struct ChatView: View {
     }
 
     private var sessionsSheet: some View {
-        let list = (model.chatSessions[agent] ?? []).filter { s in
-            sessionSearch.trimmingCharacters(in: .whitespaces).isEmpty || (s.title ?? "").localizedCaseInsensitiveContains(sessionSearch)
-        }
+        let list = model.visibleSessions(agent, search: sessionSearch)
         return NavigationStack {
             VStack(spacing: 8) {
                 TextField("搜索会话标题…", text: $sessionSearch).textFieldStyle(.roundedBorder).padding(.horizontal, 14)
+                HStack(spacing: 10) {
+                    Picker("排序", selection: Binding(get: { model.sessionSort }, set: { model.sessionSort = $0 })) {
+                        Text("最近活动").tag("updated")
+                        Text("创建时间").tag("created")
+                        Text("标题").tag("title")
+                    }.pickerStyle(.menu).font(.caption)
+                    Spacer()
+                    Toggle("显示归档", isOn: Binding(get: { model.showArchivedSessions }, set: { model.showArchivedSessions = $0 }))
+                        .font(.caption).labelsHidden()
+                    Text("显示归档").font(.caption).foregroundStyle(p.muted)
+                }.padding(.horizontal, 14)
                 ScrollView {
                     LazyVStack(spacing: 6) {
                         ForEach(list) { s in
-                            Button {
-                                Task { await model.selectSession(agent, s.id); showSessions = false }
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Circle().fill(s.live == true ? p.warn : p.muted.opacity(0.5)).frame(width: 6, height: 6)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(s.title ?? "未命名会话").font(.footnote.weight(.medium)).foregroundStyle(p.text).lineLimit(1)
-                                        Text("\(s.live == true ? "运行中 · " : "")\(nexusTimeAgo(s.updated_at))").font(.caption2).foregroundStyle(p.muted)
+                            let archived = model.sessionArchived(agent, s)
+                            HStack(spacing: 4) {
+                                Button {
+                                    Task { await model.selectSession(agent, s.id); showSessions = false }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Circle().fill(s.live == true ? p.warn : (archived ? p.muted.opacity(0.35) : p.muted.opacity(0.5))).frame(width: 6, height: 6)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 4) {
+                                                Text(model.sessionTitle(agent, s)).font(.footnote.weight(.medium)).foregroundStyle(p.text).lineLimit(1)
+                                                if archived { Text("已归档").font(.caption2).foregroundStyle(p.muted).padding(.horizontal, 4).overlay(RoundedRectangle(cornerRadius: 4).stroke(p.border, lineWidth: 1)) }
+                                            }
+                                            Text("\(s.live == true ? "运行中 · " : "")\(nexusTimeAgo(s.updated_at))").font(.caption2).foregroundStyle(p.muted)
+                                        }
+                                        Spacer()
                                     }
-                                    Spacer()
-                                }.padding(10).background(RoundedRectangle(cornerRadius: 12).fill(p.card))
-                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(s.id == model.currentSessionId[agent] ? p.accent.opacity(0.5) : p.border, lineWidth: 1))
-                            }.buttonStyle(.plain)
+                                }.buttonStyle(.plain)
+                                Menu {
+                                    Button("重命名") {
+                                        renameSid = s.id
+                                        renameText = model.sessionTitle(agent, s)
+                                        showRename = true
+                                    }
+                                    if archived {
+                                        Button("取消归档") { Task { await model.unarchiveSession(agent, s.id) } }
+                                    } else {
+                                        Button("归档") { Task { await model.archiveSession(agent, s.id) } }
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis").font(.caption).foregroundStyle(p.muted).frame(width: 30, height: 30)
+                                }
+                            }
+                            .padding(10)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(p.card))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(s.id == model.currentSessionId[agent] ? p.accent.opacity(0.5) : p.border, lineWidth: 1))
+                            .opacity(archived ? 0.72 : 1)
                         }
                     }.padding(.horizontal, 14)
                 }
@@ -544,8 +614,21 @@ struct ChatView: View {
             .navigationTitle("会话历史")
             .toolbar {
                 ToolbarItem(placement: .automatic) {
-                    Button("＋ 新建") { Task { _ = await model.newSession(agent); pickerImages = []; showSessions = false } }
+                    Button("＋ 新建") { Task { _ = await model.newSession(agent); pickerImages = []; pickerFiles = []; showSessions = false } }
                 }
+            }
+            .alert("重命名会话", isPresented: $showRename) {
+                TextField("会话标题", text: $renameText)
+                Button("取消", role: .cancel) {}
+                Button("保存") {
+                    let t = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !t.isEmpty && t.count <= 80 {
+                        let sid = renameSid
+                        Task { await model.renameSession(agent, sid, title: t) }
+                    }
+                }
+            } message: {
+                Text("仅覆盖本地显示，不修改上游会话")
             }
         }
     }
@@ -555,14 +638,27 @@ struct MessageRowView: View {
     let msg: ChatMessage
     let agentName: String
     let p: Palette
+    var onAttachment: ((AttachmentItem) -> Void)?
     var body: some View {
         if msg.role == "user" {
             HStack {
                 Spacer(minLength: 40)
-                Text(msg.text).font(.body).foregroundStyle(p.text)
-                    .padding(.horizontal, 13).padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 17).fill(p.accent.opacity(0.16)))
-                    .overlay(RoundedRectangle(cornerRadius: 17).stroke(p.accent.opacity(0.28), lineWidth: 1))
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(msg.text).font(.body).foregroundStyle(p.text)
+                        .padding(.horizontal, 13).padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 17).fill(p.accent.opacity(0.16)))
+                        .overlay(RoundedRectangle(cornerRadius: 17).stroke(p.accent.opacity(0.28), lineWidth: 1))
+                    if !msg.attachments.isEmpty {
+                        ForEach(msg.attachments) { a in
+                            Button { onAttachment?(a) } label: {
+                                Label(a.name ?? "附件", systemImage: "paperclip")
+                                    .font(.caption2).foregroundStyle(p.accent).lineLimit(1)
+                                    .padding(.horizontal, 8).padding(.vertical, 4)
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(p.card))
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 5) {
@@ -575,6 +671,176 @@ struct MessageRowView: View {
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 2)
         }
     }
+}
+
+// MARK: - v0.3.1 附件 / 交付物预览
+struct SelectedAttachment: Identifiable {
+    let item: AttachmentItem
+    let agent: String
+    let sid: String
+    var id: String { "\(agent):\(sid):\(item.id)" }
+}
+
+private func nexusImageFromData(_ data: Data) -> Image? {
+    #if canImport(UIKit)
+    if let ui = UIImage(data: data) { return Image(uiImage: ui) }
+    #elseif canImport(AppKit)
+    if let ns = NSImage(data: data) { return Image(nsImage: ns) }
+    #endif
+    return nil
+}
+
+struct AttachmentPreviewSheet: View {
+    @ObservedObject var model: AppModel
+    let selection: SelectedAttachment
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dismiss) private var dismiss
+    @State private var preview: AttachmentPreview?
+    @State private var imageData: Data?
+    @State private var error: String?
+    @State private var loading = true
+    @State private var deleting = false
+    private var p: Palette { Palette(scheme) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if loading {
+                        HStack(spacing: 8) { ProgressView(); Text("正在加载附件…").font(.footnote).foregroundStyle(p.muted) }.padding(.top, 24)
+                    }
+                    if let error { Text(error).font(.footnote).foregroundStyle(p.bad) }
+                    if let pv = preview {
+                        Text("\(pv.media_type ?? "") · \(fmtSize(pv.size))").font(.caption2).foregroundStyle(p.muted)
+                        previewBody(pv)
+                        if pv.truncated == true { Text("内容较大，仅预览前 256KB").font(.caption2).foregroundStyle(p.muted) }
+                        HStack(spacing: 10) {
+                            Button("复制文本") { copyText(pv.text ?? "") }.font(.caption)
+                            Button("删除附件") { deleting = true }.font(.caption).foregroundStyle(p.bad)
+                            Spacer()
+                        }.padding(.top, 6)
+                    }
+                }.padding(16)
+            }
+            .background(NexusBackground())
+            .navigationTitle(preview?.name ?? selection.item.name ?? "附件预览")
+            .toolbar { ToolbarItem(placement: .automatic) { Button("关闭") { dismiss() } } }
+            .task { await load() }
+            .alert("删除这个附件？", isPresented: $deleting) {
+                Button("取消", role: .cancel) {}
+                Button("删除", role: .destructive) {
+                    Task {
+                        let err = await model.deleteAttachment(agent: selection.agent, sid: selection.sid, id: selection.item.id)
+                        if let err { self.error = err } else { dismiss() }
+                    }
+                }
+            } message: { Text("删除后不可恢复") }
+        }
+    }
+
+    @ViewBuilder
+    private func previewBody(_ pv: AttachmentPreview) -> some View {
+        switch pv.kind {
+        case "image":
+            if let data = imageData, let img = nexusImageFromData(data) {
+                img.resizable().scaledToFit().frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 12))
+            } else {
+                Text("图片预览加载失败").font(.footnote).foregroundStyle(p.muted)
+            }
+        case "markdown":
+            MarkdownText(text: pv.text ?? "", p: p)
+        case "json":
+            let pretty = prettyJSON(pv.text ?? "")
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(pretty).font(.system(.caption, design: .monospaced)).foregroundStyle(p.text).textSelection(.enabled).padding(10)
+            }.background(Color.black.opacity(0.2)).clipShape(RoundedRectangle(cornerRadius: 12))
+        case "text":
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(pv.text ?? "").font(.system(.caption, design: .monospaced)).foregroundStyle(p.text).textSelection(.enabled).padding(10)
+            }.background(Color.black.opacity(0.2)).clipShape(RoundedRectangle(cornerRadius: 12))
+        default:
+            Text(pv.note ?? "此类型不支持在线预览，请下载查看").font(.footnote).foregroundStyle(p.muted)
+        }
+    }
+
+    private func load() async {
+        defer { loading = false }
+        do {
+            let pv = try await model.attachmentPreview(agent: selection.agent, sid: selection.sid, id: selection.item.id)
+            preview = pv
+            if pv.kind == "image" {
+                imageData = try? await model.attachmentData(agent: selection.agent, sid: selection.sid, id: selection.item.id, inline: true)
+            }
+        } catch {
+            self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+struct SelectedDeliverable: Identifiable {
+    let id = UUID()
+    let name: String
+    let type: String
+    let text: String
+}
+
+struct DeliverablePreviewSheet: View {
+    let selection: SelectedDeliverable
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dismiss) private var dismiss
+    private var p: Palette { Palette(scheme) }
+    private var lowerName: String { selection.name.lowercased() }
+    private var lowerType: String { selection.type.lowercased() }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("类型：\(selection.type.isEmpty ? "markdown" : selection.type) · 安全渲染（HTML 已转义）").font(.caption2).foregroundStyle(p.muted)
+                    if lowerType == "json" || lowerName.hasSuffix(".json") {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            Text(prettyJSON(selection.text)).font(.system(.caption, design: .monospaced)).foregroundStyle(p.text).textSelection(.enabled).padding(10)
+                        }.background(Color.black.opacity(0.2)).clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else if lowerType == "text" || lowerName.hasSuffix(".txt") || lowerName.hasSuffix(".log") || lowerName.hasSuffix(".csv") {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            Text(selection.text).font(.system(.caption, design: .monospaced)).foregroundStyle(p.text).textSelection(.enabled).padding(10)
+                        }.background(Color.black.opacity(0.2)).clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else if lowerType == "image" || lowerName.hasSuffix(".png") || lowerName.hasSuffix(".jpg") || lowerName.hasSuffix(".jpeg") || lowerName.hasSuffix(".webp") || lowerName.hasSuffix(".gif") {
+                        if let url = URL(string: selection.text.trimmingCharacters(in: .whitespacesAndNewlines)), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+                            AsyncImage(url: url) { phase in
+                                switch phase {
+                                case .success(let image): image.resizable().scaledToFit().frame(maxWidth: .infinity)
+                                default: Text("图片加载中或不可用").font(.footnote).foregroundStyle(p.muted)
+                                }
+                            }
+                        } else {
+                            Text("该图片交付物暂无可用 URL，请在附件中查看").font(.footnote).foregroundStyle(p.muted)
+                        }
+                    } else {
+                        MarkdownText(text: selection.text, p: p)
+                    }
+                    Button("复制文本") { copyText(selection.text) }.font(.caption)
+                }.padding(16)
+            }
+            .background(NexusBackground())
+            .navigationTitle(selection.name.isEmpty ? "交付物预览" : selection.name)
+            .toolbar { ToolbarItem(placement: .automatic) { Button("关闭") { dismiss() } } }
+        }
+    }
+}
+
+private func prettyJSON(_ text: String) -> String {
+    guard let data = text.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data),
+          let pretty = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]),
+          let out = String(data: pretty, encoding: .utf8) else { return text }
+    return out
+}
+
+private func fmtSize(_ n: Int?) -> String {
+    guard let n else { return "—" }
+    if n < 1024 { return "\(n) B" }
+    if n < 1024 * 1024 { return String(format: "%.1f KB", Double(n) / 1024.0) }
+    return String(format: "%.1f MB", Double(n) / 1024.0 / 1024.0)
 }
 
 struct MarkdownText: View {
@@ -808,6 +1074,7 @@ struct TaskDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var detail: TaskDetail?
     @State private var error: String?
+    @State private var selectedDeliverable: SelectedDeliverable?
 
     var body: some View {
         NavigationStack {
@@ -849,6 +1116,9 @@ struct TaskDetailSheet: View {
             .task {
                 do { detail = try await model.taskDetail(agent: selection.agent, id: selection.taskId, kind: selection.kind) }
                 catch { self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
+            }
+            .sheet(item: $selectedDeliverable) { sel in
+                DeliverablePreviewSheet(selection: sel)
             }
         }
     }
@@ -892,9 +1162,17 @@ struct TaskDetailSheet: View {
                 }
             }
             if let ds = pr.deliverables, !ds.isEmpty {
-                Text("最终交付物").font(.subheadline.weight(.semibold)).foregroundStyle(p.text).padding(.top, 4)
-                ForEach(Array(ds.enumerated()), id: \.offset) { _, item in
-                    MarkdownText(text: item.text ?? "", p: p)
+                Text("最终交付物（\(ds.count) 项 · 点击预览）").font(.subheadline.weight(.semibold)).foregroundStyle(p.text).padding(.top, 4)
+                ForEach(Array(ds.enumerated()), id: \.offset) { idx, item in
+                    HStack(spacing: 8) {
+                        Text(item.name ?? "交付物 \(idx + 1)").font(.caption).foregroundStyle(p.text).lineLimit(1)
+                        if let ty = item.type, !ty.isEmpty { Text(ty).font(.caption2).foregroundStyle(p.muted) }
+                        Spacer()
+                        Button("预览") {
+                            selectedDeliverable = SelectedDeliverable(name: item.name ?? "交付物 \(idx + 1)", type: item.type ?? "", text: item.text ?? "")
+                        }.font(.caption)
+                        Button("复制") { copyText(item.text ?? "") }.font(.caption).foregroundStyle(p.muted)
+                    }.padding(.vertical, 3)
                 }
             }
             if let src = pr.source { Text("来源：\(src)").font(.caption2).foregroundStyle(p.muted) }

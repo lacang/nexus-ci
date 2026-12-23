@@ -1,0 +1,29 @@
+DSH 官方 RPC 增量流实测（Nexus v0.3.1）
+generated_at=2026-12-24 02:51:34 +0800
+DSH_BASE=http://127.0.0.1:3080
+launch_log=/opt/data/cache/dsh-web.log（token 不写入本文件）
+
+[1] 直接调用线上 DSH 官方 RPC
+session_id=session-89cea85d-10c3-42d6-bc99-86c7c662a9af
+auth=GET /connect?token=<redacted>&interactions=none -> 302 + API Cookie
+prompt_url=POST http://127.0.0.1:3080/api/session/prompt
+stream_url=WS ws://127.0.0.1:3080/api/remote.mux endpoint=session/follow
+follow_cursor_at_open=2
+elapsed_s=4.218
+first_delta_s=4.096
+delta_count=10
+delta_text='杭州：西湖烟雨映千年宋韵，数字经济活力之都。'
+turn_end=True
+raw_frame_sequence=event:agent/inbox/spliced@3,event:turn/start@4,event:agent/inbox/spliced@5,event:step/start@6,event:system/message@7,event:user/message@8,event:user/message@9,event:user/message@10,event:user/message@11,event:user/message@12,event:request/header@13,event:request/context@14,assistant-stream:start,event:session/title@15,event:session/title-llm-request@16,assistant-stream:chunk:block-start,assistant-stream:chunk:text-delta,assistant-stream:chunk:text-delta,assistant-stream:chunk:text-delta,assistant-stream:chunk:text-delta,assistant-stream:chunk:text-delta,assistant-stream:chunk:text-delta,assistant-stream:chunk:text-delta,assistant-stream:chunk:text-delta,assistant-stream:chunk:text-delta,assistant-stream:chunk:text-delta,assistant-stream:chunk:block-end,assistant-stream:chunk:usage,assistant-stream:chunk:finish,event:assistant/message@17,assistant-stream:end,event:step/end@18,event:turn/end@19
+normalized_event_sequence=status,status,delta,delta,delta,delta,delta,delta,delta,delta,delta,delta,assistant_message,status,turn_end
+
+[2] 经 Nexus 临时端口副本（/api/agents/dsh/sessions/{sid}/message）
+session_id=e0137a5b-a12e-4ff8-90a0-5d799ae79b87
+url=POST http://127.0.0.1:3096/api/agents/dsh/sessions/e0137a5b-a12e-4ff8-90a0-5d799ae79b87/message
+elapsed_s=5.496
+first_delta_s=5.440
+delta_count=7
+delta_text='杭州是西湖畔千年古城，半城山水半城诗。'
+done=True
+sse_sequence=status:DSH 已接单:dsh_rpc,meta:dsh_rpc:queue,status:DSH 正在执行:dsh_rpc.turn_start,status:DSH 正在生成:dsh_rpc.assistant_stream,status:DSH 思考中:dsh_rpc.assistant_stream.reasoning_delta,delta:dsh_rpc.assistant_stream.text_delta,delta:dsh_rpc.assistant_stream.text_delta,delta:dsh_rpc.assistant_stream.text_delta,delta:dsh_rpc.assistant_stream.text_delta,delta:dsh_rpc.assistant_stream.text_delta,delta:dsh_rpc.assistant_stream.text_delta,delta:dsh_rpc.assistant_stream.text_delta,status:DSH 回复已生成:dsh_rpc.assistant_stream,done
+statuses=DSH 已接单 | DSH 正在执行 | DSH 正在生成 | DSH 思考中 | DSH 回复已生成

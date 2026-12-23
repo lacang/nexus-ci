@@ -1,14 +1,23 @@
 {
-  "latest": "0.3.0",
-  "current": "0.3.0-dev",
-  "available": false,
+  "latest": "0.3.1",
+  "current": "0.3.1",
+  "build": "2",
+  "available": true,
   "min_ios": "16.0",
-  "published_at": null,
-  "ipa_url": null,
-  "sha256": null,
+  "published_at": "2026-12-24T02:45:36+08:00",
+  "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa",
+  "sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
   "notes": [
-    "v0.3.0 原生 SwiftUI 客户端源码与统一实时事件协议已就绪",
-    "IPA 尚未发布：Mac 本机缺 Xcode/iOS SDK，需 GitHub Actions macOS runner 或安装 Xcode 后构建",
-    "源码与构建流水线见 ios/ 与 .github/workflows/ios-unsigned-ipa.yml"
-  ]
+    "v0.3.1 首个 GitHub Actions（Xcode 16.4 / iOS 18.5 SDK）构建的 arm64 无签名 IPA；固定 Bundle ID com.tianshu.nexus；覆盖安装保留数据；SideStore 添加源后安装/更新。"
+  ],
+  "history": [
+    {
+      "version": "0.3.1",
+      "date": "2026-12-24T02:45:36+08:00",
+      "sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
+      "downloadURL": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa",
+      "buildVersion": "2"
+    }
+  ],
+  "source_url": "https://120.53.91.20:8082/nexus/releases/source.json"
 }

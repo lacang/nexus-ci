@@ -1,0 +1,400 @@
+{
+  "meta": {
+    "script": "scripts/qa_v031.py",
+    "started_at": "2026-12-24T02:47:22+08:00",
+    "finished_at": "2026-12-24T02:47:54+08:00",
+    "hostname": "9b6c9a0c93ff",
+    "cwd": "/opt/data/nexus",
+    "python": "3.14.9",
+    "python_executable": "/opt/hermes/.venv/bin/python",
+    "uname": "Linux 9b6c9a0c93ff 6.8.0-149-generic #149-Ubuntu SMP PREEMPT_DYNAMIC Fri Oct 23 13:21:10 UTC 2026 x86_64",
+    "git_head": "ab7bf9ba23a686158a769c0513055355681eb036",
+    "git_subject": "修复 XcodeGen 安装：保留 SettingPresets（避免 PRODUCT_NAME 为空导致 .app 冲突）",
+    "qa_base": "http://127.0.0.1:3095",
+    "public_base": "https://120.53.91.20:8082/nexus",
+    "isolation_port": 3096,
+    "isolation_dsh_base": "http://127.0.0.1:1",
+    "command": "/opt/hermes/.venv/bin/python scripts/qa_v031.py",
+    "constraints": [
+      "未重启/杀死 3095、Hermes、DSH 或其他生产服务",
+      "未改生产配置/凭据/server.py/app.js/releases，未 git commit/push",
+      "未执行危险设备动作；未 revoke 生产会话"
+    ]
+  },
+  "pass": true,
+  "failures": [],
+  "fault_injection": {
+    "command": "/opt/hermes/.venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 3096",
+    "cwd": "/tmp/nexus-qa-v031-j_9tc4z2",
+    "env_overrides": {
+      "NEXUS_DSH_BASE": "http://127.0.0.1:1",
+      "NEXUS_HERMES_BASE": "http://127.0.0.1:8642",
+      "NEXUS_STATE_DIR": "/tmp/nexus-qa-v031-j_9tc4z2/state",
+      "NEXUS_PASS_FILE": "/opt/data/.nexus_pass"
+    },
+    "copied_from": "/opt/data/nexus/prototype/server.py",
+    "port": 3096,
+    "temp_healthz": 200,
+    "login": 200,
+    "agents_http": 200,
+    "agents_elapsed_s": 0.29,
+    "agents": {
+      "hermes": {
+        "status": "online",
+        "detail": "API Server 在线 · 会话与工具可直连"
+      },
+      "dsh": {
+        "status": "offline",
+        "detail": "DSH 不可达：ConnectError"
+      },
+      "codex": {
+        "status": "unavailable",
+        "detail": "本机未安装 Codex CLI；Mac 上 Codex 凭据不可非交互读取，暂不具备真实接入条件"
+      },
+      "ops": {
+        "status": "online",
+        "detail": "由 Hermes 定时任务与守护脚本承载 · 启用 22 项，运行中 0 项；无独立对话人格"
+      }
+    },
+    "tasks_http": 200,
+    "tasks_elapsed_s": 0.003,
+    "tasks_errors": {
+      "dsh": "DSH 不可达：ConnectError"
+    },
+    "tasks_active": 1,
+    "tasks_scheduled": 22,
+    "projects_http": 200,
+    "projects_elapsed_s": 0.075,
+    "projects_count": 12,
+    "devices_http": 200,
+    "devices_elapsed_s": 3.145,
+    "devices": {
+      "server": {
+        "status": "online",
+        "online": true
+      },
+      "mac": {
+        "status": "online",
+        "online": true
+      },
+      "mitv": {
+        "status": "offline",
+        "online": false
+      },
+      "zero": {
+        "status": "online",
+        "online": true
+      },
+      "c152": {
+        "status": "online",
+        "online": true
+      }
+    },
+    "ops_http": 200,
+    "ops_hermes_status": "online",
+    "ops_dsh_status": "offline",
+    "checks": {
+      "hermes_online": true,
+      "dsh_offline": true,
+      "tasks_projects_devices_200": true,
+      "only_dsh_error": true
+    }
+  },
+  "temp_security": {
+    "lockout": {
+      "login": {
+        "bad_statuses": [
+          401,
+          401,
+          401,
+          401,
+          401,
+          429
+        ],
+        "retry_after": 300,
+        "good_while_locked": 429,
+        "other_ip_login": 200,
+        "normal_ip_login": 200
+      },
+      "unlock": {
+        "bad_statuses": [
+          401,
+          401,
+          401,
+          401,
+          401,
+          429
+        ],
+        "good_while_locked": 429,
+        "other_ip_unlock": 200
+      }
+    },
+    "session_revocation": {
+      "production_monitor_login": 200,
+      "production_monitor_before_temp_revoke": 200,
+      "temp_login_a": 200,
+      "temp_login_b": 200,
+      "temp_both_valid_before": {
+        "a": 200,
+        "b": 200
+      },
+      "temp_revoke_missing_csrf": 403,
+      "temp_revoke_wrong_password": 401,
+      "temp_still_valid_after_failed_revoke": 200,
+      "temp_revoke_ok": 200,
+      "temp_old_cookie_a_after_revoke": 401,
+      "temp_old_cookie_b_after_revoke": 401,
+      "temp_fresh_login_after_revoke": 200,
+      "temp_fresh_valid": 200,
+      "production_monitor_after_temp_revoke": 200,
+      "production_agents_status_after_temp": {
+        "hermes": "online",
+        "dsh": "online",
+        "codex": "unavailable",
+        "ops": "online"
+      },
+      "checks": {
+        "临时实例双会话初始应有效": true,
+        "revoke 缺 CSRF 应 403": true,
+        "revoke 错口令应 401": true,
+        "失败 revoke 不应破坏会话": true,
+        "revoke 正确口令应 200": true,
+        "revoke 后旧 Cookie A 应 401": true,
+        "revoke 后旧 Cookie B 应 401": true,
+        "revoke 后新登录应有效": true,
+        "临时 revoke 不得影响生产会话": true
+      }
+    }
+  },
+  "temp_lifecycle": {
+    "started": true,
+    "pid": 192785,
+    "exit_code": -15,
+    "port_closed_after": true,
+    "temp_dir_removed": true
+  },
+  "production_after": {
+    "nexus_3095_health": {
+      "status": 200,
+      "elapsed_s": 0.01,
+      "location": null,
+      "content_type": "application/json",
+      "server": "uvicorn"
+    },
+    "secret_mtime_ns": 1798047436015757485,
+    "secret_mtime_unchanged": true
+  },
+  "pids_before": {
+    "hermes_gateway": [
+      212
+    ],
+    "dsh_web": [
+      596
+    ],
+    "nexus_3095": [
+      133002
+    ]
+  },
+  "pids_after": {
+    "hermes_gateway": [
+      212
+    ],
+    "dsh_web": [
+      596
+    ],
+    "nexus_3095": [
+      133002
+    ]
+  },
+  "pids": {
+    "hermes_gateway": {
+      "before": [
+        212
+      ],
+      "after": [
+        212
+      ],
+      "unchanged": true
+    },
+    "dsh_web": {
+      "before": [
+        596
+      ],
+      "after": [
+        596
+      ],
+      "unchanged": true
+    },
+    "nexus_3095": {
+      "before": [
+        133002
+      ],
+      "after": [
+        133002
+      ],
+      "unchanged": true
+    }
+  },
+  "pid_unchanged": true,
+  "production_secret_mtime_before": 1798047436015757485,
+  "network_regression": {
+    "http_80_nexus": {
+      "status": 308,
+      "elapsed_s": 0.013,
+      "location": "https://120.53.91.20:8082/nexus/",
+      "content_type": "text/html",
+      "server": "nginx/1.24.0 (Ubuntu)"
+    },
+    "https_8082_cert": {
+      "raw": "subject= | issuer=C=US, O=Let's Encrypt, CN=YE1 | notBefore=Dec 23 16:13:58 2026 GMT | notAfter=Dec 30 08:13:57 2026 GMT",
+      "subject": "",
+      "issuer": "C=US, O=Let's Encrypt, CN=YE1",
+      "not_before": "Dec 23 16:13:58 2026 GMT",
+      "not_after": "Dec 30 08:13:57 2026 GMT"
+    },
+    "https_8082_healthz": {
+      "status": 200,
+      "elapsed_s": 0.018,
+      "location": null,
+      "content_type": "application/json",
+      "server": "nginx"
+    },
+    "https_8082_cert_issuer_ok": true,
+    "tls_443_c152_cert": {
+      "raw": "subject=CN=120.53.91.20 | issuer=CN=C152 WSS Device Trust Root | notBefore=Dec  2 13:20:39 2026 GMT | notAfter=Dec  2 13:20:39 2027 GMT",
+      "subject": "CN=120.53.91.20",
+      "issuer": "CN=C152 WSS Device Trust Root",
+      "not_before": "Dec  2 13:20:39 2026 GMT",
+      "not_after": "Dec  2 13:20:39 2027 GMT"
+    },
+    "tls_443_c152_issuer_ok": true,
+    "public_443_healthz": {
+      "status": 200,
+      "elapsed_s": 0.01,
+      "location": null,
+      "content_type": "application/json",
+      "server": "nginx",
+      "body": {
+        "status": "ok",
+        "service": "c152-bridge"
+      }
+    },
+    "mitv_internal_443_cert": {
+      "raw": "subject=CN=120.53.91.20 | issuer=CN=C152 WSS Device Trust Root | notBefore=Dec  2 13:20:39 2026 GMT | notAfter=Dec  2 13:20:39 2027 GMT",
+      "subject": "CN=120.53.91.20",
+      "issuer": "CN=C152 WSS Device Trust Root",
+      "not_before": "Dec  2 13:20:39 2026 GMT",
+      "not_after": "Dec  2 13:20:39 2027 GMT"
+    },
+    "mitv_internal_443_issuer_ok": true,
+    "mitv_internal_443_healthz": {
+      "status": 200,
+      "elapsed_s": 0.01,
+      "location": null,
+      "content_type": "application/json",
+      "server": "nginx",
+      "body": {
+        "status": "ok",
+        "service": "c152-bridge"
+      }
+    },
+    "existing_services": {
+      "main_80": {
+        "status": 200,
+        "elapsed_s": 0.025,
+        "location": null,
+        "content_type": "text/html",
+        "server": "nginx/1.24.0 (Ubuntu)"
+      },
+      "nexus_8082_https": {
+        "status": 200,
+        "elapsed_s": 0.033,
+        "location": null,
+        "content_type": "text/html; charset=utf-8",
+        "server": "nginx"
+      },
+      "plain_8082": {
+        "status": 200,
+        "elapsed_s": 0.019,
+        "location": null,
+        "content_type": "text/html",
+        "server": "nginx/1.24.0 (Ubuntu)"
+      },
+      "host_8081": {
+        "status": 200,
+        "elapsed_s": 0.015,
+        "location": null,
+        "content_type": "text/html",
+        "server": "nginx/1.24.0 (Ubuntu)"
+      },
+      "port_8083": {
+        "status": 200,
+        "elapsed_s": 0.854,
+        "location": null,
+        "content_type": "text/html",
+        "server": "nginx/1.24.0 (Ubuntu)"
+      },
+      "protected_dsh": {
+        "status": 401,
+        "elapsed_s": 0.013,
+        "location": null,
+        "content_type": "text/plain; charset=utf-8",
+        "server": "nginx/1.24.0 (Ubuntu)"
+      },
+      "protected_hermes": {
+        "status": 401,
+        "elapsed_s": 0.015,
+        "location": null,
+        "content_type": "text/html",
+        "server": "nginx/1.24.0 (Ubuntu)"
+      },
+      "protected_wb": {
+        "status": 401,
+        "elapsed_s": 0.011,
+        "location": null,
+        "content_type": "text/html",
+        "server": "nginx/1.24.0 (Ubuntu)"
+      }
+    }
+  },
+  "static_security": {
+    "served_assets": {
+      "/": {
+        "status": 200,
+        "bytes": 6308
+      },
+      "/static/app.js": {
+        "status": 200,
+        "bytes": 97647
+      },
+      "/static/styles.css": {
+        "status": 200,
+        "bytes": 37354
+      },
+      "/static/index.html": {
+        "status": 200,
+        "bytes": 6308
+      },
+      "/manifest.webmanifest": {
+        "status": 200,
+        "bytes": 943
+      },
+      "/sw.js": {
+        "status": 200,
+        "bytes": 1628
+      },
+      "/releases/source.json": {
+        "status": 200,
+        "bytes": 1950
+      },
+      "/releases/version.json": {
+        "status": 200,
+        "bytes": 904
+      }
+    },
+    "local_files_scanned": 12,
+    "secret_candidates_count": 4,
+    "leaks": []
+  },
+  "qa_ref": "results/qa_v031.json"
+}

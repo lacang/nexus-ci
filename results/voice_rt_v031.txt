@@ -1,0 +1,120 @@
+Nexus v0.3.1 voice_rt 验证记录
+生成时间: 2026-12-24T02:46:54+08:00
+主机: 9b6c9a0c93ff
+
+================ 1. 单测（真实运行） ================
+test_aec_degraded_and_event_sink_writeback (prototype.tests.test_voice_rt.VoiceRTCase.test_aec_degraded_and_event_sink_writeback) ... ok
+test_barge_in_cancels_tts_keeps_tool_running (prototype.tests.test_voice_rt.VoiceRTCase.test_barge_in_cancels_tts_keeps_tool_running) ... ok
+test_energy_and_sentence_helpers (prototype.tests.test_voice_rt.VoiceRTCase.test_energy_and_sentence_helpers) ... ok
+test_multi_session_isolation (prototype.tests.test_voice_rt.VoiceRTCase.test_multi_session_isolation) ... ok
+test_no_fake_backends_and_default_auth_fail_closed (prototype.tests.test_voice_rt.VoiceRTCase.test_no_fake_backends_and_default_auth_fail_closed) ... ok
+test_tool_does_not_block_voice_and_is_cancellable (prototype.tests.test_voice_rt.VoiceRTCase.test_tool_does_not_block_voice_and_is_cancellable) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.267s
+
+OK
+
+================ 2. 本机语音服务只读探测 ================
+$ curl -sS -m 4 http://127.0.0.1:8097/health
+{"ok": true, "model": "small", "model_bytes": 486212372, "uptime_s": 16908, "busy": false}
+$ ps -eo pid,args | awk ... voice_relay.py（排除探测 shell 自身）
+390 /opt/data/tools/voice-venv/bin/python /opt/data/scripts/voice_relay.py 
+
+voice_relay 接口（源码核实）：GET /health（无鉴权）；POST /voice（X-Device-Token，WAV 16k/16bit/mono，同步执行 ASR→LLM→TTS，返回 audio/wav）
+voice_relay 全局锁：ASR_LOCK = threading.Lock()（单并发整链，无流式/无打断）
+
+================ 3. 容器音频/AEC 前置条件探测 ================
+$ ls -la /dev/snd
+ls: cannot access '/dev/snd': No such file or directory
+python 模块探测:
+  webrtcvad: False
+  webrtc_audio_processing: False
+  speexdsp: False
+  sounddevice: True
+  faster_whisper: True
+  edge_tts: True
+  fastapi: True
+  httpx: True
+voice_rt.probe_aec_environment():
+{
+  "modules": {
+    "webrtc_audio_processing": false,
+    "webrtcvad": false,
+    "speexdsp": false
+  },
+  "vad_backends": {
+    "webrtc_audio_processing": false,
+    "webrtcvad": false,
+    "speexdsp": false
+  },
+  "snd_entries": [],
+  "pcm_devices": [],
+  "server_side_aec": false,
+  "prerequisites_met": false,
+  "degraded_reason": "未安装 webrtc_audio_processing（WebRTC APM AEC）；无 /dev/snd PCM 采集设备（无真实麦克风/播放参考信号）",
+  "checked_at": 1798051616514
+}
+
+================ 4. 宿主机语音服务只读探测（ssh） ================
+$ systemctl is-active jarvis-voice-helper voicebox
+active
+active
+$ systemctl show jarvis-voice-helper voicebox -p Id -p ActiveState -p SubState -p ExecMainPID
+ExecMainPID=111350
+Id=jarvis-voice-helper.service
+ActiveState=active
+SubState=running
+
+ExecMainPID=549831
+Id=voicebox.service
+ActiveState=active
+SubState=running
+$ curl -sS -m 3 http://127.0.0.1:8099/voice/health
+{"ok": true, "devices": {}}
+$ curl -sS -m 3 http://127.0.0.1:18510/health
+{"ok": true, "busy": false}
+$ ls -la /dev/snd
+total 0
+drwxr-xr-x  2 root root       80 Dec 18 21:13 .
+drwxr-xr-x 19 root root     4060 Dec 19 00:19 ..
+crw-rw----  1 root audio 116,  1 Dec 21 20:20 seq
+crw-rw----  1 root audio 116, 33 Dec 21 20:20 timer
+$ command -v arecord pactl parec
+arecord: none
+pactl: none
+parec: none
+$ systemctl is-active pulseaudio
+inactive
+$ ss -ltnp | grep -E 8099|18510
+LISTEN 0      5                                   127.0.0.1:8099       0.0.0.0:*    users:(("python3",pid=549831,fd=3))                                                                                                           
+LISTEN 0      5                                   127.0.0.1:18510      0.0.0.0:*    users:(("python3",pid=111350,fd=3))                                                                                                           
+
+宿主机源码核实（只读）：
+7:  POST /asr  {"audio": "<base64 pcm16 16k mono>"}
+8:  POST /tts  {"text": "..."}
+23:LISTEN = ("127.0.0.1", 18510)
+24:TOKEN_FILE = "/srv/mitv-cinema/secrets/jarvis_voice_token"
+28:MAX_AUDIO_BYTES = 960_000
+35:    token = open(TOKEN_FILE, encoding="utf-8").read().strip()
+113:    def do_GET(self):
+119:    def do_POST(self):
+124:        if path not in ("/asr", "/tts"):
+130:            if path == "/asr":
+138:                if len(raw_audio) == 0 or len(raw_audio) > MAX_AUDIO_BYTES:
+157:                        "format": "pcm_s16le",
+158:                        "sample_rate": 24000,
+176:    server = ThreadingHTTPServer(LISTEN, Handler)
+
+================ 5. 集成/鉴权冒烟（模拟 server.require_auth） ================
+无会话 cookie/无注入 auth: 401
+通过模拟 require_auth: 201 state=idle
+GET /api/voice/aec: 200 strategy=degraded_energy_gate
+
+================ 6. 结论摘要 ================
+- 本机 8097 faster-whisper small: ok=true, busy=false（整链同步接口，无独立 ASR/TTS 流式接口）
+- 宿主机 jarvis-voice-helper: active, /health ok，仅 loopback:18510，/asr /tts 需 X-Jarvis-Voice-Token
+- 宿主机 voicebox: active, /voice/health ok（devices 空），对讲存档/回传，无 AEC/打断
+- 容器与宿主机均无 PCM 采集设备（/dev/snd 仅 seq/timer 或不存在），无 arecord/pactl/parec，pulseaudio inactive
+- 容器未安装 webrtcvad/webrtc_audio_processing：服务端 AEC 不可用；voice_rt 明确降级 degraded_energy_gate
+- 本环境无真实麦克风/真机，AEC 声学效果未实测、不能伪造

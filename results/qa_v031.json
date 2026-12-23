@@ -1,0 +1,439 @@
+{
+  "meta": {
+    "script": "scripts/qa_v031.py",
+    "started_at": "2026-12-24T02:47:22+08:00",
+    "finished_at": "2026-12-24T02:47:54+08:00",
+    "hostname": "9b6c9a0c93ff",
+    "cwd": "/opt/data/nexus",
+    "python": "3.14.9",
+    "python_executable": "/opt/hermes/.venv/bin/python",
+    "uname": "Linux 9b6c9a0c93ff 6.8.0-149-generic #149-Ubuntu SMP PREEMPT_DYNAMIC Fri Oct 23 13:21:10 UTC 2026 x86_64",
+    "git_head": "ab7bf9ba23a686158a769c0513055355681eb036",
+    "git_subject": "修复 XcodeGen 安装：保留 SettingPresets（避免 PRODUCT_NAME 为空导致 .app 冲突）",
+    "qa_base": "http://127.0.0.1:3095",
+    "public_base": "https://120.53.91.20:8082/nexus",
+    "isolation_port": 3096,
+    "isolation_dsh_base": "http://127.0.0.1:1",
+    "command": "/opt/hermes/.venv/bin/python scripts/qa_v031.py",
+    "constraints": [
+      "未重启/杀死 3095、Hermes、DSH 或其他生产服务",
+      "未改生产配置/凭据/server.py/app.js/releases，未 git commit/push",
+      "未执行危险设备动作；未 revoke 生产会话"
+    ]
+  },
+  "pass": true,
+  "failures": [],
+  "warnings": [
+    "iOS AppModel.appVersion=0.3.0 与 project.yml MARKETING_VERSION=0.3.1 不一致",
+    "本地 HTTP 3095 登录 Cookie 非 Secure 属预期；HTTPS 入口 Secure 由 public_https 块验证"
+  ],
+  "auth": {
+    "unauth": {
+      "/api/agents": 401,
+      "/api/tasks": 401,
+      "/api/devices": 401,
+      "/api/projects": 401,
+      "/api/ops": 401,
+      "/api/version": 401,
+      "/api/events/history?limit=1": 401,
+      "/api/events/stream": 401
+    },
+    "forged_cookie": 401,
+    "bad_password": 401,
+    "login": 200,
+    "cookie_flags": {
+      "httponly": true,
+      "samesite=strict": true,
+      "path=/": true,
+      "secure": false
+    },
+    "me": {
+      "status": 200,
+      "authenticated": true,
+      "csrf_matches": true
+    },
+    "csrf": {
+      "unlock_missing": 403,
+      "unlock_wrong": 403,
+      "logout_missing": 403,
+      "logout_wrong": 403,
+      "session_valid_after_rejected_csrf": 200,
+      "logout_ok": 200,
+      "after_logout_agents": 401
+    }
+  },
+  "public_https": {
+    "healthz": {
+      "status": 200,
+      "ok": true,
+      "service": "tianshu-nexus"
+    },
+    "login": 200,
+    "cookie_flags": {
+      "httponly": true,
+      "samesite=strict": true,
+      "path=/": true,
+      "secure": true
+    },
+    "version_http": 200,
+    "logout": 200
+  },
+  "csrf": {
+    "unlock_missing": 403,
+    "unlock_wrong": 403,
+    "logout_missing": 403,
+    "logout_wrong": 403,
+    "session_valid_after_rejected_csrf": 200,
+    "logout_ok": 200,
+    "after_logout_agents": 401
+  },
+  "lockout": {
+    "login": {
+      "bad_statuses": [
+        401,
+        401,
+        401,
+        401,
+        401,
+        429
+      ],
+      "retry_after": 300,
+      "good_while_locked": 429,
+      "other_ip_login": 200,
+      "normal_ip_login": 200
+    },
+    "unlock": {
+      "bad_statuses": [
+        401,
+        401,
+        401,
+        401,
+        401,
+        429
+      ],
+      "good_while_locked": 429,
+      "other_ip_unlock": 200
+    }
+  },
+  "session_revocation": {
+    "production_monitor_login": 200,
+    "production_monitor_before_temp_revoke": 200,
+    "temp_login_a": 200,
+    "temp_login_b": 200,
+    "temp_both_valid_before": {
+      "a": 200,
+      "b": 200
+    },
+    "temp_revoke_missing_csrf": 403,
+    "temp_revoke_wrong_password": 401,
+    "temp_still_valid_after_failed_revoke": 200,
+    "temp_revoke_ok": 200,
+    "temp_old_cookie_a_after_revoke": 401,
+    "temp_old_cookie_b_after_revoke": 401,
+    "temp_fresh_login_after_revoke": 200,
+    "temp_fresh_valid": 200,
+    "production_monitor_after_temp_revoke": 200,
+    "production_agents_status_after_temp": {
+      "hermes": "online",
+      "dsh": "online",
+      "codex": "unavailable",
+      "ops": "online"
+    },
+    "checks": {
+      "临时实例双会话初始应有效": true,
+      "revoke 缺 CSRF 应 403": true,
+      "revoke 错口令应 401": true,
+      "失败 revoke 不应破坏会话": true,
+      "revoke 正确口令应 200": true,
+      "revoke 后旧 Cookie A 应 401": true,
+      "revoke 后旧 Cookie B 应 401": true,
+      "revoke 后新登录应有效": true,
+      "临时 revoke 不得影响生产会话": true
+    }
+  },
+  "sse": {
+    "local_3095": {
+      "label": "local_3095",
+      "max_seq": 901,
+      "after": 899,
+      "expected_ids": [
+        900,
+        901
+      ],
+      "last_event_id": {
+        "status": 200,
+        "content_type": "text/event-stream; charset=utf-8",
+        "cache_control": "no-cache, no-transform",
+        "x_accel_buffering": "no",
+        "ids": [
+          900,
+          901
+        ],
+        "replay_done": ": replay-done after=901",
+        "events_have_valid_fields": true
+      },
+      "after_param": {
+        "status": 200,
+        "ids": [
+          900,
+          901
+        ],
+        "replay_done": ": replay-done after=901"
+      },
+      "default_open": {
+        "status": 200,
+        "ids": [],
+        "replay_done": ": replay-done after=900",
+        "ok": true
+      },
+      "status": "pass"
+    },
+    "public_https_8082": {
+      "label": "public_https_8082",
+      "max_seq": 901,
+      "after": 899,
+      "expected_ids": [
+        900,
+        901
+      ],
+      "last_event_id": {
+        "status": 200,
+        "content_type": "text/event-stream; charset=utf-8",
+        "cache_control": "no-cache, no-transform",
+        "x_accel_buffering": "",
+        "ids": [
+          900,
+          901
+        ],
+        "replay_done": ": replay-done after=901",
+        "events_have_valid_fields": true
+      },
+      "after_param": {
+        "status": 200,
+        "ids": [
+          900,
+          901
+        ],
+        "replay_done": ": replay-done after=901"
+      },
+      "default_open": {
+        "status": 200,
+        "ids": [],
+        "replay_done": ": replay-done after=900",
+        "ok": true
+      },
+      "status": "pass"
+    }
+  },
+  "version_release": {
+    "api_version": {
+      "status": 200,
+      "latest": "0.3.1",
+      "current": "0.3.1",
+      "available": true,
+      "min_ios": "16.0",
+      "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa",
+      "sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
+      "source": "/opt/data/nexus/releases/version.json",
+      "checked_at": 1798051646271
+    },
+    "releases_version_json": {
+      "status": 200,
+      "latest": "0.3.1",
+      "current": "0.3.1",
+      "available": true,
+      "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa",
+      "sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
+      "min_ios": "16.0"
+    },
+    "source_json": {
+      "status": 200,
+      "name": "天枢个人源",
+      "identifier": "com.tianshu.nexus.source",
+      "bundle_identifier": "com.tianshu.nexus",
+      "versions_count": 1,
+      "versions": [
+        "0.3.1"
+      ]
+    },
+    "api_vs_manifest_mismatch": {},
+    "api_vs_manifest_keys_checked": [
+      "latest",
+      "current",
+      "available",
+      "min_ios",
+      "ipa_url",
+      "sha256",
+      "published_at",
+      "notes"
+    ],
+    "local_ipa_files": [
+      "Nexus-0.3.1-unsigned.ipa"
+    ],
+    "ios_versions": {
+      "project_yml_marketing_version": "0.3.1",
+      "app_model_version": "0.3.0"
+    },
+    "ipa": {
+      "status": "published",
+      "available": true,
+      "latest": "0.3.1",
+      "reason": "",
+      "sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
+      "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa",
+      "local_ipa_files": [
+        "Nexus-0.3.1-unsigned.ipa"
+      ],
+      "checks": {
+        "status": 200,
+        "content_type": "application/octet-stream",
+        "content_length_header": 1295152,
+        "actual_bytes": 1295152,
+        "actual_sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
+        "expected_sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
+        "source_version_sha256": "b5edad098432554b6c733804ec82c279cb9fe1d7c076198c90aa9d7239cb46b1",
+        "source_version_size": 1295152,
+        "content_length_match": true,
+        "sha256_match_manifest": true,
+        "sha256_match_source": true,
+        "size_match_source": true
+      }
+    }
+  },
+  "endpoints": {
+    "auth_required": {
+      "/api/version": {
+        "status": 200,
+        "elapsed_s": 0.002,
+        "missing_keys": []
+      },
+      "/api/events/history?limit=5": {
+        "status": 200,
+        "elapsed_s": 0.003,
+        "missing_keys": []
+      },
+      "/api/agents": {
+        "status": 200,
+        "elapsed_s": 0.435,
+        "missing_keys": []
+      },
+      "/api/tasks": {
+        "status": 200,
+        "elapsed_s": 0.003,
+        "missing_keys": []
+      },
+      "/api/devices": {
+        "status": 200,
+        "elapsed_s": 0.002,
+        "missing_keys": []
+      },
+      "/api/projects": {
+        "status": 200,
+        "elapsed_s": 0.09,
+        "missing_keys": []
+      },
+      "/api/ops": {
+        "status": 200,
+        "elapsed_s": 2.106,
+        "missing_keys": []
+      },
+      "/api/aiops": {
+        "status": 200,
+        "elapsed_s": 0.002
+      },
+      "/api/certificates": {
+        "status": 200,
+        "elapsed_s": 0.008
+      },
+      "/api/voice": {
+        "status": 200,
+        "elapsed_s": 0.002
+      },
+      "/api/notifications": {
+        "status": 200,
+        "elapsed_s": 0.005,
+        "missing_keys": []
+      },
+      "/api/me": {
+        "status": 200,
+        "elapsed_s": 0.001,
+        "missing_keys": []
+      },
+      "/api/security/status": {
+        "status": 200,
+        "elapsed_s": 0.002,
+        "missing_keys": []
+      }
+    },
+    "public": {
+      "/": {
+        "status": 200,
+        "bytes": 6308
+      },
+      "/manifest.webmanifest": {
+        "status": 200,
+        "bytes": 943
+      },
+      "/sw.js": {
+        "status": 200,
+        "bytes": 1628
+      },
+      "/static/app.js": {
+        "status": 200,
+        "bytes": 97647
+      },
+      "/healthz": {
+        "status": 200,
+        "bytes": 58
+      },
+      "/releases/source.json": {
+        "status": 200,
+        "bytes": 1919
+      },
+      "/releases/version.json": {
+        "status": 200,
+        "bytes": 860
+      }
+    }
+  },
+  "static_security": {
+    "served_assets": {
+      "/": {
+        "status": 200,
+        "bytes": 6308
+      },
+      "/static/app.js": {
+        "status": 200,
+        "bytes": 97647
+      },
+      "/static/styles.css": {
+        "status": 200,
+        "bytes": 37354
+      },
+      "/static/index.html": {
+        "status": 200,
+        "bytes": 6308
+      },
+      "/manifest.webmanifest": {
+        "status": 200,
+        "bytes": 943
+      },
+      "/sw.js": {
+        "status": 200,
+        "bytes": 1628
+      },
+      "/releases/source.json": {
+        "status": 200,
+        "bytes": 1919
+      },
+      "/releases/version.json": {
+        "status": 200,
+        "bytes": 860
+      }
+    },
+    "local_files_scanned": 12,
+    "secret_candidates_count": 4,
+    "leaks": []
+  },
+  "isolation_ref": "results/isolation_v031.json"
+}

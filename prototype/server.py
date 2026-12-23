@@ -14,6 +14,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -47,6 +48,8 @@ SSH_DASH = "/opt/data/.ssh/id_vault"
 SSH_SERVER = "root@120.53.91.20"
 NEXUS_PASS_FILE = Path(os.environ.get("NEXUS_PASS_FILE", "/opt/data/.nexus_pass"))
 DSH_TOKEN_FILE = DSH_HOME / "mobile-remote" / "auth-token"
+DSH_RPC_ENABLED = os.environ.get("NEXUS_DSH_RPC", "1").strip().lower() not in ("0", "false", "off", "no")
+DSH_RPC_LAUNCH_LOG = Path(os.environ.get("NEXUS_DSH_RPC_LAUNCH_LOG", "/opt/data/cache/dsh-web.log"))
 HERMES_ENV_FILE = Path("/opt/data/.env")
 SECRET_FILE = STATE / "secret"
 ALERTS_FILE = STATE / "alerts.json"
@@ -99,6 +102,18 @@ DSH_TOKEN = _read_text(DSH_TOKEN_FILE)
 HERMES_KEY = _hermes_key()
 
 DSH_HEADERS = {"x-mobile-token": DSH_TOKEN}
+DSH_RPC_LOG = logging.getLogger("nexus.dsh_rpc")
+try:
+    from adapters.dsh_rpc import DshFollow, DshRpcClient, DshRpcError, translate_follow_frame
+    _DSH_RPC_IMPORT_ERR = ""
+except Exception as _exc:  # noqa: BLE001
+    try:
+        from prototype.adapters.dsh_rpc import DshFollow, DshRpcClient, DshRpcError, translate_follow_frame
+        _DSH_RPC_IMPORT_ERR = ""
+    except Exception as _exc2:  # noqa: BLE001
+        DshFollow = DshRpcClient = DshRpcError = None  # type: ignore[assignment]
+        translate_follow_frame = None  # type: ignore[assignment]
+        _DSH_RPC_IMPORT_ERR = f"{type(_exc2).__name__}: {_exc2}"[:200]
 HERMES_HEADERS = {"Authorization": f"Bearer {HERMES_KEY}"} if HERMES_KEY else {}
 
 CLIENT = httpx.AsyncClient(
@@ -1560,20 +1575,81 @@ async def _poller():
         await asyncio.sleep(45)
 
 
+# ---------------------------------------------------------------------------
+# v0.3.1 扩展路由：附件/预览/会话覆盖层、全双工语音编排、Zero 事件总线
+# ---------------------------------------------------------------------------
+def _zero_event_notify(ev: dict[str, Any]) -> None:
+    for q in list(EVENT_SUBS):
+        try:
+            q.put_nowait(ev)
+        except Exception:
+            pass
+
+
+try:
+    from features_api import init_features as _init_features
+    _FEATURES_ERR = ""
+except Exception as _exc:  # noqa: BLE001
+    _init_features = None  # type: ignore[assignment]
+    _FEATURES_ERR = f"{type(_exc).__name__}: {_exc}"
+
+try:
+    import voice_rt as _voice_rt
+    _VOICE_ERR = ""
+except Exception as _exc:  # noqa: BLE001
+    _voice_rt = None  # type: ignore[assignment]
+    _VOICE_ERR = f"{type(_exc).__name__}: {_exc}"
+
+try:
+    from adapters.zero_bus import default_service as _zero_service, make_router as _zero_make_router, run_sync_loop as _zero_sync_loop
+    _ZERO_ERR = ""
+except Exception as _exc:  # noqa: BLE001
+    _zero_service = None  # type: ignore[assignment]
+    _zero_make_router = None  # type: ignore[assignment]
+    _zero_sync_loop = None  # type: ignore[assignment]
+    _ZERO_ERR = f"{type(_exc).__name__}: {_exc}"
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _init_events_db()
     task = asyncio.create_task(_poller())
     watcher = asyncio.create_task(_task_event_watcher())
+    zero_task = None
+    if _zero_service is not None and _zero_sync_loop is not None:
+        try:
+            _zero_service.db_path = EVENTS_DB
+            _zero_service.event_sink = _zero_event_notify
+            zero_task = asyncio.create_task(_zero_sync_loop(_zero_service, 15))
+        except Exception:
+            zero_task = None
     try:
         yield
     finally:
         task.cancel(); watcher.cancel()
+        if zero_task is not None:
+            zero_task.cancel()
         await CLIENT.aclose()
         await SSE_CLIENT.aclose()
 
 
 app = FastAPI(title="天枢 Nexus", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+if _init_features is not None:
+    app.include_router(_init_features(STATE))
+if _voice_rt is not None:
+    try:
+        _voice_rt.configure(event_db=str(EVENTS_DB))
+        app.include_router(_voice_rt.build_router(auth_dependency=require_auth))
+    except Exception as _exc:  # noqa: BLE001
+        logging.getLogger("nexus").warning("voice_rt mount failed: %s", _exc)
+if _zero_service is not None and _zero_make_router is not None:
+    try:
+        _zero_service.db_path = EVENTS_DB
+        _zero_service.event_sink = _zero_event_notify
+        app.include_router(_zero_make_router(_zero_service, auth_dependency=require_auth))
+    except Exception as _exc:  # noqa: BLE001
+        logging.getLogger("nexus").warning("zero_bus mount failed: %s", _exc)
 
 
 async def _tasks_cached(force: bool = False) -> dict[str, Any]:
@@ -1871,28 +1947,61 @@ async def _hermes_stream(sid: str, text: str, images: list[dict[str, Any]]) -> A
         _active_runs.pop(sid, None)
 
 
-async def _dsh_stream(sid: str, text: str, images: list[dict[str, Any]]) -> AsyncIterator[str]:
-    # 基线游标
-    base_data, base_err = await dsh_get("/m/api/history", {"sessionId": sid, "limit": 1})
-    base = (base_data or {}).get("after") or 0
-    payload: dict[str, Any] = {"sessionId": sid, "text": text, "requestId": uuid.uuid4().hex[:16]}
-    if images:
-        payload["images"] = [{"data": im.get("data"), "mediaType": im.get("mediaType", "image/png"),
-                              **({"name": im.get("name")} if im.get("name") else {})} for im in images]
-    sent, err = await dsh_post("/m/api/send", payload)
-    if err:
-        yield _sse({"type": "error", "message": f"DSH 发送失败：{err}"})
-        return
-    yield _sse({"type": "status", "stage": "DSH 已接单"})
-    if sent.get("mode") == "followup" and sent.get("note") == "agent-idle-followup":
-        pass
-    seen = base
-    final_text = ""
-    accumulated = ""
-    started = time.time()
+def _dsh_rpc_reason(exc: Exception) -> str:
+    msg = str(exc).strip() or type(exc).__name__
+    return f"{type(exc).__name__}: {msg}"[:240]
+
+
+async def _dsh_rpc_fallback_notice(sid: str, stage: str, reason: str) -> None:
+    """官方 RPC 降级时同时写日志和任务事件，明确标注不是增量流。"""
+    DSH_RPC_LOG.warning("DSH official RPC fallback (%s) sid=%s: %s", stage, sid, reason)
+    await _emit_event("task.notice", "dsh", sid, {
+        "kind": "rpc_fallback",
+        "stage": stage,
+        "reason": reason,
+        "transport": "mobile_api_poll",
+        "source": "dsh_rpc",
+    })
+
+
+async def _dsh_stream_poll(
+    sid: str,
+    text: str,
+    images: list[dict[str, Any]],
+    *,
+    send: bool = True,
+    initial_seen: int = 0,
+    accumulated: str = "",
+    final_text: str = "",
+    started: float | None = None,
+    fallback_reason: str | None = None,
+) -> AsyncIterator[str]:
+    """现有 /m/api/history 轮询路径；保留为官方 RPC 失败时的真实降级。"""
+    if send:
+        base_data, base_err = await dsh_get("/m/api/history", {"sessionId": sid, "limit": 1})
+        base = (base_data or {}).get("after") or 0
+        payload: dict[str, Any] = {"sessionId": sid, "text": text, "requestId": uuid.uuid4().hex[:16]}
+        if images:
+            payload["images"] = [{"data": im.get("data"), "mediaType": im.get("mediaType", "image/png"),
+                                  **({"name": im.get("name")} if im.get("name") else {})} for im in images]
+        sent, err = await dsh_post("/m/api/send", payload)
+        if err:
+            yield _sse({"type": "error", "message": f"DSH 发送失败：{err}"})
+            return
+        yield _sse({"type": "status", "stage": "DSH 已接单", "source": "mobile_api_poll"})
+        if sent.get("mode") == "followup" and sent.get("note") == "agent-idle-followup":
+            pass
+        seen = base
+        meta: dict[str, Any] = {"type": "meta", "message_id": sent.get("messageId"), "mode": sent.get("mode"),
+                                "transport": "mobile_api_poll"}
+        if fallback_reason:
+            meta.update({"fallback": True, "fallback_reason": fallback_reason})
+        yield _sse(meta)
+    else:
+        seen = int(initial_seen or 0)
+    started = started or time.time()
     last_ping = time.time()
     completed = False
-    yield _sse({"type": "meta", "message_id": sent.get("messageId"), "mode": sent.get("mode")})
     while time.time() - started < 600:
         await asyncio.sleep(0.7)
         data, e = await dsh_get("/m/api/history", {"sessionId": sid, "after": seen, "limit": 100}, timeout=8.0)
@@ -1913,29 +2022,191 @@ async def _dsh_stream(sid: str, text: str, images: list[dict[str, Any]]) -> Asyn
                 t = d.get("text") or ""
                 if t:
                     final_text = t
-                    yield _sse({"type": "delta", "text": t})
-                    accumulated += t
+                    if not accumulated:
+                        yield _sse({"type": "delta", "text": t, "source": "mobile_api_poll.event.assistant_message"})
+                        accumulated += t
+                    elif t.startswith(accumulated):
+                        rest = t[len(accumulated):]
+                        if rest:
+                            yield _sse({"type": "delta", "text": rest, "source": "mobile_api_poll.event.assistant_message"})
+                            accumulated += rest
             elif et == "tool/call":
                 name = d.get("name") or d.get("toolName") or "工具"
-                yield _sse({"type": "tool", "phase": "started", "name": name})
+                yield _sse({"type": "tool", "phase": "started", "name": name, "source": "mobile_api_poll"})
             elif et == "tool/result":
                 name = d.get("name") or d.get("toolName") or "工具"
-                yield _sse({"type": "tool", "phase": "completed", "name": name})
+                yield _sse({"type": "tool", "phase": "completed", "name": name, "source": "mobile_api_poll"})
             elif et == "turn/start":
-                yield _sse({"type": "status", "stage": "DSH 正在执行"})
+                yield _sse({"type": "status", "stage": "DSH 正在执行", "source": "mobile_api_poll"})
             elif et == "turn/end":
                 completed = True
             elif et == "todo/write":
-                yield _sse({"type": "status", "stage": "DSH 更新了任务清单"})
+                yield _sse({"type": "status", "stage": "DSH 更新了任务清单", "source": "mobile_api_poll"})
         if completed:
             break
         if time.time() - last_ping > 5:
             yield ": ping\n\n"
             last_ping = time.time()
     if completed:
-        yield _sse({"type": "done", "text": final_text or accumulated, "session_id": sid})
+        yield _sse({"type": "done", "text": final_text or accumulated, "session_id": sid,
+                    "transport": "mobile_api_poll"})
     else:
         yield _sse({"type": "error", "message": "等待 DSH 完成超时（任务仍在服务器端继续执行，可稍后回到会话查看）"})
+
+
+async def _dsh_stream(sid: str, text: str, images: list[dict[str, Any]]) -> AsyncIterator[str]:
+    """DSH 对话流：优先官方 RPC session/follow + assistant-stream 增量；失败降级轮询。"""
+    if not DSH_RPC_ENABLED:
+        async for chunk in _dsh_stream_poll(sid, text, images):
+            yield chunk
+        return
+    if DshRpcClient is None or DshFollow is None or translate_follow_frame is None:
+        reason = f"adapter import failed: {_DSH_RPC_IMPORT_ERR}"
+        await _dsh_rpc_fallback_notice(sid, "import", reason)
+        yield _sse({"type": "status", "stage": "DSH 官方 RPC 不可用，降级轮询", "source": "fallback"})
+        async for chunk in _dsh_stream_poll(sid, text, images, fallback_reason=reason):
+            yield chunk
+        return
+
+    request_id = uuid.uuid4().hex
+    client = DshRpcClient(DSH_BASE, DSH_RPC_LAUNCH_LOG)
+    follow = None
+    accepted = False
+    started = time.time()
+    seen = 0
+    accumulated = ""
+    final_text = ""
+    streamed_any = False
+    durable_delta = False
+    completed = False
+    try:
+        try:
+            await client.connect()
+            follow = await DshFollow.open(client, sid)
+        except Exception as exc:  # noqa: BLE001
+            reason = _dsh_rpc_reason(exc)
+            await _dsh_rpc_fallback_notice(sid, "connect", reason)
+            yield _sse({"type": "status", "stage": "DSH 增量流不可用，降级轮询", "source": "fallback"})
+            async for chunk in _dsh_stream_poll(sid, text, images, fallback_reason=reason):
+                yield chunk
+            return
+        seen = follow.cursor
+        try:
+            await follow.prompt(request_id, text, images)
+            accepted = True
+        except Exception as exc:  # noqa: BLE001
+            reason = _dsh_rpc_reason(exc)
+            await _dsh_rpc_fallback_notice(sid, "prompt", reason)
+            yield _sse({"type": "status", "stage": "DSH 增量流发送失败，降级轮询", "source": "fallback"})
+            async for chunk in _dsh_stream_poll(sid, text, images, fallback_reason=reason):
+                yield chunk
+            return
+        yield _sse({"type": "status", "stage": "DSH 已接单", "source": "dsh_rpc"})
+        yield _sse({"type": "meta", "request_id": request_id, "mode": "queue",
+                    "transport": "dsh_rpc", "source": "dsh_rpc"})
+        last_ping = time.time()
+        last_status = ""
+        rpc_failed: str | None = None
+        while time.time() - started < 600:
+            try:
+                frame = await follow.recv(timeout=1.0)
+            except asyncio.TimeoutError:
+                if time.time() - last_ping > 5:
+                    yield ": ping\n\n"
+                    last_ping = time.time()
+                continue
+            except Exception as exc:  # noqa: BLE001
+                rpc_failed = _dsh_rpc_reason(exc)
+                break
+            ftype = frame.get("type")
+            if ftype == "error":
+                err = frame.get("error") if isinstance(frame.get("error"), dict) else {}
+                rpc_failed = f"{err.get('code') or 'unknown'}: {err.get('message') or 'stream failed'}"
+                break
+            if ftype == "end":
+                rpc_failed = "session/follow stream ended before turn/end"
+                break
+            if ftype != "item":
+                continue
+            value = frame.get("value")
+            if isinstance(value, dict) and value.get("type") == "event":
+                ev = value.get("event") if isinstance(value.get("event"), dict) else {}
+                seq = ev.get("seq")
+                if isinstance(seq, int) and seq > seen:
+                    seen = seq
+            for norm in translate_follow_frame(value):
+                nt = norm.get("type")
+                if nt == "delta":
+                    t = norm.get("text") or ""
+                    if t:
+                        accumulated += t
+                        streamed_any = True
+                        last_status = ""
+                        yield _sse(norm)
+                elif nt == "assistant_message":
+                    t = norm.get("text") or ""
+                    if t:
+                        final_text = t
+                        if not streamed_any and not durable_delta:
+                            durable_delta = True
+                            yield _sse({"type": "delta", "text": t, "source": "dsh_rpc.event.assistant_message"})
+                            accumulated += t
+                elif nt == "tool":
+                    last_status = ""
+                    yield _sse({"type": "tool", "phase": norm.get("phase"), "name": norm.get("name"),
+                                "source": "dsh_rpc"})
+                elif nt == "status":
+                    stage = str(norm.get("stage") or "")
+                    if stage and stage == last_status:
+                        continue
+                    last_status = stage
+                    yield _sse(norm)
+                elif nt == "turn_end":
+                    completed = True
+                    break
+            if completed:
+                break
+            if time.time() - last_ping > 5:
+                yield ": ping\n\n"
+                last_ping = time.time()
+        if completed:
+            yield _sse({"type": "done", "text": final_text or accumulated, "session_id": sid,
+                        "transport": "dsh_rpc"})
+            return
+        if rpc_failed:
+            await _dsh_rpc_fallback_notice(sid, "stream", rpc_failed)
+            yield _sse({"type": "status", "stage": "DSH 增量流中断，降级轮询", "source": "fallback"})
+            async for chunk in _dsh_stream_poll(
+                sid, text, images, send=False, initial_seen=seen,
+                accumulated=accumulated, final_text=final_text,
+                started=started, fallback_reason=rpc_failed,
+            ):
+                yield chunk
+            return
+        yield _sse({"type": "error", "message": "等待 DSH 完成超时（任务仍在服务器端继续执行，可稍后回到会话查看）"})
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        reason = _dsh_rpc_reason(exc)
+        if accepted:
+            await _dsh_rpc_fallback_notice(sid, "stream", reason)
+            yield _sse({"type": "status", "stage": "DSH 增量流异常，降级轮询", "source": "fallback"})
+            async for chunk in _dsh_stream_poll(
+                sid, text, images, send=False, initial_seen=seen,
+                accumulated=accumulated, final_text=final_text,
+                started=started, fallback_reason=reason,
+            ):
+                yield chunk
+        else:
+            await _dsh_rpc_fallback_notice(sid, "connect", reason)
+            yield _sse({"type": "status", "stage": "DSH 增量流不可用，降级轮询", "source": "fallback"})
+            async for chunk in _dsh_stream_poll(sid, text, images, fallback_reason=reason):
+                yield chunk
+    finally:
+        if follow is not None:
+            await follow.close()
+        else:
+            await client.close()
 
 
 @app.post("/api/agents/{agent}/sessions/{sid}/message", dependencies=[Depends(require_auth)])

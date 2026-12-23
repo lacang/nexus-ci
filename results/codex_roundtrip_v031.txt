@@ -1,0 +1,64 @@
+# Nexus v0.3.1 · Codex 接入实测证据（2026-12-24 CST）
+# 环境：Nexus 容器 hermes@9b6c9a0c93ff；VPS root@120.53.91.20；Mac ssh alias mac。
+# 本文件不含任何凭据值；ARK key 只从 /opt/data/.codex_ark_connect.md(600) 读取注入。
+
+## 1) VPS Codex CLI 真实往返（ChatGPT 登录态，经 127.0.0.1:7893 代理）
+命令（经 ssh 执行）：
+  cd /tmp && env HTTPS_PROXY=http://127.0.0.1:7893 HTTP_PROXY=http://127.0.0.1:7893 ALL_PROXY=http://127.0.0.1:7893 \
+    /usr/local/bin/codex exec --sandbox read-only --cd /tmp --skip-git-repo-check --ephemeral --color never \
+    -c approval_policy="never" "Reply with exactly: LINK_OK"
+观测（2026-12-24 02:40 CST）：
+  provider: openai；model: gpt-5.6-luna；session id: 01a2a434-21f7-7b52-a03d-f0bd14800bd8
+  codex 输出：LINK_OK
+  tokens used: 3,341
+  exit code: 0
+  注：stderr 有 config `http` ignored、bubblewrap 不存在（使用内置）、models refresh 超时警告，不影响回合成功。
+
+## 2) VPS Codex app-server JSON-RPC 真实往返（适配器，官方协议）
+命令：
+  CODEX_LIVE_TEST=1 python3 -m unittest prototype/tests/test_codex_adapter.py -v
+结果（2026-12-24 02:52 CST 左右）：
+  test_live_roundtrip_over_vps ... ok
+  全部 6 tests OK（31.808s，其中 1 个 live；离线 5 个单测用假 app-server）
+
+探针脚本独立复测（scripts/codex_probe.py --live，2026-12-24 02:56–02:58 CST）：
+  health: online，version 0.173.0，auth chatgpt，latency 1201ms
+  initialize: ok（userAgent nexus-codex-adapter/0.173.0 (Ubuntu 24.4.0; x86_64) ...）
+  roundtrip: reply "NEXUS_PROBE_OK"（reply_exact=true），status completed，terminal_event turn/completed
+             session_id 01a2a444-5787-7b51-a7b4-ba713bc6903a
+             turn_id    01a2a444-57e2-7120-92f9-b69fc0b7918f
+             usage totalTokens=12142, inputTokens=12132, cachedInputTokens=10368, outputTokens=10
+             delta_events=6, elapsed_ms=16718
+  输出文件：results/codex_probe_v031.json（verdict=real_path_verified）
+
+## 3) ARK 直连最小调用（本地 key 经脚本读取，不写日志）
+探针 --live 观测：
+  POST https://ark.cn-beijing.volces.com/api/v3/chat/completions -> HTTP 200, latency 891ms,
+       reply "ARK_OK", total_tokens 13
+  POST https://ark.cn-beijing.volces.com/api/v3/responses         -> HTTP 200, latency 794ms,
+       reply "ARK_OK", total_tokens 40
+  model: deepseek-v4-1-flash-261017
+
+## 4) Codex CLI + ARK Responses provider 真实往返（手工，VPS，0.173.0）
+命令要点（不展示 key）：
+  ARK_API_KEY 从 /opt/data/.codex_ark_connect.md 读取后经 ssh stdin 注入远端 env（不进命令行/日志）
+  /usr/local/bin/codex exec --sandbox read-only --cd /tmp --skip-git-repo-check --ephemeral --color never \
+    -c model_provider="volcengine_ark" -c model="deepseek-v4-1-flash-261017" \
+    -c 'model_providers.volcengine_ark={name="Volcengine Ark",base_url="https://ark.cn-beijing.volces.com/api/v3",wire_api="responses",env_key="ARK_API_KEY"}' \
+    -c approval_policy="never" "Reply with exactly: ARK_CODEX_OK"
+观测（2026-12-24 02:46 CST）：
+  exit code 0，耗时 58.7s
+  codex 输出：ARK_CODEX_OK
+  tokens used: 99,070
+  stderr 反复出现连 https://chatgpt.com/backend-api/ps/mcp 失败（因本机同时有 ChatGPT 登录态，与 ARK 推理无关），
+  但退出码 0、最终回复正确。
+  结论：可用但慢/贵，不作为适配器默认路径。
+
+## 5) Codex Cloud / 守护进程 / 网关（只读）
+  codex cloud list（经 7893 代理）：rc=0，输出 "No tasks found."
+  codex app-server daemon version：{"status":"running","managedCodexVersion":"0.180.0","appServerVersion":"0.180.0","cliVersion":"0.173.0"}
+  注：`codex app-server proxy` 在 0.173 CLI 与 managed 0.180 上探测均未返回字节；适配器改用直接 stdio 启动 app-server。
+  VPS /opt/c152-codex-gateway/codex_gateway.py 监听 127.0.0.1:8651，未带 token GET /health 返回 401。
+  VPS 直连 chatgpt.com 返回 000（超时），走 127.0.0.1:7893 返回 200。
+  thread/list 实测（CodexAdapter.list_sessions(limit=3)）：0.56s 返回 3 个既有线程元数据（status=notLoaded；未读取正文）。
+  Mac codex-cli 0.179.0 已登录 ChatGPT；本轮未用 Mac 跑真实轮次。
