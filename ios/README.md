@@ -1,4 +1,4 @@
-# 天枢 Nexus iOS 原生客户端（v0.3.0）
+# 天枢 Nexus iOS 原生客户端（v0.3.1）
 
 - `NexusCore/`：Swift Package，包含全部模型、APIClient、SSE 解析、Keychain、AppModel 与 SwiftUI 视图；可在 macOS 上 `swift build` / `swift run NexusSelfTest` 做逻辑与视图编译验证（无第三方依赖、无 WKWebView；CommandLineTools 无 XCTest，故自测为可执行 target）。
 - `App/NexusApp.swift`：iOS App 入口（`RootView`）。

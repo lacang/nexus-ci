@@ -3,49 +3,132 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version, e.g. 0.3.0"
+        description: "Release version, e.g. 0.3.1"
         required: true
-        default: "0.3.0"
+        default: "0.3.1"
+      force:
+        description: "Force rebuild even if this version already has a successful build"
+        required: false
+        default: "false"
   push:
     tags:
       - "v*"
+concurrency:
+  group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
 jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Show toolchain
+      - name: Resolve version and deduplicate
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          FORCE: ${{ github.event.inputs.force }}
         run: |
-          xcodebuild -version
-          swift --version
-          sw_vers
-      - name: Install XcodeGen
-        run: brew install xcodegen
+          set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.3.1}"; fi
+          VER="${VER#v}"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          # Deduplicate: skip when another successful run already built this exact version tag.
+          if [ "$FORCE" != "true" ] && [ "$REF_TYPE" != "tag" ]; then
+            n=$(gh api "repos/${{ github.repository }}/actions/workflows/ios-unsigned-ipa.yml/runs?event=push&status=success&per_page=100" \
+              --jq "[.workflow_runs[] | select(.head_branch == \"v${VER}\")] | length" 2>/dev/null || echo 0)
+            if [ "${n:-0}" -gt 0 ]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "Version v${VER} already has a successful build; skipping (set force=true to rebuild)."
+              exit 0
+            fi
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+      - name: Select pinned Xcode 16.4 / iOS 18.5 SDK
+        if: steps.meta.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version | tee toolchain.txt
+          xcodebuild -showsdks | tee -a toolchain.txt
+          swift --version | tee -a toolchain.txt
+          sw_vers | tee -a toolchain.txt
+      - name: Install XcodeGen (pinned 2.49.1)
+        if: steps.meta.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          sudo ln -sf /tmp/xcodegen-dist/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          xcodegen --version | tee xcodegen-version.txt
       - name: Generate Xcode project
+        if: steps.meta.outputs.skip != 'true'
         working-directory: ios
         run: xcodegen generate
-      - name: Build unsigned iOS app
+      - name: Build unsigned arm64 iOS app
+        if: steps.meta.outputs.skip != 'true'
         working-directory: ios
         run: |
           set -o pipefail
-          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tee build.log | tail -40
-      - name: Package unsigned IPA
+          START=$(date +%s)
+          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build.log | tail -60
+          echo "BUILD_SECONDS=$(( $(date +%s) - START ))" | tee build-meta.txt
+      - name: Validate app bundle and package IPA
+        if: steps.meta.outputs.skip != 'true'
         working-directory: ios
+        env:
+          VER: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "Nexus.app" | head -1)
           test -d "$APP"
-          VER="${{ github.event.inputs.version || github.ref_name }}"
-          VER="${VER#v}"
+          /usr/libexec/PlistBuddy -c "Print" "$APP/Info.plist" | tee plist.txt
+          BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
+          BVER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
+          test "$BID" = "com.tianshu.nexus"
+          test "$BVER" = "$VER"
+          file "$APP/Nexus" | tee arch.txt
+          lipo -info "$APP/Nexus" | tee -a arch.txt
+          grep -q "arm64" arch.txt
           rm -rf Payload && mkdir -p Payload
           cp -R "$APP" Payload/Nexus.app
+          rm -f "Nexus-${VER}-unsigned.ipa"
           zip -qry "Nexus-${VER}-unsigned.ipa" Payload
           shasum -a 256 "Nexus-${VER}-unsigned.ipa" | tee "Nexus-${VER}.sha256"
+          SIZE=$(stat -f%z "Nexus-${VER}-unsigned.ipa")
+          echo "IPA_SIZE=$SIZE" | tee -a build-meta.txt
       - name: Upload IPA artifact
+        if: steps.meta.outputs.skip != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-unsigned-ipa
+          name: nexus-${{ steps.meta.outputs.version }}-unsigned-ipa
           path: |
             ios/Nexus-*.ipa
             ios/Nexus-*.sha256
+            ios/plist.txt
+            ios/arch.txt
+            ios/toolchain.txt
+            ios/build-meta.txt
+          retention-days: 90
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Nexus iOS unsigned IPA"
+            echo "- version: ${{ steps.meta.outputs.version }}"
+            echo "- runner: macos-15 (Xcode 16.4, iOS 18.5 SDK)"
+            echo "- status: ${{ job.status }}"
+            if [ -f ios/build-meta.txt ]; then cat ios/build-meta.txt; fi
+            if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
+          } >> "$GITHUB_STEP_SUMMARY"
