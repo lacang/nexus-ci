@@ -72,6 +72,13 @@ with zf:
     bid = str(info.get("CFBundleIdentifier", ""))
     if bid != expected_bid:
         fail(f"CFBundleIdentifier={bid!r}，要求 {expected_bid!r}")
+    # 防回归：Apple 开发者门户 appIdName 不接受非 ASCII（SideSign.DeveloperPortalError 10）
+    for key in ("CFBundleName", "CFBundleDisplayName"):
+        val = info.get(key)
+        if not isinstance(val, str) or not val.strip():
+            fail(f"Info.plist 缺少 {key}")
+        if any(ord(ch) > 127 for ch in val):
+            fail(f"{key}={val!r} 含非 ASCII 字符，iOS 开发者门户会拒绝注册应用名称")
     if str(info.get("CFBundleShortVersionString", "")) != ver:
         fail(f"CFBundleShortVersionString={info.get('CFBundleShortVersionString')!r} 与版本参数 {ver!r} 不一致")
     build = str(info.get("CFBundleVersion", "")).strip()

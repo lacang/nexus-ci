@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version, e.g. 0.3.1"
+        description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.3.1"
+        default: "0.3.2"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
@@ -37,7 +37,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.3.1}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.3.2}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
@@ -101,6 +101,16 @@ jobs:
           BVER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           test "$BID" = "com.tianshu.nexus"
           test "$BVER" = "$VER"
+          # 防回归：开发者门户 appIdName 不接受非 ASCII；CFBundleName/CFBundleDisplayName 必须为纯 ASCII
+          for KEY in CFBundleName CFBundleDisplayName; do
+            VAL=$(/usr/libexec/PlistBuddy -c "Print :$KEY" "$APP/Info.plist")
+            test -n "$VAL"
+            if printf '%s' "$VAL" | LC_ALL=C grep -q '[^ -~]'; then
+              echo "ERROR: $KEY contains non-ASCII characters: $VAL" >&2
+              exit 1
+            fi
+            echo "ASCII_OK $KEY=$VAL" | tee -a build-meta.txt
+          done
           file "$APP/Nexus" | tee arch.txt
           lipo -info "$APP/Nexus" | tee -a arch.txt
           grep -q "arm64" arch.txt

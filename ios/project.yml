@@ -20,9 +20,10 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: 天枢
-        CFBundleShortVersionString: "0.3.1"
-        CFBundleVersion: "3"
+        CFBundleName: "Tianshu Nexus"
+        CFBundleDisplayName: "Tianshu Nexus"
+        CFBundleShortVersionString: "0.3.2"
+        CFBundleVersion: "4"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -37,8 +38,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus
-        MARKETING_VERSION: "0.3.1"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "0.3.2"
+        CURRENT_PROJECT_VERSION: "4"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic
