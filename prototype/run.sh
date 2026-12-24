@@ -7,7 +7,13 @@ HOST="${NEXUS_HOST:-0.0.0.0}"
 PORT="${NEXUS_PORT:-3095}"
 LOG="${NEXUS_LOG:-/opt/data/nexus/prototype/.state/nexus.log}"
 PIDFILE="${NEXUS_PIDFILE:-/opt/data/nexus/prototype/.state/nexus.pid}"
+ENVFILE="${NEXUS_TTS_ENV_FILE:-/opt/data/nexus/prototype/.state/tts.env}"
 mkdir -p /opt/data/nexus/prototype/.state
+if [ -f "$ENVFILE" ]; then
+  set -a
+  . "$ENVFILE"
+  set +a
+fi
 if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
   echo "nexus already running pid=$(cat "$PIDFILE")"
   exit 0

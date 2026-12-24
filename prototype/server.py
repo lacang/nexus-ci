@@ -2479,25 +2479,36 @@ async def _dsh_stream(sid: str, text: str, images: list[dict[str, Any]]) -> Asyn
 _tts_slots = asyncio.Semaphore(2)
 _tts_usage = []
 
+_TTS_V3_RESOURCES = ("seed-tts-3.0","doubao-seed-tts-3.0")
+_TTS_V3_MODEL = "doubao-seed-tts-3.0"
+_TTS_V3_URL = "https://voice.cn-beijing.volces.com/api/v3/text-to-speech/{speaker}/streaming"
+
 def _voice_settings():
     key = os.getenv("NEXUS_TTS_KEY","").strip()
     app_id = os.getenv("NEXUS_TTS_APP_ID","").strip()
     token = os.getenv("NEXUS_TTS_ACCESS","").strip()
-    speaker = os.getenv("NEXUS_TTS_SPEAKER","zh_female_shuangkuaisisi_moon_bigtts").strip()
-    headers = {"X-Api-Resource-Id":"seed-tts-1.0","X-Api-Request-Id":str(uuid.uuid4())}
+    resource = os.getenv("NEXUS_TTS_RESOURCE","seed-tts-1.0").strip() or "seed-tts-1.0"
+    default_speaker = ("multi_female_tuanzi_v3_uranus_bigtts"
+                       if resource in _TTS_V3_RESOURCES
+                       else "zh_female_shuangkuaisisi_moon_bigtts")
+    speaker = os.getenv("NEXUS_TTS_SPEAKER",default_speaker).strip() or default_speaker
+    if resource in _TTS_V3_RESOURCES:
+        headers = {"X-Api-Key":key} if key else {}
+        return headers,speaker,resource
+    headers = {"X-Api-Resource-Id":resource,"X-Api-Request-Id":str(uuid.uuid4())}
     if key:
         headers["X-Api-Key"] = key
     elif app_id and token:
         headers.update({"X-Api-App-Id":app_id,"X-Api-Access-Key":token})
     else:
-        return {},speaker
-    return headers,speaker
+        return {},speaker,resource
+    return headers,speaker,resource
 
 
 @app.get("/api/nexus/speech",dependencies=[Depends(require_auth)])
 async def speech_config():
-    headers,speaker = _voice_settings()
-    return {"configured":bool(headers),"speaker":speaker,"resource":"seed-tts-1.0"}
+    headers,speaker,resource = _voice_settings()
+    return {"configured":bool(headers),"speaker":speaker,"resource":resource}
 
 
 @app.post("/api/nexus/speech",dependencies=[Depends(require_auth)])
@@ -2510,7 +2521,7 @@ async def speech(request:Request):
             raise ValueError()
     except (AttributeError,ValueError):
         return JSONResponse({"detail":"语音片段为空或过长"},status_code=400)
-    headers,speaker = _voice_settings()
+    headers,speaker,resource = _voice_settings()
     if not headers:
         return JSONResponse({"detail":"尚未配置豆包语音合成授权"},status_code=503)
     now = time.monotonic()
@@ -2518,26 +2529,49 @@ async def speech(request:Request):
     if sum(n for t,n in _tts_usage)+len(line)>3600 or len(_tts_usage)>=90:
         return JSONResponse({"detail":"朗读过于频繁，稍后再试"},status_code=429)
     _tts_usage.append((now,len(line)))
-    payload = {"user":{"uid":"nexus"},"req_params":{"text":line,"speaker":speaker,
-                "audio_params":{"format":"mp3","sample_rate":24000}}}
     try:
         async with _tts_slots, httpx.AsyncClient(timeout=18,trust_env=False) as c:
-            async with c.stream("POST","https://openspeech.bytedance.com/api/v3/tts/unidirectional",
-                                headers=headers,json=payload) as response:
-                response.raise_for_status()
-                result = bytearray()
-                async for row in response.aiter_lines():
-                    if not row.strip():
-                        continue
-                    event = json.loads(row.removeprefix("data:").strip())
-                    if event.get("code") not in (0,20000000):
-                        raise ValueError()
-                    if event.get("data"):
-                        result.extend(base64.b64decode(event["data"],validate=True))
-                    if len(result)>6000000:
-                        raise ValueError()
-                    if event["code"]==20000000 and result:
+            if resource in _TTS_V3_RESOURCES:
+                payload = {"text":line,"model_id":_TTS_V3_MODEL,"enable_subtitle":False,
+                           "output_format":{"format":"mp3","sample_rate":24000,"bit_rate":64000}}
+                async with c.stream("POST",_TTS_V3_URL.format(speaker=quote(speaker,safe="")),
+                                    headers=headers,json=payload) as response:
+                    response.raise_for_status()
+                    result = bytearray()
+                    async for row in response.aiter_lines():
+                        if not row.strip():
+                            continue
+                        event = json.loads(row)
+                        kind = event.get("event")
+                        if kind == "error":
+                            raise ValueError()
+                        if kind == "audio" and event.get("audio"):
+                            result.extend(base64.b64decode(event["audio"],validate=True))
+                            if len(result)>6000000:
+                                raise ValueError()
+                        if kind == "final" and result:
+                            return Response(bytes(result),media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
+                    if result:
                         return Response(bytes(result),media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
+            else:
+                payload = {"user":{"uid":"nexus"},"req_params":{"text":line,"speaker":speaker,
+                            "audio_params":{"format":"mp3","sample_rate":24000}}}
+                async with c.stream("POST","https://openspeech.bytedance.com/api/v3/tts/unidirectional",
+                                    headers=headers,json=payload) as response:
+                    response.raise_for_status()
+                    result = bytearray()
+                    async for row in response.aiter_lines():
+                        if not row.strip():
+                            continue
+                        event = json.loads(row.removeprefix("data:").strip())
+                        if event.get("code") not in (0,20000000):
+                            raise ValueError()
+                        if event.get("data"):
+                            result.extend(base64.b64decode(event["data"],validate=True))
+                        if len(result)>6000000:
+                            raise ValueError()
+                        if event["code"]==20000000 and result:
+                            return Response(bytes(result),media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
     except (httpx.HTTPError,ValueError,TypeError,AttributeError):
         pass
     return JSONResponse({"detail":"豆包合成失败，请核对语音授权、音色和字符额度"},status_code=502)
