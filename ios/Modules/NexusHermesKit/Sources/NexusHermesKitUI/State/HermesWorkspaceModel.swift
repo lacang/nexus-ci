@@ -84,6 +84,10 @@ public final class HermesWorkspaceModel: ObservableObject {
     @Published public var serverSearchResults: [SessionSummary] = []
     @Published public var isSearching = false
     @Published public var currentHTTPClient: HTTPClient?
+    @Published public var pendingAttachmentsBySession: [String: [HermesPendingAttachment]] = [:]
+    @Published public var localAttachmentPreviews: [String: Data] = [:]
+    @Published public var showNotificationCenter = false
+    public let notifications = HermesNotificationCenter()
 
     private var client: HermesClient?
     private let serverStore = HermesServerStore()
@@ -445,6 +449,7 @@ public final class HermesWorkspaceModel: ObservableObject {
     }
 
     private func handle(_ event: GatewayEvent) {
+        notifications.handle(event: event)
         if event.type.hasPrefix("session.") || event.type == "gateway.ready" || event.type == "error" {
             Task { @MainActor [weak self] in
                 await self?.refreshSessions()
@@ -711,18 +716,130 @@ public final class HermesWorkspaceModel: ObservableObject {
         }
     }
 
+    // MARK: - 附件
+
+    public func pendingAttachments(for sessionID: String) -> [HermesPendingAttachment] {
+        pendingAttachmentsBySession[sessionID] ?? []
+    }
+
+    public func addAttachment(sessionID: String, data: Data, filename: String, mimeType: String) {
+        let name = filename.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeName = name.isEmpty ? L10n.string("attachments.title") : name
+        let safeMime = mimeType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "application/octet-stream" : mimeType
+        let kind = HermesAttachmentPolicy.kind(filename: safeName, mimeType: safeMime)
+        if let key = HermesAttachmentPolicy.validationErrorKey(filename: safeName, mimeType: safeMime, byteCount: data.count) {
+            let maxText = ByteCountFormatter.string(fromByteCount: Int64(HermesAttachmentPolicy.maxBytes(for: kind)), countStyle: .file)
+            errorMessage = L10n.format(key, maxText)
+            return
+        }
+        var list = pendingAttachmentsBySession[sessionID] ?? []
+        list.append(HermesPendingAttachment(filename: safeName, mimeType: safeMime, kind: kind, data: data))
+        pendingAttachmentsBySession[sessionID] = list
+        errorMessage = nil
+    }
+
+    public func removeAttachment(sessionID: String, id: String) {
+        var list = pendingAttachmentsBySession[sessionID] ?? []
+        list.removeAll { $0.id == id }
+        pendingAttachmentsBySession[sessionID] = list
+    }
+
+    public func retryAttachment(sessionID: String, id: String) async {
+        guard let attachment = (pendingAttachmentsBySession[sessionID] ?? []).first(where: { $0.id == id }) else { return }
+        errorMessage = nil
+        do {
+            _ = try await uploadAttachment(attachment, sessionID: sessionID)
+        } catch {
+            errorMessage = L10n.format("attachments.uploadFailed", HermesErrorPresenter.message(for: error))
+        }
+    }
+
+    public func appendDraft(_ text: String, for sessionID: String) {
+        guard !text.isEmpty else { return }
+        draftsBySession[sessionID] = (draftsBySession[sessionID] ?? "") + text
+    }
+
+    private func updateAttachment(_ attachment: HermesPendingAttachment, sessionID: String) {
+        var list = pendingAttachmentsBySession[sessionID] ?? []
+        guard let index = list.firstIndex(where: { $0.id == attachment.id }) else { return }
+        list[index] = attachment
+        pendingAttachmentsBySession[sessionID] = list
+    }
+
+    private func uploadAttachment(_ attachment: HermesPendingAttachment, sessionID: String) async throws -> HermesPendingAttachment {
+        guard let http = currentHTTPClient else { throw NexusHermesError.notConnected }
+        var working = attachment
+        working.state = .uploading
+        working.error = nil
+        updateAttachment(working, sessionID: sessionID)
+        let service = HermesAttachmentService(http: http)
+        do {
+            let path: String
+            var mime = attachment.mimeType
+            switch attachment.kind {
+            case .image:
+                let response = try await service.uploadChatImage(data: attachment.data, filename: attachment.filename)
+                path = response.path
+                if let returned = response.mimeType, !returned.isEmpty { mime = returned }
+            case .media:
+                let response = try await service.uploadChatMedia(data: attachment.data, filename: attachment.filename)
+                path = response.path
+                if let returned = response.mimeType, !returned.isEmpty { mime = returned }
+            case .file:
+                let response = try await service.uploadChatFile(data: attachment.data, fileName: attachment.filename, mimeType: attachment.mimeType)
+                path = response.path
+            }
+            guard !path.isEmpty else { throw NexusHermesError.protocolViolation("附件上传未返回路径") }
+            working.state = .uploaded
+            working.remotePath = path
+            working.mimeType = mime
+            updateAttachment(working, sessionID: sessionID)
+            localAttachmentPreviews[path] = attachment.data
+            return working
+        } catch {
+            working.state = .failed
+            working.error = HermesErrorPresenter.message(for: error)
+            updateAttachment(working, sessionID: sessionID)
+            throw error
+        }
+    }
+
+    private func uploadPendingAttachments(sessionID: String) async throws -> [JSONValue] {
+        var list = pendingAttachmentsBySession[sessionID] ?? []
+        var result: [JSONValue] = []
+        for index in list.indices {
+            var attachment = list[index]
+            if attachment.state != .uploaded || attachment.remotePath == nil {
+                attachment = try await uploadAttachment(attachment, sessionID: sessionID)
+                list[index] = attachment
+            }
+            guard let path = attachment.remotePath else {
+                throw NexusHermesError.protocolViolation("附件路径缺失")
+            }
+            result.append(.object([
+                "path": .string(path),
+                "mime": .string(attachment.mimeType),
+                "name": .string(attachment.filename),
+            ]))
+        }
+        return result
+    }
+
     // MARK: - 发送 / 控制
 
     public func send(sessionID: String, text: String, queued: Bool? = nil) async {
         guard let client else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        let pending = pendingAttachmentsBySession[sessionID] ?? []
+        guard !trimmed.isEmpty || !pending.isEmpty else { return }
         sendingBySession[sessionID] = true
         errorMessage = nil
         defer { sendingBySession[sessionID] = nil }
         do {
-            _ = try await client.send(sessionID: sessionID, text: trimmed, queued: queued)
+            let attachments = pending.isEmpty ? [] : try await uploadPendingAttachments(sessionID: sessionID)
+            _ = try await client.send(sessionID: sessionID, text: trimmed, attachments: attachments, queued: queued)
             draftsBySession[sessionID] = ""
+            pendingAttachmentsBySession[sessionID] = []
             await refreshSession(sessionID)
         } catch {
             errorMessage = L10n.format("chat.sendFailed", HermesErrorPresenter.message(for: error))

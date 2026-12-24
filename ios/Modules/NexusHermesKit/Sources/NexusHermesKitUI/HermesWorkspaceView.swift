@@ -29,6 +29,11 @@ public struct HermesWorkspaceView: View {
 
     public var body: some View {
         HermesSessionsView(model: model, onAbout: { showAbout = true })
+            .overlay(alignment: .top) {
+                HermesNotificationBannerOverlay(center: model.notifications) {
+                    model.showNotificationCenter = true
+                }
+            }
             .task {
                 await model.configure(defaultServerURL: defaultServerURL)
             }
@@ -40,6 +45,9 @@ public struct HermesWorkspaceView: View {
             }
             .sheet(isPresented: $model.showSettings) {
                 HermesSettingsView(workspace: model)
+            }
+            .sheet(isPresented: $model.showNotificationCenter) {
+                HermesNotificationCenterView(center: model.notifications)
             }
             .sheet(isPresented: $showAbout) {
                 HermesAboutView()
