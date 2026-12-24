@@ -17,6 +17,8 @@ public struct HermesConversationView: View {
     @State private var isNearBottom = true
     @State private var editTarget: ChatMessage?
     @State private var didOpen = false
+    @StateObject private var speech = HermesSpeechPlayer()
+    @State private var speakingMessageID: String?
 
     public init(model: HermesWorkspaceModel, sessionID: String) {
         self.model = model
@@ -45,6 +47,13 @@ public struct HermesConversationView: View {
             if let error = model.errorMessage {
                 HermesErrorBanner(error) {
                     Task { await model.openSession(sessionID) }
+                }
+                .padding(.horizontal, HermesSpace.md)
+                .padding(.top, HermesSpace.xs)
+            }
+            if let error = speech.errorMessage {
+                HermesErrorBanner(error) {
+                    speech.clearError()
                 }
                 .padding(.horizontal, HermesSpace.md)
                 .padding(.top, HermesSpace.xs)
@@ -87,6 +96,13 @@ public struct HermesConversationView: View {
                                     onEdit: editAction(for: message),
                                     onRetryTool: {
                                         Task { await model.send(sessionID: sessionID, text: L10n.string("tool.retry.prompt")) }
+                                    },
+                                    isSpeaking: speakingMessageID == message.id && speech.isSpeaking,
+                                    previewForPath: { path in model.localAttachmentPreviews[path] },
+                                    onSpeak: speakAction(for: message),
+                                    onStopSpeaking: {
+                                        speech.stop()
+                                        speakingMessageID = nil
                                     }
                                 )
                                 .id(message.id)
@@ -183,6 +199,21 @@ public struct HermesConversationView: View {
     private func editAction(for message: ChatMessage) -> (() -> Void)? {
         guard message.role == .user, message.serverMessageID != nil else { return nil }
         return { editTarget = message }
+    }
+
+    private func speakAction(for message: ChatMessage) -> (() -> Void)? {
+        guard message.role == .assistant, !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return {
+            speakingMessageID = message.id
+            let text = message.text
+            let http = model.currentHTTPClient
+            Task {
+                await speech.speak(text: text, http: http)
+                if !speech.isSpeaking, speakingMessageID == message.id {
+                    speakingMessageID = nil
+                }
+            }
+        }
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy) {

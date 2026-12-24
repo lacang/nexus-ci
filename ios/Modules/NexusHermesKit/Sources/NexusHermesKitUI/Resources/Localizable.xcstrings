@@ -453,6 +453,61 @@
         }
       }
     },
+    "notifications.inApp.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用内通知"
+          }
+        }
+      }
+    },
+    "notifications.kind.approval": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要审批"
+          }
+        }
+      }
+    },
+    "notifications.kind.background": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后台任务完成"
+          }
+        }
+      }
+    },
+    "notifications.kind.clarify": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要你的回答"
+          }
+        }
+      }
+    },
+    "notifications.kind.error": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任务出错"
+          }
+        }
+      }
+    },
     "plugins.dashboard": {
       "extractionState": "manual",
       "localizations": {
@@ -728,6 +783,17 @@
         }
       }
     },
+    "attachments.retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试上传"
+          }
+        }
+      }
+    },
     "automations.cancel": {
       "extractionState": "manual",
       "localizations": {
@@ -970,6 +1036,17 @@
         }
       }
     },
+    "chat.speak": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "朗读"
+          }
+        }
+      }
+    },
     "chat.steer": {
       "extractionState": "manual",
       "localizations": {
@@ -999,6 +1076,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "重试停止"
+          }
+        }
+      }
+    },
+    "chat.stopSpeaking": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止朗读"
           }
         }
       }
@@ -1395,6 +1483,61 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存模型"
+          }
+        }
+      }
+    },
+    "notifications.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除"
+          }
+        }
+      }
+    },
+    "notifications.clearAll": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除全部"
+          }
+        }
+      }
+    },
+    "notifications.markAllRead": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部已读"
+          }
+        }
+      }
+    },
+    "notifications.markRead": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标为已读"
+          }
+        }
+      }
+    },
+    "notifications.permission.request": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求通知权限"
           }
         }
       }
@@ -3474,6 +3617,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型"
+          }
+        }
+      }
+    },
+    "notifications.authorization.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知权限"
+          }
+        }
+      }
+    },
+    "notifications.local.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地通知"
+          }
+        }
+      }
+    },
+    "notifications.sessionBadge": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话"
           }
         }
       }
@@ -6052,6 +6228,83 @@
         }
       }
     },
+    "notifications.authorization.authorized": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已允许"
+          }
+        }
+      }
+    },
+    "notifications.authorization.denied": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拒绝"
+          }
+        }
+      }
+    },
+    "notifications.authorization.ephemeral": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "临时授权"
+          }
+        }
+      }
+    },
+    "notifications.authorization.notDetermined": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未询问"
+          }
+        }
+      }
+    },
+    "notifications.authorization.provisional": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "临时允许"
+          }
+        }
+      }
+    },
+    "notifications.authorization.unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知"
+          }
+        }
+      }
+    },
+    "notifications.read": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已读"
+          }
+        }
+      }
+    },
     "plugins.loading": {
       "extractionState": "manual",
       "localizations": {
@@ -6620,6 +6873,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "审批超时"
+          }
+        }
+      }
+    },
+    "attachments.emptyFile": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选文件为空。"
           }
         }
       }
@@ -7467,6 +7731,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "实时语音失败：%@"
+          }
+        }
+      }
+    },
+    "voice.recording.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有录到音频。"
+          }
+        }
+      }
+    },
+    "voice.recording.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法开始录音。"
+          }
+        }
+      }
+    },
+    "voice.speak.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法播放音频。"
+          }
+        }
+      }
+    },
+    "voice.transcription.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "转写结果为空。"
           }
         }
       }
@@ -8340,6 +8648,28 @@
         }
       }
     },
+    "notifications.empty.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "审批、追问、错误和后台任务提醒会显示在这里。"
+          }
+        }
+      }
+    },
+    "notifications.empty.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有通知"
+          }
+        }
+      }
+    },
     "sessionManage.empty": {
       "extractionState": "manual",
       "localizations": {
@@ -8765,6 +9095,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型设置仅对后续新会话生效；当前会话不会切换。"
+          }
+        }
+      }
+    },
+    "notifications.body.approval": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Hermes 处理审批请求。"
+          }
+        }
+      }
+    },
+    "notifications.body.background": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Hermes 查看结果。"
+          }
+        }
+      }
+    },
+    "notifications.body.clarify": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Hermes 回答问题。"
+          }
+        }
+      }
+    },
+    "notifications.body.error": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Hermes 查看错误。"
+          }
+        }
+      }
+    },
+    "notifications.local.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在应用处于后台时显示审批、追问和任务完成提醒。"
+          }
+        }
+      }
+    },
+    "notifications.remoteUnsupported": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本版本不实现 APNs 远程推送或私有中继；应用被系统挂起时收不到通知。本地通知仅在应用运行或刚进入后台时有效。"
           }
         }
       }
@@ -9337,6 +9733,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "问题：%@"
+          }
+        }
+      }
+    },
+    "notifications.unreadCount": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 条未读通知"
           }
         }
       }

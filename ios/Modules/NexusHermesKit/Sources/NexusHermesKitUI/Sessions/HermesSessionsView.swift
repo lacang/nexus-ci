@@ -141,6 +141,9 @@ public struct HermesSessionsView: View {
             }
             .buttonStyle(.plain)
             Spacer(minLength: 0)
+            HermesNotificationBell(center: model.notifications) {
+                model.showNotificationCenter = true
+            }
             Button {
                 Task {
                     if let summary = await model.createSession() {

@@ -9,6 +9,10 @@ struct HermesMessageRow: View {
     var onRetry: (() -> Void)?
     var onEdit: (() -> Void)?
     var onRetryTool: (() -> Void)?
+    var isSpeaking: Bool = false
+    var previewForPath: ((String) -> Data?)?
+    var onSpeak: (() -> Void)?
+    var onStopSpeaking: (() -> Void)?
 
     @State private var reasoningExpanded = false
 
@@ -32,7 +36,7 @@ struct HermesMessageRow: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: HermesSpace.xs) {
                             ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, item in
-                                HermesAttachmentChip(item: item)
+                                HermesAttachmentChip(item: item, previewData: item["path"]?.stringValue.flatMap { previewForPath?($0) })
                             }
                         }
                     }
@@ -144,6 +148,22 @@ struct HermesMessageRow: View {
                                 .foregroundStyle(HermesPalette.textTertiary)
                         }
                         Spacer(minLength: 0)
+                        if let onSpeak, !message.text.isEmpty {
+                            Button {
+                                if isSpeaking, let onStopSpeaking {
+                                    onStopSpeaking()
+                                } else {
+                                    onSpeak()
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: isSpeaking ? "stop.circle" : "speaker.wave.2")
+                                    Text(L10n.string(isSpeaking ? "chat.stopSpeaking" : "chat.speak"))
+                                }
+                                .font(HermesFont.caption2)
+                            }
+                            .buttonStyle(.borderless)
+                        }
                         if !message.text.isEmpty {
                             HermesCopyButton(message.text)
                         }
@@ -207,16 +227,17 @@ struct HermesMessageRow: View {
 
 private struct HermesAttachmentChip: View {
     let item: JSONValue
+    var previewData: Data?
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "paperclip")
+        HStack(spacing: 6) {
+            HermesAttachmentThumbnail(data: previewData, systemImage: "paperclip", size: 28)
             Text(name)
                 .lineLimit(1)
         }
         .font(HermesFont.caption2)
         .foregroundStyle(HermesPalette.textSecondary)
-        .padding(.horizontal, HermesSpace.sm)
+        .padding(.horizontal, 6)
         .padding(.vertical, 4)
         .background(Capsule().fill(HermesPalette.groupedFill.opacity(0.6)))
     }

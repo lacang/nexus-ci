@@ -1,12 +1,17 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import Foundation
+import PhotosUI
+import UniformTypeIdentifiers
 import NexusHermesKit
 
 struct HermesComposerView: View {
     @ObservedObject var model: HermesWorkspaceModel
     let sessionID: String
     @FocusState private var focused: Bool
+    @StateObject private var voice = HermesVoiceController()
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showFileImporter = false
 
     private var draft: Binding<String> {
         Binding(
@@ -17,8 +22,11 @@ struct HermesComposerView: View {
 
     private var turnState: TurnState { model.turnState(for: sessionID) }
     private var isSending: Bool { model.sendingBySession[sessionID] ?? false }
+    private var pendingAttachments: [HermesPendingAttachment] {
+        model.pendingAttachments(for: sessionID)
+    }
     private var canSend: Bool {
-        !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        (!draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
             && !isSending && model.hasClient
     }
     private var queuedMessages: [ChatMessage] {
@@ -30,6 +38,31 @@ struct HermesComposerView: View {
 
     var body: some View {
         VStack(spacing: HermesSpace.xs) {
+            attachmentToolbar
+            if !pendingAttachments.isEmpty {
+                HermesPendingAttachmentStrip(model: model, sessionID: sessionID, attachments: pendingAttachments)
+            }
+            if voice.isRecording || voice.isTranscribing {
+                HStack(spacing: HermesSpace.xs) {
+                    if voice.isRecording {
+                        Circle().fill(HermesPalette.danger).frame(width: 8, height: 8)
+                        Text(L10n.string("voice.message.recording"))
+                            .font(HermesFont.caption2)
+                            .foregroundStyle(HermesPalette.danger)
+                    } else {
+                        ProgressView().controlSize(.small)
+                        Text(L10n.string("voice.message.transcribing"))
+                            .font(HermesFont.caption2)
+                            .foregroundStyle(HermesPalette.textSecondary)
+                    }
+                    Spacer()
+                }
+            }
+            if let error = voice.errorMessage {
+                HermesErrorBanner(error) {
+                    voice.clearError()
+                }
+            }
             if !queuedMessages.isEmpty {
                 HermesQueuePanel(model: model, sessionID: sessionID, messages: queuedMessages)
             }
@@ -132,6 +165,99 @@ struct HermesComposerView: View {
         .padding(.top, HermesSpace.xs)
         .padding(.bottom, HermesSpace.sm)
         .background(.thinMaterial)
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: false
+        ) { result in
+            handleFileImport(result)
+        }
+        .onChange(of: photoItems.count) { _ in
+            guard !photoItems.isEmpty else { return }
+            let items = photoItems
+            photoItems = []
+            Task { await importPhotos(items) }
+        }
+    }
+
+    private var attachmentToolbar: some View {
+        HStack(spacing: HermesSpace.sm) {
+            PhotosPicker(selection: $photoItems, maxSelectionCount: 4, matching: .images) {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.body)
+                    .frame(width: 32, height: 30)
+            }
+            .disabled(!model.hasClient)
+            .accessibilityLabel(Text(L10n.string("attachments.picker.photoLibrary")))
+
+            Button {
+                showFileImporter = true
+            } label: {
+                Image(systemName: "paperclip")
+                    .font(.body)
+                    .frame(width: 32, height: 30)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!model.hasClient)
+            .accessibilityLabel(Text(L10n.string("attachments.picker.files")))
+
+            Button {
+                Task { await toggleDictation() }
+            } label: {
+                Image(systemName: voice.isRecording ? "stop.circle.fill" : "mic.fill")
+                    .font(.body)
+                    .foregroundStyle(voice.isRecording ? HermesPalette.danger : HermesPalette.accent)
+                    .frame(width: 32, height: 30)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!model.hasClient || voice.isTranscribing)
+            .accessibilityLabel(Text(L10n.string(voice.isRecording ? "voice.message.stop" : "voice.message.record")))
+
+            Spacer(minLength: 0)
+
+            if let error = voice.errorMessage {
+                Text(error)
+                    .font(HermesFont.caption2)
+                    .foregroundStyle(HermesPalette.danger)
+                    .lineLimit(2)
+            }
+        }
+    }
+
+    private func toggleDictation() async {
+        if voice.isRecording {
+            if let text = await voice.stopAndTranscribe(http: model.currentHTTPClient) {
+                model.appendDraft(text, for: sessionID)
+            }
+        } else {
+            _ = await voice.startRecording()
+        }
+    }
+
+    private func importPhotos(_ items: [PhotosPickerItem]) async {
+        for item in items {
+            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            let name = "photo-\(UUID().uuidString.prefix(8)).jpg"
+            model.addAttachment(sessionID: sessionID, data: data, filename: name, mimeType: "image/jpeg")
+        }
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                model.addAttachment(sessionID: sessionID, data: data, filename: url.lastPathComponent, mimeType: mime)
+            } catch {
+                model.transientNotice = HermesTransientNotice(message: HermesErrorPresenter.message(for: error), tone: .danger)
+            }
+        case .failure(let error):
+            model.transientNotice = HermesTransientNotice(message: HermesErrorPresenter.message(for: error), tone: .danger)
+        }
     }
 }
 
