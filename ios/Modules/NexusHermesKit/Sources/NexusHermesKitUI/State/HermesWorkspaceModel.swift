@@ -453,7 +453,9 @@ public final class HermesWorkspaceModel: ObservableObject {
         guard let client else { return nil }
         errorMessage = nil
         do {
-            let summary = try await client.createSession()
+            // 不传固定/重复 title：实测 Hermes 1.1.0 相同 title 的 session.create 会复用旧会话并返回历史；
+            // 新建会话的 title 始终为 nil（见 HermesSessionCreationPolicy / NewSessionPolicyTests）。
+            let summary = try await client.createSession(title: HermesSessionCreationPolicy.newSessionTitle)
             activeSessionID = summary.id
             await refreshSessions()
             await refreshSession(summary.id)
