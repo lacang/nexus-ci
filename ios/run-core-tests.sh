@@ -10,12 +10,13 @@ set +e
 swift run --package-path NexusCore NexusSelfTest 2>&1 | tee "$LOG"
 STATUS=${PIPESTATUS[0]}
 set -e
-if { [ "${CI:-}" = "true" ] || [ "${GITHUB_ACTIONS:-}" = "true" ]; } && [ -f toolchain.txt ]; then
+if { [ "${CI:-}" = "true" ] || [ "${GITHUB_ACTIONS:-}" = "true" ]; } && [ -d "$(pwd)" ]; then
+  # 供 CI 上传 artifact（.github/workflows 上传 ios/toolchain.txt）；不改源码。
   {
     echo "--- NexusSelfTest CI gate ---"
     grep -E "NexusSelfTest:|FAIL:" "$LOG" || true
     echo "NEXUS_SELFTEST_EXIT=$STATUS"
-  } >> toolchain.txt
+  } > toolchain.txt
 fi
 rm -f "$LOG"
 exit "$STATUS"
