@@ -327,3 +327,39 @@
 - 候选交付：rc1（run `51662203063`，保留）、rc2（run `51666197134`，GitHub Pre-release `v0.7.0-hermeskit-rc2`，保留）、**rc3**（run `51668637988`，GitHub Pre-release tag `hermeskit-rc3` → commit `df6b566`；IPA 5,412,090 / `fe89156f…`；候选目录 `/opt/data/nexus-release-candidates/0.7.0-hermeskit-rc3/`；均 `prerelease=true`、非 latest、非稳定版、未经真机验收）。后续候选 tag 使用 `hermeskit-rcN`（不以 `v` 开头），避免 `v*` tag workflow 将非 semver tag 当作版本校验；稳定发布仍用纯 `v0.7.0` 并需单独授权。
 - 遗留限制：InfoPlist 未资源化（FaceID/相机/相册/麦克风用途说明仍内联 `project.yml` 中文）；Live Activity/Widget、Share Extension、App Intents、Notification Service Extension 独立 catalog 与功能未做；APNs/推送中继未开源；OAuth/PKCE、记忆列表/编辑 API 等 P1 缺口；真机未验收（M5）；CI workflow 尚未执行 `check_localization.py`/`check_secrets.py` 门禁；官方 iOS App 闭源待真机/黑盒核对。
 - 上线状态：生产 `/hermes-app` 未启用、Nexus 3095 未启动、SideStore 稳定源/候选源未发布、`master` 未合并；上线清单 `go-live/USER-DECISION.md` 保持“待用户授权/未执行”。
+
+## 12. 稳定性：Swift 全量单测连续压测与异步时序加固（任务 `tsk_fe21b8fe44`）
+
+### 12.1 基线与环境
+
+- 基线：远端 `feat/hermes-official-ios-integration` @ `8bd3c49`（clean）；工作区 `/opt/data/worktrees/nexus-hermeskit`；本机 Swift 6.1.2 Linux（`/opt/data/toolchains/swift`）。
+- 命令：`source /opt/data/toolchains/swift-env.sh && cd ios/Modules/NexusHermesKit && swift test`（全量，不跳过、不加 `--filter`）。
+- 全量规模：**174 tests, 7 skipped, 0 failures**（7 项为默认跳过的 `LiveGatewayTests`；167 项非 live 单测 + UI 逻辑测试）。
+
+### 12.2 连续压测统计（真实结果）
+
+- **加固前 30 轮**（20 轮 + 追加 10 轮）：**30/30 通过**，无失败、无崩溃；20 轮耗时 5–7 秒/轮，追加 10 轮 6–11 秒/轮；未产生失败日志（`/tmp/stability-fail-*.log` 无文件）。
+- **未复现**间歇性单测失败（HermesClientTests/ReconnectTests 等）。
+- 对线索中 P1 CI 失败的核对：`feat/hermeskit-ui-p1` 的 run `51664398837` attempt 1 失败日志显示 build 阶段 Swift 编译错误（`HermesWorkspaceModel.swift:97/144`，actor isolation / URL 类型），同 run attempt 2（commit `28dd437`）以代码修复通过；**不是 swift test 断言失败**。未检索到其他可复核的“attempt1 单测失败”日志（GitHub 日志仅保留构建步骤 `tail -60`，失败测试名未出现在可见日志中）。
+- 历史 Linux 环境问题（非 `swift test` 默认路径）：此前 `LiveGatewayTests` 全量运行曾出现 FoundationNetworking `libcurl.multi Code=8 (CURLM_RECURSIVE_API_CALL)` 崩溃；已在 `37c364a` 通过 live harness 独立保留 HTTP/WS/控制 session + Linux WebSocket 延迟 close 缓解；Live 默认 skip，本次 50 轮全量未触发。
+
+### 12.3 预防性时序加固（不删/不跳过测试、不放宽断言）
+
+- commit `c0c2008`（仅测试文件）：
+  - `EventTestSupport.waitUntilAsync` 默认等待 3s → 10s（条件与断言不变，仅给慢 CI 更多轮询窗口）；
+  - `HermesClientTests` / `ReconnectTests` 假 Gateway 的 `connectTimeout` 1.5→5s、`handshakeTimeout`/`replayTimeout` 1→3s；显式重连等待 4→10s；
+  - `GatewayClientTests` 重连/心跳轮询循环次数延长（200→600、200→400），避免慢 runner 上轮询窗口不足。
+- 未修改任何生产代码语义；`LiveGatewayTests` 默认 skip 保持；7 项 live 测试仍可用 `HERMES_LIVE_TEST=1` 触发。
+- **加固后 20 轮**：**20/20 通过**（首轮含增量构建 11s，其余 5–6 秒/轮）；累计 **50/50 轮全量通过**，0 失败。
+
+### 12.4 macOS CI 验证
+
+- Run：`https://github.com/lacang/nexus/actions/runs/51671004054`（`workflow_dispatch`，ref `feat/hermes-official-ios-integration`，`version=0.7.0`，`force=true`，commit `c0c2008`）
+- 结果：**success**（attempt 1；guard 3s，build 2m39s / `BUILD_SECONDS=147`；head `c0c2008`；`NexusSelfTest 138/138`；`SWIFT_TEST_TOTAL=Executed 174 tests, with 7 tests skipped and 0 failures`；全部 20 个 suite passed；IPA `5,412,090` bytes，SHA-256 `ff173d5381e95ff642dffa078e05683cbb6921a2c4cd6e148545160446282989`，与 `Nexus-0.7.0.sha256` 一致）
+- 说明：`ios/run-core-tests.sh` 已在 P2 合入中改进为输出每个 suite 结论、逐条 Executed 计数、失败用例与 `SWIFT_TEST_TOTAL`；本次 artifact 的 `toolchain.txt` 已完整记录 20 个 suite passed 与 `174 tests, 7 skipped, 0 failures`（旧 grep 限制已不再存在）。
+
+### 12.5 未解决风险
+
+- 未复现原始 CI 单测失败，无法给出已确认根因；当前判断为慢 runner/并发调度导致的时序窗口不足，已通过等待窗口加固降低概率，但若后续再次出现需用失败日志中的具体 `Test Case` 与 `XCTAssert` 进一步定位。
+- Linux FoundationNetworking 的 WS/HTTP 并发与立即 cancel 仍属 corelibs 环境问题，仅在 live harness/`#if os(Linux)` 路径规避；不影响 iOS 生产路径，但后续新增 Linux live 测试需继续遵守“独立 session + 延迟 close”。
+- CI 证据脚本 `ios/run-core-tests.sh` 已能正确输出 `SWIFT_TEST_TOTAL`（P2 合入），本次 CI artifact 已核对；后续若新增/重命名 suite 需保持其 `Test Suite '...' passed` 输出格式。
