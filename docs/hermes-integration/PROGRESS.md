@@ -302,3 +302,11 @@
 - 当前 live 测试仅连接隔离实例，不进入 CI（依赖本机 19419/19420 与 600 凭据）；生产接入前建议在隔离环境固定版本跑本套 live 回归，再以 feature flag 接入生产服务（不改生产配置/不自动升级）。
 - 生产 iOS 仍走 `URLSessionWebSocketTask` 标准路径；Linux 的延迟 close 仅 `#if os(Linux)`。`URLSessionWebSocketTask` 握手 HTTP 403（鉴权失败）仍主要映射为连接失败/重连，生产前需在 TLS/反向代理场景验证错误可观测性。
 - 下一步：补 `session.mutate/transcript/error_500` live 用例；把 live 套件加入隔离环境定期任务（每三天上游检查时运行）；M4 基于 `HermesClient` 公共 API 建 `NexusHermesKitUI`。
+
+## 12. M4 集成：UI 分支并入与实测（集成分支 `feat/hermeskit-integration`，任务 `tsk_99b4386ccf`）
+
+- 集成分支已并入 `feat/hermeskit-ui`（`d84b9d5`，代码 `ad6b830`，P0 `NexusHermesKitUI`、748-key `Localizable.xcstrings`、`ChatView` 入口 + `NEXUS_HERMES_UI_LEGACY` 回退）与最新主分支（`37c364a` 真联调修复 + `1b6a373` 记录，均 clean 合并）；同时纳入既有安全提交 `c550337`。
+- UI 新建会话修复：实测 `session.create` 相同 `title` 会复用已有 session 并返回历史；UI 原调用未传 title（nil），本次新增 `HermesSessionCreationPolicy`（显式 `title=nil`）与 2 项 UI 测试防回归（`NewSessionPolicyTests`）。
+- 真实结果（2026-12-25）：`swift test` **166 tests, 7 skipped, 0 failures**（核心 114 含 7 项 live 默认 skip、服务线 48、UI 4）；`HERMES_LIVE_TEST=1 swift test --filter LiveGatewayTests` 对隔离实例 19419 **7 tests, 0 failures**（14.444s）；协议夹具 `run_selftest.sh` **44 tests OK + 冒烟 ALL SELFTESTS PASSED**；`tools/tests` 29 tests OK；`check_localization.py` 仍退出 1（UI catalog 748/748=100%，仅剩 `ProvidersView.swift` 3 条遗留英文硬编码 error + 446 warnings，未放宽）。
+- macOS CI：最终 run **https://github.com/lacang/nexus/actions/runs/51662203063**（`workflow_dispatch`，ref `feat/hermeskit-integration`，`version=0.7.0`，`force=true`，head `1503350`）——结果与 artifact 详见 `docs/hermes-integration/INTEGRATION-STATUS.md` §2.5。
+- 待并入：UI P1/P2（服务端搜索、rewind/队列 resume_queue、审批 include、连接/OAuth UI、设置入口、pin、语音/附件/通知/实时活动、设计系统共享包、en 翻译）；旧 App 本地化迁移；真机 M5 验证；core 后续新提交如主分支再前进需再 merge。
