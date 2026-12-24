@@ -1,0 +1,41 @@
+天枢 Nexus v0.4 · PWA 重构验证报告
+时间：2026-12-24 07:49 (Asia/Shanghai)
+范围：prototype/static/{index.html,styles.css,app.js,sw.js,manifest.webmanifest}、scripts/ui_check_v04.py、results/pwa_v04*、docs/evidence/pwa-v04*
+约束确认：未修改服务端/ios/docs/28 等；未 commit/push；未重启 3095；未打印任何密钥；未改动生产状态（视觉验证使用临时本地 mock 服务 + 临时 Chrome profile）。
+
+一、命令与结果
+1) node --check prototype/static/app.js
+   -> PASS（无语法错误；app.js 4618 行）
+2) python3 scripts/ui_check_v04.py --static
+   -> PASS
+   - HTML 结构：5 个 Tab 顺序 dot/chat/tasks/projects/devices；view-dot/chat/tasks/projects/devices/ops/settings/subpage、sheet/modal/toast、topbar 按钮齐全；viewport-fit=cover；无外部 CDN/资源。
+   - 设计清理：不含 .aurora、.login-glow、“一切尽在掌控”、“TIANSHU · NEXUS”；无外链脚本/样式。
+   - 设计系统：CSS variables（--bg/--surface/--text/--accent/--font/--font-mono 等）、safe-area-inset-top/bottom、语义状态色齐全；无渐变。
+   - 接口路径静态核对：58 项全部命中（/api/dot/*、/api/providers*、/api/chat/*、/api/agents/*、/api/dsh-server/*、/api/dsh-mac/*、/api/codex/*、/api/tasks/v2*、/api/projects/v2*、/api/devices/{server,mac,zero,mitv,c152,p4x}/panel 及动作/文件/日志、/api/ops/incidents*、/api/attention、/api/notifications*、/api/core/snapshot、/api/events/stream、/api/security/*）。
+   - 安全静态核对：esc() 定义并在消息/Markdown 路径使用；Markdown 先转义后受控标签；仅允许 http/https 链接；无内联 onclick；无 javascript: 链接。
+   - Service Worker：缓存版本 nexus-shell-v4（旧 v3 已替换），API/SSE 不缓存。
+   - 可访问性标记：dialog/alertdialog + aria-modal 存在；sheet 打开聚焦关闭按钮、Esc 关闭；Tab 含 aria-current。
+3) python3 scripts/ui_check_v04.py（无头 Chrome 156.0.8078.4 + 本地 127.0.0.1 随机端口 mock，390x844 @2x 移动视口）
+   -> PASS（results/pwa_v04.json、results/pwa_v04_visual.json）
+   - 控制台错误/页面异常：0
+   - 视口横向溢出：0（各页面 scrollWidth=390, innerWidth=390；溢出元素检查为空）
+   - 截图：26 张 docs/evidence/pwa-v04-*.png（登录、Dot、Dot 记忆搜索、Dot 对话、任务详情、引擎选择、模型对话、流式完成、供应商设置、DSH Server、Codex、DSH Mac、任务中心、任务详情“未获取到”、工程、工程详情、设备列表、云服务器面板、容器日志、Mac 面板、Mac 文件浏览、Zero 面板、运维消息、事故解决确认、设置深色/浅色；另有 pwa-v04-22b-ops-unlock.png 记录敏感操作解锁弹窗）。
+   - 通过的交互断言：
+     * Dot 记忆展开 + 搜索过滤；Dot 对话发送 + SSE 回复；Dot 简报点击定位到任务详情。
+     * Hermes 对话 SSE 发送；模型对话（DeepSeek）加载历史、模型选择、SSE 流式、Markdown/代码块；供应商设置 API Key 不回显（value=''）；测试连接成功提示。
+     * DSH Server 会话加载与模型选择器；Codex 会话 + SSE 发送 + ChatGPT 跳转链接；DSH Mac 任务创建 + 轮询完成。
+     * 任务运行中/定时/历史切换；缺失字段详情显示“未获取到”且无 NaN。
+     * 工程搜索过滤；工程详情显示证据路径与二级 Git/文档/会话/任务。
+     * 设备 6 面板加载；云服务器容器日志；容器重启二次确认 + 口令解锁 + 白名单动作调用；Mac 面板文件浏览并打开文件；Zero 面板版本与不可用原因。
+     * 运维消息六问齐全（发生了什么/影响/是否解决/太医操作/是否需要你/如何处理）；标记已读；事故解决二次确认（备注 + confirm:true，敏感操作走解锁弹窗）；解决后状态更新。
+     * 设置页服务状态/安全状态/主题切换浅色生效。
+
+二、关于既有 scripts/ui_check.py
+已阅读脚本，未执行：它依赖 127.0.0.1:9333 的残留 Chrome CDP、生产入口 https://120.53.91.20:8082/nexus/ 与生产口令文件，并且硬编码旧 DOM/旧全局（#view-home .agent-card、state.chats、.agent-pill、.metric-card 等），本次界面重构后这些旧结构已按需求移除；执行会登录生产并产生状态，且必然失败。故保留原脚本不动，新增 scripts/ui_check_v04.py 以静态检查 + 隔离 mock 完成验证。
+
+三、缺口 / 未做真实联调的部分
+1) 真实后端 v0.4 路由尚未在当前运行的 3095 进程加载（进程启动于 02:59，server.py 后续有他人改动），按要求未重启生产；因此本报告为“契约 mock 联调 + 静态核对”，未对真实 Hermes/DSH/太医/设备返回做端到端回归；需 lead 集成重启后用真实只读 GET 补一次冒烟。
+2) 真实附件上传/预览/删除、图片 base64 发送、文件下载在 mock 中仅覆盖了前端路径与部分接口，未用真实二进制/大文件回归；Hermes/DSH 上传走后端既有 /attachments（沿用旧实现）。
+3) 浏览器手势返回仅验证 history.back/顶部返回按钮；iOS 原生边缘滑动手势由系统/WebView 行为决定，PWA 未额外实现。
+4) 未在真实 iPhone Safari 上验证键盘弹起与安全区（仅以 390x844 视口 + CSS env() 静态/无头验证）。
+5) 生产 3095 上旧版静态文件会被本次文件替换即时生效；在后端 v0.4 路由集成前，新界面对缺失接口会显示错误/“未获取到”而非崩溃（静态与 mock 测试未覆盖 404 组合场景）。

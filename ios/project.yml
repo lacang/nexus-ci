@@ -22,8 +22,8 @@ targets:
       properties:
         CFBundleName: "Tianshu Nexus"
         CFBundleDisplayName: "Tianshu Nexus"
-        CFBundleShortVersionString: "0.3.2"
-        CFBundleVersion: "4"
+        CFBundleShortVersionString: "0.4.0"
+        CFBundleVersion: "5"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -35,11 +35,13 @@ targets:
           - CFBundleURLName: com.tianshu.nexus
             CFBundleURLSchemes:
               - nexus
+        LSApplicationQueriesSchemes:
+          - chatgpt
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus
-        MARKETING_VERSION: "0.3.2"
-        CURRENT_PROJECT_VERSION: "4"
+        MARKETING_VERSION: "0.4.0"
+        CURRENT_PROJECT_VERSION: "5"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic

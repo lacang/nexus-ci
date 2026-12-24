@@ -1,0 +1,135 @@
+{
+  "schema": "nexus.codex_api_smoke.v04",
+  "generated_at": "2026-12-24T07:31:06+08:00",
+  "mode": {
+    "live": true,
+    "model_calls": 1,
+    "secrets_redacted": true,
+    "production_modified": false
+  },
+  "ssh_check": {
+    "ok": true,
+    "rc": 0,
+    "version": "codex-cli 0.173.0"
+  },
+  "adapter_health": {
+    "online": true,
+    "status": "online",
+    "version": "0.173.0",
+    "auth": "chatgpt",
+    "latency_ms": 714,
+    "detail": "codex app-server ssh target reachable",
+    "elapsed_ms": 714
+  },
+  "list_sessions": {
+    "ok": true,
+    "limit": 5,
+    "count": 5,
+    "sessions": [
+      {
+        "id": "01a25fed-2cbf-7d60-8687-09a8c8008d74",
+        "title": "构建 ADV 常驻工作台",
+        "live": false,
+        "created_at": 1796905708,
+        "updated_at": 1797094230
+      },
+      {
+        "id": "01a253ac-2420-7513-ba9a-31240d98da61",
+        "title": "你在 PROJ-2026-006 NIPO 项目目录。任务：阅读 P2-方向决策-网络观察者可见性.md、P1-最小可运行实验报告.md、存储选型决策.md 以",
+        "live": false,
+        "created_at": 1796700120,
+        "updated_at": 1796700161
+      },
+      {
+        "id": "01a253ab-7b56-7820-8f58-5f474615b6e4",
+        "title": "你在 PROJ-2026-009 ARTEX 项目目录。任务：阅读 evidence/ 下的 findings.json、llm_usage.json、asse",
+        "live": false,
+        "created_at": 1796700076,
+        "updated_at": 1796700112
+      },
+      {
+        "id": "01a253a9-cf67-7ff1-b2a9-3ffbf4eb438a",
+        "title": "Reply with exactly: LINK_OK",
+        "live": false,
+        "created_at": 1796699971,
+        "updated_at": 1796699983
+      },
+      {
+        "id": "01a24f1b-bb8d-7cb0-b991-73972a2f69fc",
+        "title": "Reply with exactly: LINK_OK2",
+        "live": false,
+        "created_at": 1796623547,
+        "updated_at": 1796623584
+      }
+    ],
+    "elapsed_ms": 1003
+  },
+  "router_roundtrip": {
+    "ok": true,
+    "http_status": 200,
+    "session_id": "01a2a53e-89ed-7ed2-a673-51438ea9a63b",
+    "session_title": "nexus-codex-v04-smoke",
+    "sse_event_types": [
+      "status",
+      "delta",
+      "delta",
+      "delta",
+      "delta",
+      "delta",
+      "delta",
+      "done"
+    ],
+    "delta_text": "NEXUS_CODEX_OK",
+    "tool_events": [],
+    "errors": [],
+    "done": {
+      "text": "NEXUS_CODEX_OK",
+      "content": "NEXUS_CODEX_OK",
+      "usage": {
+        "input": 13706,
+        "output": 10,
+        "total": 13716
+      },
+      "role": "assistant"
+    },
+    "usage": {
+      "input": 13706,
+      "output": 10,
+      "total": 13716
+    },
+    "elapsed_ms": 7316,
+    "transcript": {
+      "file_exists": true,
+      "mode": "0o600",
+      "messages": 2,
+      "roles": [
+        "user",
+        "assistant"
+      ],
+      "activities": 0
+    },
+    "emit_events": [
+      {
+        "type": "task.created",
+        "agent": "codex",
+        "task_id": "01a2a53e-89ed-7ed2-a673-51438ea9a63b"
+      },
+      {
+        "type": "task.stage",
+        "agent": "codex",
+        "task_id": "01a2a53e-89ed-7ed2-a673-51438ea9a63b"
+      },
+      {
+        "type": "task.deliverable",
+        "agent": "codex",
+        "task_id": "01a2a53e-89ed-7ed2-a673-51438ea9a63b"
+      },
+      {
+        "type": "task.completed",
+        "agent": "codex",
+        "task_id": "01a2a53e-89ed-7ed2-a673-51438ea9a63b"
+      }
+    ]
+  },
+  "verdict": "real_handshake_and_turn_verified"
+}

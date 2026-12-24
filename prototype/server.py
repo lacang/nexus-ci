@@ -1527,17 +1527,32 @@ async def _build_notifications() -> dict[str, Any]:
     dsh, err = await dsh_get("/m/api/notifications", timeout=8.0)
     if not err:
         for n in (dsh or {}).get("items") or []:
+            kind = n.get("kind") or "info"
+            sid = n.get("sessionId")
+            threshold = n.get("threshold") if isinstance(n.get("threshold"), dict) else {}
+            target = {"type": "session", "id": sid, "agent": "dsh"} if sid else {"type": "message", "id": n.get("id")}
             items.append({
-                "id": n.get("id"), "agent": "dsh", "kind": n.get("kind") or "info",
+                "id": n.get("id"), "agent": "dsh", "kind": kind,
                 "title": n.get("title") or "DSH 通知", "detail": n.get("detail") or "",
-                "time": n.get("time") or 0, "sessionId": n.get("sessionId"),
+                "time": n.get("time") or 0, "sessionId": sid,
                 "unread": n.get("id") not in read_ids,
+                "target": target,
+                "actionable": bool(kind in ("completed", "failed", "alert", "error", "approval", "question") or sid),
+                "how_to_handle": "打开对应 DSH 会话查看结果" if sid else "查看通知详情",
+                "threshold": threshold or None,
             })
     for a in _local_alerts():
-        items.append({**a, "unread": a.get("id") not in read_ids})
+        items.append({
+            **a,
+            "unread": a.get("id") not in read_ids,
+            "target": {"type": "device" if a.get("agent") in ("hermes", "dsh") else "alert", "id": a.get("agent") or "nexus"},
+            "actionable": a.get("kind") == "alert",
+            "how_to_handle": "打开运维中心查看服务状态" if a.get("kind") == "alert" else "已自动恢复，无需操作",
+        })
     items.sort(key=lambda x: x.get("time") or 0, reverse=True)
     unread = sum(1 for i in items if i.get("unread"))
-    return {"items": items[:100], "unread": unread, "dsh_error": err}
+    actionable_unread = sum(1 for i in items if i.get("unread") and i.get("actionable"))
+    return {"items": items[:100], "unread": unread, "actionable_unread": actionable_unread, "dsh_error": err}
 
 
 # ---------------------------------------------------------------------------
@@ -1609,6 +1624,50 @@ except Exception as _exc:  # noqa: BLE001
     _zero_sync_loop = None  # type: ignore[assignment]
     _ZERO_ERR = f"{type(_exc).__name__}: {_exc}"
 
+# v0.4 模块（失败不影响既有功能，挂载异常仅记录日志）
+try:
+    from providers_api import build_router as _providers_build_router
+    _PROVIDERS_ERR = ""
+except Exception as _exc:  # noqa: BLE001
+    _providers_build_router = None  # type: ignore[assignment]
+    _PROVIDERS_ERR = f"{type(_exc).__name__}: {_exc}"
+try:
+    from dot_api import build_router as _dot_build_router
+    _DOT_ERR = ""
+except Exception as _exc:  # noqa: BLE001
+    _dot_build_router = None  # type: ignore[assignment]
+    _DOT_ERR = f"{type(_exc).__name__}: {_exc}"
+try:
+    from dsh_server_api import build_router as _dsh_server_build_router
+    _DSH_SERVER_ERR = ""
+except Exception as _exc:  # noqa: BLE001
+    _dsh_server_build_router = None  # type: ignore[assignment]
+    _DSH_SERVER_ERR = f"{type(_exc).__name__}: {_exc}"
+try:
+    from dsh_mac_api import build_router as _dsh_mac_build_router
+    _DSH_MAC_ERR = ""
+except Exception as _exc:  # noqa: BLE001
+    _dsh_mac_build_router = None  # type: ignore[assignment]
+    _DSH_MAC_ERR = f"{type(_exc).__name__}: {_exc}"
+try:
+    from codex_api import build_router as _codex_build_router
+    _CODEX_ERR = ""
+except Exception as _exc:  # noqa: BLE001
+    _codex_build_router = None  # type: ignore[assignment]
+    _CODEX_ERR = f"{type(_exc).__name__}: {_exc}"
+try:
+    from device_ops_api import build_router as _device_ops_build_router
+    _DEVICE_OPS_ERR = ""
+except Exception as _exc:  # noqa: BLE001
+    _device_ops_build_router = None  # type: ignore[assignment]
+    _DEVICE_OPS_ERR = f"{type(_exc).__name__}: {_exc}"
+try:
+    from projects_tasks_api import build_router as _projects_tasks_build_router
+    _PROJECTS_TASKS_ERR = ""
+except Exception as _exc:  # noqa: BLE001
+    _projects_tasks_build_router = None  # type: ignore[assignment]
+    _PROJECTS_TASKS_ERR = f"{type(_exc).__name__}: {_exc}"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -1659,6 +1718,147 @@ async def _tasks_cached(force: bool = False) -> dict[str, Any]:
     _record_task_journal(data)
     _task_cache.update(at=time.time(), data=data)
     return data
+
+
+# ---------------------------------------------------------------------------
+# v0.4 路由挂载（模型聊天 / Dot / DSH Server / DSH Mac / Codex / 设备运维 / 工程任务）
+# ---------------------------------------------------------------------------
+async def _v04_tasks_for_dot() -> dict[str, Any]:
+    try:
+        return await _tasks_cached()
+    except Exception:
+        return {"active": [], "scheduled": [], "history": [], "errors": {}}
+
+
+async def _v04_notifications_for_dot() -> dict[str, Any]:
+    try:
+        return await _build_notifications()
+    except Exception:
+        return {"items": [], "unread": 0}
+
+
+async def _v04_attention_for_dot() -> list[dict[str, Any]]:
+    try:
+        from device_ops_api import attention as _attention_fn
+        res = await _attention_fn(_v04_notifications_for_dot)
+        return res.get("items") if isinstance(res, dict) else []
+    except Exception:
+        return []
+
+
+def _v04_event_task_stubs(agents: tuple[str, ...], limit: int = 30) -> list[dict[str, Any]]:
+    """从统一事件库取最近有事件的任务，供任务中心 v2 合成（Codex / DSH Mac / Zero）。"""
+    out: list[dict[str, Any]] = []
+    try:
+        con = sqlite3.connect(f"file:{EVENTS_DB}?mode=ro", uri=True, timeout=2)
+        try:
+            for ag in agents:
+                rows = con.execute(
+                    "SELECT task_id, MAX(ts) AS mts FROM task_events WHERE agent = ? GROUP BY task_id ORDER BY mts DESC LIMIT ?",
+                    (ag, limit),
+                ).fetchall()
+                for tid, mts in rows:
+                    out.append({"id": tid, "agent": ag, "updated_at": mts, "source": "events.db.task_events"})
+        finally:
+            con.close()
+    except Exception:
+        pass
+    return out
+
+
+async def _v04_mac_tasks_for_v2() -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    try:
+        from dsh_mac_api import list_tasks as _mac_list_tasks
+        got = await _mac_list_tasks(50)
+        if isinstance(got, list):
+            items.extend(got)
+    except Exception:
+        pass
+    seen = {str(i.get("id")) for i in items if isinstance(i, dict)}
+    for stub in _v04_event_task_stubs(("dsh-mac",), 20):
+        if str(stub.get("id")) not in seen:
+            items.append(stub)
+            seen.add(str(stub.get("id")))
+    return items
+
+
+async def _v04_codex_tasks_for_v2() -> list[dict[str, Any]]:
+    items = await asyncio.to_thread(_v04_event_task_stubs, ("codex", "zero"), 30)
+    # 合并 Codex 本地 transcript 中的会话（如果模块暴露）以避免仅完成轮次缺失
+    try:
+        from codex_api import list_task_stubs as _codex_stubs  # type: ignore[attr-defined]
+        extra = await _codex_stubs()
+        if isinstance(extra, list):
+            seen = {str(i.get("id")) for i in items if isinstance(i, dict)}
+            for e in extra:
+                if isinstance(e, dict) and str(e.get("id")) not in seen:
+                    items.append(e)
+                    seen.add(str(e.get("id")))
+    except Exception:
+        pass
+    return items
+
+
+_providers_router = None
+if _providers_build_router is not None:
+    try:
+        _providers_router = _providers_build_router(STATE, auth_dependency=require_auth, emit_event=_emit_event)
+        app.include_router(_providers_router)
+    except Exception as _exc:  # noqa: BLE001
+        _providers_router = None
+        logging.getLogger("nexus").warning("providers_api mount failed: %s", _exc)
+if _dot_build_router is not None:
+    try:
+        app.include_router(_dot_build_router(
+            auth_dependency=require_auth, state_dir=STATE,
+            get_tasks=_v04_tasks_for_dot, get_notifications=_v04_notifications_for_dot,
+            get_attention=_v04_attention_for_dot,
+        ))
+    except Exception as _exc:  # noqa: BLE001
+        logging.getLogger("nexus").warning("dot_api mount failed: %s", _exc)
+if _dsh_server_build_router is not None:
+    try:
+        app.include_router(_dsh_server_build_router(auth_dependency=require_auth))
+    except Exception as _exc:  # noqa: BLE001
+        logging.getLogger("nexus").warning("dsh_server_api mount failed: %s", _exc)
+if _dsh_mac_build_router is not None:
+    try:
+        app.include_router(_dsh_mac_build_router(auth_dependency=require_auth, emit_event=_emit_event))
+    except Exception as _exc:  # noqa: BLE001
+        logging.getLogger("nexus").warning("dsh_mac_api mount failed: %s", _exc)
+if _codex_build_router is not None:
+    try:
+        app.include_router(_codex_build_router(auth_dependency=require_auth, emit_event=_emit_event, state_dir=STATE))
+    except Exception as _exc:  # noqa: BLE001
+        logging.getLogger("nexus").warning("codex_api mount failed: %s", _exc)
+if _device_ops_build_router is not None:
+    try:
+        app.include_router(_device_ops_build_router(
+            auth_dependency=require_auth, emit_event=_emit_event,
+            notifications_provider=_v04_notifications_for_dot,
+        ))
+    except Exception as _exc:  # noqa: BLE001
+        logging.getLogger("nexus").warning("device_ops_api mount failed: %s", _exc)
+async def _v04_task_detail_for_v2(agent: str, task_id: str):
+    try:
+        res = await api_task_detail(agent, task_id)
+    except Exception:  # noqa: BLE001
+        return None
+    if isinstance(res, JSONResponse):
+        return None
+    return res
+
+
+if _projects_tasks_build_router is not None:
+    try:
+        app.include_router(_projects_tasks_build_router(
+            auth_dependency=require_auth, get_tasks=_v04_tasks_for_dot,
+            get_task_detail=_v04_task_detail_for_v2,
+            mac_tasks=_v04_mac_tasks_for_v2, codex_tasks=_v04_codex_tasks_for_v2,
+        ))
+    except Exception as _exc:  # noqa: BLE001
+        logging.getLogger("nexus").warning("projects_tasks_api mount failed: %s", _exc)
 
 
 @app.exception_handler(_Unauthorized)
@@ -1844,11 +2044,15 @@ async def api_create_session(agent: str, request: Request):
             return JSONResponse({"error": "upstream_error", "detail": err}, status_code=502)
         return {"agent": "hermes", "session": {"id": sid, "title": title, "agent": "hermes", "live": False}}
     if agent == "dsh":
-        data, err = await dsh_post("/m/api/sessions", {"cwd": "/opt/data"})
+        payload: dict[str, Any] = {"cwd": str(body.get("cwd") or "/opt/data")}
+        if body.get("provider") and body.get("model"):
+            payload["provider"] = str(body.get("provider"))
+            payload["model"] = str(body.get("model"))
+        data, err = await dsh_post("/m/api/sessions", payload)
         if err:
             return JSONResponse({"error": "upstream_error", "detail": err}, status_code=502)
         sid = data.get("sessionId") or data.get("id")
-        return {"agent": "dsh", "session": {"id": sid, "title": title, "agent": "dsh", "live": True}}
+        return {"agent": "dsh", "session": {"id": sid, "title": title, "agent": "dsh", "live": True, "cwd": payload["cwd"]}}
     return JSONResponse({"error": "unsupported_agent"}, status_code=400)
 
 
@@ -2546,6 +2750,111 @@ async def api_version():
     d["checked_at"] = _now_ms()
     d.setdefault("min_ios", "16.0")
     return d
+
+
+@app.get("/api/core/snapshot", dependencies=[Depends(require_auth)])
+async def api_core_snapshot():
+    """所有终端共享的统一快照：同源数据、同源事件，不另存第二份状态。"""
+    async def _providers_data():
+        try:
+            svc = getattr(_providers_router, "providers_service", None) if _providers_router is not None else None
+            if svc is None:
+                return []
+            return await asyncio.to_thread(svc.list_providers, trigger_refresh=False)
+        except Exception:
+            return []
+
+    async def _dot_data():
+        try:
+            return await asyncio.to_thread(_read_dot_status_sync)
+        except Exception:
+            return {"online": False, "agent": "hermes", "session_id": None, "session_title": None,
+                    "memory": {"files": [], "updated_at": None}}
+
+    async def _projects_v2():
+        try:
+            from projects_tasks_api import projects_payload as _pp
+            return await asyncio.to_thread(_pp)
+        except Exception:
+            return {"projects": [], "fetched_at": _now_ms()}
+
+    async def _devices_data():
+        try:
+            return await _build_devices()
+        except Exception:
+            return {"devices": []}
+
+    async def _attention_data():
+        try:
+            from device_ops_api import attention as _att
+            return await _att(_v04_notifications_for_dot)
+        except Exception:
+            return {"items": [], "count": 0, "quiet": True}
+
+    async def _ops_summary():
+        try:
+            from device_ops_api import ops_incidents as _oi
+            r = await _oi()
+            return {"ok": r.get("ok", True), "open_incidents": len([i for i in r.get("incidents") or [] if i.get("status") != "resolved"]),
+                    "workflows_blocked": len([w for w in r.get("workflows") or [] if w.get("status") == "blocked"]),
+                    "quiet": r.get("quiet")}
+        except Exception:
+            return {"ok": False}
+
+    tasks, agents, projects, devices, attention, notifs, ops_sum, dot = await asyncio.gather(
+        _v04_tasks_for_dot(), api_agents(), _projects_v2(), _devices_data(), _attention_data(),
+        _v04_notifications_for_dot(), _ops_summary(), _dot_data(),
+    )
+    providers = await _providers_data()
+    pv2 = projects.get("projects") if isinstance(projects, dict) else []
+    project_summaries = [{
+        "id": p.get("id"), "name": p.get("name"), "status": p.get("status"), "stage": p.get("stage"),
+        "goal": p.get("goal"), "updated": p.get("updated"),
+        "capabilities_count": len(p.get("capabilities") or []),
+        "outcomes_count": len(p.get("outcomes") or []),
+        "issues_count": len(p.get("issues") or []),
+    } for p in pv2]
+    dev_summaries = [{
+        "id": d.get("id"), "name": d.get("name"), "online": bool(d.get("online")),
+        "status": d.get("status"), "summary": d.get("summary"),
+    } for d in (devices or {}).get("devices") or []]
+    return {
+        "server_time": _now_ms(),
+        "version": _read_version_info(),
+        "agents": (agents or {}).get("agents") or [],
+        "providers": providers,
+        "dot": dot,
+        "tasks": {
+            "active": tasks.get("active") or [], "scheduled": tasks.get("scheduled") or [],
+            "history": tasks.get("history") or [], "errors": tasks.get("errors") or {},
+        },
+        "projects_summary": project_summaries,
+        "devices_summary": dev_summaries,
+        "attention": attention,
+        "notifications_unread": notifs.get("unread", 0),
+        "ops_summary": ops_sum,
+        "fetched_at": _now_ms(),
+        "source": "server 同源聚合（不另存状态）",
+    }
+
+
+def _read_dot_status_sync() -> dict[str, Any]:
+    """供统一快照使用的轻量 Dot 状态（记忆文件 + 本地会话状态，不额外创建会话）。"""
+    try:
+        from dot_api import read_memory
+        mem = read_memory()
+    except Exception:
+        mem = {"files": [], "updated_at": None}
+    st: dict[str, Any] = {}
+    try:
+        st = json.loads((STATE / "dot.json").read_text(encoding="utf-8"))
+    except Exception:
+        st = {}
+    return {
+        "online": True, "agent": "hermes",
+        "session_id": st.get("session_id"), "session_title": st.get("title"),
+        "session_created_at": st.get("created_at"), "memory": mem,
+    }
 
 
 @app.get("/api/events/stream", dependencies=[Depends(require_auth)])

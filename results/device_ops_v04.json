@@ -1,0 +1,986 @@
+{
+  "module": "device_ops_api",
+  "version": "v0.4",
+  "generated_at": "2026-12-24T07:40:51+08:00",
+  "method": "FastAPI TestClient on real router just built via build_router(); all upstream calls read-only except Mac self-test upload (cleaned up); no device actions executed",
+  "endpoints": {
+    "GET /api/devices/server/panel": {
+      "status": 200,
+      "ms": 1162
+    },
+    "GET /api/devices/mac/panel": {
+      "status": 200,
+      "ms": 6706
+    },
+    "GET /api/devices/zero/panel": {
+      "status": 200,
+      "ms": 367
+    },
+    "GET /api/devices/mitv/panel": {
+      "status": 200,
+      "ms": 8014
+    },
+    "GET /api/devices/c152/panel": {
+      "status": 200,
+      "ms": 268
+    },
+    "GET /api/devices/p4x/panel": {
+      "status": 200,
+      "ms": 2
+    },
+    "GET /api/ops/incidents": {
+      "status": 200,
+      "ms": 9
+    },
+    "GET /api/attention": {
+      "status": 200,
+      "ms": 2
+    },
+    "GET /api/devices/server/containers/taiyi-web/logs?tail=5": {
+      "status": 200,
+      "ms": 325
+    },
+    "GET /api/devices/mac/directories": {
+      "status": 200,
+      "ms": 2639
+    },
+    "GET /api/devices/mac/files": {
+      "status": 403,
+      "ms": 2336
+    },
+    "POST /api/devices/mac/files/upload": {
+      "status": 200,
+      "ms": 2946
+    },
+    "GET /api/devices/mac/files/download": {
+      "status": 200,
+      "ms": 2628
+    },
+    "POST /api/devices/server/action": {
+      "status": 403,
+      "ms": 6
+    },
+    "POST /api/devices/mac/action": {
+      "status": 200,
+      "ms": 8
+    },
+    "POST /api/ops/incidents/INC-20261224-000002-tv0001/resolve": {
+      "status": 400,
+      "ms": 20
+    },
+    "POST /api/ops/incidents/INC-NOT-EXIST/resolve": {
+      "status": 404,
+      "ms": 11
+    }
+  },
+  "server": {
+    "http_status": 200,
+    "online": true,
+    "hostname": "VM-0-16-ubuntu",
+    "os": "Ubuntu 24.04.5 LTS",
+    "kernel": "6.8.0-149-generic",
+    "uptime_sec": 469583,
+    "metrics": {
+      "cpu": {
+        "cores": 4,
+        "usage_pct": 61.2,
+        "load": [
+          2.97,
+          3.43,
+          3.25
+        ]
+      },
+      "memory": {
+        "total": 16367427584,
+        "used": 5958991872,
+        "available": 10408435712
+      },
+      "disk": {
+        "total": 190109507584,
+        "used": 91228262400,
+        "available": 91026665472,
+        "pct": 51
+      },
+      "network": {
+        "rx_bytes": 1952739126066,
+        "tx_bytes": 1963050963839,
+        "rx_rate": null,
+        "tx_rate": null,
+        "interfaces": [
+          {
+            "name": "eth0",
+            "rx_bytes": 1101308081940,
+            "tx_bytes": 600767574531
+          },
+          {
+            "name": "tailscale0",
+            "rx_bytes": 1459618342,
+            "tx_bytes": 991202096
+          },
+          {
+            "name": "br-a59988eeab0c",
+            "rx_bytes": 309496,
+            "tx_bytes": 337940
+          },
+          {
+            "name": "docker0",
+            "rx_bytes": 566773945160,
+            "tx_bytes": 992668166598
+          },
+          {
+            "name": "br-dd3854f7b112",
+            "rx_bytes": 20919504649,
+            "tx_bytes": 64814552977
+          },
+          {
+            "name": "vethb8ec3a3",
+            "rx_bytes": 10357782093,
+            "tx_bytes": 7388653646
+          },
+          {
+            "name": "veth8cf8e14",
+            "rx_bytes": 107676401549,
+            "tx_bytes": 106749952748
+          },
+          {
+            "name": "vethc96c7b4",
+            "rx_bytes": 19899584725,
+            "tx_bytes": 79654051500
+          },
+          {
+            "name": "veth7617a9d",
+            "rx_bytes": 347912,
+            "tx_bytes": 347836
+          },
+          {
+            "name": "veth3318448",
+            "rx_bytes": 58794054237,
+            "tx_bytes": 46544034762
+          },
+          {
+            "name": "veth498561c",
+            "rx_bytes": 65549266358,
+            "tx_bytes": 63472031439
+          },
+          {
+            "name": "veth1b5f847",
+            "rx_bytes": 229605,
+            "tx_bytes": 57766
+          }
+        ]
+      }
+    },
+    "containers": [
+      {
+        "name": "taiyi-web",
+        "state": "running",
+        "status": "Up 7 hours (healthy)"
+      },
+      {
+        "name": "hermes-gateway",
+        "state": "running",
+        "status": "Up 10 hours"
+      },
+      {
+        "name": "dyhub",
+        "state": "running",
+        "status": "Up 5 days (healthy)"
+      },
+      {
+        "name": "worldmonitor",
+        "state": "running",
+        "status": "Up 5 days (healthy)"
+      },
+      {
+        "name": "worldmonitor-redis-rest",
+        "state": "running",
+        "status": "Up 5 days"
+      },
+      {
+        "name": "worldmonitor-ais-relay",
+        "state": "running",
+        "status": "Up 5 days (healthy)"
+      },
+      {
+        "name": "worldmonitor-redis",
+        "state": "running",
+        "status": "Up 5 days"
+      }
+    ],
+    "images_count": 6,
+    "services": [
+      {
+        "name": "athena-tunnel.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "athena21-tunnel.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "beat.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "brain.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "c152-bridge.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "c152-codex-gateway.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "c152-feiyu-gateway.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "c152-weixin-send-gateway.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "cap.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "cron.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "cutflow-upload.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "cutflow-watcher.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "docker.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "fail2ban.service",
+        "state": "active",
+        "sub": "running"
+      },
+      {
+        "name": "hermes-collab.service",
+        "state": "inactive",
+        "sub": "dead"
+      }
+    ],
+    "services_total": 30,
+    "cron_count": 2,
+    "agents": [
+      {
+        "name": "hermes",
+        "status": "running",
+        "pid": 4088977
+      },
+      {
+        "name": "dsh",
+        "status": "running",
+        "pid": 1071185
+      },
+      {
+        "name": "taiyi",
+        "status": "running",
+        "pid": 292410
+      }
+    ],
+    "api_health": [
+      {
+        "name": "taiyi-web",
+        "url": "http://127.0.0.1:8788/",
+        "ok": true,
+        "status": 200,
+        "latency_ms": 1
+      },
+      {
+        "name": "mitv-api",
+        "url": "https://127.0.0.1:18443/health",
+        "ok": true,
+        "status": 200,
+        "latency_ms": 7
+      },
+      {
+        "name": "hermes-api",
+        "url": "http://127.0.0.1:9119/v1/health",
+        "ok": true,
+        "status": 302,
+        "latency_ms": 2
+      },
+      {
+        "name": "dsh-web",
+        "url": "http://172.17.0.2:3080/",
+        "ok": true,
+        "status": 401,
+        "latency_ms": 2
+      }
+    ],
+    "storage": [
+      {
+        "mount": "/",
+        "total": 190109507584,
+        "used": 91228262400,
+        "available": 91026665472,
+        "pct": 51
+      },
+      {
+        "mount": "/opt/hermes-agent/data/pv-extra",
+        "total": 211182497792,
+        "used": 54287716352,
+        "available": 154730520576,
+        "pct": 26
+      }
+    ],
+    "backups_count": 15,
+    "backups_sample": [
+      {
+        "path": "/opt/hermes-agent/data/backups/server",
+        "size": 4096,
+        "mtime": 1798058266
+      },
+      {
+        "path": "/opt/hermes-agent/data/backups/ciw",
+        "size": 4096,
+        "mtime": 1798058253
+      },
+      {
+        "path": "/opt/hermes-agent/data/backups/workspace",
+        "size": 4096,
+        "mtime": 1798054416
+      },
+      {
+        "path": "/opt/hermes-agent/data/backups/config",
+        "size": 4096,
+        "mtime": 1798021282
+      },
+      {
+        "path": "/var/backups/alternatives.tar.0",
+        "size": 71680,
+        "mtime": 1797868800
+      }
+    ],
+    "backups_note": null,
+    "certificates": {
+      "ok": true,
+      "checked_at": "2026-12-24T07:28:40+0800",
+      "count": 2,
+      "errors": ""
+    },
+    "actions_allowed": [
+      "taiyi-web"
+    ],
+    "source": "SSH root@120.53.91.20（docker/systemctl/crontab/proc/df/curl）只读",
+    "fetched_at": 1798069218904,
+    "error": null
+  },
+  "mac": {
+    "http_status": 200,
+    "online": true,
+    "hostname": "MacBook-Pro",
+    "os": "macOS 15.8.4",
+    "model": "MacBookPro12,1",
+    "uptime_sec": 78047,
+    "metrics": {
+      "cpu_load": [
+        153.97,
+        109.19,
+        56.11
+      ],
+      "memory": {
+        "total": 8589934592,
+        "used": 6283554816,
+        "available": 2306379776
+      },
+      "disk": {
+        "total": 120988852224,
+        "used": 11392270336,
+        "available": 19209699328,
+        "pct": 38
+      },
+      "network": {
+        "rx_bytes": 17503059693,
+        "tx_bytes": 6313314105,
+        "rx_rate": null,
+        "tx_rate": null,
+        "interfaces": [
+          {
+            "name": "en0",
+            "rx_bytes": 17503059693,
+            "tx_bytes": 6313314105
+          },
+          {
+            "name": "awdl0",
+            "rx_bytes": 886396,
+            "tx_bytes": 961613
+          },
+          {
+            "name": "llw0",
+            "rx_bytes": 0,
+            "tx_bytes": 0
+          },
+          {
+            "name": "bridge0",
+            "rx_bytes": 0,
+            "tx_bytes": 0
+          },
+          {
+            "name": "en1",
+            "rx_bytes": 0,
+            "tx_bytes": 0
+          },
+          {
+            "name": "en2",
+            "rx_bytes": 0,
+            "tx_bytes": 0
+          }
+        ]
+      },
+      "cores": 4
+    },
+    "projects": [
+      {
+        "name": "freefall",
+        "path": "~/Projects/freefall",
+        "branch": "HEAD",
+        "last_commit": "8fc22dd Freefall 0.3.0: a faster default Live voice and a full-duplex option, pu"
+      }
+    ],
+    "dsh": {
+      "running": true,
+      "version": "0.3.0-rc.4",
+      "bridge_ok": true,
+      "bridge_detail": "{\"ok\": true, \"who\": \"mac\"}",
+      "bridge_plist": true
+    },
+    "codex": {
+      "version": "codex-cli 0.179.0",
+      "auth": "logged_in:ChatGPT"
+    },
+    "processes_count": 7,
+    "processes_top": [
+      {
+        "name": "DeepSeek Harness Helper",
+        "pid": 22200,
+        "cpu": 47.4,
+        "mem": 1.7
+      },
+      {
+        "name": "git",
+        "pid": 66912,
+        "cpu": 15.5,
+        "mem": 0.0
+      },
+      {
+        "name": "Python",
+        "pid": 66809,
+        "cpu": 13.7,
+        "mem": 0.3
+      },
+      {
+        "name": "swift-frontend",
+        "pid": 63982,
+        "cpu": 11.8,
+        "mem": 7.5
+      },
+      {
+        "name": "sysmond",
+        "pid": 372,
+        "cpu": 10.5,
+        "mem": 0.1
+      }
+    ],
+    "services": [
+      {
+        "label": "com.mitvcinema.alist",
+        "status": "running (pid 70797)"
+      },
+      {
+        "label": "com.hermes.tunnel",
+        "status": "running (pid 66885)"
+      },
+      {
+        "label": "com.apple.nexusd",
+        "status": "loaded (exit=0)"
+      },
+      {
+        "label": "com.dsh.bridge",
+        "status": "running (pid 66494)"
+      },
+      {
+        "label": "com.mitvcinema.xiaomi-provider",
+        "status": "running (pid 32633)"
+      },
+      {
+        "label": "com.dsh.tunnel",
+        "status": "running (pid 20583)"
+      },
+      {
+        "label": "com.mitvcinema.jellyfin",
+        "status": "running (pid 29027)"
+      },
+      {
+        "label": "com.taiyi.external-heartbeat",
+        "status": "loaded (exit=0)"
+      }
+    ],
+    "files_roots": [
+      "~/Projects",
+      "~/WorkBuddy"
+    ],
+    "capabilities": [
+      {
+        "name": "system_metrics",
+        "available": true,
+        "detail": "sysctl/vm_stat/df/netstat 真实采集"
+      },
+      {
+        "name": "projects",
+        "available": true,
+        "detail": "~/Projects 下发现 1 个目录"
+      },
+      {
+        "name": "files",
+        "available": true,
+        "detail": "白名单根：~/Projects、~/WorkBuddy"
+      },
+      {
+        "name": "files:deepseek-harness-workspace",
+        "available": false,
+        "detail": "deepseek-harness-default-workspace 不在 Mac 上",
+        "reason": "目录不存在，仅其余白名单根可浏览"
+      },
+      {
+        "name": "file_upload",
+        "available": true,
+        "detail": "写入 ~/Downloads/nexus-inbox/（文件名校验、0600）"
+      },
+      {
+        "name": "dsh",
+        "available": true,
+        "detail": "桌面进程 5 个 · CLI 0.3.0-rc.4"
+      },
+      {
+        "name": "dsh_bridge",
+        "available": true,
+        "detail": "127.0.0.1:8787/health → {\"ok\": true, \"who\": \"mac\"}"
+      },
+      {
+        "name": "codex",
+        "available": true,
+        "detail": "codex-cli 0.179.0 · logged_in:ChatGPT"
+      },
+      {
+        "name": "launch_services",
+        "available": true,
+        "detail": "launchctl 相关服务 8 项"
+      },
+      {
+        "name": "bridge_restart",
+        "available": true,
+        "detail": "仅 bridge_restart：需 confirm:true + 白名单，执行前备份 bridge.py"
+      }
+    ],
+    "actions_allowed": [
+      "bridge_restart"
+    ],
+    "source": "SSH mac（user@MacBook-Pro：sysctl/vm_stat/df/netstat/launchctl/ps）只读",
+    "fetched_at": 1798069225609,
+    "error": null
+  },
+  "devices": {
+    "zero": {
+      "http_status": 200,
+      "online": true,
+      "status": "online",
+      "summary": "在线 · 天枢 0.4.8 · 心跳 59 秒前",
+      "detail": {
+        "readme_version": "0.4.8",
+        "tailscale": {
+          "online": true,
+          "host": "cardputer-zero",
+          "ip": [
+            "100.92.67.38",
+            "fd7a:115c:a1e0::628:4327"
+          ]
+        },
+        "heartbeat": 1798069166.6108189,
+        "heartbeat_age_sec": 59,
+        "note": "Tailscale 与云桥心跳均正常"
+      },
+      "capabilities": [
+        {
+          "name": "tailscale",
+          "available": true,
+          "detail": "节点 cardputer-zero · ['100.92.67.38', 'fd7a:115c:a1e0::628:4327'] · online=True"
+        },
+        {
+          "name": "cloud_bridge_heartbeat",
+          "available": true,
+          "detail": "最近心跳 59 秒前"
+        },
+        {
+          "name": "voice_call",
+          "available": false,
+          "detail": "README 描述 F7 通话（固件 0.4.8）",
+          "reason": "设备端功能需真机实测，无远程验证接口"
+        },
+        {
+          "name": "task_dispatch",
+          "available": false,
+          "detail": "README 描述 F8 派发（需设备八位 PIN）",
+          "reason": "设备端功能需真机实测，无远程验证接口"
+        },
+        {
+          "name": "task_panel",
+          "available": false,
+          "detail": "README 描述 F9 任务列表",
+          "reason": "设备端功能需真机实测，无远程验证接口"
+        }
+      ],
+      "source": "Tailscale peers + /opt/hermes-agent/data/state.db gateway_heartbeats + /opt/data/tianshu-116",
+      "fetched_at": 1798069225979,
+      "error": null
+    },
+    "mitv": {
+      "http_status": 200,
+      "online": false,
+      "status": "offline",
+      "summary": "离线/故障：tv_cloud.py status 超时（MiTV 设备无响应）",
+      "detail": {
+        "error": "tv_cloud.py status 超时（MiTV 设备无响应）"
+      },
+      "capabilities": [
+        {
+          "name": "status",
+          "available": false,
+          "detail": "读取音量与播放状态",
+          "reason": "tv_cloud.py status 超时（MiTV 设备无响应）"
+        },
+        {
+          "name": "volume",
+          "available": false,
+          "detail": "音量 get/up/down",
+          "reason": "tv_cloud.py status 超时（MiTV 设备无响应）"
+        },
+        {
+          "name": "playback",
+          "available": false,
+          "detail": "播放状态/播放控制",
+          "reason": "tv_cloud.py status 超时（MiTV 设备无响应）"
+        },
+        {
+          "name": "open_mitvhub",
+          "available": false,
+          "detail": "打开 MiTVHub",
+          "reason": "tv_cloud.py status 超时（MiTV 设备无响应）"
+        },
+        {
+          "name": "open_app",
+          "available": false,
+          "detail": "打开指定应用/搜索",
+          "reason": "tv_cloud.py status 超时（MiTV 设备无响应）"
+        }
+      ],
+      "source": "MiTV 云桥 /opt/data/mitvcinema/tv_cloud.py status（离线降级）",
+      "fetched_at": 1798069233994,
+      "error": null
+    },
+    "c152": {
+      "http_status": 200,
+      "online": true,
+      "status": "online",
+      "summary": "C152 对讲机桥接服务在线（设备端连接未单独验证）",
+      "detail": {
+        "service": "active",
+        "internal_health_http": "200",
+        "rc": 0
+      },
+      "capabilities": [
+        {
+          "name": "bridge_service",
+          "available": true,
+          "detail": "systemd c152-bridge=active"
+        },
+        {
+          "name": "internal_health",
+          "available": true,
+          "detail": "HTTPS 172.17.0.1/healthz → HTTP 200"
+        },
+        {
+          "name": "device_link",
+          "available": false,
+          "detail": "设备端连接未单独验证",
+          "reason": "无设备侧回执接口，仅能确认宿主机桥接服务与内部健康"
+        },
+        {
+          "name": "voice_relay",
+          "available": true,
+          "detail": "C152 语音桥接转发"
+        },
+        {
+          "name": "codex_gateway",
+          "available": false,
+          "detail": "宿主 c152-codex-gateway 服务存在，本面板未单独探测",
+          "reason": "未纳入本次只读探测命令"
+        }
+      ],
+      "source": "systemd c152-bridge + 宿主机 HTTPS 172.17.0.1/healthz",
+      "fetched_at": 1798069234262,
+      "error": null
+    },
+    "p4x": {
+      "http_status": 200,
+      "online": false,
+      "status": "unavailable",
+      "summary": "未部署：无 CoreP4X 设备/服务，仅有 HomePod 直连可行性记录",
+      "detail": {
+        "doc": "/opt/data/workspace/06_Operations/环境踩坑与设备直连.md",
+        "note": "文档仅验证 Mac pyatv 可读取 HomePod 播放进度；未发现 P4X 服务/API/硬件注册，故不伪造在线"
+      },
+      "capabilities": [
+        {
+          "name": "device",
+          "available": false,
+          "detail": "未发现 CoreP4X 歌词屏硬件/服务注册",
+          "reason": "设备未部署或未接入"
+        },
+        {
+          "name": "now_playing",
+          "available": false,
+          "detail": "workspace 文档记录 Mac 临时 venv pyatv 0.14.0 可免配对读取 HomePod 进度（~/.atv_samples.jsonl 为历史采样，已停）",
+          "reason": "无常驻读取服务，不能实时光纤状态"
+        },
+        {
+          "name": "lyrics_display",
+          "available": false,
+          "detail": "未发现歌词渲染端或显示接口",
+          "reason": "显示端未部署"
+        },
+        {
+          "name": "playback_control",
+          "available": false,
+          "detail": "文档未验证 HomePod 控制能力",
+          "reason": "无可用控制接口"
+        }
+      ],
+      "source": "workspace 设备直连文档 + 未发现本机/网络 CoreP4X 服务",
+      "fetched_at": 1798069234265,
+      "error": null
+    }
+  },
+  "incidents": {
+    "http_status": 200,
+    "quiet": false,
+    "count": 26,
+    "open_count": 1,
+    "resolved_count": 25,
+    "open_incidents": [
+      {
+        "id": "INC-20261224-000002-tv0001",
+        "title": "小米电视/Jarvis 设备离线",
+        "severity": "high",
+        "status": "open",
+        "need_user": true,
+        "need_user_reason": "operator_status=unknown 需人工确认；无自动修复动作",
+        "how_to_handle": "docs/TV_HA_GOVERNANCE.md；只读监测，不自动开关机/ADB；离线期间继续推进云端状态机与救援方案，恢复后先取证再真机验证。",
+        "actions_count": 0,
+        "timestamps": {
+          "first_seen": 1798041602.0,
+          "last_seen": 1798045807.7692912,
+          "updated_at": 1798045898.7456026
+        }
+      }
+    ],
+    "recent_resolved_sample": [
+      {
+        "id": "INC-20261224-040007-865f35291af",
+        "title": "独立通知通道不可达",
+        "status": "resolved",
+        "resolved": true,
+        "resolved_at": 1798056303.2568521,
+        "resolution": "检查恢复正常，自动结案",
+        "need_user": false
+      },
+      {
+        "id": "INC-20261224-024008-865f9354b29",
+        "title": "独立通知通道不可达",
+        "status": "resolved",
+        "resolved": true,
+        "resolved_at": 1798051503.7116752,
+        "resolution": "检查恢复正常，自动结案",
+        "need_user": false
+      },
+      {
+        "id": "INC-20261224-021509-865f059d9eb",
+        "title": "独立通知通道不可达",
+        "status": "resolved",
+        "resolved": true,
+        "resolved_at": 1798050004.391121,
+        "resolution": "检查恢复正常，自动结案",
+        "need_user": false
+      }
+    ],
+    "workflows_count": 9,
+    "workflows_blocked": [
+      {
+        "name": "real_billing",
+        "status": "blocked",
+        "blocked_reason": "Provider 实际账单/资源包抵扣上游不可读",
+        "next_action": "继续 Token 效率治理；等待账单导出或可用凭据",
+        "updated_at": 1798045240.5494363
+      },
+      {
+        "name": "maintenance_window",
+        "status": "blocked",
+        "blocked_reason": "维护窗口暂未授权：宿主机真实重启、Mac 强制休眠/关机实验不执行；不阻塞其他工作流",
+        "next_action": "等待用户给出维护窗口时间与授权",
+        "updated_at": 1798045240.5494068
+      }
+    ],
+    "source": "太医 AIOps /opt/data/pv-extra/taiyi/db/taiyi.db（只读）",
+    "fetched_at": 1798069234273,
+    "error": null
+  },
+  "attention": {
+    "http_status": 200,
+    "count": 3,
+    "quiet": false,
+    "items": [
+      {
+        "id": "INC-20261224-000002-tv0001",
+        "source": "taiyi",
+        "kind": "incident",
+        "severity": "high",
+        "title": "小米电视/Jarvis 设备离线",
+        "need_user": true,
+        "how_to_handle": "docs/TV_HA_GOVERNANCE.md；只读监测，不自动开关机/ADB；离线期间继续推进云端状态机与救援方案，恢复后先取证再真机验证。",
+        "target": {
+          "type": "incident",
+          "id": "INC-20261224-000002-tv0001"
+        },
+        "ts": 1798045807769
+      },
+      {
+        "id": "taiyi-workflow-real_billing",
+        "source": "taiyi",
+        "kind": "task",
+        "severity": "medium",
+        "title": "工作流阻塞：real_billing",
+        "need_user": true,
+        "how_to_handle": "继续 Token 效率治理；等待账单导出或可用凭据",
+        "target": {
+          "type": "workflow",
+          "id": "real_billing"
+        },
+        "ts": 1798045240549
+      },
+      {
+        "id": "taiyi-workflow-maintenance_window",
+        "source": "taiyi",
+        "kind": "task",
+        "severity": "medium",
+        "title": "工作流阻塞：maintenance_window",
+        "need_user": true,
+        "how_to_handle": "等待用户给出维护窗口时间与授权",
+        "target": {
+          "type": "workflow",
+          "id": "maintenance_window"
+        },
+        "ts": 1798045240549
+      }
+    ],
+    "fetched_at": 1798069234277,
+    "error": null
+  },
+  "container_logs_readonly": {
+    "http_status": 200,
+    "name": "taiyi-web",
+    "log_lines": 0,
+    "error": null
+  },
+  "mac_files": {
+    "directories_http_status": 200,
+    "directories_count": {
+      "dirs": 10,
+      "files": 7
+    },
+    "read_http_status": 200,
+    "read_sample": {
+      "name": "BENCHMARKS.md",
+      "size": 22591,
+      "encoding": "utf-8",
+      "truncated": false
+    },
+    "security_deny": {
+      "http_status": 403,
+      "error": "sensitive_not_allowed"
+    },
+    "upload_http_status": 200,
+    "download_http_status": 200,
+    "roundtrip_ok": true,
+    "upload_path": "~/Downloads/nexus-inbox/nexus-v04-selftest.txt",
+    "cleanup": "removed self-test file"
+  },
+  "reject_paths_smoke": {
+    "server_action_unconfirmed": {
+      "http_status": 200,
+      "body": {
+        "ok": false,
+        "need_confirm": true
+      }
+    },
+    "server_action_not_whitelisted": {
+      "http_status": 403,
+      "body": {
+        "ok": false,
+        "error": "target_not_allowed"
+      }
+    },
+    "mac_action_unconfirmed": {
+      "http_status": 200,
+      "body": {
+        "ok": false,
+        "need_confirm": true
+      }
+    },
+    "resolve_unconfirmed": {
+      "http_status": 400,
+      "body": {
+        "ok": false,
+        "need_confirm": true
+      }
+    },
+    "resolve_not_found": {
+      "http_status": 404,
+      "body": {
+        "ok": false,
+        "error": "incident_not_found"
+      }
+    }
+  },
+  "notes": [
+    "notifications_provider 未注入时 attention 仅合并太医（open incidents + blocked workflows）；注入合并路径由离线单测覆盖",
+    "server metrics.cpu.usage_pct 为两次 /proc/stat 采样差值（0.35s）",
+    "Mac 面板未发现 ~/Documents/deepseek-harness-default-workspace，已列入不可用能力原因",
+    "P4X 未发现设备/服务，不伪造在线；仅记录 workspace 文档中的 HomePod 直连可行性"
+  ]
+}

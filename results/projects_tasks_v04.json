@@ -1,0 +1,172 @@
+{
+  "generated_at": "2026-12-24T07:32:34+08:00",
+  "module": "prototype/projects_tasks_api.py",
+  "files": [
+    "prototype/projects_tasks_api.py",
+    "prototype/data/projects_v2.json",
+    "scripts/build_projects_v2.py",
+    "prototype/tests/test_projects_tasks_api.py",
+    "results/projects_tasks_v04.json"
+  ],
+  "unit_tests": {
+    "command": "/opt/hermes/.venv/bin/python -m unittest prototype/tests/test_projects_tasks_api.py",
+    "returncode": 0,
+    "passed": true,
+    "summary": [
+      "Ran 12 tests in 1.076s",
+      "",
+      "OK"
+    ]
+  },
+  "build_check": {
+    "command": "/opt/hermes/.venv/bin/python scripts/build_projects_v2.py --check",
+    "returncode": 0,
+    "stdout": [
+      "OK: 14 projects, all evidence paths exist -> /opt/data/nexus/prototype/data/projects_v2.json",
+      "IDS: nexus, guanxin, qintianjian, taiyi, life-record, hermes-workbench, creator-intel, personal-ip, nipo, adv-msp, commentator-guard, artex, hermes-evolution, photovault"
+    ]
+  },
+  "projects": {
+    "count": 14,
+    "ids": [
+      "nexus",
+      "guanxin",
+      "qintianjian",
+      "taiyi",
+      "life-record",
+      "hermes-workbench",
+      "creator-intel",
+      "personal-ip",
+      "nipo",
+      "adv-msp",
+      "commentator-guard",
+      "artex",
+      "hermes-evolution",
+      "photovault"
+    ],
+    "target_ids": [
+      "nexus",
+      "guanxin",
+      "qintianjian",
+      "taiyi",
+      "life-record"
+    ],
+    "evidence_paths_checked": 256,
+    "missing_evidence": [],
+    "source": "scripts/build_projects_v2.py · 文件/git/DB/PROJECT_INDEX 实测"
+  },
+  "projects_endpoint": {
+    "status": 200,
+    "projects_returned": 14,
+    "details": {
+      "nexus": {
+        "status": 200,
+        "project_md_chars": 3046,
+        "related_sessions": 3,
+        "related_tasks": 0,
+        "missing_evidence": []
+      },
+      "guanxin": {
+        "status": 200,
+        "project_md_chars": 2238,
+        "related_sessions": 0,
+        "related_tasks": 0,
+        "missing_evidence": []
+      },
+      "qintianjian": {
+        "status": 200,
+        "project_md_chars": 5694,
+        "related_sessions": 0,
+        "related_tasks": 0,
+        "missing_evidence": []
+      },
+      "taiyi": {
+        "status": 200,
+        "project_md_chars": 5922,
+        "related_sessions": 1,
+        "related_tasks": 0,
+        "missing_evidence": []
+      },
+      "life-record": {
+        "status": 200,
+        "project_md_chars": 2415,
+        "related_sessions": 0,
+        "related_tasks": 0,
+        "missing_evidence": []
+      }
+    }
+  },
+  "events_db_replay": {
+    "task_events_rows": 2386,
+    "by_agent": {
+      "dsh": 2090,
+      "hermes": 173,
+      "zero": 123
+    },
+    "by_type": {
+      "task.cancelled": 2,
+      "task.completed": 124,
+      "task.created": 136,
+      "task.deliverable": 20,
+      "task.stage": 64,
+      "task.tool": 2040
+    },
+    "sample_zero_task": {
+      "task_id": "task_2eaf1a4d10af49bd",
+      "agent": "zero",
+      "device": "zero",
+      "title": "主人要求排查：我出语音时有哒哒哒的卡顿感。请只读检查语音播报链路的分片与流式参数",
+      "status": "completed",
+      "goal": "主人要求排查：我出语音时有哒哒哒的卡顿感。请只读检查语音播报链路的分片与流式参数",
+      "events": 6,
+      "deliverables": 1,
+      "actions": 0,
+      "source": "events.db.task_events"
+    }
+  },
+  "tasks_server_smoke": {
+    "ok": true,
+    "login_status": 200,
+    "tasks_status": 200,
+    "raw_counts": {
+      "active": 7,
+      "scheduled": 23,
+      "history": 12
+    },
+    "normalized_counts": {
+      "tasks": 7,
+      "scheduled": 23,
+      "history": 12
+    },
+    "errors": {},
+    "sample": [
+      {
+        "id": "20261224_073203_e0b5b525",
+        "agent": "hermes",
+        "device": "server",
+        "title": "[The user sent an image~ Here's what I can see…",
+        "goal": "[The user sent an image~ Here's what I can see…",
+        "actions": 0,
+        "deliverables": 0
+      },
+      {
+        "id": "9237da74-e514-4249-98cd-9c98e4a81487",
+        "agent": "dsh",
+        "device": "server",
+        "title": "你是天枢 Nexus v0.4 的 PWA（Web",
+        "goal": "你是天枢 Nexus v0.4 的 PWA（Web",
+        "actions": 28,
+        "deliverables": 0
+      },
+      {
+        "id": "2cc871b2-86a7-4dc3-9b4c-144f8b7c5080",
+        "agent": "dsh",
+        "device": "server",
+        "title": "你是天枢 Nexus v0.4 原生 iOS",
+        "goal": "你是天枢 Nexus v0.4 原生 iOS",
+        "actions": 66,
+        "deliverables": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,170 @@
+{
+  "module": "providers_api",
+  "generated_at": "2026-12-23T23:31:26.221162+00:00",
+  "state_dir": "temp isolated (smoke)",
+  "unit_tests": {
+    "command": "/opt/hermes/.venv/bin/python -m unittest prototype/tests/test_providers_api.py -v",
+    "result": "12 tests OK",
+    "log": "results/providers_v04_tests.log"
+  },
+  "providers": {
+    "list": {
+      "count": 5,
+      "presets": [
+        "deepseek",
+        "hunyuan",
+        "doubao",
+        "openai",
+        "grok"
+      ],
+      "configured": {
+        "deepseek": true,
+        "hunyuan": true,
+        "doubao": true,
+        "openai": false,
+        "grok": false
+      },
+      "key_source": {
+        "deepseek": "file",
+        "hunyuan": "file",
+        "doubao": "file",
+        "openai": "none",
+        "grok": "none"
+      },
+      "key_hint": {
+        "deepseek": "…d5cb",
+        "hunyuan": "…LOrd",
+        "doubao": "…f862",
+        "openai": "",
+        "grok": ""
+      },
+      "models_default": {
+        "deepseek": [
+          "deepseek-flash",
+          "deepseek-v4-pro"
+        ],
+        "hunyuan": [
+          "hy4-flash",
+          "hy4"
+        ],
+        "doubao": [
+          "doubao-seed-2-2-turbo-261215",
+          "doubao-seed-2-1-pro-260915",
+          "doubao-seed-2-1-lite-260915"
+        ]
+      }
+    },
+    "deepseek": {
+      "models_test": {
+        "http_status": 200,
+        "ok": true,
+        "latency_ms": 96,
+        "models_count": 2,
+        "models_sample": [
+          "deepseek-flash",
+          "deepseek-v4-pro"
+        ],
+        "error": null,
+        "elapsed_ms": 101
+      }
+    },
+    "hunyuan": {
+      "models_test": {
+        "http_status": 200,
+        "ok": true,
+        "latency_ms": 1102,
+        "models_count": 170,
+        "models_sample": [
+          "hy4-flash",
+          "hy4",
+          "deepseek-v4.1-flash-1214",
+          "hy-3d-3.6",
+          "glm-5.4",
+          "glm-5.3-flashx",
+          "glm-5.3-flash",
+          "kimi-k3.1-pro",
+          "minimax-m4",
+          "hy-3d-3.6-flash"
+        ],
+        "error": null,
+        "elapsed_ms": 1107
+      }
+    },
+    "doubao": {
+      "models_test": {
+        "http_status": 200,
+        "ok": true,
+        "latency_ms": 96,
+        "models_count": 55,
+        "models_sample": [
+          "deepseek-v4-1-flash-economy-261214",
+          "deepseek-v4-1-flash-261214",
+          "coze-2-2-turbo-261215",
+          "doubao-seedance-2-6-flash-261215",
+          "doubao-seed-2-2-turbo-261215",
+          "doubao-seedance-2-6-261215",
+          "glm-5-4-261123",
+          "doubao-seed-audio-1-5-261128",
+          "doubao-seedance-2-5-flash-261115",
+          "kimi-k3-1-pro-261024"
+        ],
+        "error": null,
+        "elapsed_ms": 103
+      }
+    }
+  },
+  "chat": {
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    "request": {
+      "text": "只回复：OK",
+      "max_tokens": 16
+    },
+    "http_status": 200,
+    "event_types": [
+      "status",
+      "error"
+    ],
+    "status_stage": "正在连接 DeepSeek",
+    "streamed_content": "",
+    "reasoning_present": false,
+    "done_message": null,
+    "usage": null,
+    "error_event": "上游返回 HTTP 402：Insufficient Balance (request_id: 39394cf0-4d12-4430-9e23-40937a1fef89)",
+    "elapsed_ms": 440,
+    "persisted_messages": [
+      {
+        "role": "user",
+        "content": "只回复：OK"
+      }
+    ],
+    "persisted_usage": {
+      "input": 0,
+      "output": 0,
+      "total": 0
+    }
+  },
+  "secrets_in_output": false,
+  "notes": [
+    "单元测试 12/12 通过（完整日志 results/providers_v04_tests.log）。",
+    "DeepSeek /models 真实成功（2 个模型：deepseek-flash、deepseek-v4-pro）。",
+    "DeepSeek 真实流式聊天尝试失败：上游返回 HTTP 402 Insufficient Balance（服务端发出 error 事件并落库错误占位，未伪造助手回复）。",
+    "Hunyuan /models 真实成功（170 个模型），Ark /models 真实成功（55 个模型）；按要求未发送聊天请求。",
+    "真实冒烟使用临时 state 目录，未触碰生产 3095 与 prototype/.state。",
+    "已检查结果文件不含任何明文密钥。"
+  ],
+  "errors": [
+    "deepseek chat returned error"
+  ],
+  "summary": {
+    "deepseek_chat_ok": false,
+    "models_ok": {
+      "deepseek": true,
+      "hunyuan": true,
+      "doubao": true
+    }
+  },
+  "gaps": [
+    "DeepSeek 账号余额不足（402），真实流式聊天冒烟未能取得模型回复；需充值或更换有效 key 后复测。"
+  ]
+}

@@ -379,21 +379,25 @@ class UxFeaturesTest(unittest.TestCase):
         r = self.client.get("/api/sessions/overlay", params={"agent": "hermes"})
         self.assertNotIn(sid1, [x["session_id"] for x in r.json()["items"]])
 
-    # ---- 前端静态资源已接线 ----
+    # ---- 前端静态资源已接线（v0.4 新 PWA；旧 DOM 已重构）----
     def test_06_frontend_hooks_served(self):
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
         html = r.text
-        self.assertIn('id="fileInput"', html)
+        self.assertIn('id="attachInput"', html)
+        self.assertIn('id="engineBtn"', html)
+        self.assertIn('id="dotStatus"', html)
         self.assertIn(".md", html)
         r = self.client.get("/static/app.js")
         self.assertEqual(r.status_code, 200)
         js = r.text
-        for marker in ("uploadAttachment", "openAttachmentPreview", "renderSessionList", "sessionSort", "rename-session", "archive-session", "preview-msg"):
+        for marker in ("uploadAttachment", "openAttachmentPreview", "createModelSession", "createDotSession",
+                       "createCodexSession", "attentionCardHtml", "devicePanelPath", "connectEvents"):
             self.assertIn(marker, js, f"app.js 缺少 {marker}")
         r = self.client.get("/static/styles.css")
         self.assertEqual(r.status_code, 200)
         self.assertIn(".preview-pane", r.text)
+        self.assertIn(".attach-preview", r.text)
 
 
 if __name__ == "__main__":

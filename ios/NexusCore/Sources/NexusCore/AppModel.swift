@@ -2,41 +2,17 @@ import Foundation
 import SwiftUI
 import LocalAuthentication
 
-public struct ChatMessage: Identifiable, Equatable {
-    public let id: UUID
-    public var role: String
-    public var text: String
-    public var ts: Int
-    public var interrupted: Bool
-    public var attachments: [AttachmentItem]
-    public init(id: UUID = UUID(), role: String, text: String, ts: Int = Int(Date().timeIntervalSince1970 * 1000), interrupted: Bool = false, attachments: [AttachmentItem] = []) {
-        self.id = id; self.role = role; self.text = text; self.ts = ts; self.interrupted = interrupted; self.attachments = attachments
-    }
-}
-
-private struct ChatEvent: Codable {
-    var type: String
-    var text: String?
-    var stage: String?
-    var message: String?
-    var name: String?
-    var phase: String?
-    var session_id: String?
-}
-
-private struct CreateSessionResponse: Codable {
-    var agent: String?
-    var session: SessionItem?
-}
-
-private struct EventHistoryResponse: Codable {
-    var events: [TaskEvent]?
-    var max_seq: Int?
+public struct ActionResult {
+    public var ok: Bool
+    public var message: String?
+    public var needsUnlock: Bool
+    public static func success(_ message: String? = nil) -> ActionResult { ActionResult(ok: true, message: message, needsUnlock: false) }
+    public static func failure(_ message: String, needsUnlock: Bool = false) -> ActionResult { ActionResult(ok: false, message: message, needsUnlock: needsUnlock) }
 }
 
 @MainActor
 public final class AppModel: ObservableObject {
-    // 连接与认证
+    // MARK: 连接与认证
     @Published public var serverURL: String
     @Published public var cookie: String?
     @Published public var csrf: String?
@@ -45,21 +21,65 @@ public final class AppModel: ObservableObject {
     @Published public var loginError: String?
     @Published public var loginBusy = false
 
-    // 数据
+    // MARK: 导航 / 全局弹层
+    @Published public var selectedTab: NexusTab = .dot
+    @Published public var showOpsCenter = false
+    @Published public var showSettings = false
+    @Published public var pendingTarget: NexusTarget?
+    @Published public var opsFocus: OpsCenterSection?
+    @Published public var highlightedNotificationId: String?
+
+    // MARK: 全局数据
     @Published public var agents: [Agent] = []
-    @Published public var tasks = TaskListResponse()
-    @Published public var projects: [ProjectItem] = []
     @Published public var devices: [DeviceItem] = []
-    @Published public var ops: OpsResponse?
     @Published public var notifications: [NotifItem] = []
     @Published public var unread = 0
+    @Published public var attention: [AttentionItem] = []
+    @Published public var attentionQuiet = true
+    @Published public var incidents: [Incident] = []
+    @Published public var opsQuiet = true
+    @Published public var opsError: String?
     @Published public var versionInfo: VersionInfo?
     @Published public var events: [TaskEvent] = []
     @Published public var lastEventSeq: Int
     @Published public var eventConnected = false
 
-    // 对话
-    @Published public var currentAgent = "hermes"
+    // MARK: 任务 v2 / 工程 v2
+    @Published public var tasksV2: TasksV2Response?
+    @Published public var tasksV2Error: String?
+    @Published public var projectsV2: [ProjectV2] = []
+    @Published public var projectsV2Error: String?
+    @Published public var projectDetails: [String: ProjectV2Detail] = [:]
+
+    // MARK: Dot
+    @Published public var dotStatus: DotStatus?
+    @Published public var dotBriefing: DotBriefing?
+    @Published public var dotMemory: DotMemory?
+    @Published public var dotLoaded = false
+    @Published public var dotError: String?
+    @Published public var dotSessionId: String?
+    @Published public var dotMessages: [ChatMessage] = []
+    @Published public var dotStreaming = false
+    @Published public var dotPendingText = ""
+    @Published public var dotPendingStatus = ""
+    @Published public var dotDraft = ""
+    @Published public var dotRefreshing = false
+
+    // MARK: 供应商 / 模型对话
+    @Published public var providers: [Provider] = []
+    @Published public var providerPresets: [String] = []
+    @Published public var providersError: String?
+    @Published public var providerSessions: [String: [ChatSessionInfo]] = [:]
+    @Published public var providerCurrentSession: [String: String] = [:]
+    @Published public var providerMessages: [String: [ChatMessage]] = [:]
+    @Published public var providerStreaming: [String: Bool] = [:]
+    @Published public var providerPendingText: [String: String] = [:]
+    @Published public var providerPendingStatus: [String: String] = [:]
+    @Published public var providerDrafts: [String: String] = [:]
+    @Published public var providerError: String?
+    @Published public var providerUsage: [String: ChatUsage] = [:]
+
+    // MARK: 旧版智能体会话（Hermes / DSH）
     @Published public var chatSessions: [String: [SessionItem]] = [:]
     @Published public var currentSessionId: [String: String] = [:]
     @Published public var messages: [String: [ChatMessage]] = ["hermes": [], "dsh": []]
@@ -68,22 +88,66 @@ public final class AppModel: ObservableObject {
     @Published public var pendingStatus: [String: String] = [:]
     @Published public var drafts: [String: String] = [:]
     @Published public var chatError: String?
-
-    // v0.3.1 附件 / 会话本地覆盖层
     @Published public var attachments: [String: [AttachmentItem]] = [:]
     @Published public var sessionOverlay: [String: SessionOverlayItem] = [:]
     @Published public var showArchivedSessions = false
     @Published public var sessionSort = "updated"
 
-    // 原生能力
+    // MARK: 引擎
+    @Published public var selectedEngine: ChatEngine
+    @Published public var chatLoadedEngines: Set<ChatEngine> = []
+
+    // MARK: DSH Server
+    @Published public var dshStatus: DshStatus?
+    @Published public var dshWorkspaces: [WorkspaceItem] = []
+    @Published public var dshModels: DshModelsResponse?
+    @Published public var dshSessionConfigs: [String: DshSessionConfig] = [:]
+    @Published public var dshSchedules: [DshScheduleItem] = []
+    @Published public var dshUsage: [String: JSONValue] = [:]
+    @Published public var dshDeliverables: [String: [TaskResultV2]] = [:]
+    @Published public var dshErrors: [String: String] = [:]
+    @Published public var dshLoading = false
+
+    // MARK: DSH Mac
+    @Published public var macStatus: MacStatus?
+    @Published public var macWorkspaces: [MacWorkspace] = []
+    @Published public var macSessions: [MacSessionItem] = []
+    @Published public var macTasks: [MacTaskItem] = []
+    @Published public var macTaskDetails: [String: MacTaskDetail] = [:]
+    @Published public var macSchedules: [MacScheduleItem] = []
+    @Published public var macModels: MacModelsResponse?
+    @Published public var macError: String?
+    @Published public var macErrors: [String: String] = [:]
+    @Published public var macNote: String?
+    @Published public var macNewTaskPrompt = ""
+    @Published public var macNewTaskCwd = ""
+    @Published public var macNewTaskSessionId: String?
+    @Published public var macCreatingTask = false
+    @Published public var macLoading = false
+
+    // MARK: Codex
+    @Published public var codexStatus: CodexStatus?
+    @Published public var codexSessions: [CodexSessionItem] = []
+    @Published public var codexCurrentSessionId: String?
+    @Published public var codexMessages: [ChatMessage] = []
+    @Published public var codexActivities: [JSONValue] = []
+    @Published public var codexStreaming = false
+    @Published public var codexPendingText = ""
+    @Published public var codexPendingStatus = ""
+    @Published public var codexDraft = ""
+    @Published public var codexError: String?
+    @Published public var codexBusy = false
+
+    // MARK: 原生能力
     @Published public var biometricEnabled: Bool
     @Published public var locked = false
     @Published public var biometricAvailable = false
     @Published public var elevatedRemaining = 0
 
-    public static let appVersion = "0.3.2"
+    public static let appVersion = "0.4.0"
     private var eventTask: Task<Void, Never>?
     private var lastEventRefresh: Date = .distantPast
+    private var eventRefreshScheduled = false
 
     public init() {
         let saved = UserDefaults.standard.string(forKey: "nexus.serverURL")
@@ -92,6 +156,11 @@ public final class AppModel: ObservableObject {
         self.csrf = KeychainStore.load(key: "csrf")
         self.lastEventSeq = UserDefaults.standard.integer(forKey: "nexus.lastEventSeq")
         self.biometricEnabled = UserDefaults.standard.bool(forKey: "nexus.biometric")
+        if let key = UserDefaults.standard.string(forKey: "nexus.selectedEngine"), let engine = ChatEngine(storageKey: key) {
+            self.selectedEngine = engine
+        } else {
+            self.selectedEngine = .provider("deepseek")
+        }
         for a in ["hermes", "dsh"] {
             if let d = UserDefaults.standard.string(forKey: "nexus.draft.\(a)") { drafts[a] = d }
         }
@@ -103,7 +172,19 @@ public final class AppModel: ObservableObject {
     }
 
     public func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
-    public func agentName(_ id: String) -> String { agent(id)?.displayName ?? (id == "ops" ? "运维" : id.uppercased()) }
+    public func agentName(_ id: String) -> String {
+        let known: [String: String] = ["hermes": "Hermes", "dsh": "DSH Server", "dsh-mac": "DSH Mac", "codex": "Codex", "zero": "Zero", "ops": "运维"]
+        if let n = agent(id)?.displayName, !n.isEmpty { return n }
+        return known[id] ?? (id.isEmpty ? "未获取到" : id)
+    }
+
+    public func provider(_ id: String) -> Provider? { providers.first { $0.id == id } }
+    public func providerName(_ id: String) -> String { provider(id)?.name ?? id }
+
+    public var selectedProviderId: String? {
+        if case .provider(let id) = selectedEngine { return id }
+        return nil
+    }
 
     // MARK: 启动与认证
     public func onAppear() async {
@@ -118,6 +199,7 @@ public final class AppModel: ObservableObject {
             if me.authenticated == true {
                 csrf = me.csrf
                 if let csrf { KeychainStore.save(csrf, key: "csrf") }
+                elevatedRemaining = me.elevated_remaining ?? 0
                 authenticated = true
                 if biometricEnabled {
                     biometricAvailable = checkBiometric()
@@ -125,6 +207,7 @@ public final class AppModel: ObservableObject {
                 }
                 startEventStream()
                 await refreshAll()
+                await onChatAppear()
             } else {
                 clearCredentials()
             }
@@ -153,6 +236,7 @@ public final class AppModel: ObservableObject {
             if biometricEnabled { locked = true }
             startEventStream()
             await refreshAll()
+            await onChatAppear()
         } catch {
             loginError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -164,15 +248,31 @@ public final class AppModel: ObservableObject {
         clearCredentials()
     }
 
-    private func clearCredentials() {
+    public func clearCredentials() {
         cookie = nil; csrf = nil; authenticated = false; locked = false
         KeychainStore.delete(key: "session_cookie")
         KeychainStore.delete(key: "csrf")
-        agents = []; tasks = TaskListResponse(); projects = []; devices = []; ops = nil; notifications = []; unread = 0
-        chatSessions = [:]; currentSessionId = [:]; messages = ["hermes": [], "dsh": []]; streaming = ["hermes": false, "dsh": false]
+        agents = []; devices = []; notifications = []; unread = 0
+        attention = []; attentionQuiet = true; incidents = []; opsQuiet = true; opsError = nil
+        tasksV2 = nil; tasksV2Error = nil; projectsV2 = []; projectsV2Error = nil; projectDetails = [:]
+        dotStatus = nil; dotBriefing = nil; dotMemory = nil; dotLoaded = false; dotError = nil
+        dotSessionId = nil; dotMessages = []; dotStreaming = false; dotPendingText = ""; dotPendingStatus = ""; dotDraft = ""
+        providers = []; providerPresets = []; providersError = nil
+        providerSessions = [:]; providerCurrentSession = [:]; providerMessages = [:]; providerStreaming = [:]
+        providerPendingText = [:]; providerPendingStatus = [:]; providerDrafts = [:]; providerError = nil; providerUsage = [:]
+        chatSessions = [:]; currentSessionId = [:]; messages = ["hermes": [], "dsh": []]
+        streaming = ["hermes": false, "dsh": false]; pendingText = [:]; pendingStatus = [:]
+        attachments = [:]; sessionOverlay = [:]; chatError = nil; chatLoadedEngines = []
+        dshStatus = nil; dshWorkspaces = []; dshModels = nil; dshSessionConfigs = [:]; dshSchedules = []
+        dshUsage = [:]; dshDeliverables = [:]; dshErrors = [:]; dshLoading = false
+        macStatus = nil; macWorkspaces = []; macSessions = []; macTasks = []; macTaskDetails = [:]
+        macSchedules = []; macModels = nil; macError = nil; macErrors = [:]; macNote = nil; macLoading = false
+        codexStatus = nil; codexSessions = []; codexCurrentSessionId = nil; codexMessages = []; codexActivities = []
+        codexStreaming = false; codexPendingText = ""; codexPendingStatus = ""; codexDraft = ""; codexError = nil
+        pendingTarget = nil; showOpsCenter = false; showSettings = false
     }
 
-    private func handleUnauthorized() {
+    public func handleUnauthorized() {
         if authenticated {
             eventTask?.cancel(); eventTask = nil
             clearCredentials()
@@ -180,81 +280,216 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: 数据刷新
+    // MARK: 统一请求辅助
+    public func jsonBody(_ payload: [String: Any]) -> Data? {
+        try? JSONSerialization.data(withJSONObject: payload)
+    }
+
+    public func decode<T: Decodable>(_ type: T.Type, path: String, method: String = "GET", payload: [String: Any]? = nil) async throws -> T {
+        let body = payload.flatMap { jsonBody($0) }
+        do {
+            return try await client.decode(type, path: path, method: method, body: body)
+        } catch let e as APIError {
+            if e.statusCode == 401 { handleUnauthorized() }
+            throw e
+        }
+    }
+
+    public func performAction(path: String, payload: [String: Any]) async -> ActionResult {
+        do {
+            let (data, _) = try await client.raw(path, method: "POST", body: jsonBody(payload))
+            var msg: String?
+            if let v = try? JSONDecoder().decode(JSONValue.self, from: data) {
+                let keys = ["output", "result", "detail", "message"]
+                for k in keys {
+                    if let s = v[k]?.stringValue, !s.isEmpty { msg = s; break }
+                }
+                if msg == nil, let objs = v["result"]?.objectValue {
+                    msg = objs.map { "\($0.key): \($0.value.displayText)" }.sorted().joined(separator: "；")
+                }
+            }
+            await refreshNotifications()
+            await refreshOpsCenter()
+            return .success(msg)
+        } catch let e as APIError {
+            if e.statusCode == 401 { handleUnauthorized() }
+            return .failure(e.errorDescription ?? "操作失败", needsUnlock: e.isElevationRequired)
+        } catch {
+            return .failure((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+        }
+    }
+
+    // MARK: 全局刷新
     public func refreshAll() async {
-        async let a: [Agent] = fetchAgents()
-        async let t: TaskListResponse = fetchTasks()
-        async let p: [ProjectItem] = fetchProjects()
-        async let d: [DeviceItem] = fetchDevices()
-        async let o: OpsResponse? = fetchOps()
-        async let n: NotifResponse? = fetchNotifications()
-        async let v: VersionInfo? = fetchVersion()
-        let (aa, tt, pp, dd, oo, nn, vv) = await (a, t, p, d, o, n, v)
-        agents = aa; tasks = tt; projects = pp; devices = dd
-        if let oo { ops = oo }
-        if let nn { notifications = nn.items ?? []; unread = nn.unread ?? 0 }
+        async let a = fetchAgents()
+        async let d = fetchDevicesLegacy()
+        async let n = fetchNotifications()
+        async let ops = fetchOpsCenter()
+        async let v = fetchVersion()
+        async let t = fetchTasksV2()
+        async let p = fetchProjectsV2()
+        async let pr = fetchProviders()
+        async let dot = fetchDot()
+        let (aa, dd, nn, _) = await (a, d, n, ops)
+        let (vv, tt, pp, ppr, _) = await (v, t, p, pr, dot)
+        agents = aa; devices = dd
+        if let nn { notifications = nn.items ?? []; unread = nn.unread ?? nn.items?.filter { $0.unread == true }.count ?? 0 }
         if let vv { versionInfo = vv }
+        tasksV2 = tt.value
+        tasksV2Error = tt.error
+        projectsV2 = pp.value
+        projectsV2Error = pp.error
+        providers = ppr.value
+        if let err = ppr.error { providersError = err } else { providersError = nil }
     }
 
     private func fetchAgents() async -> [Agent] {
-        do { let r: AgentsResponse = try await client.decode(AgentsResponse.self, path: "api/agents"); return r.agents ?? [] }
-        catch let e as APIError { if e.statusCode == 401 { handleUnauthorized() }; return agents }
-        catch { return agents }
+        do {
+            let r: AgentsResponse = try await client.decode(AgentsResponse.self, path: "api/agents")
+            return r.agents ?? []
+        } catch let e as APIError {
+            if e.statusCode == 401 { handleUnauthorized() }
+            return agents
+        } catch { return agents }
     }
-    private func fetchTasks() async -> TaskListResponse {
-        do { return try await client.decode(TaskListResponse.self, path: "api/tasks") }
-        catch let e as APIError { if e.statusCode == 401 { handleUnauthorized() }; return tasks }
-        catch { return tasks }
+
+    private func fetchDevicesLegacy() async -> [DeviceItem] {
+        do {
+            let r: DevicesResponse = try await client.decode(DevicesResponse.self, path: "api/devices")
+            return r.devices ?? []
+        } catch let e as APIError {
+            if e.statusCode == 401 { handleUnauthorized() }
+            return devices
+        } catch { return devices }
     }
-    private func fetchProjects() async -> [ProjectItem] {
-        do { let r: ProjectsResponse = try await client.decode(ProjectsResponse.self, path: "api/projects"); return r.projects ?? [] }
-        catch { return projects }
-    }
-    private func fetchDevices() async -> [DeviceItem] {
-        do { let r: DevicesResponse = try await client.decode(DevicesResponse.self, path: "api/devices"); return r.devices ?? [] }
-        catch { return devices }
-    }
-    private func fetchOps() async -> OpsResponse? {
-        do { return try await client.decode(OpsResponse.self, path: "api/ops") } catch { return ops }
-    }
+
     private func fetchNotifications() async -> NotifResponse? {
-        do { return try await client.decode(NotifResponse.self, path: "api/notifications") } catch { return nil }
+        do { return try await client.decode(NotifResponse.self, path: "api/notifications") }
+        catch let e as APIError {
+            if e.statusCode == 401 { handleUnauthorized() }
+            return nil
+        } catch { return nil }
     }
+
     private func fetchVersion() async -> VersionInfo? {
         do { return try await client.decode(VersionInfo.self, path: "api/version") } catch { return nil }
     }
 
-    public func refreshTasks() async { tasks = await fetchTasks() }
-    public func refreshDevices() async { devices = await fetchDevices() }
-    public func refreshOps() async { if let o = await fetchOps() { ops = o } }
+    public func refreshAgents() async { agents = await fetchAgents() }
+    public func refreshDevicesLegacy() async { devices = await fetchDevicesLegacy() }
+    public func refreshVersion() async { if let v = await fetchVersion() { versionInfo = v } }
+
     public func refreshNotifications() async {
-        if let n = await fetchNotifications() { notifications = n.items ?? []; unread = n.unread ?? 0 }
+        if let n = await fetchNotifications() {
+            notifications = n.items ?? []
+            unread = n.unread ?? notifications.filter { $0.unread == true }.count
+        }
     }
-    public func refreshProjects() async { projects = await fetchProjects() }
+    public func refreshAllNotifications() async { await refreshNotifications() }
 
     public func markRead(_ id: String) async {
-        let body = try? JSONSerialization.data(withJSONObject: ["ids": [id]])
-        _ = try? await client.raw("api/notifications/read", method: "POST", body: body)
+        guard !id.isEmpty else { return }
+        _ = try? await client.raw("api/notifications/read", method: "POST", body: jsonBody(["ids": [id]]))
         await refreshNotifications()
     }
     public func markAllRead() async {
-        let body = try? JSONSerialization.data(withJSONObject: ["all": true])
-        _ = try? await client.raw("api/notifications/read", method: "POST", body: body)
+        _ = try? await client.raw("api/notifications/read", method: "POST", body: jsonBody(["all": true]))
         await refreshNotifications()
     }
 
-    public func taskDetail(agent: String, id: String, kind: String = "session") async throws -> TaskDetail {
-        try await client.decode(TaskDetail.self, path: "api/tasks/\(agent)/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)?kind=\(kind)")
-    }
-    public func projectDetail(_ id: String) async throws -> ProjectDetail {
-        try await client.decode(ProjectDetail.self, path: "api/projects/\(id)")
-    }
-    public func stopTask(agent: String, id: String) async -> String? {
+    // MARK: 运维 / 消息中心
+    @discardableResult
+    public func refreshOpsCenter() async -> String? {
+        var errs: [String] = []
         do {
-            _ = try await client.raw("api/agents/\(agent)/sessions/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)/stop", method: "POST", body: Data("{}".utf8))
-            await refreshTasks()
-            return nil
-        } catch { return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
+            let r: IncidentsResponse = try await client.decode(IncidentsResponse.self, path: "api/ops/incidents")
+            incidents = r.incidents ?? []
+            opsQuiet = r.quiet ?? ((r.incidents ?? []).isEmpty)
+            if let list = r.incidents, !list.isEmpty { opsQuiet = false }
+        } catch let e as APIError {
+            if e.statusCode == 401 { handleUnauthorized() }
+            else { errs.append("太医事件：\(e.errorDescription ?? "读取失败")") }
+        } catch { errs.append("太医事件：读取失败") }
+        do {
+            let r: AttentionResponse = try await client.decode(AttentionResponse.self, path: "api/attention")
+            attention = r.items ?? []
+            attentionQuiet = r.quiet ?? attention.isEmpty
+            if !attention.isEmpty { attentionQuiet = false }
+        } catch let e as APIError {
+            if e.statusCode == 401 { handleUnauthorized() }
+            else { errs.append("关注项：\(e.errorDescription ?? "读取失败")") }
+        } catch { errs.append("关注项：读取失败") }
+        opsError = errs.isEmpty ? nil : errs.joined(separator: "；")
+        return opsError
+    }
+
+    public func resolveIncident(id: String, note: String) async -> ActionResult {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failure("请填写处理备注") }
+        let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let r = await performAction(path: "api/ops/incidents/\(enc)/resolve", payload: ["note": trimmed, "confirm": true])
+        if r.ok { await refreshOpsCenter() }
+        return r
+    }
+
+    // MARK: 目标跳转 / 通知
+    public func presentOps(_ section: OpsCenterSection = .attention) {
+        opsFocus = section
+        showOpsCenter = true
+    }
+
+    public func openTarget(_ target: NexusTarget) {
+        switch target.type {
+        case "message", "notification":
+            highlightedNotificationId = target.id
+            opsFocus = .messages
+            showOpsCenter = true
+        case "incident":
+            opsFocus = .attention
+            showOpsCenter = true
+        case "session", "chat":
+            Task { await openSessionTarget(target) }
+        default:
+            if target.type == "device" { selectedTab = .devices }
+            if target.type == "project" { selectedTab = .projects }
+            if target.type == "task" { selectedTab = .tasks }
+            pendingTarget = target
+        }
+    }
+
+    public func openSessionTarget(_ target: NexusTarget) async {
+        let agent = target.agent ?? "hermes"
+        selectedTab = .chat
+        switch agent {
+        case "hermes":
+            await selectEngine(.hermes)
+            await selectSession("hermes", target.id)
+        case "dsh":
+            await selectEngine(.dsh)
+            await selectSession("dsh", target.id)
+        case "codex":
+            await selectEngine(.codex)
+            await selectCodexSession(target.id)
+        case "dsh-mac":
+            await selectEngine(.dshmac)
+        default:
+            if agent.hasPrefix("provider:") {
+                let pid = String(agent.dropFirst("provider:".count))
+                await selectEngine(.provider(pid))
+            }
+        }
+    }
+
+    public func openNotification(_ n: NotifItem) async {
+        await markRead(n.id)
+        if let target = nexusTargetForNotification(n) {
+            if target.type == "message" {
+                highlightedNotificationId = n.id
+                opsFocus = .messages
+            } else {
+                openTarget(target)
+            }
+        }
     }
 
     // MARK: 实时任务事件（SSE，断线续接 + 去重）
@@ -262,6 +497,20 @@ public final class AppModel: ObservableObject {
         eventTask?.cancel()
         eventTask = Task { [weak self] in
             await self?.eventLoop()
+        }
+    }
+
+    private func scheduleTaskRefresh() {
+        guard !eventRefreshScheduled else { return }
+        eventRefreshScheduled = true
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard let self else { return }
+            self.eventRefreshScheduled = false
+            await self.refreshTasksV2()
+            await self.refreshDotBriefingOnly()
+            if self.selectedTab == .chat && self.selectedEngine == .dshmac { await self.refreshMacTasks() }
+            if self.selectedTab == .projects { await self.refreshProjectsV2() }
         }
     }
 
@@ -288,15 +537,13 @@ public final class AppModel: ObservableObject {
                             UserDefaults.standard.set(seq, forKey: "nexus.lastEventSeq")
                         }
                         if let data = frame.data.data(using: .utf8), let ev = try? JSONDecoder().decode(TaskEvent.self, from: data) {
-                            if ev.seq <= lastEventSeq && ev.seq != 0 { /* still allow on first */ }
                             events.append(ev)
                             if events.count > 200 { events.removeFirst(events.count - 200) }
-                            if ev.type.hasPrefix("task.") {
-                                let now = Date()
-                                if now.timeIntervalSince(lastEventRefresh) > 1.0 {
-                                    lastEventRefresh = now
-                                    Task { [weak self] in await self?.refreshTasks() }
-                                }
+                            if ev.type.hasPrefix("task.") || ev.type.hasPrefix("device.") {
+                                scheduleTaskRefresh()
+                            }
+                            if ev.type == "task.completed" || ev.type == "task.failed" || ev.type == "task.cancelled" {
+                                Task { [weak self] in await self?.refreshNotifications() }
                             }
                         }
                     }
@@ -319,287 +566,16 @@ public final class AppModel: ObservableObject {
         guard authenticated, !locked else { return }
         if !eventConnected { startEventStream() }
         await refreshAll()
-        await loadSessions(currentAgent)
+        await onChatAppear()
     }
 
-    // MARK: 对话
-    public func setCurrentAgent(_ agent: String) {
-        currentAgent = agent
-        Task { await loadSessions(agent) }
-    }
-
-    public func loadSessions(_ agent: String) async {
-        guard agent == "hermes" || agent == "dsh" else { return }
-        do {
-            let r: SessionsResponse = try await client.decode(SessionsResponse.self, path: "api/agents/\(agent)/sessions")
-            let list = r.sessions ?? []
-            await loadOverlay(agent)
-            chatSessions[agent] = list
-            if currentSessionId[agent] == nil || !list.contains(where: { $0.id == currentSessionId[agent] }) {
-                let pick = list.first(where: { !sessionArchived(agent, $0) }) ?? list.first
-                currentSessionId[agent] = pick?.id
-            }
-            if let sid = currentSessionId[agent] {
-                await loadMessages(agent, sid: sid)
-            } else {
-                messages[agent] = []
-            }
-        } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() }
-        } catch {}
-    }
-
-    public func loadMessages(_ agent: String, sid: String) async {
-        do {
-            let r: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/\(agent)/sessions/\(sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid)/messages")
-            messages[agent] = (r.messages ?? []).compactMap { row in
-                guard let role = row.role, let text = row.text, !text.isEmpty else { return nil }
-                return ChatMessage(role: role, text: text, ts: row.ts ?? 0)
-            }
-        } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() }
-        } catch {}
-    }
-
-    // MARK: v0.3.1 会话本地覆盖层（重命名 / 归档 / 取消归档）
-    public func loadOverlay(_ agent: String) async {
-        guard let r: SessionOverlayListResponse = try? await client.decode(SessionOverlayListResponse.self, path: "api/sessions/overlay?agent=\(agent)") else { return }
-        for item in (r.items ?? []) {
-            if let sid = item.session_id {
-                sessionOverlay["\(agent):\(sid)"] = item
-            }
-        }
-    }
-
-    public func sessionTitle(_ agent: String, _ s: SessionItem) -> String {
-        if let o = sessionOverlay["\(agent):\(s.id)"], let t = o.title, !t.isEmpty { return t }
-        return s.title ?? "未命名会话"
-    }
-
-    public func sessionArchived(_ agent: String, _ s: SessionItem) -> Bool {
-        if let o = sessionOverlay["\(agent):\(s.id)"], o.archived_set == true { return o.archived == true }
-        return s.archived == true
-    }
-
-    public func visibleSessions(_ agent: String, search: String = "") -> [SessionItem] {
-        let q = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let filtered = (chatSessions[agent] ?? []).filter { s in
-            if !showArchivedSessions && sessionArchived(agent, s) { return false }
-            if q.isEmpty { return true }
-            return sessionTitle(agent, s).lowercased().contains(q) || (s.preview ?? "").lowercased().contains(q)
-        }
-        return filtered.sorted { a, b in
-            if sessionSort == "title" { return sessionTitle(agent, a).localizedCaseInsensitiveCompare(sessionTitle(agent, b)) == .orderedAscending }
-            if sessionSort == "created" { return (a.created_at ?? 0) > (b.created_at ?? 0) }
-            return (a.updated_at ?? 0) > (b.updated_at ?? 0)
-        }
-    }
-
-    @discardableResult
-    public func renameSession(_ agent: String, _ sid: String, title: String) async -> String? {
-        await updateOverlay(agent, sid, title: title, archived: nil)
-    }
-
-    @discardableResult
-    public func archiveSession(_ agent: String, _ sid: String) async -> String? {
-        await updateOverlay(agent, sid, title: nil, archived: true)
-    }
-
-    @discardableResult
-    public func unarchiveSession(_ agent: String, _ sid: String) async -> String? {
-        await updateOverlay(agent, sid, title: nil, archived: false)
-    }
-
-    private func updateOverlay(_ agent: String, _ sid: String, title: String?, archived: Bool?) async -> String? {
-        var payload: [String: Any] = [:]
-        if let title { payload["title"] = title }
-        if let archived { payload["archived"] = archived }
-        guard !payload.isEmpty else { return nil }
-        do {
-            let body = try JSONSerialization.data(withJSONObject: payload)
-            let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
-            let r: SessionOverlayUpdateResponse = try await client.decode(SessionOverlayUpdateResponse.self, path: "api/agents/\(agent)/sessions/\(enc)/overlay", method: "PATCH", body: body)
-            if let o = r.overlay, let oid = o.session_id {
-                sessionOverlay["\(agent):\(oid)"] = o
-            }
-            return nil
-        } catch {
-            return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        }
-    }
-
-    // MARK: v0.3.1 附件
-    public func attachmentsKey(_ agent: String, _ sid: String) -> String { "\(agent):\(sid)" }
-
-    public func loadAttachments(_ agent: String, _ sid: String) async {
-        do {
-            let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
-            let r: AttachmentListResponse = try await client.decode(AttachmentListResponse.self, path: "api/agents/\(agent)/sessions/\(enc)/attachments")
-            attachments[attachmentsKey(agent, sid)] = r.items ?? []
-        } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() }
-        } catch {}
-    }
-
-    public func attachmentPreview(agent: String, sid: String, id: String) async throws -> AttachmentPreview {
-        let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
-        return try await client.decode(AttachmentPreview.self, path: "api/agents/\(agent)/sessions/\(enc)/attachments/\(id)/preview")
-    }
-
-    public func attachmentData(agent: String, sid: String, id: String, inline: Bool = false) async throws -> Data {
-        let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
-        let suffix = inline ? "?inline=1" : ""
-        let (data, _) = try await client.raw("api/agents/\(agent)/sessions/\(enc)/attachments/\(id)/download\(suffix)")
-        return data
-    }
-
-    public func deleteAttachment(agent: String, sid: String, id: String) async -> String? {
-        do {
-            let enc = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
-            _ = try await client.raw("api/agents/\(agent)/sessions/\(enc)/attachments/\(id)", method: "DELETE")
-            await loadAttachments(agent, sid)
-            return nil
-        } catch {
-            return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        }
-    }
-
-    public func selectSession(_ agent: String, _ sid: String) async {
-        currentSessionId[agent] = sid
-        await loadMessages(agent, sid: sid)
-    }
-
-    public func newSession(_ agent: String) async -> String? {
-        do {
-            let body = try JSONSerialization.data(withJSONObject: ["title": "新会话"])
-            let r: CreateSessionResponse = try await client.decode(CreateSessionResponse.self, path: "api/agents/\(agent)/sessions", method: "POST", body: body)
-            if let s = r.session {
-                var list = chatSessions[agent] ?? []
-                list.insert(s, at: 0)
-                chatSessions[agent] = list
-                currentSessionId[agent] = s.id
-                messages[agent] = []
-                return s.id
-            }
-            return nil
-        } catch {
-            chatError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            return nil
-        }
-    }
-
-    public func draft(for agent: String) -> String { drafts[agent] ?? "" }
-    public func setDraft(_ text: String, for agent: String) {
-        drafts[agent] = text
-        UserDefaults.standard.set(text, forKey: "nexus.draft.\(agent)")
-    }
-
-    public func send(_ agent: String, text: String, images: [Data] = [], files: [PendingAttachment] = []) async {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
-        guard streaming[agent] != true else { return }
-        if currentSessionId[agent] == nil || currentSessionId[agent]?.isEmpty == true {
-            _ = await newSession(agent)
-        }
-        guard let sid = currentSessionId[agent], !sid.isEmpty else { return }
-        // 先上传到 Nexus 附件托管；任一失败则不发送
-        var uploaded: [AttachmentItem] = []
-        for f in files {
-            do {
-                let item = try await client.uploadAttachment(agent: agent, sid: sid, name: f.name, mimeType: f.mimeType, data: f.data)
-                uploaded.append(item)
-            } catch {
-                chatError = "附件上传失败：\((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
-                return
-            }
-        }
-        let refs = uploaded.compactMap { $0.ref }.joined(separator: "\n")
-        var sendText = trimmed
-        if !refs.isEmpty { sendText = trimmed.isEmpty ? refs : trimmed + "\n\n" + refs }
-        let localText = trimmed.isEmpty ? (files.isEmpty ? "［图片］" : "［附件］") : trimmed
-        messages[agent, default: []].append(ChatMessage(role: "user", text: localText, attachments: uploaded))
-        setDraft("", for: agent)
-        streaming[agent] = true
-        pendingText[agent] = ""
-        pendingStatus[agent] = "正在连接…"
-        chatError = nil
-        Haptics.impact()
-        var payload: [String: Any] = ["text": sendText]
-        if !images.isEmpty {
-            payload["images"] = images.enumerated().map { idx, data in
-                ["data": data.base64EncodedString(), "mediaType": "image/jpeg", "name": "image-\(idx + 1).jpg"]
-            }
-        }
-        let body = try? JSONSerialization.data(withJSONObject: payload)
-        var finished = false
-        do {
-            let req = client.makeRequest("api/agents/\(agent)/sessions/\(sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid)/message", method: "POST", body: body, timeout: 3600)
-            let (bytes, resp) = try await APIClient.streamSession.bytes(for: req)
-            if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
-                let data = try await bytes.reduce(into: Data()) { $0.append($1) }
-                throw APIError.http(http.statusCode, APIClient.errorMessage(data, status: http.statusCode))
-            }
-            var parser = SSEParser()
-            for try await line in bytes.lines {
-                if let frame = parser.feed(line: line) {
-                    guard let data = frame.data.data(using: .utf8), let ev = try? JSONDecoder().decode(ChatEvent.self, from: data) else { continue }
-                    switch ev.type {
-                    case "delta": pendingText[agent, default: ""] += ev.text ?? ""
-                    case "status": pendingStatus[agent] = ev.stage ?? ""
-                    case "tool":
-                        let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
-                        pendingStatus[agent] = label
-                    case "done":
-                        finished = true
-                        var final = pendingText[agent] ?? ""
-                        if final.isEmpty { final = ev.text ?? "" }
-                        if final.isEmpty { final = "（已停止或本轮未产生文本）" }
-                        messages[agent, default: []].append(ChatMessage(role: "assistant", text: final))
-                        pendingText[agent] = ""; pendingStatus[agent] = ""; streaming[agent] = false
-                    case "error":
-                        pendingStatus[agent] = "⚠️ \(ev.message ?? "运行失败")"
-                    default: break
-                    }
-                }
-            }
-            if !finished && streaming[agent] == true {
-                let partial = pendingText[agent] ?? ""
-                if !partial.isEmpty {
-                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: partial, interrupted: true))
-                } else if let st = pendingStatus[agent], !st.isEmpty {
-                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: "⚠️ \(st)"))
-                } else {
-                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: "（连接已结束，未收到回复）"))
-                }
-            }
-        } catch {
-            if streaming[agent] == true {
-                let partial = pendingText[agent] ?? ""
-                if !partial.isEmpty { messages[agent, default: []].append(ChatMessage(role: "assistant", text: partial, interrupted: true)) }
-                messages[agent, default: []].append(ChatMessage(role: "assistant", text: "⚠️ \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"))
-            }
-        }
-        pendingText[agent] = ""; pendingStatus[agent] = ""; streaming[agent] = false
-        Haptics.success()
-        await loadSessions(agent)
-    }
-
-    public func stop(_ agent: String) async {
-        guard let sid = currentSessionId[agent], streaming[agent] == true else { return }
-        pendingStatus[agent] = "正在请求停止…"
-        _ = try? await client.raw("api/agents/\(agent)/sessions/\(sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid)/stop", method: "POST", body: Data("{}".utf8))
-    }
-
-    // MARK: URL 深链（快捷指令可用 nexus://chat?agent=hermes）
+    // MARK: 深链
     public func handleDeepLink(_ url: URL) {
-        guard url.scheme?.lowercased() == "nexus" else { return }
-        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        if let agent = comps?.queryItems?.first(where: { $0.name == "agent" })?.value,
-           ["hermes", "dsh"].contains(agent) {
-            currentAgent = agent
-            Task { await loadSessions(agent) }
-        }
-        NotificationCenter.default.post(name: Notification.Name("nexusOpenChat"), object: nil)
+        guard let link = parseNexusDeepLink(url) else { return }
+        if let tab = link.tab { selectedTab = tab }
+        if let engine = link.engine { Task { await selectEngine(engine) } }
+        if let target = link.target { openTarget(target) }
+        if link.openOps { presentOps(link.opsSection ?? .attention) }
     }
 
     // MARK: 原生能力
@@ -624,7 +600,12 @@ public final class AppModel: ObservableObject {
         return ok
     }
 
-    private struct UnlockResponse: Codable { var ok: Bool?; var elevated_remaining: Int?; var detail: String?; var error: String? }
+    private struct UnlockResponse: Codable {
+        var ok: Bool?
+        var elevated_remaining: Int?
+        var detail: String?
+        var error: String?
+    }
 
     public func unlockSensitive(password: String) async -> String? {
         do {
@@ -635,23 +616,8 @@ public final class AppModel: ObservableObject {
         } catch { return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
     }
 
-    public func deviceAction(device: String, action: String) async -> String? {
-        do {
-            let body = try JSONSerialization.data(withJSONObject: ["action": action])
-            _ = try await client.raw("api/devices/\(device)/action", method: "POST", body: body)
-            await refreshDevices()
-            return nil
-        } catch {
-            let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            if let e = error as? APIError, e.statusCode == 403 { elevatedRemaining = 0 }
-            return msg
-        }
-    }
-
     public var updateAvailable: Bool {
         guard let v = versionInfo, v.available == true, let latest = v.latest else { return false }
         return latest != AppModel.appVersion
     }
 }
-
-public struct AgentsResponse: Codable { public var agents: [Agent]?; public var fetched_at: Int? }

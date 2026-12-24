@@ -1,0 +1,114 @@
+天枢 Nexus v0.4 · DSH Mac 接入真实结果
+时间: 2026-12-24 (Asia/Shanghai)
+执行: 子代理 dshmac
+范围: Mac 桥 v0.4 扩展 + prototype/dsh_mac_api.py + 离线单测 + 真实端到端
+说明: 本文档不含任何 token/key 值；token 只从文件读取。
+
+一、Mac 环境（只读探测）
+- user: xuanbo
+- OS: macOS 15.8.4, x86_64 (Intel)
+- DSH CLI: /Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh
+- DSH CLI version: 0.3.0-rc.4
+- DSH 桌面进程: running (/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness)
+- DSH profiles: desktop / headless / web
+- Codex: ~/.local/bin/codex -> 0.179.0, auth.json 存在 (configured)
+- Python: /usr/bin/python3 3.9.6 (zstandard、PyYAML 6.0.3 可用)
+- 桥备份:
+  - ~/.dsh/bridge/bridge.py.bak-v03-20261224-073240 (v0.3 原桥)
+  - 后续 v0.4 优化前另存 bridge.py.bak-v04-*
+- 桥已重启: ~/.dsh/bridge/restart_bridge.sh -> restarted, health ok
+
+二、Mac 桥 v0.4 改动
+- 保留 GET /health、POST /task 同步逻辑（简报/汇报兼容，未改语义）
+- 新增 /v2/*（全部校验 Bearer token，401 返回 {"error":"unauthorized"}）:
+  GET  /v2/status
+  GET  /v2/workspaces
+  GET  /v2/directories?path=
+  GET  /v2/files?path=
+  GET  /v2/files/download?path=
+  POST /v2/files/upload  {name, content_base64} -> 仅写 ~/Downloads/nexus-inbox/
+  GET  /v2/sessions?limit=30
+  GET  /v2/models
+  GET  /v2/schedules
+  GET  /v2/tasks
+  POST /v2/tasks  {prompt,cwd?,session_id?,timeout?}
+  GET  /v2/tasks/{id}?after=0
+  POST /v2/tasks/{id}/cancel
+- 任务: 异步 `dsh headless --json`（prompt 走 stdin），runs 落盘 ~/.dsh/bridge/runs/<id>.json 与 <id>.events.ndjson；
+  cancel 用 os.killpg SIGTERM（2s 后 SIGKILL）；桥重启会把遗留 queued/running 标 failed(bridge_restarted)。
+- 安全: realpath + 白名单根校验、拒绝 `..`/隐藏路径/凭据目录、拒绝符号链接逃逸；
+  目录列举跳过隐藏项与符号链接；文本读取 <=1MB、二进制/超限 400 binary_or_too_large；
+  上传文件名校验且目标非 symlink、落盘 600；不暴露任意 shell，子进程命令均为固定白名单。
+- 白名单根: ~/Projects、~/WorkBuddy、~/Documents/deepseek-harness/default-workspace（实际存在），
+  以及契约路径 ~/Documents/deepseek-harness-default-workspace（实际不存在，workspaces 返回 exists:false）。
+- 会话: 只读 ~/.dsh/sessions 下 session.v4.jsonl.zstd；取 header 的 id/createdAt/cwd，
+  title 取 session/title 事件（否则首条 user/message 文本），updated_at 取文件 mtime 毫秒；
+  头部最多扫描 400 行/2MB 解压，结果缓存 10s。
+
+三、离线单测
+命令: /opt/hermes/.venv/bin/python -m unittest prototype/tests/test_dsh_mac_api.py
+结果: Ran 15 tests ... OK
+覆盖: 鉴权(自定义依赖 + 默认 Cookie 401)、路径越界/隐藏/凭据目录、上传名越界、
+      status 在线/离线/token 缺失/超时、workspaces/directories/files/sessions/models/schedules、
+      文件下载/上传代理、任务生命周期 emit_event（created/stage/tool/deliverable/completed）、
+      failed/cancelled 事件、SSE 流、错误码透传、list_tasks()/get_task()、无 token 泄露断言。
+
+四、真实桥验证（经 http://172.17.0.1/dshmac/）
+- GET /health -> 200 {"ok": true, "who": "mac"}
+- POST /task 无鉴权 -> 401 {"error":"unauthorized"}
+- POST /task 空 prompt -> 400 {"error":"empty_prompt"}  (旧 /task 路径兼容；未重复调用模型)
+- GET /v2/status 无鉴权 -> 401 {"error":"unauthorized"}
+- GET /v2/status 带 token -> 200, online=true, bridge.version=0.4.0,
+  dsh={running:true,version:0.3.0-rc.4,profile:desktop}, codex={version:0.179.0,auth:configured},
+  workspaces_count=3, 9 capabilities 全部 available=true
+- GET /v2/workspaces -> 4 项（含契约缺失路径 exists:false 与实际 workspace exists:true）
+- GET /v2/directories?path=/Users/xuanbo/Projects -> 200 dirs=[freefall]
+- GET /v2/directories?path=/Users/xuanbo/Projects/../../.ssh -> 403 forbidden
+- GET /v2/directories?path=/Users/xuanbo/Projects/nexus_probe_escape (临时 symlink -> /etc) -> 403 forbidden（已清理）
+- GET /v2/files?path=/Users/xuanbo/Projects/.ssh -> 403 forbidden_path (Nexus 本地拦截)
+- GET /v2/files (文本 md, 19486 bytes) -> 200 内容返回; download -> 200 19486 bytes
+- POST /v2/files/upload (nexus-v04-probe.txt, 24 bytes) -> 200
+  path=/Users/xuanbo/Downloads/nexus-inbox/nexus-v04-probe.txt, size=24, 文件权限 600
+- POST /v2/files/upload name="../evil" -> 400 invalid_name
+- GET /v2/sessions?limit=3 -> 200, 0.25s, 返回 id/title/updated_at/created_at/cwd/source
+- GET /v2/sessions?limit=30 -> 200, 1.5s, 30 条
+- GET /v2/models -> 200
+  models=[{id:"deepseek-v4-1-flash-261214",name:"deepseek-v4-1-flash",provider:"volcengine"}],
+  default="deepseek-v4-1-flash-261214", default_provider="volcengine"
+- GET /v2/schedules -> 200, 10 项 launchd（含 com.dsh.bridge / com.dsh.tunnel），无 crontab
+
+五、真实端到端（Nexus dsh_mac_api -> Mac 桥 -> dsh headless --json）
+- 通过 APIRouter + TestClient 发起一次极小任务（唯一一次模型调用）:
+  POST /api/dsh-mac/tasks {"prompt":"只输出：MAC_OK","timeout":120}
+  -> 200 task.id=76effd3595cb49d3, status=queued
+- 轮询后最终任务:
+  status=completed, exit_code=0, output_excerpt="MAC_OK", error=null
+  created_at=1798068960224, started_at=1798068960487, finished_at=1798068978611
+  cwd=/Users/xuanbo/Documents/deepseek-harness/default-workspace
+- emit_event 序列 (agent=dsh-mac, task_id=76effd3595cb49d3):
+  task.created  {title:"只输出：MAC_OK",goal:"只输出：MAC_OK",agent:"dsh-mac",device:"mac",stage:"已提交",source:"nexus-dsh-mac"}
+  task.stage    {stage:"执行中",detail:"会话 session-8329f56e-3627-4702-be80-00cea58b1270"}
+  task.stage    {stage:"第 1 轮执行中",detail:"turn_start",turn:1}
+  task.stage    {stage:"本轮结束 · completed",detail:"turn_end:completed"}
+  task.deliverable {name:"回复",text:"MAC_OK"}
+  task.completed {title:"只输出：MAC_OK",stage:"已完成",evidence:"MAC_OK"}
+- 桥事件 8 条: session, status(turn_start), status(step_start), thinking, text, status(step_end), status(turn_end), final
+- GET /api/dsh-mac/tasks/{id}?after=0 -> 200 task+events
+- GET /api/dsh-mac/tasks/{id}/stream -> 200 text/event-stream, 含 event/done, 含 MAC_OK
+- POST /api/dsh-mac/tasks/{id}/cancel（已完成任务） -> 200 {"ok":false,"detail":"completed"}
+- list_tasks() -> 1 条 completed；get_task(id) -> completed + 8 events
+- 真实端到端过程中未打印任何 token/key。
+
+六、已知缺口
+- 契约路径 ~/Documents/deepseek-harness-default-workspace 不存在；实际为
+  ~/Documents/deepseek-harness/default-workspace，白名单与 workspaces 同时保留两者。
+- 会话只有 ~/.dsh/sessions 持久化日志，未合并 workspace.json 的 pinned/archived 状态；
+  updated_at 用文件 mtime，非日志最后事件时间；超大日志只扫头部，标题依赖头部/回退首条用户消息。
+- 模型列表来自 profile 配置文件（desktop 优先、headless 回退），不是供应商在线 /models；
+  配置改动需重新请求（无缓存）即可见。
+- 定时任务只枚举用户 LaunchAgents 与 crontab；不含系统 LaunchDaemons；cron last_exit 不可得。
+- 系统指标命令（vm_stat/top/ps/df/sysctl/pmset/uptime）已探明但本模块 /v2/status 未暴露
+  CPU/内存/磁盘指标；设备面板 metrics 需由 device_ops 另接。
+- Codex auth 仅检查 ~/.codex/auth.json 存在，不校验登录态/账号。
+- Nexus 后台轮询为进程内 asyncio task；Nexus 重启后不会重发历史事件，但 list_tasks()/get_task()
+  仍可读取桥上的任务与事件历史。

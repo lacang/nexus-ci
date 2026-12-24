@@ -1,5 +1,5 @@
 /* 天枢 Nexus Service Worker：只缓存应用外壳，不缓存任何 API 数据；静态资源网络优先。 */
-const CACHE = 'nexus-shell-v3';
+const CACHE = 'nexus-shell-v4';
 const SHELL = [
   './',
   'static/styles.css',

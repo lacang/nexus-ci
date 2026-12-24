@@ -5,7 +5,7 @@ on:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.3.2"
+        default: "0.4.0"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
@@ -37,7 +37,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.3.2}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.4.0}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false

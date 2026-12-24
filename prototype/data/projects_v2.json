@@ -1,0 +1,1914 @@
+{
+  "version": "v0.4",
+  "generated_at": "2026-12-24T07:30:50+08:00",
+  "source": "scripts/build_projects_v2.py · 文件/git/DB/PROJECT_INDEX 实测",
+  "projects": [
+    {
+      "id": "nexus",
+      "name": "天枢 Nexus",
+      "aliases": [
+        "PROJ-2026-123"
+      ],
+      "status": "进行中",
+      "stage": "v0.3.2 已发布（原生 iOS 源码 + SideStore 私有分发 + 生产 HTTPS）；真机安装待验收；v0.4 API 契约已定文档待集成",
+      "priority": "P0",
+      "updated": "2026-12-24",
+      "goal": "个人 AI 生态的移动控制中心：把 Hermes、DSH、工程任务、服务器与设备统一接入一个手机 App/PWA；不重复部署智能体、不建第二套记忆。",
+      "capabilities": [
+        {
+          "name": "Hermes/DSH 统一接入",
+          "detail": "Hermes 与 DSH Server 会话、对话/停止、任务、通知、设备与运维统一入口；原型服务 prototype/server.py",
+          "evidence": "/opt/data/nexus/prototype/server.py"
+        },
+        {
+          "name": "实时任务事件协议",
+          "detail": "SSE /api/events/stream；SQLite task_events 持久化、seq/Last-Event-ID 续接、回放、取消；实测 results/events_v03.txt",
+          "evidence": "/opt/data/nexus/results/events_v03.txt"
+        },
+        {
+          "name": "原生 iOS 客户端",
+          "detail": "SwiftUI + Swift Concurrency + URLSession + Keychain + LocalAuthentication，无 WKWebView；源码在 ios/",
+          "evidence": "/opt/data/nexus/ios/App/NexusApp.swift"
+        },
+        {
+          "name": "SideStore 私有分发",
+          "detail": "releases/source.json 提供 0.3.2 (4) 与 0.3.1 (3)；IPA 由 GitHub Actions 无签名构建",
+          "evidence": "/opt/data/nexus/releases/source.json"
+        },
+        {
+          "name": "生产 HTTPS 与证书续期",
+          "detail": "公网 HTTPS https://120.53.91.20:8082/nexus/，Let's Encrypt 公网 IP 证书、8082 stream 分流",
+          "evidence": "/opt/data/nexus/docs/12-v0.2发布与验收报告.md"
+        },
+        {
+          "name": "v0.4 API 契约",
+          "detail": "docs/28 定义任务中心/工程中心/设备/运维/快照等 v0.4 契约，供各终端共用",
+          "evidence": "/opt/data/nexus/docs/28-v0.4-API契约.md"
+        }
+      ],
+      "assets": [
+        {
+          "name": "仓库与工程文档",
+          "kind": "repo",
+          "location": "/opt/data/nexus",
+          "evidence": "/opt/data/nexus/README.md"
+        },
+        {
+          "name": "工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-123-天枢Nexus/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-123-天枢Nexus/PROJECT.md"
+        },
+        {
+          "name": "原型服务端（3095）",
+          "kind": "service",
+          "location": "/opt/data/nexus/prototype/server.py",
+          "evidence": "/opt/data/nexus/prototype/server.py"
+        },
+        {
+          "name": "SideStore 源与发布物",
+          "kind": "release",
+          "location": "https://120.53.91.20:8082/nexus/releases/source.json",
+          "evidence": "/opt/data/nexus/releases/source.json"
+        },
+        {
+          "name": "iOS 原生客户端源码",
+          "kind": "source",
+          "location": "/opt/data/nexus/ios",
+          "evidence": "/opt/data/nexus/ios/project.yml"
+        },
+        {
+          "name": "任务事件库",
+          "kind": "db",
+          "location": "/opt/data/nexus/prototype/.state/events.db",
+          "evidence": "/opt/data/nexus/prototype/.state/events.db"
+        }
+      ],
+      "outcomes": [
+        {
+          "name": "v0.3.2 IPA 发布：1,454,113 字节，Bundle ID com.tianshu.nexus / 0.3.2 (4)，SideStore 源校验 errors=0 warnings=0",
+          "evidence": "/opt/data/nexus/results/source_check_v032.txt"
+        },
+        {
+          "name": "v0.3.2 真机安装兼容修复：CFBundleName/DisplayName 改为纯 ASCII，保留中文显示名与源地址",
+          "evidence": "/opt/data/nexus/docs/27-v0.3.2-兼容修复.md"
+        },
+        {
+          "name": "v0.3 实时任务事件协议 SSE 实测通过",
+          "evidence": "/opt/data/nexus/results/events_v03.txt"
+        },
+        {
+          "name": "v0.2 发布验收通过：脚本验收、隔离故障、重启/撤销、390×844 UI 回归",
+          "evidence": "/opt/data/nexus/docs/12-v0.2发布与验收报告.md"
+        },
+        {
+          "name": "iOS 客户端核心包 macOS 编译与 NexusSelfTest 记录在 results",
+          "evidence": "/opt/data/nexus/results/swift_macos_build_and_test.log"
+        }
+      ],
+      "issues": [
+        {
+          "title": "v0.4 契约尚未集成进生产服务",
+          "detail": "docs/28 已定义 v0.4 API；本模块等由 lead 集成，当前 3095 未重启",
+          "evidence": "/opt/data/nexus/docs/28-v0.4-API契约.md"
+        },
+        {
+          "title": "iPhone 真机验收仍待完成",
+          "detail": "v0.3.2 修复后需在 SideStore 刷新源并安装，在真机确认并回填清单",
+          "evidence": "/opt/data/nexus/docs/25-iPhone真机验收清单-v031.md"
+        },
+        {
+          "title": "部分 v0.3 能力未实现",
+          "detail": "实时语音会话、DSH 原生逐 token 流、Zero 任务入事件总线、小组件/Live Activities/APNs 等为真实缺口",
+          "evidence": "/opt/data/nexus/docs/17-v0.3-发布说明与真实缺口.md"
+        }
+      ],
+      "next_actions": [
+        {
+          "action": "在 SideStore 下拉刷新“天枢个人源”并安装 0.3.2 (4)，回填真机验收结果",
+          "evidence": "/opt/data/nexus/docs/27-v0.3.2-兼容修复.md"
+        },
+        {
+          "action": "按 docs/28 契约集成 v0.4 各后端模块与 iOS 0.4.0 客户端",
+          "evidence": "/opt/data/nexus/docs/28-v0.4-API契约.md"
+        },
+        {
+          "action": "继续补齐 docs/17 列出的 v0.3 未实现能力",
+          "evidence": "/opt/data/nexus/docs/17-v0.3-发布说明与真实缺口.md"
+        }
+      ],
+      "evidence": [
+        {
+          "label": "工程档案 PROJECT.md",
+          "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-123-天枢Nexus/PROJECT.md"
+        },
+        {
+          "label": "v0.3.2 兼容修复记录",
+          "path": "/opt/data/nexus/docs/27-v0.3.2-兼容修复.md"
+        },
+        {
+          "label": "v0.4 API 契约",
+          "path": "/opt/data/nexus/docs/28-v0.4-API契约.md"
+        },
+        {
+          "label": "v0.3 实时任务事件协议",
+          "path": "/opt/data/nexus/docs/14-v0.3-实时任务事件协议.md"
+        },
+        {
+          "label": "SideStore 源",
+          "path": "/opt/data/nexus/releases/source.json"
+        },
+        {
+          "label": "v0.3.2 源校验结果",
+          "path": "/opt/data/nexus/results/source_check_v032.txt"
+        },
+        {
+          "label": "v0.3 实时事件实测",
+          "path": "/opt/data/nexus/results/events_v03.txt"
+        },
+        {
+          "label": "原型服务端",
+          "path": "/opt/data/nexus/prototype/server.py"
+        },
+        {
+          "label": "任务事件库",
+          "path": "/opt/data/nexus/prototype/.state/events.db"
+        },
+        {
+          "label": "生产 HTTPS 入口",
+          "path": "/opt/data/nexus/docs/12-v0.2发布与验收报告.md",
+          "url": "https://120.53.91.20:8082/nexus/"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "v0.3.2 真机安装兼容修复",
+            "path": "/opt/data/nexus/docs/27-v0.3.2-兼容修复.md"
+          },
+          {
+            "title": "v0.4 API 契约",
+            "path": "/opt/data/nexus/docs/28-v0.4-API契约.md"
+          },
+          {
+            "title": "v0.3 实时任务事件协议",
+            "path": "/opt/data/nexus/docs/14-v0.3-实时任务事件协议.md"
+          },
+          {
+            "title": "v0.3 发布说明与真实缺口",
+            "path": "/opt/data/nexus/docs/17-v0.3-发布说明与真实缺口.md"
+          },
+          {
+            "title": "iPhone 真机验收清单 v0.3.1",
+            "path": "/opt/data/nexus/docs/25-iPhone真机验收清单-v031.md"
+          },
+          {
+            "title": "v0.2 发布与验收报告",
+            "path": "/opt/data/nexus/docs/12-v0.2发布与验收报告.md"
+          },
+          {
+            "title": "部署维护与回滚",
+            "path": "/opt/data/nexus/docs/09-部署维护与回滚.md"
+          }
+        ],
+        "sessions": [
+          {
+            "agent": "dsh",
+            "id": "9237da74-e514-4249-98cd-9c98e4a81487",
+            "title": "你是天枢 Nexus v0.4 的 PWA（Web",
+            "source": "events.db task_events"
+          },
+          {
+            "agent": "dsh",
+            "id": "dcdeaa7e-848d-432d-83f8-f830e8352a28",
+            "title": "你是天枢 Nexus v0.4 的「工程中",
+            "source": "events.db task_events"
+          },
+          {
+            "agent": "dsh",
+            "id": "549291ef-7b93-473d-9b60-10f2429f412e",
+            "title": "你是天枢 Nexus v0.4 的「Codex 独",
+            "source": "events.db task_events"
+          }
+        ],
+        "git": [
+          {
+            "hash": "64f610f",
+            "at": "2026-12-24T06:53:21+08:00",
+            "subject": "发布 v0.3.2 记录：Tianshu Nexus ASCII 注册名构建/发布验证、源同步与文档更新"
+          },
+          {
+            "hash": "1923b04",
+            "at": "2026-12-24T06:50:19+08:00",
+            "subject": "v0.3.2：CFBundleName/CFBundleDisplayName 改为纯 ASCII Tianshu Nexus，增加构建/发布非 ASCII 应用名称检查"
+          },
+          {
+            "hash": "342f221",
+            "at": "2026-12-24T03:05:41+08:00",
+            "subject": "记录同版本去重 guard 实测：run 51414349649 build skipped（0 macOS 分钟）"
+          },
+          {
+            "hash": "b09f65a",
+            "at": "2026-12-24T03:05:06+08:00",
+            "subject": "v0.3.1 最终发布记录：build 3 IPA/SHA、验证与部署证据、交付报告、Linux guard 工作流"
+          },
+          {
+            "hash": "3c8a656",
+            "at": "2026-12-24T03:00:53+08:00",
+            "subject": "v0.3.1：GitHub Actions 真机构建流水线、SideStore 私有分发、DSH RPC 增量流、Zero 事件总线、附件/预览/会话管理、语音编排与隔离验证"
+          }
+        ],
+        "updated_at": "2026-12-24T06:53:21+08:00"
+      },
+      "source": "真实调研：/opt/data/nexus 文件/git/DB + 工作区 PROJECT.md（2026-12-24）"
+    },
+    {
+      "id": "guanxin",
+      "name": "观心",
+      "aliases": [
+        "PROJ-2026-003",
+        "观心思想体系"
+      ],
+      "status": "待确认（钦天监内《论语》阅读模块）",
+      "stage": "已随钦天监 v123 上线、v128 定为四入口（今日/遇见/探索/手记）；待主人确认是否合并进 PROJ-2026-002",
+      "priority": "P2",
+      "updated": "2026-11-15",
+      "goal": "把《论语》等经典接进钦天监的阅读 / 思想发现模块；只提供材料，不替人下结论。",
+      "capabilities": [
+        {
+          "name": "四入口经典阅读",
+          "detail": "今日 / 遇见 / 探索 / 手记；v128 从三入口扩展，旧五入口保持消失",
+          "evidence": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "name": "遇见 · 跨群交错抽取",
+          "detail": "按 clusters[0] 分组→群间洗牌→群内洗牌→第 k 轮取每群第 k 条；种子只含 round，不随日期/用户标记漂移",
+          "evidence": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "name": "思想单元内容库",
+          "detail": "26 个思想单元；抽签池 18 条（8 条标为需要上下文，故意不进池）；原典详情八层",
+          "evidence": "/opt/data/work/qintianjian/content/classics/06_内容库交付说明.md"
+        },
+        {
+          "name": "用户状态双态与手记分离",
+          "detail": "留下/存疑使用 qintian.classic.mark.v2（从旧 fav 无损映射）；与手记三层分离",
+          "evidence": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "name": "本地零联网阅读",
+          "detail": "内容包与抽取逻辑本地运行，离线可切换观心入口",
+          "evidence": "/opt/data/work/qintianjian/观心第一阶段交付记录.md"
+        }
+      ],
+      "assets": [
+        {
+          "name": "工作区工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-003-观心思想体系/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-003-观心思想体系/PROJECT.md"
+        },
+        {
+          "name": "钦天监仓库（宿主仓库）",
+          "kind": "repo",
+          "location": "/opt/data/work/qintianjian",
+          "evidence": "/opt/data/work/qintianjian/README.md"
+        },
+        {
+          "name": "内容库 content/classics",
+          "kind": "content",
+          "location": "/opt/data/work/qintianjian/content/classics",
+          "evidence": "/opt/data/work/qintianjian/content/classics/06_内容库交付说明.md"
+        },
+        {
+          "name": "版本日志 CHANGELOG.md",
+          "kind": "doc",
+          "location": "/opt/data/work/qintianjian/CHANGELOG.md",
+          "evidence": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "name": "观心第一阶段交付记录",
+          "kind": "doc",
+          "location": "/opt/data/work/qintianjian/观心第一阶段交付记录.md",
+          "evidence": "/opt/data/work/qintianjian/观心第一阶段交付记录.md"
+        }
+      ],
+      "outcomes": [
+        {
+          "name": "v123 观心上线：新增 PWA 第 2 个 tab「观心」，五入口，26 个思想单元，原典详情八层",
+          "evidence": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "name": "v128 观心「遇见」上线：四入口 + 跨群交错遍历 + 抽签池 18 条 + 留下/存疑双态",
+          "evidence": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "name": "已核实观心是钦天监仓库内产品线，不是独立项目（2026-11-15）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-003-观心思想体系/PROJECT.md"
+        }
+      ],
+      "issues": [
+        {
+          "title": "项目归属待用户确认",
+          "detail": "建议合并进 PROJ-2026-002；确认后 PROJ-2026-003 编号作废留档",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-003-观心思想体系/PROJECT.md"
+        },
+        {
+          "title": "无独立仓库、独立部署与独立版本号",
+          "detail": "观心随钦天监 v12x 发布，没有独立项目目录/代码仓",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-003-观心思想体系/PROJECT.md"
+        },
+        {
+          "title": "缺少结构化工程档案",
+          "detail": "工作区仅有 PROJECT.md 占位页，工程能力/资产/验收未按 v2 结构维护",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "next_actions": [
+        {
+          "action": "主人一句话确认“观心思想体系”是否即钦天监观心模块；确认后合并 PROJ-2026-003 至 PROJ-2026-002",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-003-观心思想体系/PROJECT.md"
+        },
+        {
+          "action": "若按方案 B 沉淀内容方法论，将思想单元切分与审核标准写入 02_Knowledge/Philosophy/",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-003-观心思想体系/PROJECT.md"
+        }
+      ],
+      "evidence": [
+        {
+          "label": "工作区工程档案",
+          "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-003-观心思想体系/PROJECT.md"
+        },
+        {
+          "label": "钦天监版本日志（v123/v127/v128）",
+          "path": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "label": "按《论语》思想单元的内容库说明",
+          "path": "/opt/data/work/qintianjian/content/classics/06_内容库交付说明.md"
+        },
+        {
+          "label": "观心第一阶段交付记录",
+          "path": "/opt/data/work/qintianjian/观心第一阶段交付记录.md"
+        },
+        {
+          "label": "钦天监 README（当前 v137）",
+          "path": "/opt/data/work/qintianjian/README.md"
+        },
+        {
+          "label": "项目总索引",
+          "path": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "工作区 PROJECT.md",
+            "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-003-观心思想体系/PROJECT.md"
+          },
+          {
+            "title": "钦天监 CHANGELOG",
+            "path": "/opt/data/work/qintianjian/CHANGELOG.md"
+          },
+          {
+            "title": "内容库交付说明",
+            "path": "/opt/data/work/qintianjian/content/classics/06_内容库交付说明.md"
+          },
+          {
+            "title": "观心第一阶段交付记录",
+            "path": "/opt/data/work/qintianjian/观心第一阶段交付记录.md"
+          },
+          {
+            "title": "钦天监 README",
+            "path": "/opt/data/work/qintianjian/README.md"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "24d57c6",
+            "at": "2026-12-19T02:45:26+08:00",
+            "subject": "test: 修复门禁自测用例 K 注入点（11/11）"
+          },
+          {
+            "hash": "8cd7d5b",
+            "at": "2026-12-19T02:38:34+08:00",
+            "subject": "docs: 修正 CI 覆盖说明（workflow 未能推送）"
+          },
+          {
+            "hash": "69ae854",
+            "at": "2026-12-19T02:38:14+08:00",
+            "subject": "v137: 发布记录与线上核验"
+          },
+          {
+            "hash": "0357a0c",
+            "at": "2026-12-19T02:36:14+08:00",
+            "subject": "v137: 全量审计与优化（内核/前端/门禁/文档）"
+          },
+          {
+            "hash": "78b86b1",
+            "at": "2026-12-17T23:13:44+08:00",
+            "subject": "更新线上入口与当前版本号"
+          }
+        ],
+        "updated_at": "2026-12-19T02:45:26+08:00"
+      },
+      "source": "真实调研：工作区 PROJECT.md + /opt/data/work/qintianjian 文件/git（2026-12-24）"
+    },
+    {
+      "id": "qintianjian",
+      "name": "钦天监",
+      "aliases": [
+        "PROJ-2026-002"
+      ],
+      "status": "进行中",
+      "stage": "v137 已发版（2026-12-19 全量审计与优化，19/19 门禁全绿）；自用维护中，真机未测",
+      "priority": "P2",
+      "updated": "2026-12-19",
+      "goal": "自用命理星象工作台：纯前端 PWA，零后端、零联网（解读层不接 AI），只排盘面事实，不下吉凶断语。",
+      "capabilities": [
+        {
+          "name": "多体系排盘内核",
+          "detail": "六爻、八字、梅花、子午流注、奇门、紫微、西方古典占星、塔罗、阳宅玄空；liuyao-core 纯 TS 内核",
+          "evidence": "/opt/data/work/qintianjian/README.md"
+        },
+        {
+          "name": "零依赖离线 PWA",
+          "detail": "单 bundle、无运行时依赖、无星历文件；线上 GitHub Pages",
+          "evidence": "/opt/data/work/qintianjian/README.md"
+        },
+        {
+          "name": "观心经典阅读模块",
+          "detail": "《论语》四入口阅读/思想发现，随 v123/v128 上线",
+          "evidence": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "name": "发布门禁与回归测试",
+          "detail": "v137 完整 19 步门禁 19/19 全绿；liuyao-core 34 文件 631 用例；score-regression 393216/0",
+          "evidence": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "name": "复现码与全量审计",
+          "detail": "复现码 v2（计算配置与规则版本一起编码）；v137 全量审计报告在 audit/",
+          "evidence": "/opt/data/work/qintianjian/audit/AUDIT_REPORT.md"
+        }
+      ],
+      "assets": [
+        {
+          "name": "代码仓库",
+          "kind": "repo",
+          "location": "/opt/data/work/qintianjian",
+          "evidence": "/opt/data/work/qintianjian/README.md"
+        },
+        {
+          "name": "工作区工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-002-钦天监/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-002-钦天监/PROJECT.md"
+        },
+        {
+          "name": "TS 内核 liuyao-core",
+          "kind": "source",
+          "location": "/opt/data/work/qintianjian/liuyao-core",
+          "evidence": "/opt/data/work/qintianjian/liuyao-core/构建与验收报告.md"
+        },
+        {
+          "name": "PWA 外壳 app/",
+          "kind": "app",
+          "location": "/opt/data/work/qintianjian/app",
+          "evidence": "/opt/data/work/qintianjian/README.md"
+        },
+        {
+          "name": "全量审计报告",
+          "kind": "doc",
+          "location": "/opt/data/work/qintianjian/audit",
+          "evidence": "/opt/data/work/qintianjian/audit/AUDIT_REPORT.md"
+        },
+        {
+          "name": "产品方向与路线图",
+          "kind": "doc",
+          "location": "/opt/data/work/qintianjian/00_产品方向与路线图.md",
+          "evidence": "/opt/data/work/qintianjian/00_产品方向与路线图.md"
+        }
+      ],
+      "outcomes": [
+        {
+          "name": "v137 全量审计与优化已发版：19/19 门禁全绿，线上核验通过（commit 0357a0c）",
+          "evidence": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "name": "README 上线并自检修复（commit ab24e2a / 6c0e97a）；全量测试 230/230 全绿记录",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-002-钦天监/PROJECT.md"
+        },
+        {
+          "name": "观心 v128 四入口与「遇见」上线，抽签池 18 条",
+          "evidence": "/opt/data/work/qintianjian/CHANGELOG.md"
+        }
+      ],
+      "issues": [
+        {
+          "title": "v129–v136 无发布记录/版本日志",
+          "detail": "git 可见 v133–v136 修复提交，但缺发布记录；不补造测试结果，见审计报告",
+          "evidence": "/opt/data/work/qintianjian/audit/AUDIT_REPORT.md"
+        },
+        {
+          "title": "真机与部分算法遗留未完成",
+          "detail": "iOS Safari / 微信真机未测；ECT 中星算法、值宿 UTC 日界、月龄近似、13/26 条引文非连续等列于 v137 审计报告",
+          "evidence": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "title": "仓库根尚无 LICENSE 文件",
+          "detail": "自有代码按 MIT 声明，LICENSE 待主人补；运行时依赖许可见 liuyao-core/package.json",
+          "evidence": "/opt/data/work/qintianjian/README.md"
+        },
+        {
+          "title": "观心是否独立成项目待确认",
+          "detail": "观心为钦天监内模块，PROJ-2026-003 建议合并",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-002-钦天监/PROJECT.md"
+        }
+      ],
+      "next_actions": [
+        {
+          "action": "按 audit/AUDIT_REPORT.md 清理遗留并补 v129–v136 发布记录/版本日志",
+          "evidence": "/opt/data/work/qintianjian/audit/AUDIT_REPORT.md"
+        },
+        {
+          "action": "补 LICENSE，并在真机 iOS Safari / 微信复测",
+          "evidence": "/opt/data/work/qintianjian/README.md"
+        },
+        {
+          "action": "决定「观心」是否独立成项目（PROJ-2026-003）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-002-钦天监/PROJECT.md"
+        }
+      ],
+      "evidence": [
+        {
+          "label": "工作区工程档案",
+          "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-002-钦天监/PROJECT.md"
+        },
+        {
+          "label": "仓库 README（当前 v137）",
+          "path": "/opt/data/work/qintianjian/README.md"
+        },
+        {
+          "label": "版本日志 CHANGELOG",
+          "path": "/opt/data/work/qintianjian/CHANGELOG.md"
+        },
+        {
+          "label": "全量审计报告",
+          "path": "/opt/data/work/qintianjian/audit/AUDIT_REPORT.md"
+        },
+        {
+          "label": "产品方向与路线图",
+          "path": "/opt/data/work/qintianjian/00_产品方向与路线图.md"
+        },
+        {
+          "label": "技术债",
+          "path": "/opt/data/work/qintianjian/技术债.md"
+        },
+        {
+          "label": "内核构建与验收报告",
+          "path": "/opt/data/work/qintianjian/liuyao-core/构建与验收报告.md"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "工作区 PROJECT.md",
+            "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-002-钦天监/PROJECT.md"
+          },
+          {
+            "title": "README",
+            "path": "/opt/data/work/qintianjian/README.md"
+          },
+          {
+            "title": "CHANGELOG",
+            "path": "/opt/data/work/qintianjian/CHANGELOG.md"
+          },
+          {
+            "title": "全量审计报告",
+            "path": "/opt/data/work/qintianjian/audit/AUDIT_REPORT.md"
+          },
+          {
+            "title": "产品方向与路线图",
+            "path": "/opt/data/work/qintianjian/00_产品方向与路线图.md"
+          },
+          {
+            "title": "技术债",
+            "path": "/opt/data/work/qintianjian/技术债.md"
+          },
+          {
+            "title": "内核构建与验收报告",
+            "path": "/opt/data/work/qintianjian/liuyao-core/构建与验收报告.md"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "24d57c6",
+            "at": "2026-12-19T02:45:26+08:00",
+            "subject": "test: 修复门禁自测用例 K 注入点（11/11）"
+          },
+          {
+            "hash": "8cd7d5b",
+            "at": "2026-12-19T02:38:34+08:00",
+            "subject": "docs: 修正 CI 覆盖说明（workflow 未能推送）"
+          },
+          {
+            "hash": "69ae854",
+            "at": "2026-12-19T02:38:14+08:00",
+            "subject": "v137: 发布记录与线上核验"
+          },
+          {
+            "hash": "0357a0c",
+            "at": "2026-12-19T02:36:14+08:00",
+            "subject": "v137: 全量审计与优化（内核/前端/门禁/文档）"
+          },
+          {
+            "hash": "78b86b1",
+            "at": "2026-12-17T23:13:44+08:00",
+            "subject": "更新线上入口与当前版本号"
+          }
+        ],
+        "updated_at": "2026-12-19T02:45:26+08:00"
+      },
+      "source": "真实调研：工作区 PROJECT.md + /opt/data/work/qintianjian 文件/git（2026-12-24）"
+    },
+    {
+      "id": "taiyi",
+      "name": "太医 AIOps",
+      "aliases": [
+        "太医",
+        "Taiyi"
+      ],
+      "status": "运行中",
+      "stage": "v1.2.3 运行中；DB 心跳 2026-12-24T07:30:10+08:00 status=degraded（open_incidents=1）；工作流 7 active / 2 blocked",
+      "priority": null,
+      "updated": "2026-12-24",
+      "goal": "独立的个人数字基础设施监控、审计、自查、自纠、自愈与持续治理系统（AIOps）；核心以独立 systemd service/timer 运行在宿主机，不依赖 Hermes/DSH 进程存活。",
+      "capabilities": [
+        {
+          "name": "巡检与自愈工作流",
+          "detail": "60s 生命体征 / 5m 快速巡检 / 每小时深度巡检 / 每天 08:00 简报 / 每 3 天综合审计 / 每周周报；独立工作流状态机（7 active / 2 blocked）",
+          "evidence": "/opt/data/projects/taiyi/README.md"
+        },
+        {
+          "name": "受控执行器",
+          "detail": "taiyi-executor.service，Unix socket /run/taiyi/executor.sock，只执行 config/allowlist.json 中 approved 的固定命令",
+          "evidence": "/opt/data/projects/taiyi/systemd/taiyi-executor.service"
+        },
+        {
+          "name": "事故与证据管理",
+          "detail": "incidents 表 26 条（open 1 / resolved 25；high 17 / medium 9）；actions 6 条",
+          "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
+        },
+        {
+          "name": "设备注册与只读接入",
+          "detail": "devices 表 10 台：MacBook Pro、腾讯云服务器、Hermes、DSH、天枢、Cardputer Zero、小米电视及 Jarvis、Jarvis、MiTV Hub、设备桥接",
+          "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
+        },
+        {
+          "name": "成本与 Token 台账",
+          "detail": "model_cost_ledger 874 条、token_daily 28 条、job_runs 2526 条",
+          "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
+        },
+        {
+          "name": "独立面板容器",
+          "detail": "taiyi-web 只读挂载、仅监听 127.0.0.1:8788（README 记载）",
+          "evidence": "/opt/data/projects/taiyi/README.md"
+        }
+      ],
+      "assets": [
+        {
+          "name": "工作副本仓库",
+          "kind": "repo",
+          "location": "/opt/data/projects/taiyi",
+          "evidence": "/opt/data/projects/taiyi/README.md"
+        },
+        {
+          "name": "运行数据库",
+          "kind": "db",
+          "location": "/opt/data/pv-extra/taiyi/db/taiyi.db",
+          "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
+        },
+        {
+          "name": "systemd 单元集",
+          "kind": "systemd",
+          "location": "/opt/data/projects/taiyi/systemd",
+          "evidence": "/opt/data/projects/taiyi/systemd/taiyi-quick.service"
+        },
+        {
+          "name": "动作白名单",
+          "kind": "config",
+          "location": "/opt/data/projects/taiyi/config/allowlist.json",
+          "evidence": "/opt/data/projects/taiyi/config/allowlist.json"
+        },
+        {
+          "name": "源码包 taiyi/",
+          "kind": "source",
+          "location": "/opt/data/projects/taiyi/taiyi",
+          "evidence": "/opt/data/projects/taiyi/taiyi/__init__.py"
+        },
+        {
+          "name": "宿主机部署目录（容器内不可见）",
+          "kind": "deployment",
+          "location": "/opt/taiyi（宿主机；容器内不存在该路径，代码由 deploy.sh 从工作副本同步）",
+          "evidence": "/opt/data/projects/taiyi/docs/DEPLOY.md"
+        }
+      ],
+      "outcomes": [
+        {
+          "name": "DB 事故统计：incidents 26 条（open 1 / resolved 25；high 17 / medium 9）",
+          "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
+        },
+        {
+          "name": "DB 设备与工作流统计：devices 10 台；actions 6 条；workflows 9 个（active 7 / blocked 2）",
+          "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
+        },
+        {
+          "name": "DB 运行统计：job_runs 2526 条；token_daily 28 条；model_cost_ledger 874 条",
+          "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
+        },
+        {
+          "name": "版本 v1.2.3（taiyi/__init__.py）与 DB 心跳 version=1.2.3、host=VM-0-16-ubuntu、status=degraded 一致",
+          "evidence": "/opt/data/projects/taiyi/taiyi/__init__.py"
+        },
+        {
+          "name": "v1.2 验收报告与测试报告在 docs/",
+          "evidence": "/opt/data/projects/taiyi/docs/V1.2_ACCEPTANCE_REPORT.md"
+        }
+      ],
+      "issues": [
+        {
+          "title": "当前有 1 个 open incident（心跳 status=degraded）",
+          "detail": "DB incidents status=open；需按 runbook 处理并复验",
+          "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
+        },
+        {
+          "title": "宿主机 /opt/taiyi 与 /opt/taiyi-data 在容器内不可见",
+          "detail": "无法直接只读核对宿主部署文件；容器内仅见 DB 挂载 /opt/data/pv-extra/taiyi/db/taiyi.db 与工作副本，部署证据由 repo systemd/docs 与 DB 心跳佐证",
+          "evidence": "/opt/data/projects/taiyi/docs/DEPLOY.md"
+        },
+        {
+          "title": "未登记 PROJECT_INDEX.md，缺少工作区结构化工程档案",
+          "detail": "太医不在 /opt/data/workspace/PROJECT_INDEX.md 项目表中，工作区无对应 PROJECT.md",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "next_actions": [
+        {
+          "action": "处理当前 1 个 open incident 并按 runbook 复验",
+          "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
+        },
+        {
+          "action": "把太医纳入 PROJECT_INDEX.md 并补工作区 PROJECT.md 工程档案",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        },
+        {
+          "action": "补齐 README 记载的未部署项（第二观察点）",
+          "evidence": "/opt/data/projects/taiyi/README.md"
+        }
+      ],
+      "evidence": [
+        {
+          "label": "README（v1.2 说明）",
+          "path": "/opt/data/projects/taiyi/README.md"
+        },
+        {
+          "label": "运行数据库",
+          "path": "/opt/data/pv-extra/taiyi/db/taiyi.db"
+        },
+        {
+          "label": "快速巡检 systemd 单元",
+          "path": "/opt/data/projects/taiyi/systemd/taiyi-quick.service"
+        },
+        {
+          "label": "执行器 systemd 单元",
+          "path": "/opt/data/projects/taiyi/systemd/taiyi-executor.service"
+        },
+        {
+          "label": "动作白名单",
+          "path": "/opt/data/projects/taiyi/config/allowlist.json"
+        },
+        {
+          "label": "v1.2 验收报告",
+          "path": "/opt/data/projects/taiyi/docs/V1.2_ACCEPTANCE_REPORT.md"
+        },
+        {
+          "label": "测试报告",
+          "path": "/opt/data/projects/taiyi/docs/TEST_REPORT.md"
+        },
+        {
+          "label": "部署文档",
+          "path": "/opt/data/projects/taiyi/docs/DEPLOY.md"
+        },
+        {
+          "label": "版本定义",
+          "path": "/opt/data/projects/taiyi/taiyi/__init__.py"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "README",
+            "path": "/opt/data/projects/taiyi/README.md"
+          },
+          {
+            "title": "部署文档",
+            "path": "/opt/data/projects/taiyi/docs/DEPLOY.md"
+          },
+          {
+            "title": "架构文档",
+            "path": "/opt/data/projects/taiyi/docs/ARCHITECTURE.md"
+          },
+          {
+            "title": "运行手册",
+            "path": "/opt/data/projects/taiyi/docs/RUNBOOK.md"
+          },
+          {
+            "title": "v1.2 验收报告",
+            "path": "/opt/data/projects/taiyi/docs/V1.2_ACCEPTANCE_REPORT.md"
+          },
+          {
+            "title": "测试报告",
+            "path": "/opt/data/projects/taiyi/docs/TEST_REPORT.md"
+          }
+        ],
+        "sessions": [
+          {
+            "agent": "hermes",
+            "id": "921c53a76c40",
+            "title": "太医项目盯办（变更才报）",
+            "source": "events.db task_events"
+          }
+        ],
+        "git": [
+          {
+            "hash": "a64722d",
+            "at": "2026-12-24T01:30:54+08:00",
+            "subject": "feat: 接入天枢 Nexus HTTPS 可用性、证书有效期与自动续期监控"
+          },
+          {
+            "hash": "2d2e490",
+            "at": "2026-12-24T01:19:56+08:00",
+            "subject": "chore: 版本号统一为 v1.2.3"
+          },
+          {
+            "hash": "4af1155",
+            "at": "2026-12-24T01:19:29+08:00",
+            "subject": "feat: v1.2.3 P3 会话膨胀只读监察接入深度审计"
+          },
+          {
+            "hash": "472ea81",
+            "at": "2026-12-24T01:18:15+08:00",
+            "subject": "docs: v1.2 设备恢复能力矩阵与 TVWatch 回滚手册"
+          },
+          {
+            "hash": "46944cd",
+            "at": "2026-12-24T01:16:30+08:00",
+            "subject": "feat: v1.2.2 TVWatch 15秒只读监察、状态机与50条规则"
+          }
+        ],
+        "updated_at": "2026-12-24T01:30:54+08:00"
+      },
+      "source": "真实调研：/opt/data/projects/taiyi 文件/git + /opt/data/pv-extra/taiyi/db/taiyi.db 只读统计（2026-12-24）"
+    },
+    {
+      "id": "life-record",
+      "name": "记录我的一生 / Life Archive",
+      "aliases": [
+        "PROJ-2026-122",
+        "Life Archive"
+      ],
+      "status": "进行中",
+      "stage": "首期终极版已实现并实跑（事件核心 + 全量只读采集 + 真模型编纂 + PWA + 守护进程 + 导出恢复）；最新验收记录 10 pass / 2 partial in-progress",
+      "priority": "P1",
+      "updated": "2026-12-22",
+      "goal": "一个只服务一个人的长期个人史与认知系统：在 10 年以上尺度保存、编纂、检索、理解一个人的完整历史，不被单一模型或客户端锁定。",
+      "capabilities": [
+        {
+          "name": "事件核心与不可变史料",
+          "detail": "SourceRecord 不可变、Event 版本化；SQLite + FTS5 + sqlite-vec；对象内容寻址",
+          "evidence": "/opt/data/work/life-archive/README.md"
+        },
+        {
+          "name": "全量只读采集",
+          "detail": "Hermes 会话/任务/项目、DSH 会话、工作区文档、PhotoVault 元数据只读采集；T1-07 DSH 历史 zstd JSONL 适配器在 CHANGELOG/提交中",
+          "evidence": "/opt/data/work/life-archive/CHANGELOG.md"
+        },
+        {
+          "name": "真模型编纂与 PWA",
+          "detail": "首期终极版已实现并实跑：事件核心 + 全量只读采集 + 真模型编纂 + PWA + 守护进程 + 导出恢复",
+          "evidence": "/opt/data/work/life-archive/docs/plan/08_首期验收证据.md"
+        },
+        {
+          "name": "部署与健康检查",
+          "detail": "宿主机 systemd：life-archive.service / daemon / healthz；127.0.0.1:8120 健康检查",
+          "evidence": "/opt/data/work/life-archive/deploy/systemd/life-archive.service"
+        }
+      ],
+      "assets": [
+        {
+          "name": "工作区工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-122-记录我的一生/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-122-记录我的一生/PROJECT.md"
+        },
+        {
+          "name": "代码仓库与总账",
+          "kind": "repo",
+          "location": "/opt/data/work/life-archive",
+          "evidence": "/opt/data/work/life-archive/README.md"
+        },
+        {
+          "name": "运行数据库",
+          "kind": "db",
+          "location": "/opt/data/work/life-archive/app/data/archive.db",
+          "evidence": "/opt/data/work/life-archive/app/data/archive.db"
+        },
+        {
+          "name": "修复前备份数据库",
+          "kind": "db_backup",
+          "location": "/opt/data/life-archive/backups/archive-pre-gapfix-20261222.db",
+          "evidence": "/opt/data/life-archive/backups/archive-pre-gapfix-20261222.db"
+        },
+        {
+          "name": "数据目录（备份/环境/对象）",
+          "kind": "data_dir",
+          "location": "/opt/data/life-archive",
+          "evidence": "/opt/data/life-archive/backups/archive-pre-gapfix-20261222.db"
+        },
+        {
+          "name": "部署单元与健康检查",
+          "kind": "deployment",
+          "location": "/opt/data/work/life-archive/deploy/systemd/life-archive.service",
+          "evidence": "/opt/data/work/life-archive/deploy/systemd/life-archive.service"
+        }
+      ],
+      "outcomes": [
+        {
+          "name": "当前运行库 archive.db 只读统计：source_record 237405、event 39220、event_version 39220、assertion 46580、entity 15、object_blob 237386、ingest_run 453、publication 16、audit 196",
+          "evidence": "/opt/data/work/life-archive/app/data/archive.db"
+        },
+        {
+          "name": "修复前备份 archive-pre-gapfix-20261222.db 存在（731189248 字节，mtime 2026-12-22T01:20:29+08:00）",
+          "evidence": "/opt/data/life-archive/backups/archive-pre-gapfix-20261222.db"
+        },
+        {
+          "name": "git 最新提交 33a2ef3：docs: 重跑隔离实例 accept --full，更新新口径证据、摘要与真浏览器截图（10 pass / 2 partial in-progress）；验收记录更新为 10 pass / 2 partial in-progress",
+          "evidence": "/opt/data/work/life-archive/docs/plan/08_首期验收证据.md"
+        },
+        {
+          "name": "阶段零验收通过：只读复核 + 基线复现 + 全历史密钥扫描 0 命中（2026-12-18）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-122-记录我的一生/PROJECT.md"
+        }
+      ],
+      "issues": [
+        {
+          "title": "仓库实际路径与任务口径路径不一致",
+          "detail": "工作区 PROJECT.md 记录仓库在 /opt/data/work/life-archive；/opt/data/life-archive 下仅有 backups/la.env 与空 db/objects 目录，运行库在 /opt/data/work/life-archive/app/data/archive.db",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-122-记录我的一生/PROJECT.md"
+        },
+        {
+          "title": "照片原件阻塞",
+          "detail": "PhotoVault iCloud 索引与夸克授权未完成、磁盘不足以放下 315 GiB 影像；阶段一不做原件，仅文本史料优先",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-122-记录我的一生/PROJECT.md"
+        },
+        {
+          "title": "部分数据源未授权",
+          "detail": "健康/财务/饮食/关系数据源需阶段二前逐源确认；不得静默抓取",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-122-记录我的一生/PROJECT.md"
+        },
+        {
+          "title": "仍有 2 条验收 partial in-progress",
+          "detail": "最新验收记录 10 pass / 2 partial in-progress，需按证据文档继续补齐",
+          "evidence": "/opt/data/work/life-archive/docs/plan/08_首期验收证据.md"
+        }
+      ],
+      "next_actions": [
+        {
+          "action": "按 docs/plan/08 推进剩余 2 条 partial 验收项并回填证据",
+          "evidence": "/opt/data/work/life-archive/docs/plan/08_首期验收证据.md"
+        },
+        {
+          "action": "由所有人决定照片存储扩容/外部存储方案与 iCloud/夸克授权",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-122-记录我的一生/PROJECT.md"
+        },
+        {
+          "action": "继续 T1 采集/对象存储/只读采集任务并同步 PROJECT.md 与 kanban",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-122-记录我的一生/PROJECT.md"
+        }
+      ],
+      "evidence": [
+        {
+          "label": "工作区工程档案 PROJECT.md",
+          "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-122-记录我的一生/PROJECT.md"
+        },
+        {
+          "label": "仓库 README",
+          "path": "/opt/data/work/life-archive/README.md"
+        },
+        {
+          "label": "仓库 PROJECT.md",
+          "path": "/opt/data/work/life-archive/PROJECT.md"
+        },
+        {
+          "label": "首期验收证据",
+          "path": "/opt/data/work/life-archive/docs/plan/08_首期验收证据.md"
+        },
+        {
+          "label": "当前运行数据库",
+          "path": "/opt/data/work/life-archive/app/data/archive.db"
+        },
+        {
+          "label": "修复前备份数据库",
+          "path": "/opt/data/life-archive/backups/archive-pre-gapfix-20261222.db"
+        },
+        {
+          "label": "部署 systemd 单元",
+          "path": "/opt/data/work/life-archive/deploy/systemd/life-archive.service"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "工作区 PROJECT.md",
+            "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-122-记录我的一生/PROJECT.md"
+          },
+          {
+            "title": "仓库 README",
+            "path": "/opt/data/work/life-archive/README.md"
+          },
+          {
+            "title": "仓库 PROJECT.md",
+            "path": "/opt/data/work/life-archive/PROJECT.md"
+          },
+          {
+            "title": "首期验收证据",
+            "path": "/opt/data/work/life-archive/docs/plan/08_首期验收证据.md"
+          },
+          {
+            "title": "部署 systemd 单元",
+            "path": "/opt/data/work/life-archive/deploy/systemd/life-archive.service"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "33a2ef3",
+            "at": "2026-12-22T01:40:22+08:00",
+            "subject": "docs: 重跑隔离实例 accept --full，更新新口径证据、摘要与真浏览器截图（10 pass / 2 partial in-progress）"
+          },
+          {
+            "hash": "1fb9909",
+            "at": "2026-12-22T01:35:24+08:00",
+            "subject": "fix: A-11 检索优先按日期/今日日记并过滤已撤销与历史信封噪声；补部署手册与 T1 文档"
+          },
+          {
+            "hash": "18896b7",
+            "at": "2026-12-22T01:26:14+08:00",
+            "subject": "chore: 验收证据文档改为新口径并纳入 A-02/A-04/A-06/A-08/T1 交付说明"
+          },
+          {
+            "hash": "6880798",
+            "at": "2026-12-22T01:25:26+08:00",
+            "subject": "feat: T1-07 DSH 历史 zstd JSONL 只读适配器（脱敏/增量/测试/交付说明）"
+          },
+          {
+            "hash": "44986e1",
+            "at": "2026-12-22T01:20:53+08:00",
+            "subject": "chore: 补 python-multipart 依赖（PWA 恢复上传）"
+          }
+        ],
+        "updated_at": "2026-12-22T01:40:22+08:00"
+      },
+      "source": "真实调研：/opt/data/workspace PROJECT.md + /opt/data/work/life-archive 文件/git + /opt/data/life-archive 备份 DB 只读统计（2026-12-24）"
+    },
+    {
+      "id": "hermes-workbench",
+      "name": "Hermes 工作台建设",
+      "aliases": [
+        "PROJ-2026-001"
+      ],
+      "status": "进行中",
+      "stage": "进行中",
+      "priority": "P1",
+      "updated": "2026-11-15",
+      "goal": "建立统一工作区（Markdown + Git）、模板与规范、备份机制，使跨会话工作可续接",
+      "capabilities": [],
+      "assets": [
+        {
+          "name": "工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "name": "项目目录",
+          "kind": "dir",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        }
+      ],
+      "outcomes": [
+        {
+          "name": "2026-11-15 环境基线复核（版本 0.23.1、Debian 13、4 核 7.5G、无 sudo / 无 docker.sock / 无 gh）—— 产出：05_Reports/集成测试记录.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "name": "2026-11-15 建立 13 个顶层目录骨架 —— 产出：/opt/data/workspace/",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "name": "2026-11-15 根 README + 项目总索引 —— 产出：README.md、PROJECT_INDEX.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "name": "2026-11-15 四套模板（项目/研究/决策/报告）—— 产出：07_Templates/",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "name": "2026-11-15 文件命名与链接规范 —— 产出：08_System/文件命名与链接规范.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "name": "2026-11-15 Obsidian Vault 结构 + 使用说明（含 5 种同步方案对比）—— 产出：08_System/Obsidian使用说明.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "name": "2026-11-15 Git 初始化 + 首次提交 529669e —— 产出：.git/",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "name": "2026-11-15 项目管理规范（编号/状态机/索引维护）—— 产出：08_System/项目管理规范.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        }
+      ],
+      "issues": [
+        {
+          "title": "缺少结构化工程档案",
+          "detail": "仅从 PROJECT_INDEX.md 与 PROJECT.md 自动补齐 status/updated/路径/概要；capabilities/outcomes/next_actions 等未按 v2 结构维护",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "next_actions": [
+        {
+          "action": "看次日 03:30 备份日志；等 PAT 接私有仓库",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "action": "给 PROJ-2026-002 补充项目信息（已有公开仓库 lacang/qintianjian 线索，待确认）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "action": "给 PROJ-2026-003 补充一句项目性质说明（当前只有名称）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "action": "月度复审流程实跑一次（索引与目录一致性）—— 依赖：攒够一个月的内容才有意义",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        },
+        {
+          "action": "考虑把 lacang/qintianjian 转私有（如涉及敏感内容）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        }
+      ],
+      "evidence": [
+        {
+          "label": "项目总索引",
+          "path": "/opt/data/workspace/PROJECT_INDEX.md"
+        },
+        {
+          "label": "工程档案 PROJECT.md",
+          "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md",
+            "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-001-Hermes工作台建设/PROJECT.md"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "cd66b7e",
+            "at": "2026-11-18T11:50:52+08:00",
+            "subject": "决策：ADR-007 北京工作机/香港展示机双机分工（域名走香港+Cloudflare，Hermes 本体留大陆）"
+          },
+          {
+            "hash": "63d3e38",
+            "at": "2026-11-18T00:32:13+08:00",
+            "subject": "口播稿：演了两年领导（60s，待本人替换一处细节）"
+          },
+          {
+            "hash": "1291da0",
+            "at": "2026-11-16T18:56:15+08:00",
+            "subject": "Obsidian 双层改造 + 数据库四视图：每篇 md 加 audience 标记（人38/机器84），新建 A 给我看的/B 机器看的 两个入口，原生 .base 四表 + Dataview 0.5.70 备用四表，根入口只链人层，死链 0"
+          },
+          {
+            "hash": "871c360",
+            "at": "2026-11-16T10:16:54+08:00",
+            "subject": "清理重复副本：删 /opt/data/reports 5 份同 md5 副本与钦天监 README 草稿，索引改指 05_Reports"
+          },
+          {
+            "hash": "ffc85bc",
+            "at": "2026-11-15T17:53:03+08:00",
+            "subject": "夜班：README上线、CHANGELOG补断档、修正双链约定与死链检查"
+          }
+        ],
+        "updated_at": "2026-11-18T11:50:52+08:00"
+      },
+      "source": "/opt/data/workspace/PROJECT_INDEX.md + PROJECT.md + workspace git（自动补齐）"
+    },
+    {
+      "id": "creator-intel",
+      "name": "创作者情报工作站",
+      "aliases": [
+        "PROJ-2026-004"
+      ],
+      "status": "进行中",
+      "stage": "进行中",
+      "priority": "P2",
+      "updated": "2026-11-15",
+      "goal": "14 个免登录公开数据源 → 分级采集 → SQLite（原始/派生分离）→ 实时看板 + 离线快照。 给单人内容账号用的选题情报系统：每 2 分钟扫一遍热榜与垂类作品，把\"现在什么在涨\"收敛成\"你能拍什么\"。",
+      "capabilities": [],
+      "assets": [
+        {
+          "name": "工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站/PROJECT.md"
+        },
+        {
+          "name": "项目目录",
+          "kind": "dir",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站/PROJECT.md"
+        },
+        {
+          "name": "代码仓库",
+          "kind": "repo",
+          "location": "https://github.com/lacang/creator-intel-workstation",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站/PROJECT.md"
+        }
+      ],
+      "outcomes": [
+        {
+          "name": "~~确认是否在运行~~ → 已迁到本服务器，cron 每 2 分钟驱动",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站/PROJECT.md"
+        },
+        {
+          "name": "~~数据库异地备份~~ → 每日 03:40 上传私有仓库 release，恢复已验证（16 表齐全、integrity ok）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站/PROJECT.md"
+        }
+      ],
+      "issues": [
+        {
+          "title": "缺少结构化工程档案",
+          "detail": "仅从 PROJECT_INDEX.md 与 PROJECT.md 自动补齐 status/updated/路径/概要；capabilities/outcomes/next_actions 等未按 v2 结构维护",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "next_actions": [
+        {
+          "action": "看板对外访问：容器内已监听 0.0.0.0:8765，需在宿主机加端口映射（我改不了）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站/PROJECT.md"
+        },
+        {
+          "action": "把 数据库设计方案.md 的\"原始/派生分离\"口径抄一条进 02_Knowledge/Technology/——这个设计模式可复用到别的采集类项目",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站/PROJECT.md"
+        }
+      ],
+      "evidence": [
+        {
+          "label": "项目总索引",
+          "path": "/opt/data/workspace/PROJECT_INDEX.md"
+        },
+        {
+          "label": "工程档案 PROJECT.md",
+          "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站/PROJECT.md"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站/PROJECT.md",
+            "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-004-创作者情报工作站/PROJECT.md"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "63d3e38",
+            "at": "2026-11-18T00:32:13+08:00",
+            "subject": "口播稿：演了两年领导（60s，待本人替换一处细节）"
+          },
+          {
+            "hash": "1291da0",
+            "at": "2026-11-16T18:56:15+08:00",
+            "subject": "Obsidian 双层改造 + 数据库四视图：每篇 md 加 audience 标记（人38/机器84），新建 A 给我看的/B 机器看的 两个入口，原生 .base 四表 + Dataview 0.5.70 备用四表，根入口只链人层，死链 0"
+          },
+          {
+            "hash": "1204374",
+            "at": "2026-11-15T22:21:02+08:00",
+            "subject": "情报工作站DB异地备份上线并验证可恢复；三站PWA冒烟测试；定时任务总览"
+          },
+          {
+            "hash": "943a73d",
+            "at": "2026-11-15T22:02:13+08:00",
+            "subject": "情报工作站上线：2分钟cron+看板保活；修maintain.py空库死锁；死链检查接周任务"
+          },
+          {
+            "hash": "7cd96b1",
+            "at": "2026-11-15T18:17:33+08:00",
+            "subject": "实测四个项目；修创作者情报工作站首次建库 bug；能力边界自测报告"
+          }
+        ],
+        "updated_at": "2026-11-18T00:32:13+08:00"
+      },
+      "source": "/opt/data/workspace/PROJECT_INDEX.md + PROJECT.md + workspace git（自动补齐）"
+    },
+    {
+      "id": "personal-ip",
+      "name": "个人IP与直播带货",
+      "aliases": [
+        "PROJ-2026-005"
+      ],
+      "status": "启动",
+      "stage": "启动",
+      "priority": "P0",
+      "updated": "2026-12-07",
+      "goal": "路线：先做影响力 → 再切直播带货。不卖课、不卖咨询、不卖报告。 题材不限：哲学、社会、时事、困境、心理、才艺、配音、玄学——都能讲。 但人格只能有一个。",
+      "capabilities": [],
+      "assets": [
+        {
+          "name": "工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        },
+        {
+          "name": "项目目录",
+          "kind": "dir",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        }
+      ],
+      "outcomes": [],
+      "issues": [
+        {
+          "title": "缺少结构化工程档案",
+          "detail": "仅从 PROJECT_INDEX.md 与 PROJECT.md 自动补齐 status/updated/路径/概要；capabilities/outcomes/next_actions 等未按 v2 结构维护",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "next_actions": [
+        {
+          "action": "定栏目名，拍第一条",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        },
+        {
+          "action": "你定：账号名字方向（真名 / 艺名 / 概念名）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        },
+        {
+          "action": "你定：露脸程度（全脸 / 半脸 / 只出声）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        },
+        {
+          "action": "你定：每周哪一天能集中拍 2 小时",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        },
+        {
+          "action": "你定：三个栏目的名字（我给了草案，你改）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        },
+        {
+          "action": "你定：目标带货品类（食品 / 日用 / 健康 / 其他）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        },
+        {
+          "action": "我出：三个栏目各 5 条选题（共 15 条）",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        },
+        {
+          "action": "我出：3 个账号名候选 + 简介文案",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        },
+        {
+          "action": "【2026-12-07 主人新构想·先不急】做一个「配音+混剪」形态的账号：最多主人本人配个音，剩下全用混剪；剪辑和出稿由 Hermes 负责。主人原话「我想做一个这样的账号，最多我个人配个音，剩下都用各种混剪就行了。你去剪，你去出稿件。这件事先不急，放在近期的一个待办里」。参考形态＝当晚连甩的两条：三省六部 agent（AI 工具快讯混剪）、拖延为什么是自",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        }
+      ],
+      "evidence": [
+        {
+          "label": "项目总索引",
+          "path": "/opt/data/workspace/PROJECT_INDEX.md"
+        },
+        {
+          "label": "工程档案 PROJECT.md",
+          "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md",
+            "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-005-个人IP与一人公司/PROJECT.md"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "721d14b",
+            "at": "2026-12-08T03:09:36+08:00",
+            "subject": "整理前保底快照：锁定 30 处未提交改动，作为回滚基线"
+          },
+          {
+            "hash": "63d3e38",
+            "at": "2026-11-18T00:32:13+08:00",
+            "subject": "口播稿：演了两年领导（60s，待本人替换一处细节）"
+          },
+          {
+            "hash": "eaa3b6d",
+            "at": "2026-11-17T03:30:16+08:00",
+            "subject": "自动快照 2026-11-17"
+          },
+          {
+            "hash": "1291da0",
+            "at": "2026-11-16T18:56:15+08:00",
+            "subject": "Obsidian 双层改造 + 数据库四视图：每篇 md 加 audience 标记（人38/机器84），新建 A 给我看的/B 机器看的 两个入口，原生 .base 四表 + Dataview 0.5.70 备用四表，根入口只链人层，死链 0"
+          },
+          {
+            "hash": "1ada2fc",
+            "at": "2026-11-16T00:16:08+08:00",
+            "subject": "起号项目标记为探索期：不设验收、不排期、不主动推"
+          }
+        ],
+        "updated_at": "2026-12-08T03:09:36+08:00"
+      },
+      "source": "/opt/data/workspace/PROJECT_INDEX.md + PROJECT.md + workspace git（自动补齐）"
+    },
+    {
+      "id": "nipo",
+      "name": "NIPO 网络隐私暴露与行为可观测性研究平台",
+      "aliases": [
+        "PROJ-2026-006"
+      ],
+      "status": "暂停（已入库归档）",
+      "stage": "暂停（已入库归档）",
+      "priority": "P0",
+      "updated": "2026-12-08",
+      "goal": "Network Intelligence & Privacy Observatory 独立项目。与 Hermes 工具箱、Portal 工程分别管理，不做任何现有项目功能分支。",
+      "capabilities": [],
+      "assets": [
+        {
+          "name": "工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Paused/PROJ-2026-006-NIPO网络隐私暴露与行为可观测性研究平台/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Paused/PROJ-2026-006-NIPO网络隐私暴露与行为可观测性研究平台/PROJECT.md"
+        },
+        {
+          "name": "项目目录",
+          "kind": "dir",
+          "location": "/opt/data/workspace/01_Projects/Paused/PROJ-2026-006-NIPO网络隐私暴露与行为可观测性研究平台",
+          "evidence": "/opt/data/workspace/01_Projects/Paused/PROJ-2026-006-NIPO网络隐私暴露与行为可观测性研究平台/PROJECT.md"
+        }
+      ],
+      "outcomes": [],
+      "issues": [
+        {
+          "title": "缺少结构化工程档案",
+          "detail": "仅从 PROJECT_INDEX.md 与 PROJECT.md 自动补齐 status/updated/路径/概要；capabilities/outcomes/next_actions 等未按 v2 结构维护",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "next_actions": [],
+      "evidence": [
+        {
+          "label": "项目总索引",
+          "path": "/opt/data/workspace/PROJECT_INDEX.md"
+        },
+        {
+          "label": "工程档案 PROJECT.md",
+          "path": "/opt/data/workspace/01_Projects/Paused/PROJ-2026-006-NIPO网络隐私暴露与行为可观测性研究平台/PROJECT.md"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "/opt/data/workspace/01_Projects/Paused/PROJ-2026-006-NIPO网络隐私暴露与行为可观测性研究平台/PROJECT.md",
+            "path": "/opt/data/workspace/01_Projects/Paused/PROJ-2026-006-NIPO网络隐私暴露与行为可观测性研究平台/PROJECT.md"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "75086ca",
+            "at": "2026-12-08T03:26:37Z",
+            "subject": "补齐 NIPO 暂停原因与重启条件"
+          },
+          {
+            "hash": "2c968f5",
+            "at": "2026-12-08T03:26:32Z",
+            "subject": "NIPO 暂停入库归档；ARTEX 记录全功能跑通条件与测试隔离红线"
+          }
+        ],
+        "updated_at": "2026-12-08T03:26:37Z"
+      },
+      "source": "/opt/data/workspace/PROJECT_INDEX.md + PROJECT.md + workspace git（自动补齐）"
+    },
+    {
+      "id": "adv-msp",
+      "name": "ADV 多系统底座与中文智能硬件实验平台",
+      "aliases": [
+        "PROJ-2026-007"
+      ],
+      "status": "进行中（P0/P1 已完成，待进 P2）",
+      "stage": "进行中（P0/P1 已完成，待进 P2）",
+      "priority": "P0",
+      "updated": "2026-11-28",
+      "goal": "M5Stack ADV Multi-System Platform。长期基础设施工程，不是一次性固件修改。 原双固件（Bruce + Flipper 移植版）只是第一批接入系统，不是架构边界。",
+      "capabilities": [],
+      "assets": [
+        {
+          "name": "工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-007-ADV多系统底座与中文智能硬件实验平台/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-007-ADV多系统底座与中文智能硬件实验平台/PROJECT.md"
+        },
+        {
+          "name": "项目目录",
+          "kind": "dir",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-007-ADV多系统底座与中文智能硬件实验平台",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-007-ADV多系统底座与中文智能硬件实验平台/PROJECT.md"
+        }
+      ],
+      "outcomes": [],
+      "issues": [
+        {
+          "title": "缺少结构化工程档案",
+          "detail": "仅从 PROJECT_INDEX.md 与 PROJECT.md 自动补齐 status/updated/路径/概要；capabilities/outcomes/next_actions 等未按 v2 结构维护",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "next_actions": [],
+      "evidence": [
+        {
+          "label": "项目总索引",
+          "path": "/opt/data/workspace/PROJECT_INDEX.md"
+        },
+        {
+          "label": "工程档案 PROJECT.md",
+          "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-007-ADV多系统底座与中文智能硬件实验平台/PROJECT.md"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "/opt/data/workspace/01_Projects/Active/PROJ-2026-007-ADV多系统底座与中文智能硬件实验平台/PROJECT.md",
+            "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-007-ADV多系统底座与中文智能硬件实验平台/PROJECT.md"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "ff7b365",
+            "at": "2026-11-29T03:33:13+08:00",
+            "subject": "自动快照 2026-11-29"
+          },
+          {
+            "hash": "0205967",
+            "at": "2026-11-28T03:46:56+08:00",
+            "subject": "ADV-MSP: P0 001-004 证据入账（Bruce 1.17 / Flipper 1.16P1 / 8MB 容量结论 / Mac 能力）"
+          }
+        ],
+        "updated_at": "2026-11-29T03:33:13+08:00"
+      },
+      "source": "/opt/data/workspace/PROJECT_INDEX.md + PROJECT.md + workspace git（自动补齐）"
+    },
+    {
+      "id": "commentator-guard",
+      "name": "时评人养蛊（全球时评观点对抗与底层原理提取）",
+      "aliases": [
+        "PROJ-2026-008"
+      ],
+      "status": "启动（P0 数据结构与方法论已完成，P1 事件库待建）",
+      "stage": "启动（P0 数据结构与方法论已完成，P1 事件库待建）",
+      "priority": "P0",
+      "updated": "2026-12-02",
+      "goal": "英文名：Commentator Guard（暂定） 一句话：把全世界最好的时评人变成一支互相质询的队伍，再从他们的分歧里提取底层原理。",
+      "capabilities": [],
+      "assets": [
+        {
+          "name": "工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-008-时评人养蛊/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-008-时评人养蛊/PROJECT.md"
+        },
+        {
+          "name": "项目目录",
+          "kind": "dir",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-008-时评人养蛊",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-008-时评人养蛊/PROJECT.md"
+        }
+      ],
+      "outcomes": [],
+      "issues": [
+        {
+          "title": "缺少结构化工程档案",
+          "detail": "仅从 PROJECT_INDEX.md 与 PROJECT.md 自动补齐 status/updated/路径/概要；capabilities/outcomes/next_actions 等未按 v2 结构维护",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "next_actions": [],
+      "evidence": [
+        {
+          "label": "项目总索引",
+          "path": "/opt/data/workspace/PROJECT_INDEX.md"
+        },
+        {
+          "label": "工程档案 PROJECT.md",
+          "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-008-时评人养蛊/PROJECT.md"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "/opt/data/workspace/01_Projects/Active/PROJ-2026-008-时评人养蛊/PROJECT.md",
+            "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-008-时评人养蛊/PROJECT.md"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "0ea161b",
+            "at": "2026-12-02T01:29:30+08:00",
+            "subject": "feat: 建立时评人养蛊项目 PROJ-2026-008（双库+五层管道+口径方法论+协作约定）"
+          }
+        ],
+        "updated_at": "2026-12-02T01:29:30+08:00"
+      },
+      "source": "/opt/data/workspace/PROJECT_INDEX.md + PROJECT.md + workspace git（自动补齐）"
+    },
+    {
+      "id": "artex",
+      "name": "ARTEX 自主渗透测试平台",
+      "aliases": [
+        "PROJ-2026-009"
+      ],
+      "status": "调试中（全功能跑通后暂停入库）",
+      "stage": "调试中（全功能跑通后暂停入库）",
+      "priority": "P1",
+      "updated": "2026-12-08",
+      "goal": "项目起点：2026-12-03 凌晨，在腾讯云大陆机（无 Docker、无 root、无 GPU）上完成用户态部署， 并对自建靶场 DSVW 跑通首轮自主渗透，3 个漏洞全部经独立复核确认真实。",
+      "capabilities": [],
+      "assets": [
+        {
+          "name": "工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-009-ARTEX自主渗透测试平台/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-009-ARTEX自主渗透测试平台/PROJECT.md"
+        },
+        {
+          "name": "项目目录",
+          "kind": "dir",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-009-ARTEX自主渗透测试平台",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-009-ARTEX自主渗透测试平台/PROJECT.md"
+        }
+      ],
+      "outcomes": [],
+      "issues": [
+        {
+          "title": "缺少结构化工程档案",
+          "detail": "仅从 PROJECT_INDEX.md 与 PROJECT.md 自动补齐 status/updated/路径/概要；capabilities/outcomes/next_actions 等未按 v2 结构维护",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "next_actions": [],
+      "evidence": [
+        {
+          "label": "项目总索引",
+          "path": "/opt/data/workspace/PROJECT_INDEX.md"
+        },
+        {
+          "label": "工程档案 PROJECT.md",
+          "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-009-ARTEX自主渗透测试平台/PROJECT.md"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "/opt/data/workspace/01_Projects/Active/PROJ-2026-009-ARTEX自主渗透测试平台/PROJECT.md",
+            "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-009-ARTEX自主渗透测试平台/PROJECT.md"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "2c968f5",
+            "at": "2026-12-08T03:26:32Z",
+            "subject": "NIPO 暂停入库归档；ARTEX 记录全功能跑通条件与测试隔离红线"
+          },
+          {
+            "hash": "0a1c667",
+            "at": "2026-12-03T03:16:48+08:00",
+            "subject": "feat: 建立 PROJ-2026-009 ARTEX 自主渗透测试平台（用户态部署+靶场首轮3漏洞全部独立验证）"
+          }
+        ],
+        "updated_at": "2026-12-08T03:26:32Z"
+      },
+      "source": "/opt/data/workspace/PROJECT_INDEX.md + PROJECT.md + workspace git（自动补齐）"
+    },
+    {
+      "id": "hermes-evolution",
+      "name": "Hermes Evolution（自升级审计与隔离验证）",
+      "aliases": [
+        "H7"
+      ],
+      "status": "进行中（P0–P2 完成，P3 生产变更阻塞待批准）",
+      "stage": "进行中（P0–P2 完成，P3 生产变更阻塞待批准）",
+      "priority": "P1",
+      "updated": "2026-11-25 16:40 CST",
+      "goal": "把《Hermes 下一代 Agent 架构审计与迁移决策报告》的审计结论落成可验证的改进，而不是再写一份分析报告。本轮只做隔离验证与生产变更准备，不碰生产。",
+      "capabilities": [],
+      "assets": [
+        {
+          "name": "工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/09_Projects/Hermes_Evolution/PROJECT.md",
+          "evidence": "/opt/data/workspace/09_Projects/Hermes_Evolution/PROJECT.md"
+        },
+        {
+          "name": "项目目录",
+          "kind": "dir",
+          "location": "/opt/data/workspace/09_Projects/Hermes_Evolution",
+          "evidence": "/opt/data/workspace/09_Projects/Hermes_Evolution/PROJECT.md"
+        }
+      ],
+      "outcomes": [],
+      "issues": [
+        {
+          "title": "缺少结构化工程档案",
+          "detail": "仅从 PROJECT_INDEX.md 与 PROJECT.md 自动补齐 status/updated/路径/概要；capabilities/outcomes/next_actions 等未按 v2 结构维护",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "next_actions": [],
+      "evidence": [
+        {
+          "label": "项目总索引",
+          "path": "/opt/data/workspace/PROJECT_INDEX.md"
+        },
+        {
+          "label": "工程档案 PROJECT.md",
+          "path": "/opt/data/workspace/09_Projects/Hermes_Evolution/PROJECT.md"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "/opt/data/workspace/09_Projects/Hermes_Evolution/PROJECT.md",
+            "path": "/opt/data/workspace/09_Projects/Hermes_Evolution/PROJECT.md"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "ab21ac6",
+            "at": "2026-11-28T03:33:23+08:00",
+            "subject": "自动快照 2026-11-28"
+          },
+          {
+            "hash": "c6c9f8a",
+            "at": "2026-11-27T23:49:28+08:00",
+            "subject": "Hermes主模型切DeepSeek并更新DSH交接总册至C152小智固件现状"
+          },
+          {
+            "hash": "3edb5a4",
+            "at": "2026-11-25T16:58:06+08:00",
+            "subject": "审批点选原型：本地只读采集+点选写state，附投递聚合方案（隔离未接生产）"
+          },
+          {
+            "hash": "8200f60",
+            "at": "2026-11-25T16:49:17+08:00",
+            "subject": "Hermes Evolution 第三阶段：外接持久化工作流选型(Prefect)与隔离测试方案"
+          },
+          {
+            "hash": "330f18e",
+            "at": "2026-11-25T16:37:49+08:00",
+            "subject": "Hermes Evolution 第一轮：6台账+4审计+10项隔离验证（不升级生产）"
+          }
+        ],
+        "updated_at": "2026-11-28T03:33:23+08:00"
+      },
+      "source": "/opt/data/workspace/PROJECT_INDEX.md + PROJECT.md + workspace git（自动补齐）"
+    },
+    {
+      "id": "photovault",
+      "name": "PROJ-2026-010 Photo Vault 个人影像资产永久归档系统",
+      "aliases": [
+        "PROJ-2026-010"
+      ],
+      "status": "进行中（第一阶段 可行性审计）",
+      "stage": "进行中（第一阶段 可行性审计）",
+      "priority": "P0",
+      "updated": "2026-12-18",
+      "goal": "1. 可行性审计（进行中）→ 见 01_审计报告.md",
+      "capabilities": [],
+      "assets": [
+        {
+          "name": "工程档案 PROJECT.md",
+          "kind": "project_md",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-010-PhotoVault/PROJECT.md",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-010-PhotoVault/PROJECT.md"
+        },
+        {
+          "name": "项目目录",
+          "kind": "dir",
+          "location": "/opt/data/workspace/01_Projects/Active/PROJ-2026-010-PhotoVault",
+          "evidence": "/opt/data/workspace/01_Projects/Active/PROJ-2026-010-PhotoVault/PROJECT.md"
+        }
+      ],
+      "outcomes": [],
+      "issues": [
+        {
+          "title": "缺少结构化工程档案",
+          "detail": "仅从 PROJECT_INDEX.md 与 PROJECT.md 自动补齐 status/updated/路径/概要；capabilities/outcomes/next_actions 等未按 v2 结构维护",
+          "evidence": "/opt/data/workspace/PROJECT_INDEX.md"
+        }
+      ],
+      "next_actions": [],
+      "evidence": [
+        {
+          "label": "项目总索引",
+          "path": "/opt/data/workspace/PROJECT_INDEX.md"
+        },
+        {
+          "label": "工程档案 PROJECT.md",
+          "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-010-PhotoVault/PROJECT.md"
+        }
+      ],
+      "secondary": {
+        "docs": [
+          {
+            "title": "/opt/data/workspace/01_Projects/Active/PROJ-2026-010-PhotoVault/PROJECT.md",
+            "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-010-PhotoVault/PROJECT.md"
+          }
+        ],
+        "sessions": [],
+        "git": [
+          {
+            "hash": "1a38f7a",
+            "at": "2026-12-18T23:05:24+08:00",
+            "subject": "每日复盘 2026-12-18：45 件事、9 条教训，P0 加第 22-30 条，PhotoVault 项目页补已核实事实"
+          }
+        ],
+        "updated_at": "2026-12-18T23:05:24+08:00"
+      },
+      "source": "/opt/data/workspace/PROJECT_INDEX.md + PROJECT.md + workspace git（自动补齐）"
+    }
+  ]
+}
