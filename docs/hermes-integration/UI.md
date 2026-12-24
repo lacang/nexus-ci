@@ -260,3 +260,99 @@
 2. 语音：实时语音/流式转写 WS、Apple Speech 兜底（按需）、TTS/STT lease 与音频会话完善、朗读自动停止/语速/音色。
 3. 附件：相机拍摄、粘贴图片、上传进度/重试队列/后台上传、附件下载/分享/预览、持久化本地缩略图。
 4. Live Activity/Widget、Share Extension、App Intents、Device Access（按 P0/P1 约定）。
+
+## 10. M4 批次 4（P3）：Live Activity/灵动岛、App Intents、深链与相机
+
+- 任务：`tsk_52ee952a3a`；分支 `feat/hermeskit-ui-p3`；基线 `8bd3c49`（代码状态 `df6b566`）。
+- 代码提交：`b1748a3`（A/B/C：深链、App Intents、相机、通知深链）；`dccc6a3`（本地 Live Activity/Widget 扩展）；`3a17d5d`（ActivityKit API 需 iOS 16.2 的修复）。最终树与 `3a17d5d` 相同（`57e2812` 的 Live Activity 映射纯逻辑抽取因 CI 计费阻断未保留，已由 `26dbd7f` 回退）；docs 提交仅补记录。
+- 范围：`Sources/NexusHermesKitUI/**`、`ios/Widgets/**`（新扩展）、`ios/App/NexusApp.swift`、`ios/project.yml`（仅新增 URL scheme / NSSupportsLiveActivities / widget 扩展 target）、`Tests/NexusHermesKitUITests/P3LogicTests.swift`、`Localizable.xcstrings`、本文档。**未改** `NexusCore` 源码/资源、core 协议/状态机、Workflow、master。
+
+### 10.1 A) App Intents / 快捷指令 + URL scheme
+
+- **URL scheme**：新增 `nexus-hermes`（`project.yml` 的 `CFBundleURLTypes`；不替换原有 `nexus`）。
+  - `nexus-hermes://conversation?session_id=<id>`（也接受 `chat?session=`）
+  - `nexus-hermes://new?prompt=<text>`（新建会话并预填提示词）
+  - `nexus-hermes://notifications`、`nexus-hermes://settings`
+- **解析**：`State/HermesDeepLink.swift`（Foundation-only，Linux 可测）；`HermesDeepLink.parse/url`。
+- **路由**：`State/HermesDeepLinkRouter.swift`（`@MainActor ObservableObject`，`shared`）。`NexusApp` 用 `.onOpenURL` 接收并设置 `pending`/`presentWorkspace`；以 `.sheet` 打开 `HermesRootView`（不修改 `NexusCore.RootView`）。`HermesWorkspaceView` 在 `.task`（冷启动）和 `.onChange(pending)`（热启动）消费 deep link。
+- **工作区动作**：`HermesWorkspaceModel.apply(deepLink:)`：
+  - `conversation`：设置 `pendingOpenSessionID`，会话列表用隐藏 `NavigationLink(isActive:)` 进入对应会话；
+  - `new`：调用 `createSession`，把 prompt 追加到草稿，再进入会话；
+  - `notifications`/`settings`：打开通知中心/设置 sheet。
+  - 无已保存服务器连接时 `new` 打开连接设置并放弃本次图标深链的 prompt（不伪造会话）；连接后需重新触发。
+- **App Intents**：`AppIntents/HermesAppIntents.swift`（`#if os(iOS) && canImport(AppIntents)`）：
+  - `HermesOpenChatIntent`（“打开 Hermes 对话”）
+  - `HermesNewChatIntent`（“新建 Hermes 会话并预填提示词”，参数 `prompt`）
+  - `HermesAppShortcuts`（App Shortcuts：打开/新建；`shortTitle` 与 Intent title/description 使用 Localizable key）。
+  - `perform` 直接写 `HermesDeepLinkRouter.shared` 的 pending（`openAppWhenRun = true`），由工作区消费；不私自打开外部 URL。
+- **本地化**：Intent title/description、Shortcut shortTitle/参数标题进入 `Localizable.xcstrings`（`app.intents.*`）；**App Shortcut phrases 仍为中文直出**（`"打开 \(.applicationName) 对话"` 等），未单独建 `AppShortcuts.strings/xcstrings`；这是已知限制，后续按 App Shortcuts 本地化规范补。
+- **冷/热启动**：`NexusApp` 的 `.onOpenURL` 处理冷启动；工作区 `.task` 消费路由缓存；热启动通过 `@Published pending` 的 `onChange` 消费。由于不修改 `NexusCore`，深链以 sheet 打开 Hermes 工作区，而非切换现有 App Tab。
+
+### 10.2 B) 相机拍摄附件
+
+- `Conversation/HermesCameraPicker.swift`：iOS 使用 `UIImagePickerController`（`sourceType = .camera`，`mediaTypes = ["public.image"]`，禁止编辑），拍摄后 JPEG 0.82 压缩；失败/取消回调；macOS/预览返回“相机不可用”占位（入口仅 iOS 显示）。
+- `HermesCameraAccess`：检查 `UIImagePickerController.isSourceTypeAvailable(.camera)`，`AVCaptureDevice.authorizationStatus/requestAccess(for: .video)`；拒绝/受限提示 `attachments.camera.permissionDenied`；不可用提示 `attachments.camera.unavailable`。
+- composer 增加相机按钮（`camera.fill`）；拍摄数据走既有 `HermesWorkspaceModel.addAttachment` → 图片类型/25 MiB 校验 → `HermesAttachmentService.uploadChatImage` → 随 prompt 发送；不新增权限（`NSCameraUsageDescription` 已存在）。
+- 真机/模拟器：模拟器无相机，显示不可用；iOS 真机首次会触发系统相机权限；拒绝后不重复弹窗，提示去系统设置。
+
+### 10.3 C) 通知/深链增强
+
+- 本地通知 `userInfo` 已带 `session_id`；`HermesNotificationCenter` 的 `UNUserNotificationCenterDelegate.didReceive` 解析后写 `HermesDeepLinkRouter.shared.handle(.conversation(sessionID:))`（无 session 则 `.notifications`）。
+- 应用内横幅点击：`HermesNotificationBannerOverlay` 回调记录；有 session 时设置 `pendingOpenSessionID` 并关闭横幅，否则打开通知中心（仅对当前工作区）。
+- 通知中心行点击：`HermesNotificationCenterView(onOpenSession:)` 关闭 sheet 并设置 `pendingOpenSessionID`。
+- 去重仍按 router key（见 §9）；系统通知点击默认打开 App，经路由进入工作区对应会话；冷启动仍依赖 `NexusApp` 的 `.onOpenURL`/通知 delegate 与工作区 `.task` 消费。
+- **限制**：无 APNs/私有 relay；后台被挂起时无法收到；通知内审批/动作/完整深链参数未实现；多工作区场景下 `HermesDeepLinkRouter.shared` 只保留最新 pending。
+
+### 10.4 D) 本地 Live Activity / 灵动岛（已实现）
+
+- **实现**：`State/HermesLiveActivity.swift`（ActivityKit，iOS 16.2+）：
+  - `HermesActivityAttributes`：`sessionID` + `ContentState { title, phase, toolName?, updatedAt }`；**仅标题/阶段/工具名/时间，不含消息正文、路径、凭据**。
+  - `HermesLiveActivityManager`：只本地 `Activity.request/update/end`（`pushType: nil`）；不注册/更新 Activity push token，不实现远程 Live Activity 更新。
+  - `HermesWorkspaceModel.refreshSession` 在活跃会话 turn 运行时 start/update；`toolRunning` 展示工具名；`waitingInput`/`stopping` 映射阶段；非运行/失败/完成时 `endIfSession`；切换会话会结束旧 Activity 再开新 Activity。
+- **扩展**：`ios/Widgets/NexusHermesWidgets.swift`，`@main WidgetBundle` + `ActivityConfiguration`：锁屏视图、灵动岛 expanded/compact/minimal；`widgetURL` 用 `HermesDeepLink.conversation(sessionID:)` 点击回会话；`activityBackgroundTint` 深色背景。
+- **工程**：`project.yml` 新增 `NexusHermesWidgets`（`type: app-extension`，`deploymentTarget iOS 16.2`，bundle `com.tianshu.nexus.hermeswidgets`，`NSExtensionPointIdentifier=com.apple.widgetkit-extension`，`SKIP_INSTALL=YES`，`APPLICATION_EXTENSION_API_ONLY=YES`）；App target 依赖该扩展；App Info `NSSupportsLiveActivities=true`。
+- **CI 验证**：`51671649771`（`3a17d5d`）success；下载 IPA 检查 `Payload/Nexus.app/PlugIns/NexusHermesWidgets.appex/` 存在（含 `NexusHermesWidgets` 二进制、Info.plist、资源 bundle）；App Info `NSSupportsLiveActivities=True`，扩展 `MinimumOSVersion=16.2`，URL schemes 含 `nexus` 与 `nexus-hermes`。
+- **范围/限制**：
+  - 仅本地 Activity；无远程 push token 更新；App 被挂起/杀死后不会继续更新；Live Activity 仅当前活跃会话，不并行展示多会话。
+  - ActivityKit `ActivityContent/update/end/request` 在该 SDK 实际要求 iOS 16.2+（16.1 编译失败）；**iOS 16.0–16.1 不显示 Live Activity**（App 仍支持 16.0；扩展 min 16.2）。若需 16.1，需要兼容旧 API 或提升全 App 最低版本，未做。
+  - 不含敏感内容；Tool 名/会话标题来自服务端动态值；Live Activity 阶段字符串由 App 本地化后写入，Widget 不重新本地化。
+  - 未做多语言 Widget 资源；Widget 只显示 App 写入的标题/阶段/工具名/时间。
+  - 未实现 Live Activity 的 App Intents 交互按钮/按钮意图；点击仅 `widgetURL` 回会话。
+  - Android/其他平台不适用；未真机验证灵动岛/锁屏布局/动态更新/挂起。
+
+### 10.5 本地化
+
+- `Localizable.xcstrings` 扩展到 **896 keys**；新增 `app.intents.*`、相机错误/不可用提示；`sourceLanguage=zh-Hans`，896/896 `translated`。
+- UI 临时根检查器：`OK`；`coverage 896/896`；`missing=0`；`hardcoded=0`；`english=0`；`cjk=0`。
+- 新增静态文案均走 `L10n`（App Intents 的 `LocalizedStringResource` 使用 `app.intents.*` key；参数标题也使用 key）；动态标题/阶段/工具名/会话不翻译；Widget 不新增静态文案。
+- **未覆盖**：App Shortcut phrases 中文直出、未单独 `AppShortcuts.strings`；Widget 扩展无独立 `Localizable.xcstrings`（无静态用户文案，只有 App 传入的动态值）；AppIntents 系统快捷指令名称/短语的完整本地化需后续补。
+
+### 10.6 测试与本地验证
+
+- 本机 Linux Swift 6.1.2：`swift test` **177 tests, 7 skipped, 0 failures**（基线 174 + 新增 3 个 P3 深链解析/往返测试；7 skipped 为既有 macOS 条件测试）。未改 core 测试。
+- `P3LogicTests`：`conversation?session_id`/`chat?session`、`new?prompt` 中文 percent-encoding、`notifications`/`settings`、非法 scheme/path、URL round-trip。
+- 相机/附件校验复用 `HermesAttachmentPolicy` 的 25/16/64 MiB 与类型测试；通知路由复用 `HermesNotificationRouting`/`HermesNotificationFeed` 测试；Live Activity 阶段映射当前在 iOS 代码内（ActivityKit 不可 Linux 单测），由 macOS 编译 + 真机验收。
+- `swiftc -parse` 全部 UI Swift 文件通过；`ios/Widgets` 文件由 macOS CI 编译验证。
+- 本地化检查器见 §10.5。
+
+### 10.7 CI
+
+- **(A/B/C) run**：`https://github.com/lacang/nexus/actions/runs/51670514640`（`b1748a3`，attempt 1，success；build 通过；当时 177 tests/7 skipped、0 failures）。验证深链/App Intents/相机/通知增强。
+- **(A/B/C + Live Activity) 最终成功 run**：**https://github.com/lacang/nexus/actions/runs/51671649771**（`3a17d5d`，attempt 1，**success**；build 169s；`NexusSelfTest 138/138`；`swift test` **177 tests, 7 skipped, 0 failures**；`NEXUSHERMESKIT_TEST_EXIT=0`；IPA **8,223,238 bytes**；SHA-256 **`50eac5eb3f5f6f466c809457eb89b6b4e62ce6845c2678a59d97a6a4e82bad65`**）。IPA 含 `Payload/Nexus.app/PlugIns/NexusHermesWidgets.appex/`。
+- **后续回退/计费阻断**：`57e2812`（Live Activity 阶段映射纯逻辑抽取）触发 run `51672226650` 时 GitHub Actions 直接报账户计费/消费上限（guard 7s 失败，build 未启动；rerun attempt 2 同样失败），与代码/编译无关；已将 `57e2812` 回退为 `26dbd7f`，最终树与已成功验证的 `3a17d5d` 完全一致。**因此最终代码仍为 `51671649771` 已验证的树**；`57e2812` 的额外映射测试未保留。若需补该纯逻辑测试，需等 Actions 计费恢复后重跑。
+- 之前 `dccc6a3` 的 Live Activity 首次 run `51671081037` 失败原因：ActivityKit API 实际要求 iOS 16.2（16.1 编译错误）；`3a17d5d` 已修复并成功。
+- 未改 workflow；日志仍受 `xcodebuild | tail -60` 截断影响，但本次成功 run 的 `toolchain.txt` 已输出完整 177 tests/7 skipped 汇总（集成基线 `run-core-tests.sh` 已改进）。
+
+### 10.8 手工验收点（真机）
+
+- **深链**：冷启动/热启动分别打开 `nexus-hermes://conversation?session_id=...`、`nexus-hermes://new?prompt=...`、`notifications`、`settings`；已连接/未连接；App Intents 快捷指令（“打开 Hermes 对话”“新建 Hermes 会话并预填提示词”）；快捷指令短语是否显示中文（App Shortcuts 本地化限制）；sheet 关闭后回原 App 状态。
+- **相机**：真机相机可用、首次权限允许/拒绝、取消、拍摄后 JPEG 压缩、25 MiB 校验、上传失败重试、无文本仅图片发送；模拟器/未授权提示。
+- **通知/深链**：本地通知带 `session_id` 点击进对应会话；应用内横幅/通知中心行点击进会话；无 session 打开通知中心；冷启动通知点击；去重/清除。
+- **Live Activity**：iOS 16.2+ 真机开始/更新/结束；锁屏/灵动岛 expanded/compact/minimal；工具阶段/等待输入/停止；切会话结束旧 Activity；无敏感内容；App 挂起/杀死后不继续更新；点击回会话；iOS 16.0–16.1 不显示（预期限制）。
+
+### 10.9 后续（P4 建议）
+
+- Live Activity 远程 push token 更新/ActivityKit push（需 APNs 与官方 connector/私有 relay）；Activity 按钮意图；多会话/多 Live Activity 选择；Widget 独立本地化；iOS 16.1 兼容策略或最低版本决策。
+- App Shortcuts phrases 的 `AppShortcuts.strings/xcstrings` 完整本地化；App Intent 参数/对话/错误本地化；通知深链路由到非 sheet 的现有 Tab（需要 `NexusCore` 入口配合）。
+- Share Extension、Notification Service Extension、Device Access、通知动作/审批内联、APNs 远程推送。
+- 相机拍摄后编辑/多图/HEIC 转码策略；附件上传后台上传/队列。

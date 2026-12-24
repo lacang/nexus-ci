@@ -12,6 +12,7 @@ struct HermesComposerView: View {
     @StateObject private var voice = HermesVoiceController()
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showFileImporter = false
+    @State private var showCamera = false
 
     private var draft: Binding<String> {
         Binding(
@@ -172,6 +173,24 @@ struct HermesComposerView: View {
         ) { result in
             handleFileImport(result)
         }
+        .sheet(isPresented: $showCamera) {
+            HermesCameraPicker(
+                onImage: { data in
+                    showCamera = false
+                    model.addAttachment(
+                        sessionID: sessionID,
+                        data: data,
+                        filename: "camera-\(UUID().uuidString.prefix(8)).jpg",
+                        mimeType: "image/jpeg"
+                    )
+                },
+                onCancel: { showCamera = false },
+                onError: { message in
+                    showCamera = false
+                    model.transientNotice = HermesTransientNotice(message: message, tone: .danger)
+                }
+            )
+        }
         .onChange(of: photoItems.count) { _ in
             guard !photoItems.isEmpty else { return }
             let items = photoItems
@@ -189,6 +208,19 @@ struct HermesComposerView: View {
             }
             .disabled(!model.hasClient)
             .accessibilityLabel(Text(L10n.string("attachments.picker.photoLibrary")))
+
+            #if os(iOS)
+            Button {
+                Task { await openCamera() }
+            } label: {
+                Image(systemName: "camera.fill")
+                    .font(.body)
+                    .frame(width: 32, height: 30)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!model.hasClient)
+            .accessibilityLabel(Text(L10n.string("attachments.picker.camera")))
+            #endif
 
             Button {
                 showFileImporter = true
@@ -222,6 +254,19 @@ struct HermesComposerView: View {
                     .lineLimit(2)
             }
         }
+    }
+
+    private func openCamera() async {
+        guard HermesCameraAccess.isAvailable else {
+            model.transientNotice = HermesTransientNotice(message: L10n.string("attachments.camera.unavailable"), tone: .warning)
+            return
+        }
+        let granted = await HermesCameraAccess.request()
+        guard granted else {
+            model.transientNotice = HermesTransientNotice(message: L10n.string("attachments.camera.permissionDenied"), tone: .warning)
+            return
+        }
+        showCamera = true
     }
 
     private func toggleDictation() async {

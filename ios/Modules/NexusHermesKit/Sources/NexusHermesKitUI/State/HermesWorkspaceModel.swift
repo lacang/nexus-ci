@@ -87,6 +87,7 @@ public final class HermesWorkspaceModel: ObservableObject {
     @Published public var pendingAttachmentsBySession: [String: [HermesPendingAttachment]] = [:]
     @Published public var localAttachmentPreviews: [String: Data] = [:]
     @Published public var showNotificationCenter = false
+    @Published public var pendingOpenSessionID: String?
     public let notifications = HermesNotificationCenter()
 
     private var client: HermesClient?
@@ -555,6 +556,42 @@ public final class HermesWorkspaceModel: ObservableObject {
         turnStatesBySession[sessionID] = turn
         pendingBySession[sessionID] = pending
         backgroundBySession[sessionID] = background
+        await syncLiveActivity(sessionID: sessionID)
+    }
+
+    private func syncLiveActivity(sessionID: String) async {
+        #if os(iOS) && canImport(ActivityKit)
+        guard sessionID == activeSessionID else { return }
+        if #available(iOS 16.2, *) {
+            let turn = turnStatesBySession[sessionID] ?? .idle
+            guard turn.isRunning else {
+                await HermesLiveActivityManager.shared.endIfSession(sessionID)
+                return
+            }
+            let phase: String
+            switch turn {
+            case .submitting, .admitted, .streaming, .queued, .steerQueued:
+                phase = L10n.string("status.generation.generating")
+            case .toolRunning:
+                phase = L10n.string("status.tools.running")
+            case .waitingInput:
+                phase = L10n.string("status.generation.waitingForInput")
+            case .stopping:
+                phase = L10n.string("chat.stop.stopping")
+            case .failed:
+                phase = L10n.string("status.generation.failed")
+            case .idle, .stopped, .completed, .interrupted:
+                phase = L10n.string("status.generation.idle")
+            }
+            let toolName = messagesBySession[sessionID]?.last?.toolCalls.last(where: { $0.phase == .running })?.name
+            await HermesLiveActivityManager.shared.sync(
+                sessionID: sessionID,
+                title: title(for: sessionID),
+                phase: phase,
+                toolName: toolName
+            )
+        }
+        #endif
     }
 
     public func openSession(_ sessionID: String) async {
@@ -595,6 +632,35 @@ public final class HermesWorkspaceModel: ObservableObject {
         } catch {
             errorMessage = HermesErrorPresenter.message(for: error)
         }
+    }
+
+    // MARK: - 深链 / App Intents
+
+    public func apply(deepLink: HermesDeepLink) async {
+        switch deepLink {
+        case .conversation(let sessionID):
+            if let sessionID, !sessionID.isEmpty {
+                pendingOpenSessionID = sessionID
+            }
+        case .newConversation(let prompt):
+            if let summary = await createSession() {
+                if let prompt, !prompt.isEmpty {
+                    appendDraft(prompt, for: summary.id)
+                }
+                pendingOpenSessionID = summary.id
+            } else {
+                showConnectionSheet = true
+            }
+        case .notifications:
+            showNotificationCenter = true
+        case .settings:
+            showSettings = true
+        }
+    }
+
+    public func consumePendingDeepLink(from router: HermesDeepLinkRouter) async {
+        guard let link = router.consume() else { return }
+        await apply(deepLink: link)
     }
 
     // MARK: - 会话操作

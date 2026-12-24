@@ -277,6 +277,28 @@
         }
       }
     },
+    "app.intents.newConversation.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建 Hermes 会话并预填提示词"
+          }
+        }
+      }
+    },
+    "app.intents.openConversation.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Hermes 对话"
+          }
+        }
+      }
+    },
     "app.title": {
       "extractionState": "manual",
       "localizations": {
@@ -2121,6 +2143,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "账户"
+          }
+        }
+      }
+    },
+    "app.intents.newConversation.prompt": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "初始提示词"
+          }
+        }
+      }
+    },
+    "app.intents.shortcut.newChat": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建 Hermes 会话"
+          }
+        }
+      }
+    },
+    "app.intents.shortcut.openChat": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Hermes 对话"
           }
         }
       }
@@ -6877,6 +6932,39 @@
         }
       }
     },
+    "attachments.camera.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法处理拍摄的图片。"
+          }
+        }
+      }
+    },
+    "attachments.camera.permissionDenied": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相机权限被拒绝，请在系统设置中允许后拍摄。"
+          }
+        }
+      }
+    },
+    "attachments.camera.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前设备不支持相机。"
+          }
+        }
+      }
+    },
     "attachments.emptyFile": {
       "extractionState": "manual",
       "localizations": {
@@ -8754,6 +8842,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有工具调用"
+          }
+        }
+      }
+    },
+    "app.intents.newConversation.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建 Hermes 会话并预填消息。"
+          }
+        }
+      }
+    },
+    "app.intents.openConversation.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 Hermes 工作区。"
           }
         }
       }
