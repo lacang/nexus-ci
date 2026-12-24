@@ -7,6 +7,11 @@ mkdir -p "$OUT"
 WORK=$(mktemp -d)
 cp -R App Assets.xcassets NexusCore project.yml "$WORK/"
 cd "$WORK"
+cat > NexusCore/Sources/NexusCore/PreviewOnly.swift <<'SWIFT'
+extension AppModel {
+    public func openPreviewDrawer() { drawerOpen = true }
+}
+SWIFT
 cat > App/NexusApp.swift <<'SWIFT'
 import SwiftUI
 import NexusCore
@@ -26,7 +31,7 @@ struct PreviewApp: App {
                             ChatMessage(role: "assistant", text: "先试试 **87°C、540 克水**。你的聪明杯一次放不下，分两次冲，每次用 18 克粉。\n\n**第一步，磨豆**\nC40 先用 22 格。滤纸冲洗好，关上底阀。\n\n**第二步，浸泡**\n加 270 克水，轻轻搅拌，让粉全部浸湿。等 3 分钟，打开底阀放液。\n\n**第三步，试味**\n两杯混合后先尝一口。觉得太浓，再每次加 20 克水，尝到喜欢的浓度就停。")
                         ]
                     }
-                    if CommandLine.arguments.contains("drawer") { model.drawerOpen = true }
+                    if CommandLine.arguments.contains("drawer") { model.openPreviewDrawer() }
                 }
         }
     }

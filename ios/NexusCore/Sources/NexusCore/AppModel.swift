@@ -155,7 +155,7 @@ public final class AppModel: ObservableObject {
     @Published public var biometricAvailable = false
     @Published public var elevatedRemaining = 0
 
-    public static let appVersion = "0.4.1"
+    public nonisolated static let appVersion = "0.4.1"
     private var eventTask: Task<Void, Never>?
     private var lastEventRefresh: Date = .distantPast
     private var eventRefreshScheduled = false
@@ -349,7 +349,7 @@ public final class AppModel: ObservableObject {
         async let t = fetchTasksV2()
         async let p = fetchProjectsV2()
         async let pr = fetchProviders()
-        async let dot = fetchDot()
+        async let dot: Void = fetchDot()
         let (aa, dd, nn) = await (a, d, n)
         let (vv, tt, pp, ppr, _) = await (v, t, p, pr, dot)
         agents = aa

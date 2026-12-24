@@ -16,7 +16,7 @@ on:
       - "v*"
 concurrency:
   group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
-  cancel-in-progress: false
+  cancel-in-progress: github.ref == 'refs/heads/codex/nexus-chat-dsh-041'
 permissions:
   contents: read
   actions: read
@@ -145,6 +145,29 @@ jobs:
             if [ -f ios/build-meta.txt ]; then cat ios/build-meta.txt; fi
             if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
           } >> "$GITHUB_STEP_SUMMARY"
+  previews:
+    if: github.ref == 'refs/heads/codex/nexus-chat-dsh-041'
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select pinned Xcode 16.4 / iOS 18.5 SDK
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version | tee toolchain.txt
+          xcodebuild -showsdks | tee -a toolchain.txt
+          swift --version | tee -a toolchain.txt
+          sw_vers | tee -a toolchain.txt
+      - name: Install XcodeGen (pinned 2.49.1)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
+          xcodegen --version | tee xcodegen-version.txt
+          test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
       - name: Inspect chat screens with synthetic data
         if: github.ref == 'refs/heads/codex/nexus-chat-dsh-041'
         working-directory: ios
