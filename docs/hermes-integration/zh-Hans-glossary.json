@@ -1,0 +1,3423 @@
+{
+  "schemaVersion": 1,
+  "locale": "zh-Hans",
+  "sourceLanguage": "zh-Hans",
+  "updatedAt": "2026-12-25",
+  "title": "Nexus-HermesKit 简体中文术语表",
+  "scope": "Nexus iOS App、NexusHermesKit 资源与推送/通知文案；覆盖 mobile-ux/03-glossary-zh-hans.md 并结构化",
+  "sourceLanguageDecision": {
+    "recommended": "zh-Hans",
+    "fallback": "en（预留；当前无英文源）",
+    "reason": "现有 NexusCore App 为中文直出且 Package.swift 已声明 defaultLocalization=zh-Hans；以 zh-Hans 为源可保持 100% 中文、避免先把现有中文翻成英文再回译的双重改动与英文回退风险。新增扩展/共享资源沿用 zh-Hans；未来如需英文，再补 en 目标并切换为 en 源或保持 zh-Hans 源+en 全译（二选一评审）。",
+    "catalogSourceLanguage": "zh-Hans"
+  },
+  "localeMapping": [
+    {
+      "ios": "zh-Hans",
+      "serverDisplayLanguage": "zh",
+      "appStore": "zh-Hans",
+      "note": "iOS 内部统一 zh-Hans；调用服务端 display.language 映射为 zh"
+    },
+    {
+      "ios": "zh-Hant",
+      "serverDisplayLanguage": "zh-hant",
+      "appStore": "zh-Hant",
+      "note": "繁体后续单独启用，不要混入 zh-Hans"
+    },
+    {
+      "ios": "en",
+      "serverDisplayLanguage": "en",
+      "appStore": "en",
+      "note": "英文预留"
+    }
+  ],
+  "categories": [
+    "UI",
+    "状态",
+    "工具",
+    "审批",
+    "网络",
+    "错误",
+    "系统权限",
+    "通知"
+  ],
+  "terms": [
+    {
+      "en": "About",
+      "zhHans": "关于",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Account",
+      "zhHans": "账户",
+      "category": "UI",
+      "notes": "Apple 简中规范用“账户”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Action Button",
+      "zhHans": "操作按钮",
+      "category": "UI",
+      "notes": "Apple 官方",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Add",
+      "zhHans": "添加",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Advanced",
+      "zhHans": "高级",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Agent",
+      "zhHans": "智能体",
+      "category": "UI",
+      "notes": "不用“代理”（proxy/agent 混义）；产品名 `Hermes Agent` 保留",
+      "keepEnglish": false,
+      "forbidden": [
+        "代理"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Agent roster / Agents view",
+      "zhHans": "智能体列表 / 智能体",
+      "category": "UI",
+      "notes": "“名单/花名册”太口语",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "All",
+      "zhHans": "全部",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Appearance",
+      "zhHans": "外观",
+      "category": "UI",
+      "notes": "与 Look & Feel 区分；若同页，Look & Feel 可作“外观与风格”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Artifact",
+      "zhHans": "产物",
+      "category": "UI",
+      "notes": "也可“产物文件”；不译“工件”",
+      "keepEnglish": false,
+      "forbidden": [
+        "工件"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Attachment",
+      "zhHans": "附件",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Audio",
+      "zhHans": "音频",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Auto",
+      "zhHans": "自动",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Automations",
+      "zhHans": "自动化",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Back",
+      "zhHans": "返回",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Background",
+      "zhHans": "后台",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Behavior",
+      "zhHans": "行为",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Board",
+      "zhHans": "看板",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Bot / Bots",
+      "zhHans": "智能体",
+      "category": "UI",
+      "notes": "不用“机器人”指 Hermes agent；群聊成员也是智能体",
+      "keepEnglish": false,
+      "forbidden": [
+        "机器人"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Bot Chat",
+      "zhHans": "智能体会话",
+      "category": "UI",
+      "notes": "指每个 agent 的 canonical Bot Chat；保留英文括注一次",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Branch",
+      "zhHans": "分支",
+      "category": "UI",
+      "notes": "会话分支；不译“树枝”",
+      "keepEnglish": false,
+      "forbidden": [
+        "树枝"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Canvas",
+      "zhHans": "画布",
+      "category": "UI",
+      "notes": "#148341 提到 canvas；若指背景/画布",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Chat / Chats",
+      "zhHans": "对话 / 对话列表",
+      "category": "UI",
+      "notes": "不用“聊天”作为导航标签（可用“聊天”作动词/说明）",
+      "keepEnglish": false,
+      "forbidden": [
+        "聊天"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Clipboard",
+      "zhHans": "剪贴板",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Close",
+      "zhHans": "关闭",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Cloud",
+      "zhHans": "云端",
+      "category": "UI",
+      "notes": "Hermes Cloud 保留品牌",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Composer",
+      "zhHans": "输入框",
+      "category": "UI",
+      "notes": "不用“作曲器/编排器”",
+      "keepEnglish": false,
+      "forbidden": [
+        "作曲器/编排器"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Confirm",
+      "zhHans": "确认",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Continue",
+      "zhHans": "继续",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Control Center",
+      "zhHans": "控制中心",
+      "category": "UI",
+      "notes": "Apple 官方",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Copy",
+      "zhHans": "复制",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Credit packs",
+      "zhHans": "额度包",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Credits",
+      "zhHans": "额度",
+      "category": "UI",
+      "notes": "不用“积分”（points 才用积分）",
+      "keepEnglish": false,
+      "forbidden": [
+        "积分"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Custom",
+      "zhHans": "自定义",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Default",
+      "zhHans": "默认",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Delete",
+      "zhHans": "删除",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Delete Account",
+      "zhHans": "删除账户",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Deliverable",
+      "zhHans": "交付物",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Details",
+      "zhHans": "详情",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Dictation",
+      "zhHans": "听写",
+      "category": "UI",
+      "notes": "Apple 简中“听写”；也可在按钮上用“语音输入”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Disabled",
+      "zhHans": "已禁用",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Done",
+      "zhHans": "完成",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Download",
+      "zhHans": "下载",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Draft",
+      "zhHans": "草稿",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Edit",
+      "zhHans": "编辑",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Enabled",
+      "zhHans": "已启用",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Engine",
+      "zhHans": "引擎",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Feedback",
+      "zhHans": "反馈",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "File",
+      "zhHans": "文件",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Filter",
+      "zhHans": "筛选",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Focus",
+      "zhHans": "专注模式",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Folder",
+      "zhHans": "文件夹",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Font",
+      "zhHans": "字体",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Foreground",
+      "zhHans": "前台",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "General",
+      "zhHans": "通用",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Group chat",
+      "zhHans": "群聊",
+      "category": "UI",
+      "notes": "不用“群房间/房间”",
+      "keepEnglish": false,
+      "forbidden": [
+        "群房间/房间"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Help",
+      "zhHans": "帮助",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Hermes Mobile / Hermes Desktop / Hermes Cloud",
+      "zhHans": "Hermes Mobile / Hermes Desktop / Hermes Cloud",
+      "category": "UI",
+      "notes": "产品名；可写“Hermes 移动端/桌面端/云”仅在解释性文本，UI 标签保留品牌",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Hermes, Hermes Agent",
+      "zhHans": "Hermes / Hermes Agent",
+      "category": "UI",
+      "notes": "产品名；不译“赫尔墨斯”",
+      "keepEnglish": true,
+      "forbidden": [
+        "赫尔墨斯"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Inbox",
+      "zhHans": "收件箱",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Install",
+      "zhHans": "安装",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Instance",
+      "zhHans": "实例",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Kanban",
+      "zhHans": "看板",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Language",
+      "zhHans": "语言",
+      "category": "UI",
+      "notes": "移动端当前无此设置（#148341）",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Listen",
+      "zhHans": "朗读",
+      "category": "UI",
+      "notes": "与 Read aloud 统一",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Listen / Read aloud",
+      "zhHans": "朗读",
+      "category": "UI",
+      "notes": "若只是播放语音消息用“播放”；#175398 的 Listen=朗读",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Live voice",
+      "zhHans": "实时语音",
+      "category": "UI",
+      "notes": "不用“现场语音/直播语音”",
+      "keepEnglish": false,
+      "forbidden": [
+        "现场语音/直播语音"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Loading…",
+      "zhHans": "正在加载…",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Look & Feel",
+      "zhHans": "外观",
+      "category": "UI",
+      "notes": "公开 Issue #148341 的 Settings 分区；也可“外观与风格”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Machine",
+      "zhHans": "机器",
+      "category": "UI",
+      "notes": "官方 Machines 页可译“机器”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Message",
+      "zhHans": "消息",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "More",
+      "zhHans": "更多",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "New",
+      "zhHans": "新建",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Next",
+      "zhHans": "下一步",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "None",
+      "zhHans": "无",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Nous, Nous Research, Nous Portal",
+      "zhHans": "Nous / Nous Research / Nous Portal",
+      "category": "UI",
+      "notes": "品牌/账户体系；不译",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Off",
+      "zhHans": "关",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "OK",
+      "zhHans": "确定",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "On",
+      "zhHans": "开",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "On-device",
+      "zhHans": "设备端",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Open",
+      "zhHans": "打开",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Paste",
+      "zhHans": "粘贴",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Pause",
+      "zhHans": "暂停",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Pay-as-you-go",
+      "zhHans": "按量付费",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Photo",
+      "zhHans": "照片",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Plan",
+      "zhHans": "套餐",
+      "category": "UI",
+      "notes": "Plus/Super/Ultra 保留套餐名",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Play",
+      "zhHans": "播放",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Preview",
+      "zhHans": "预览",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Privacy Mode",
+      "zhHans": "隐私模式",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Privacy Policy",
+      "zhHans": "隐私政策",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Profile",
+      "zhHans": "配置档案",
+      "category": "UI",
+      "notes": "指 agent 的独立 home；若 UI 已把 agent 当“智能体”，优先用“智能体”；协议字段 `profile` 保留",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Project",
+      "zhHans": "项目",
+      "category": "UI",
+      "notes": "`projects` 协议字段保留",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Purchase / Restore Purchases",
+      "zhHans": "购买 / 恢复购买",
+      "category": "UI",
+      "notes": "Apple 官方“恢复购买”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Quote",
+      "zhHans": "引用",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "React",
+      "zhHans": "表情回应",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Read aloud",
+      "zhHans": "朗读",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Read replies aloud",
+      "zhHans": "朗读回复",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Record",
+      "zhHans": "录制",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Recording",
+      "zhHans": "录音",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Refresh",
+      "zhHans": "刷新",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Regenerate",
+      "zhHans": "重新生成",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Remove",
+      "zhHans": "移除",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Rename",
+      "zhHans": "重命名",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Reply",
+      "zhHans": "回复",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Resume",
+      "zhHans": "继续",
+      "category": "UI",
+      "notes": "录音/播放；与“恢复”区分",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Routines",
+      "zhHans": "例行任务",
+      "category": "UI",
+      "notes": "官方 `routines` 是定时任务的产品名；不用“例程/常规”",
+      "keepEnglish": false,
+      "forbidden": [
+        "例程/常规"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Save",
+      "zhHans": "保存",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Scheduled tasks / Cron",
+      "zhHans": "定时任务",
+      "category": "UI",
+      "notes": "“Cron”只在技术语境保留",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Search",
+      "zhHans": "搜索",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Search…",
+      "zhHans": "搜索…",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Session",
+      "zhHans": "会话",
+      "category": "UI",
+      "notes": "不用“会议/场次”；会话 ID `session_id` 保留",
+      "keepEnglish": false,
+      "forbidden": [
+        "会议/场次"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Session list",
+      "zhHans": "会话列表",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Settings",
+      "zhHans": "设置",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Share",
+      "zhHans": "分享",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Share Sheet",
+      "zhHans": "分享表单",
+      "category": "UI",
+      "notes": "Apple 官方",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Share…",
+      "zhHans": "分享…",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Sign in / Sign out",
+      "zhHans": "登录 / 退出登录",
+      "category": "UI",
+      "notes": "不用“登入/登出”（地区差异；Apple 简中用登录）",
+      "keepEnglish": false,
+      "forbidden": [
+        "登入/登出"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Sort",
+      "zhHans": "排序",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Speaker",
+      "zhHans": "扬声器",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Speech to Text (STT)",
+      "zhHans": "语音转文字（STT）",
+      "category": "UI",
+      "notes": "设置项可写“语音转文字（STT）”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Sub-agent",
+      "zhHans": "子智能体",
+      "category": "UI",
+      "notes": "与 Subagent 同义",
+      "keepEnglish": false,
+      "forbidden": [
+        "子代理"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Subagent",
+      "zhHans": "子智能体",
+      "category": "UI",
+      "notes": "统一官方 Desktop 混用的“子代理/子智能体”",
+      "keepEnglish": false,
+      "forbidden": [
+        "子代理"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Subscription",
+      "zhHans": "订阅",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Switch account",
+      "zhHans": "切换账户",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Terms of Service",
+      "zhHans": "服务条款",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Text to Speech (TTS)",
+      "zhHans": "文字转语音（TTS）",
+      "category": "UI",
+      "notes": "设置项可写“文字转语音（TTS）”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Transcribe",
+      "zhHans": "转写",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Transcript",
+      "zhHans": "对话记录",
+      "category": "UI",
+      "notes": "不用“转录”（与语音转写冲突）",
+      "keepEnglish": false,
+      "forbidden": [
+        "转录"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Transcription",
+      "zhHans": "转写",
+      "category": "UI",
+      "notes": "名词；动词“转写”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Turn",
+      "zhHans": "轮次",
+      "category": "UI",
+      "notes": "不用“回合”（游戏感）；`turn_id` 保留",
+      "keepEnglish": false,
+      "forbidden": [
+        "回合"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Uninstall",
+      "zhHans": "卸载",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Update",
+      "zhHans": "更新",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Upload",
+      "zhHans": "上传",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Version",
+      "zhHans": "版本",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Video",
+      "zhHans": "视频",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "View",
+      "zhHans": "查看",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Voice input",
+      "zhHans": "语音输入",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Voice message / Voice note",
+      "zhHans": "语音消息",
+      "category": "UI",
+      "notes": "统一“语音消息”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Workspace",
+      "zhHans": "工作区",
+      "category": "UI",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Archive",
+      "zhHans": "归档",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Cancel",
+      "zhHans": "取消",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Cancelled",
+      "zhHans": "已取消",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Completed / Done",
+      "zhHans": "已完成",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Delivered",
+      "zhHans": "已送达",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Interrupt",
+      "zhHans": "打断",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Interrupted",
+      "zhHans": "已打断",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Needs you",
+      "zhHans": "需要你处理",
+      "category": "状态",
+      "notes": "与“Working/处理中”分开",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Not paired",
+      "zhHans": "未配对",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Pending",
+      "zhHans": "等待中",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Pin / Pinned",
+      "zhHans": "固定 / 已固定",
+      "category": "状态",
+      "notes": "不用“置顶”如果系统语义是 pin；若 UI 用 top 可用“置顶”",
+      "keepEnglish": false,
+      "forbidden": [
+        "置顶"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Queued",
+      "zhHans": "排队中",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Repair",
+      "zhHans": "修复",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Retry",
+      "zhHans": "重试",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Running",
+      "zhHans": "运行中",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Send",
+      "zhHans": "发送",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Sending",
+      "zhHans": "正在发送",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Sent",
+      "zhHans": "已发送",
+      "category": "状态",
+      "notes": "与“已送达”区分",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Starting",
+      "zhHans": "正在启动",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Steer",
+      "zhHans": "引导",
+      "category": "状态",
+      "notes": "不用“驾驶/转向”；`busy_input_mode=steer` 保留",
+      "keepEnglish": false,
+      "forbidden": [
+        "驾驶/转向"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Steered",
+      "zhHans": "已引导",
+      "category": "状态",
+      "notes": "如果 UI 表达“已插入当前轮次”可用“已引导”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Stop",
+      "zhHans": "停止",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Stopped",
+      "zhHans": "已停止",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Thinking",
+      "zhHans": "思考中",
+      "category": "状态",
+      "notes": "不用“沉思/ Cogitating”直译",
+      "keepEnglish": false,
+      "forbidden": [
+        "沉思/ Cogitating"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Unavailable",
+      "zhHans": "不可用",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Unread",
+      "zhHans": "未读",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Update available",
+      "zhHans": "有可用更新",
+      "category": "状态",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Working",
+      "zhHans": "处理中",
+      "category": "状态",
+      "notes": "不用“工作中”与 agent 名连着读",
+      "keepEnglish": false,
+      "forbidden": [
+        "工作中"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "API key",
+      "zhHans": "API 密钥",
+      "category": "工具",
+      "notes": "不用“API 钥匙”",
+      "keepEnglish": false,
+      "forbidden": [
+        "API 钥匙"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Browser",
+      "zhHans": "浏览器",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Capability",
+      "zhHans": "能力",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Capability / Tool",
+      "zhHans": "能力 / 工具",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Command",
+      "zhHans": "命令",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Function",
+      "zhHans": "函数",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Integration",
+      "zhHans": "集成",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Integrations",
+      "zhHans": "集成",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "MCP / MCP server",
+      "zhHans": "MCP / MCP 服务器",
+      "category": "工具",
+      "notes": "不译“模型上下文协议”作为 UI 标签；解释文本可写全称",
+      "keepEnglish": true,
+      "forbidden": [
+        "模型上下文协议"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "MCP server",
+      "zhHans": "MCP 服务器",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Memory",
+      "zhHans": "记忆",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Memory provider",
+      "zhHans": "记忆服务商",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Model",
+      "zhHans": "模型",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Provider",
+      "zhHans": "服务商",
+      "category": "工具",
+      "notes": "模型服务商；不用“提供商/供应商”混用",
+      "keepEnglish": false,
+      "forbidden": [
+        "提供商/供应商"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Reasoning effort",
+      "zhHans": "推理强度",
+      "category": "工具",
+      "notes": "不用“推理努力”",
+      "keepEnglish": false,
+      "forbidden": [
+        "推理努力"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Skill",
+      "zhHans": "技能",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Terminal",
+      "zhHans": "终端",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Tool",
+      "zhHans": "工具",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Tool call",
+      "zhHans": "工具调用",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Toolset",
+      "zhHans": "工具集",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Web search",
+      "zhHans": "网页搜索",
+      "category": "工具",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Allow",
+      "zhHans": "允许",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Allow once",
+      "zhHans": "允许一次",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Always allow",
+      "zhHans": "始终允许",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Approval",
+      "zhHans": "审批",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Approval required",
+      "zhHans": "需要审批",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Approve",
+      "zhHans": "批准",
+      "category": "审批",
+      "notes": "审批按钮可用“允许/批准”；与 Allow 区分见下",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Approve once",
+      "zhHans": "批准一次",
+      "category": "审批",
+      "notes": "仅当服务端 choices 确实为批准类动作时；审批卡默认按钮用 Allow once=允许一次",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Clarify",
+      "zhHans": "追问",
+      "category": "审批",
+      "notes": "工具名 `clarify` 保留；UI 卡可写“需要你确认/追问”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Deny",
+      "zhHans": "拒绝",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Grant",
+      "zhHans": "授权",
+      "category": "审批",
+      "notes": "名词/动词；权限 grant",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Password needed",
+      "zhHans": "需要密码",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Pending approval",
+      "zhHans": "等待审批",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Permission",
+      "zhHans": "权限",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Permission denied",
+      "zhHans": "权限被拒绝",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Question",
+      "zhHans": "问题",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Reject",
+      "zhHans": "拒绝",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Revoke",
+      "zhHans": "撤销",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Secret needed",
+      "zhHans": "需要密钥",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Skip",
+      "zhHans": "跳过",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Submit",
+      "zhHans": "提交",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Sudo password",
+      "zhHans": "sudo 密码",
+      "category": "审批",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Waiting for approval",
+      "zhHans": "等待你的审批",
+      "category": "审批",
+      "notes": "必须明确“需要你”，不是普通运行中",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Waiting for your answer",
+      "zhHans": "等待你的回答",
+      "category": "审批",
+      "notes": "clarify",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "API",
+      "zhHans": "API",
+      "category": "网络",
+      "notes": "保留英文技术名",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Connected",
+      "zhHans": "已连接",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Connecting",
+      "zhHans": "正在连接",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Connection / Connections",
+      "zhHans": "连接",
+      "category": "网络",
+      "notes": "App 的 Connections 页（Notion/Slack 等）可译“连接”或“应用连接”；与“服务器连接”区分",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Disconnected",
+      "zhHans": "已断开",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Gateway",
+      "zhHans": "网关",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Host",
+      "zhHans": "主机",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "HTTP",
+      "zhHans": "HTTP",
+      "category": "网络",
+      "notes": "保留英文技术名",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "HTTPS",
+      "zhHans": "HTTPS",
+      "category": "网络",
+      "notes": "保留英文技术名",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Network",
+      "zhHans": "网络",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Offline",
+      "zhHans": "离线",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Online",
+      "zhHans": "在线",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Reconnecting",
+      "zhHans": "正在重新连接",
+      "category": "网络",
+      "notes": "不要无限转圈；超时给错误",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Request",
+      "zhHans": "请求",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Response",
+      "zhHans": "响应",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Self-hosted",
+      "zhHans": "自建",
+      "category": "网络",
+      "notes": "不用“自托管”与“自建”混用；统一“自建”",
+      "keepEnglish": false,
+      "forbidden": [
+        "自托管"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Server",
+      "zhHans": "服务器",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "SSE",
+      "zhHans": "SSE",
+      "category": "网络",
+      "notes": "保留英文技术名",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Timeout",
+      "zhHans": "超时",
+      "category": "网络",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "TLS",
+      "zhHans": "TLS",
+      "category": "网络",
+      "notes": "保留英文技术名",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "URL",
+      "zhHans": "URL",
+      "category": "网络",
+      "notes": "保留英文技术名",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "WebSocket",
+      "zhHans": "WebSocket",
+      "category": "网络",
+      "notes": "保留英文技术名",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Authentication failed",
+      "zhHans": "身份验证失败",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Connection failed",
+      "zhHans": "连接失败",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Connection timed out",
+      "zhHans": "连接超时",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Couldn't pair this instance",
+      "zhHans": "无法配对此实例",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Decoding failed",
+      "zhHans": "数据解析失败",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Error",
+      "zhHans": "错误",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Failed",
+      "zhHans": "失败",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "HTTP 308",
+      "zhHans": "HTTP 308",
+      "category": "错误",
+      "notes": "保留状态码",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Invalid response",
+      "zhHans": "响应无效",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Network unavailable",
+      "zhHans": "网络不可用",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "No agents",
+      "zhHans": "暂无智能体",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "No sessions",
+      "zhHans": "暂无会话",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Not authorized",
+      "zhHans": "未授权",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Not delivered",
+      "zhHans": "未送达",
+      "category": "错误",
+      "notes": "#175048 的 `Not delivered · Retry` → `未送达 · 重试`",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Request failed",
+      "zhHans": "请求失败",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Server unreachable",
+      "zhHans": "无法连接服务器",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Sign in expired",
+      "zhHans": "登录已过期",
+      "category": "错误",
+      "notes": "不要直接显示英文 401",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Timed out",
+      "zhHans": "已超时",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Unknown error",
+      "zhHans": "未知错误",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Warning",
+      "zhHans": "警告",
+      "category": "错误",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Alarms",
+      "zhHans": "闹钟",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "App Intents",
+      "zhHans": "App Intents",
+      "category": "系统权限",
+      "notes": "保留英文技术名；中文说明用“App 意图”",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Background App Refresh",
+      "zhHans": "后台 App 刷新",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Calendar",
+      "zhHans": "日历",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Camera",
+      "zhHans": "相机",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Contacts",
+      "zhHans": "通讯录",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Device",
+      "zhHans": "设备",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Device Access",
+      "zhHans": "设备访问",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Face ID",
+      "zhHans": "Face ID",
+      "category": "系统权限",
+      "notes": "不用“面容 ID”（Apple 简中官方是“面容 ID”；但品牌功能名 Face ID 保留更稳；见下方规则）",
+      "keepEnglish": true,
+      "forbidden": [
+        "面容 ID"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Health",
+      "zhHans": "健康",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Info.plist",
+      "zhHans": "Info.plist",
+      "category": "系统权限",
+      "notes": "保留文件名",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Local Network",
+      "zhHans": "本地网络",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Location",
+      "zhHans": "位置",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Microphone",
+      "zhHans": "麦克风",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Motion & Fitness",
+      "zhHans": "运动与健身",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Notification permission",
+      "zhHans": "通知权限",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Pair / Paired",
+      "zhHans": "配对 / 已配对",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Pairing",
+      "zhHans": "配对",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Photo Library",
+      "zhHans": "照片图库",
+      "category": "系统权限",
+      "notes": "Apple 官方",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Reminders",
+      "zhHans": "提醒事项",
+      "category": "系统权限",
+      "notes": "Apple 官方",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Share Extension",
+      "zhHans": "分享扩展",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Shortcuts",
+      "zhHans": "快捷指令",
+      "category": "系统权限",
+      "notes": "Apple 官方",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Siri",
+      "zhHans": "Siri",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Timers",
+      "zhHans": "计时器",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Unpair",
+      "zhHans": "解除配对",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Widget",
+      "zhHans": "小组件",
+      "category": "系统权限",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Agent Replies",
+      "zhHans": "智能体回复",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Alert",
+      "zhHans": "提醒",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Always",
+      "zhHans": "始终",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Approvals & Questions",
+      "zhHans": "审批与提问",
+      "category": "通知",
+      "notes": "不用“批准与问题”",
+      "keepEnglish": false,
+      "forbidden": [
+        "批准与问题"
+      ],
+      "status": "recommended"
+    },
+    {
+      "en": "Automations & Deliveries",
+      "zhHans": "自动化与投递",
+      "category": "通知",
+      "notes": "“投递记录/投递”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Badge",
+      "zhHans": "标记",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Banner",
+      "zhHans": "横幅",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Checking...",
+      "zhHans": "正在检查…",
+      "category": "通知",
+      "notes": "用中文省略号“…”；不要永远停在 Checking",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Critical Alert",
+      "zhHans": "重要警告",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Desktop Messages",
+      "zhHans": "桌面端消息",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Dynamic Island",
+      "zhHans": "灵动岛",
+      "category": "通知",
+      "notes": "Apple 官方",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Gateway status",
+      "zhHans": "网关状态",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Gateway Status",
+      "zhHans": "网关状态",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Live Activity",
+      "zhHans": "实时活动",
+      "category": "通知",
+      "notes": "Apple 官方",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Lock Screen",
+      "zhHans": "锁定屏幕",
+      "category": "通知",
+      "notes": "Apple 官方简中；口语“锁屏”可用于说明",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Message Sources",
+      "zhHans": "消息来源",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Mute notifications",
+      "zhHans": "静音通知",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Never",
+      "zhHans": "从不",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Notification",
+      "zhHans": "通知",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Notification Center",
+      "zhHans": "通知中心",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Notification tray",
+      "zhHans": "通知中心",
+      "category": "通知",
+      "notes": "与系统“通知中心”同名时注意上下文；可写“通知列表”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Notifications",
+      "zhHans": "通知",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Notifications off",
+      "zhHans": "通知已关闭",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Notify Me About",
+      "zhHans": "通知内容",
+      "category": "通知",
+      "notes": "建议“通知内容”更短；也可“通知我关于”但略生硬",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Only when I'm away",
+      "zhHans": "仅在我离开时",
+      "category": "通知",
+      "notes": "也可“仅在我离开电脑时”；按钮/开关注意长度",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Paired on this device.",
+      "zhHans": "已在此设备上配对。",
+      "category": "通知",
+      "notes": "`[M]` 原文",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Plugin",
+      "zhHans": "插件",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Push notification",
+      "zhHans": "推送通知",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Send Test",
+      "zhHans": "发送测试",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Server platform",
+      "zhHans": "服务器平台",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Set up notifications",
+      "zhHans": "设置通知",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Sound",
+      "zhHans": "声音",
+      "category": "通知",
+      "notes": "",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Sub-agent Completions",
+      "zhHans": "子智能体完成",
+      "category": "通知",
+      "notes": "也可“子智能体完成通知”",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "This device",
+      "zhHans": "此设备",
+      "category": "通知",
+      "notes": "状态卡标签",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Up to date",
+      "zhHans": "已是最新",
+      "category": "通知",
+      "notes": "插件/App 版本",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Nexus",
+      "zhHans": "Nexus",
+      "category": "UI",
+      "notes": "产品名，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Tianshu Nexus",
+      "zhHans": "Tianshu Nexus",
+      "category": "UI",
+      "notes": "产品名，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Dot",
+      "zhHans": "Dot",
+      "category": "UI",
+      "notes": "产品功能名，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "DSH",
+      "zhHans": "DSH",
+      "category": "UI",
+      "notes": "产品/模块名，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "DSH Server",
+      "zhHans": "DSH Server",
+      "category": "UI",
+      "notes": "产品功能名，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "DSH Mac",
+      "zhHans": "DSH Mac",
+      "category": "UI",
+      "notes": "产品功能名，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Codex",
+      "zhHans": "Codex",
+      "category": "工具",
+      "notes": "产品/工具名，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "CPU",
+      "zhHans": "CPU",
+      "category": "工具",
+      "notes": "技术缩写，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "PID",
+      "zhHans": "PID",
+      "category": "工具",
+      "notes": "技术缩写，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "MB",
+      "zhHans": "MB",
+      "category": "UI",
+      "notes": "容量单位，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "KB",
+      "zhHans": "KB",
+      "category": "UI",
+      "notes": "容量单位，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "GB",
+      "zhHans": "GB",
+      "category": "UI",
+      "notes": "容量单位，保留",
+      "keepEnglish": true,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Base URL",
+      "zhHans": "基础 URL",
+      "category": "网络",
+      "notes": "技术标签；URL 保留英文",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "API Key",
+      "zhHans": "API 密钥",
+      "category": "工具",
+      "notes": "API key 的大小写变体",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    },
+    {
+      "en": "Key",
+      "zhHans": "密钥",
+      "category": "UI",
+      "notes": "避免 UI 出现英文 Key",
+      "keepEnglish": false,
+      "forbidden": [],
+      "status": "recommended"
+    }
+  ],
+  "keepEnglish": {
+    "products": [
+      "Hermes",
+      "Hermes Agent",
+      "Hermes Mobile",
+      "Hermes Desktop",
+      "Hermes Cloud",
+      "Nous",
+      "Nous Research",
+      "Nous Portal",
+      "Hermes Portal",
+      "OpenRouter",
+      "Anthropic",
+      "OpenAI",
+      "ChatGPT",
+      "Claude",
+      "xAI",
+      "Gemini",
+      "DeepSeek",
+      "Ollama",
+      "Notion",
+      "Slack",
+      "Asana",
+      "Canva",
+      "Shopify",
+      "Discord",
+      "SendGrid",
+      "Tailscale",
+      "Tailscale Serve",
+      "Cloudflare Tunnel",
+      "Cloudflare Access",
+      "Caddy",
+      "nginx",
+      "Traefik",
+      "Authelia",
+      "Keycloak",
+      "Authentik",
+      "Nexus",
+      "Tianshu Nexus",
+      "Dot",
+      "DSH",
+      "DSH Server",
+      "DSH Mac",
+      "Codex",
+      "Mac",
+      "iPad",
+      "iPhone"
+    ],
+    "technicalNames": [
+      "OAuth",
+      "OIDC",
+      "PKCE",
+      "JWT",
+      "API",
+      "URL",
+      "HTTPS",
+      "HTTP",
+      "TLS",
+      "SSE",
+      "WebSocket",
+      "JSON",
+      "YAML",
+      "SQLite",
+      "FTS5",
+      "APNs",
+      "AES-256-GCM",
+      "Face ID",
+      "Siri",
+      "MCP",
+      "Kanban",
+      "SwiftUI",
+      "UIKit",
+      "Foundation",
+      "ActivityKit",
+      "EventKit",
+      "HealthKit",
+      "App Intents",
+      "Info.plist",
+      "CPU",
+      "PID",
+      "KB",
+      "MB",
+      "GB",
+      "ms",
+      "iOS",
+      "iPadOS",
+      "macOS",
+      "Windows",
+      "Linux",
+      "DSH",
+      "Codex"
+    ],
+    "protocolFields": [
+      "session_id",
+      "turn_id",
+      "message_id",
+      "client_message_id",
+      "profile",
+      "source",
+      "runtime_protocol",
+      "authority_epoch",
+      "model",
+      "provider",
+      "tool",
+      "tool_call_id",
+      "input_audio.mute",
+      "prompt.submit",
+      "session.resume",
+      "model.options",
+      "commands.catalog",
+      "approval.pending",
+      "deliver:inbox",
+      "deliver:bot-chat",
+      "source=mobile",
+      "busy_input_mode",
+      "steer",
+      "queue",
+      "interrupt",
+      "display.language",
+      "webapp.host",
+      "webapp.public_url",
+      "trusted_proxies",
+      "ws_orphan_activity_stale_s"
+    ],
+    "errorCodes": [
+      "409 client_upgrade_required",
+      "4001",
+      "401/403/404/409/429/5xx",
+      "invalid_grant",
+      "profile_scope_mismatch",
+      "ticket_unavailable"
+    ],
+    "eventNames": [
+      "thinking",
+      "working",
+      "tool_start",
+      "tool_end",
+      "clarify",
+      "approval",
+      "delivery",
+      "reply",
+      "turn_error",
+      "credits",
+      "system"
+    ],
+    "tokenPrefixes": [
+      "hmb_",
+      "hdk_",
+      "acg_"
+    ],
+    "commands": [
+      "/reload mcp",
+      "/compress",
+      "/stop",
+      "/new",
+      "/title",
+      "/resume",
+      "/handoff",
+      "/loop",
+      "hermes gateway",
+      "hermes webapp",
+      "hermes logs",
+      "hermes plugins",
+      "hermes update",
+      "sudo"
+    ],
+    "paths": [
+      "state.db",
+      "config.yaml",
+      ".env",
+      "auth.json",
+      "SOUL.md",
+      "MEMORY.md",
+      "USER.md",
+      "AGENTS.md",
+      "SKILL.md",
+      "~/.hermes/",
+      "~/.hermes/logs/",
+      "~/.hermes/profiles/<name>/"
+    ],
+    "codeIdentifiers": [
+      "terminal",
+      "read_file",
+      "web_search",
+      "session_search",
+      "delegate_task",
+      "clarify",
+      "text_to_speech",
+      "image_generate",
+      "vision_analyze",
+      "cronjob_manage",
+      "manage_connections",
+      "mobile_*",
+      "mobile_devices",
+      "mobile_request_result",
+      "mobile_calendar_events",
+      "mobile_calendar_create",
+      "mobile_reminders_list",
+      "mobile_reminder_create",
+      "mobile_reminder_complete",
+      "mobile_reminder_update",
+      "mobile_health_summary",
+      "mobile_health_log",
+      "mobile_location",
+      "mobile_contacts_search",
+      "mobile_alarms_list",
+      "mobile_alarm_create",
+      "mobile_timer_start",
+      "mobile_alarm_cancel"
+    ],
+    "modelNames": [
+      "GPT-6.3 Astra",
+      "Claude",
+      "Gemini",
+      "DeepSeek V4.1 Flash",
+      "Plus",
+      "Super",
+      "Ultra",
+      "Mixture of Agents"
+    ],
+    "examples": [
+      "swift",
+      "python"
+    ]
+  },
+  "forbidden": [
+    {
+      "term": "代理",
+      "preferred": "智能体",
+      "scope": "agent（非 proxy）",
+      "reason": "官方 Desktop 混用；本专项统一用智能体；proxy 语境可保留“代理”。"
+    },
+    {
+      "term": "子代理",
+      "preferred": "子智能体",
+      "scope": "subagent",
+      "reason": "统一为子智能体。"
+    },
+    {
+      "term": "提供方",
+      "preferred": "服务商",
+      "scope": "provider",
+      "reason": "官方 Desktop 有“提供方/服务商”混用；统一服务商。"
+    },
+    {
+      "term": "供应商",
+      "preferred": "服务商",
+      "scope": "provider",
+      "reason": "避免三混。"
+    },
+    {
+      "term": "提供商",
+      "preferred": "服务商",
+      "scope": "provider",
+      "reason": "避免三混。"
+    },
+    {
+      "term": "作曲器",
+      "preferred": "输入框",
+      "scope": "composer",
+      "reason": "生硬直译。"
+    },
+    {
+      "term": "编排器",
+      "preferred": "输入框",
+      "scope": "composer",
+      "reason": "生硬直译。"
+    },
+    {
+      "term": "会议",
+      "preferred": "会话",
+      "scope": "session",
+      "reason": "语义错误。"
+    },
+    {
+      "term": "场次",
+      "preferred": "会话",
+      "scope": "session",
+      "reason": "语义错误。"
+    },
+    {
+      "term": "回合",
+      "preferred": "轮次",
+      "scope": "turn",
+      "reason": "游戏感。"
+    },
+    {
+      "term": "机器人",
+      "preferred": "智能体",
+      "scope": "Hermes agent/bot",
+      "reason": "Hermes agent 不是机器人。"
+    },
+    {
+      "term": "例程",
+      "preferred": "例行任务",
+      "scope": "routine",
+      "reason": "生硬；与定时任务区分。"
+    },
+    {
+      "term": "工件",
+      "preferred": "产物",
+      "scope": "artifact",
+      "reason": "不自然。"
+    },
+    {
+      "term": "赫耳墨斯",
+      "preferred": "Hermes",
+      "scope": "brand",
+      "reason": "品牌名不译。"
+    },
+    {
+      "term": "赫尔墨斯",
+      "preferred": "Hermes",
+      "scope": "brand",
+      "reason": "品牌名不译。"
+    },
+    {
+      "term": "赫米斯",
+      "preferred": "Hermes",
+      "scope": "brand",
+      "reason": "品牌名不译。"
+    },
+    {
+      "term": "排程",
+      "preferred": "定时任务",
+      "scope": "cron/scheduled tasks 名词",
+      "reason": "仅可作动词/字段；顶级名词统一“定时任务”。"
+    }
+  ],
+  "disambiguation": [
+    {
+      "concept": "agent/provider/session/chat",
+      "decision": "Agent=智能体，Provider=服务商，Session=会话，Chat=对话，Subagent=子智能体；不在 UI 使用“代理/提供方/供应商/聊天（作导航）/子代理”。"
+    },
+    {
+      "concept": "approval",
+      "decision": "Approval=审批（名词/流程/模式）、Approve=批准（动作/按钮）、Allow=允许、Deny/Reject=拒绝；通知标题推荐“需要审批”，审批卡按钮按服务端 choices 渲染为“允许一次/始终允许/拒绝”。不要在同一句混用“批准/审批”。"
+    },
+    {
+      "concept": "routine/cron",
+      "decision": "Routine=例行任务，Scheduled tasks/Cron=定时任务；避免把“排程”当顶级名词。"
+    },
+    {
+      "concept": "notifications",
+      "decision": "移动端通知类别：Agent Replies=智能体回复、Approvals & Questions=审批与提问、Automations & Deliveries=自动化与投递、Gateway Status=网关状态、Sub-agent Completions=子智能体完成。"
+    },
+    {
+      "concept": "Face ID",
+      "decision": "保留 Face ID（与品牌/App Store 一致）；系统权限弹窗由 iOS 本地化。若产品要求统一“面容 ID”，全量替换并冻结，不与 Face ID 混用。"
+    },
+    {
+      "concept": "technical identifiers",
+      "decision": "协议字段/工具名/模型名/命令/路径/产品名保留英文；中文解释放括号或说明，不翻译标识符。"
+    }
+  ],
+  "usage": {
+    "ui": "按 key 生成语义 key（如 nav.chat / chat.status.working / notif.category.agentReplies）；保留英文用 shouldTranslate=false 或 Text(verbatim:) 且仅限白名单。",
+    "checker": "tools/check_localization.py 使用 keepEnglish 作为白名单，terms[].forbidden 与 forbidden 作为术语 lint 警告。",
+    "notes": "术语冻结后，新增字符串先查本表；未覆盖的领域术语先补表再翻译。"
+  }
+}
