@@ -168,8 +168,9 @@ public struct HermesConversationView: View {
     }
 
     private func isQueuedMessage(_ message: ChatMessage) -> Bool {
+        guard turnState == .queued || turnState == .steerQueued else { return false }
         guard message.role == .user, message.admissionID != nil else { return false }
-        return turnState == .queued || turnState == .steerQueued
+        return messages.last(where: { $0.role == .user })?.id == message.id
     }
 
     private func retryAction(for message: ChatMessage) -> (() -> Void)? {

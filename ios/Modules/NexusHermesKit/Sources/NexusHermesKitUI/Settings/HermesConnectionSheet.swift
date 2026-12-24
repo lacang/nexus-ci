@@ -42,10 +42,6 @@ public struct HermesConnectionSheet: View {
                     }
                 } header: {
                     Text(L10n.string("servers.connectionSettings"))
-                } footer: {
-                    Text(L10n.string("servers.agent.note"))
-                        .font(HermesFont.caption)
-                        .foregroundStyle(HermesPalette.textTertiary)
                 }
 
                 if let error = model.connectionError {

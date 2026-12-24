@@ -75,7 +75,7 @@ public struct HermesDiagnosticsView: View {
 
     private func sixStates(_ status: HermesStatusSnapshot) -> some View {
         VStack(alignment: .leading, spacing: HermesSpace.sm) {
-            HermesSectionTitle(L10n.string("status.connection.connected"))
+            HermesSectionTitle(L10n.string("diagnostics.title"))
             row(L10n.string("diagnostics.connectionState"), text: connectionText(status.connection), tone: connectionTone(status.connection))
             row(L10n.string("diagnostics.network"), text: networkText(status.network), tone: networkTone(status.network))
             row(L10n.string("diagnostics.server"), text: serverText(status.server), tone: serverTone(status.server))

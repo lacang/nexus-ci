@@ -23,7 +23,9 @@ struct HermesComposerView: View {
     }
     private var queuedMessages: [ChatMessage] {
         guard turnState == .queued || turnState == .steerQueued else { return [] }
-        return model.messages(for: sessionID).filter { $0.role == .user && $0.admissionID != nil }
+        guard let lastUser = model.messages(for: sessionID).last(where: { $0.role == .user }),
+              lastUser.admissionID != nil else { return [] }
+        return [lastUser]
     }
 
     var body: some View {
