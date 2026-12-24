@@ -1429,10 +1429,13 @@ public enum ProjectV2Filter {
             if q.isEmpty { return true }
             var parts: [String] = [p.id, p.name ?? "", p.goal ?? "", p.stage ?? "", p.status ?? ""]
             parts += p.aliases ?? []
-            parts += (p.capabilities ?? []).map { $0.name ?? "" }
-            parts += (p.issues ?? []).map { $0.title ?? "" }
-            parts += (p.next_actions ?? []).map { $0.action ?? "" }
-            parts += (p.assets ?? []).map { $0.name ?? "" }
+            parts += (p.capabilities ?? []).flatMap { [$0.name ?? "", $0.detail ?? "", $0.evidence ?? ""] }
+            parts += (p.assets ?? []).flatMap { [$0.name ?? "", $0.kind ?? "", $0.location ?? ""] }
+            parts += (p.outcomes ?? []).flatMap { [$0.name ?? "", $0.evidence ?? ""] }
+            parts += (p.issues ?? []).flatMap { [$0.title ?? "", $0.detail ?? ""] }
+            parts += (p.next_actions ?? []).flatMap { [$0.action ?? "", $0.evidence ?? ""] }
+            parts += (p.evidence ?? []).map { $0.label ?? "" }
+            parts += (p.secondary?.docs ?? []).map { $0.title ?? "" }
             return parts.joined(separator: " ").lowercased().contains(q)
         }
     }

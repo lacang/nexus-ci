@@ -78,7 +78,8 @@ do {
     let img = ChatImagePayload(media_type: "image/png", data: "AAA")
     let imgData = try? JSONEncoder().encode(img)
     let imgStr = imgData.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-    check(imgStr.contains("media_type") && imgStr.contains("image/png"), "ChatImagePayload 编码")
+    let imgRound = imgData.flatMap { try? JSONDecoder().decode(ChatImagePayload.self, from: $0) }
+    check(imgStr.contains("media_type") && imgRound == img, "ChatImagePayload 编码")
     let testResp = decode(ProviderTestResponse.self, "{\"ok\":false,\"error\":\"未配置 API Key\",\"latency_ms\":0,\"models\":[]}")
     check(testResp?.ok == false && testResp?.error == "未配置 API Key", "ProviderTestResponse 失败")
 }

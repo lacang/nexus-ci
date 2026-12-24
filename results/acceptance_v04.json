@@ -1,0 +1,471 @@
+{
+ "module": "acceptance_v04",
+ "base": "https://120.53.91.20:8082/nexus",
+ "generated_at": "2026-12-24T08:29:16+0800",
+ "elapsed_sec": 61.38,
+ "pass": true,
+ "passed": 58,
+ "total": 58,
+ "failed": [],
+ "checks": {
+  "login": {
+   "ok": true,
+   "detail": {
+    "status": 200
+   }
+  },
+  "unauth_401": {
+   "ok": true,
+   "detail": {
+    "/api/providers": 401,
+    "/api/chat/sessions": 401,
+    "/api/dot/status": 401,
+    "/api/dsh-server/status": 401,
+    "/api/dsh-mac/status": 401,
+    "/api/codex/status": 401,
+    "/api/tasks/v2": 401,
+    "/api/projects/v2": 401,
+    "/api/devices/server/panel": 401,
+    "/api/ops/incidents": 401,
+    "/api/attention": 401,
+    "/api/core/snapshot": 401
+   }
+  },
+  "providers_list": {
+   "ok": true,
+   "detail": {
+    "deepseek": {
+     "configured": true,
+     "models": 2
+    },
+    "hunyuan": {
+     "configured": true,
+     "models": 170
+    },
+    "doubao": {
+     "configured": true,
+     "models": 55
+    },
+    "openai": {
+     "configured": false,
+     "models": 2
+    },
+    "grok": {
+     "configured": false,
+     "models": 2
+    }
+   }
+  },
+  "providers_configured": {
+   "ok": true,
+   "detail": null
+  },
+  "providers_openai_grok_unconfigured": {
+   "ok": true,
+   "detail": null
+  },
+  "provider_test_deepseek": {
+   "ok": true,
+   "detail": {
+    "ok": true,
+    "models": 2,
+    "latency_ms": 91,
+    "error": null
+   }
+  },
+  "provider_test_hunyuan": {
+   "ok": true,
+   "detail": {
+    "ok": true,
+    "models": 170,
+    "latency_ms": 444,
+    "error": null
+   }
+  },
+  "provider_test_doubao": {
+   "ok": true,
+   "detail": {
+    "ok": true,
+    "models": 55,
+    "latency_ms": 105,
+    "error": null
+   }
+  },
+  "chat_hunyuan": {
+   "ok": true,
+   "detail": {
+    "events": 28,
+    "delta_chars": 119,
+    "done_usage": {
+     "input": 25,
+     "output": 66,
+     "total": 91
+    },
+    "error": null,
+    "stored_messages": 2
+   }
+  },
+  "chat_hunyuan_model_switch": {
+   "ok": true,
+   "detail": {
+    "status": 200,
+    "model": "hy4"
+   }
+  },
+  "chat_hunyuan_cleanup": {
+   "ok": true,
+   "detail": {
+    "status": 200
+   }
+  },
+  "chat_doubao": {
+   "ok": true,
+   "detail": {
+    "events": 20,
+    "delta_chars": 29,
+    "done_usage": {
+     "input": 55,
+     "output": 19,
+     "total": 74
+    },
+    "error": null,
+    "stored_messages": 2
+   }
+  },
+  "chat_doubao_model_switch": {
+   "ok": true,
+   "detail": {
+    "status": 200,
+    "model": "doubao-seed-2-1-lite-260915"
+   }
+  },
+  "chat_doubao_cleanup": {
+   "ok": true,
+   "detail": {
+    "status": 200
+   }
+  },
+  "dot_status": {
+   "ok": true,
+   "detail": {
+    "online": true,
+    "session": "api_nexus_dot_1798068445_dac9d7"
+   }
+  },
+  "dot_memory": {
+   "ok": true,
+   "detail": {
+    "facts": 32
+   }
+  },
+  "dot_briefing": {
+   "ok": true,
+   "detail": {
+    "items": 12,
+    "summary": {
+     "active_tasks": 2,
+     "scheduled_tasks": 23,
+     "attention_count": 10
+    }
+   }
+  },
+  "dsh_server_status": {
+   "ok": true,
+   "detail": {
+    "online": true,
+    "plugin": "3.5.0"
+   }
+  },
+  "dsh_server_workspaces": {
+   "ok": true,
+   "detail": {
+    "count": 2
+   }
+  },
+  "dsh_server_directories": {
+   "ok": true,
+   "detail": {
+    "dirs": 17,
+    "files": 9
+   }
+  },
+  "dsh_server_files": {
+   "ok": true,
+   "detail": {
+    "size": 6720
+   }
+  },
+  "dsh_server_file_protected": {
+   "ok": true,
+   "detail": {
+    "status": 403
+   }
+  },
+  "dsh_server_models": {
+   "ok": true,
+   "detail": {
+    "count": 6,
+    "default": {
+     "provider": "ark",
+     "model": "deepseek-v4-1-flash-261214",
+     "reasoning_effort": null
+    }
+   }
+  },
+  "dsh_server_schedules": {
+   "ok": true,
+   "detail": {
+    "items": 1
+   }
+  },
+  "dsh_server_session_config": {
+   "ok": true,
+   "detail": {
+    "candidates": 4
+   }
+  },
+  "dsh_server_usage": {
+   "ok": true,
+   "detail": {
+    "candidates": 4
+   }
+  },
+  "dsh_mac_status": {
+   "ok": true,
+   "detail": {
+    "online": true,
+    "bridge": {
+     "ok": true,
+     "version": "0.4.0"
+    }
+   }
+  },
+  "dsh_mac_workspaces": {
+   "ok": true,
+   "detail": {
+    "count": 4
+   }
+  },
+  "dsh_mac_directories": {
+   "ok": true,
+   "detail": {
+    "dirs": 1
+   }
+  },
+  "dsh_mac_tasks": {
+   "ok": true,
+   "detail": {
+    "count": 2,
+    "sample_status": "completed"
+   }
+  },
+  "dsh_mac_sessions": {
+   "ok": true,
+   "detail": {
+    "count": 30
+   }
+  },
+  "dsh_mac_schedules": {
+   "ok": true,
+   "detail": {
+    "count": 10
+   }
+  },
+  "dsh_mac_models": {
+   "ok": true,
+   "detail": {
+    "models": 1,
+    "default": "deepseek-v4-1-flash-261214"
+   }
+  },
+  "codex_status": {
+   "ok": true,
+   "detail": {
+    "online": true,
+    "version": "0.173.0",
+    "auth": "chatgpt"
+   }
+  },
+  "codex_sessions": {
+   "ok": true,
+   "detail": {
+    "count": 10
+   }
+  },
+  "tasks_v2": {
+   "ok": true,
+   "detail": {
+    "active": 2,
+    "scheduled": 23,
+    "history": 36,
+    "agents": [
+     "codex",
+     "dsh",
+     "dsh-mac",
+     "hermes",
+     "zero"
+    ],
+    "errors": {}
+   }
+  },
+  "tasks_v2_sources": {
+   "ok": true,
+   "detail": {
+    "agents": [
+     "codex",
+     "dsh",
+     "dsh-mac",
+     "hermes",
+     "zero"
+    ]
+   }
+  },
+  "tasks_v2_fields": {
+   "ok": true,
+   "detail": null
+  },
+  "tasks_v2_detail": {
+   "ok": true,
+   "detail": {
+    "status": 200
+   }
+  },
+  "projects_v2": {
+   "ok": true,
+   "detail": {
+    "count": 14,
+    "missing": []
+   }
+  },
+  "projects_v2_evidence": {
+   "ok": true,
+   "detail": {
+    "bad": []
+   }
+  },
+  "projects_v2_detail": {
+   "ok": true,
+   "detail": {
+    "status": 200
+   }
+  },
+  "device_server_panel": {
+   "ok": true,
+   "detail": {
+    "online": true,
+    "containers": 7,
+    "services": 30,
+    "api_health": 4
+   }
+  },
+  "device_server_logs": {
+   "ok": true,
+   "detail": {
+    "container": "taiyi-web",
+    "chars": 0
+   }
+  },
+  "device_mac_panel": {
+   "ok": true,
+   "detail": {
+    "online": true,
+    "host": "MacBook-Pro",
+    "projects": 1,
+    "error": null
+   }
+  },
+  "device_mac_files": {
+   "ok": true,
+   "detail": {
+    "dirs": 1
+   }
+  },
+  "device_mac_file_protected": {
+   "ok": true,
+   "detail": {
+    "status": 403
+   }
+  },
+  "device_zero_panel": {
+   "ok": true,
+   "detail": {
+    "online": true,
+    "capabilities": 5
+   }
+  },
+  "device_mitv_panel": {
+   "ok": true,
+   "detail": {
+    "online": false,
+    "capabilities": 5
+   }
+  },
+  "device_c152_panel": {
+   "ok": true,
+   "detail": {
+    "online": true,
+    "capabilities": 5
+   }
+  },
+  "device_p4x_panel": {
+   "ok": true,
+   "detail": {
+    "online": false,
+    "capabilities": 4
+   }
+  },
+  "ops_incidents": {
+   "ok": true,
+   "detail": {
+    "incidents": 28,
+    "open": 2,
+    "workflows": 9
+   }
+  },
+  "incident_six_answers": {
+   "ok": true,
+   "detail": {
+    "id": "INC-20261224-081508-865f777d82e",
+    "resolved": false,
+    "need_user": true,
+    "how_to_handle": "检查 Mac 在线与反向隧道；不要误判为服务器故障；可临时用本机日志/面板确认。"
+   }
+  },
+  "attention": {
+   "ok": true,
+   "detail": {
+    "count": 7,
+    "quiet": false
+   }
+  },
+  "notifications_targets": {
+   "ok": true,
+   "detail": {
+    "unread": 3,
+    "items": 3
+   }
+  },
+  "core_snapshot": {
+   "ok": true,
+   "detail": {
+    "keys_ok": true,
+    "tasks_active": 2,
+    "projects": 14,
+    "devices": 5
+   }
+  },
+  "version": {
+   "ok": true,
+   "detail": {
+    "latest": "0.4.0",
+    "build": "5"
+   }
+  },
+  "no_secret_leak": {
+   "ok": true,
+   "detail": {
+    "hits": []
+   }
+  }
+ }
+}

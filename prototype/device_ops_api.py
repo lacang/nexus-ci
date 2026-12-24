@@ -55,7 +55,7 @@ SSH_MAC_TARGET = "mac"
 CACHE_TTL = 15.0          # 契约要求缓存 10-20s
 SSH_TIMEOUT = 6.5         # 短超时
 LOG_TIMEOUT = 8.0
-MAC_SSH_TIMEOUT = 12.0
+MAC_SSH_TIMEOUT = 20.0
 FILE_SSH_TIMEOUT = 9.0
 
 DEFAULT_SERVER_ACTIONS = ["taiyi-web"]
