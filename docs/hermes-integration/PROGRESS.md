@@ -248,3 +248,57 @@
 - 重连后 `session.resume` 合并目前保留失败/待发乐观消息、以服务端快照替换其余历史；`inflight` 实测不存在，未处理旧版 `inflight.corrections`；`truncated` 走 resume 补齐策略需真机验证。
 - `session.transcript`/`loadTranscript` 字段形态兼容 `messages/transcript/data` 与 `next_cursor/cursor`，真机分页/压缩链未实测。
 - 下一步：M3 批次 3（或 M4 前置）接真实隔离 gateway 做端到端握手/重放/审批/Stop/重连验证；补齐多问题 clarify、队列控制、附件、错误分层 UI 映射；M4 建 `NexusHermesKitUI`。
+
+## 11. M3 真联调：Swift 客户端实连隔离 Hermes 1.1.0（任务 `tsk_4570e70b94`）
+
+### 11.1 范围与凭据约束
+
+- 对象：仅隔离测试实例 `http://127.0.0.1:19419` + mock LLM `127.0.0.1:19420`；未连接/未修改生产 `9119/8642`、未动其他 worktree。
+- 测试凭据只从本地 600 文件读取（`home/webapp/session-token`、`secrets/mock_llm_key`，支持 `HERMES_LIVE_*` 环境变量覆盖）；未打印/未写入仓库、日志、提交或报告；全部提示/场景为合成文本；每个 live 测试结束与 `tearDown` 将 mock 场景复位 `normal`。
+- 新增 `Tests/NexusHermesKitTests/LiveGatewayTests.swift`，默认跳过；设置 `HERMES_LIVE_TEST=1` 启用。实现修复提交：`37c364a`。
+
+### 11.2 真实联调命令与结果
+
+- 命令：
+  ```bash
+  source /opt/data/toolchains/swift-env.sh
+  cd ios/Modules/NexusHermesKit
+  HERMES_LIVE_TEST=1 swift test --filter LiveGatewayTests
+  ```
+- 结果：**7 tests, 0 failures**（约 14 秒；连续两次全量通过；mock 场景最终 `normal`）。
+- 非 live 默认命令 `swift test`：**114 tests, 7 skipped, 0 failures**（107 项 fake/协议单测通过；7 项 live 跳过）。
+
+| live 测试 | 覆盖与断言 | 结果 |
+|---|---|---|
+| `testLiveHandshakeRuntimeAndREST` | 真实 WS 连接（socket ticket 子协议/loopback 回退）、`gateway.ready` 解码（`resumed_handshake/session_authority/reply_surface`）、`client.hello` 握手、`runtime.describe`（instance/profile/capabilities/session-client-v1）、REST `/api/health`、`/api/status`、`/api/model/options`（session token）、`/api/auth/ws-ticket` 401、`AuthSession.requestWSTicket` 经 `/api/webapp/socket-ticket?socket=gateway` 返回 30s ticket | pass |
+| `testLiveNormalAndSseMultiTurns` | `normal` + `sse_multi` 真流式（单一 assistant 气泡、无重复 optimistic user、最终文本含 `MOCK_OK`）、`session.create/list/resume`、`prompt.background` 与 `background.complete` | pass |
+| `testLiveSlowInterruptAndSteer` | `slow` 场景运行中 `session.interrupt`（带 execution_generation，最终 interrupted/stopped/completed）与 `session.steer`（queued/redirected，最终 completed） | pass |
+| `testLiveToolCall` | mock `tool_call`（`read_file`）：`tool.start/tool.complete`、失败/成功阶段、最终文本含 `MOCK_TOOL_FOLLOWUP_OK` | pass |
+| `testLiveStreamAbortError` | `stream_abort`：turn 终态 failed、assistant 保留 `.failed` + error/failure_reason（不被静默完成） | pass |
+| `testLiveReconnectReplayWithLegacyEventsSince` | 强制 legacy 握手（`client.capabilities` + `session.events.since`）：断线重连保留 per-session `replay_epoch` 水位、不重复 assistant/user 气泡、`session.resume` 恢复 attached 会话 | pass |
+| `testLiveApprovalAndClarify` | canonical `approval.request`（无害 `python3 -c print` 合成命令）→ `approval.respond` → `approval.settled`；canonical `clarify.request`（合成问题 A/B）→ `clarify.respond(answer:"A")` → `clarify.settled`；generation 栅栏、卡片清理、turn 完成 | pass |
+
+### 11.3 真联调发现并修复的兼容问题
+
+1. **Hermes WS 帧不带尾随换行**：实测每个 text frame 是完整 JSON 对象但不以 `\n` 结尾；旧 `LineFramer.append` 只按换行切帧，导致 `gateway.ready` 与所有事件永远不产出（握手 15s 超时）。修复：`LineFramer.appendFrame`（完整 JSON 立即产出，同时保留 newline/跨帧/大帧能力）+ `GatewayClient` 使用；新增 `EventGateTests.testLineFramerAppendFrameHandlesNoTrailingNewline`。
+2. **`gateway.ready.reply_surface` 为布尔值**（实测 `true`，不是字符串）：旧 `GatewayReadyPayload.replySurface: String?` 使整个 ready 解码失败（`invalid gateway.ready`）。修复为 `JSONValue?`；新增 `EventGateTests.testGatewayReadyDecodesRealPayloadShape`。
+3. **loopback socket-ticket 端点**：`/api/auth/ws-ticket` 在 loopback session token 下返回 401；`AuthSession` 在无可刷新 token/仍 401 时回退 `POST /api/webapp/socket-ticket?socket=gateway`（此前批次已加；本轮 live 验证，30s ticket 可用）。
+4. **`session.create` 幂等与标题行为**：实测同一 `request_id` 两次创建返回同一 session（服务端幂等有效）；但**相同 `title` + 不同 `request_id` 会复用已存在 session 并返回其历史**（测试最初固定标题导致初始消息数随重复运行增长）。live 测试改为每次唯一标题；接入 UI 时建议新会话不传 title 或传唯一标题，`request_id` 保持稳定重试。
+5. **Linux FoundationNetworking 稳定性**（仅测试/本机）：在 `.shared` 或复用 URLSession 上并发 WS + HTTP / 立即 cancel WebSocket 会触发 `libcurl.multi Code=8 (CURLM_RECURSIVE_API_CALL)` 崩溃。修复：live harness 为 HTTP/WS/控制面使用独立并保留到进程结束的 session；`URLSessionWebSocketEngine` 的 `close()` 在 Linux 上延迟 100ms 再 `task.cancel()`（iOS/macOS 仍走正常 close frame）。这是 Linux corelibs 适配，不影响 iOS 生产路径。
+6. **`session.resume` 无 `inflight`**：live 已确认；使用 `running/pending` 重建 turn 状态（`9287806`），`prompts/open_requests` 挂起、`session.events.since` 使用会话级 `replay_epoch`（本轮 live 重连验证）。
+7. **新增公共 API**：`HermesClient.runtimeDescribe()`；`HermesClientConfiguration.useHelloHandshake`（默认 true；false 强制 legacy `client.capabilities + session.events.since`，用于真实回退/联调）。
+8. **确认不需要修复但需保留的行为**：`session.interrupt/steer` 必须带 `execution_generation`（缺失时客户端本地拒绝，避免盲发 4001）；canonical approval/clarify 走事件 + RPC + settled；legacy server→client 请求帧仍兼容。
+
+### 11.4 macOS CI（本轮可选验证）
+
+- Run：https://github.com/lacang/nexus/actions/runs/51661367553（`workflow_dispatch`，ref `feat/hermes-official-ios-integration`，`version=0.7.0`，`force=true`，commit `37c364a`）
+- 结果：**success**（guard 4s，build 1m49s；`NexusSelfTest 138/138`、`NEXUSHERMESKIT_TEST_EXIT=0`；artifact `toolchain.txt` 因 live 测试 skipped 使 grep 取到单个 suite 行 `Executed 6 tests`，退出码 0；IPA SHA-256 `b671b38e5b84a575a352a0cb40d97513e38b82f71f54f6cee0f95053690b2a2d`）
+- 说明：live 测试在 CI 默认跳过；预构建门禁运行 107 项非 live 单测与 `NexusSelfTest`。由于 XCTest 输出含 `7 tests skipped`，`ios/run-core-tests.sh` 现有 grep 汇总行可能取到某一 suite 行而非总计；退出码仍正确（0），后续可在允许修改 CI 脚本时放宽 grep。
+
+### 11.5 未覆盖 / 风险 / 生产接入建议
+
+- 未覆盖的 live 场景：`error_500/error_429` 重试、`session.mutate`（rename/archive/delete/model/reasoning）真实栅栏错误、`session.transcript` 分页、`prompt.cancel`/队列 hold、多端并发审批竞争、流式中断后的审批取消事件实测帧、`wss/TLS`、真实手机网络切换。
+- `title` 复用已存在 session 是服务端行为；UI 新建会话应不传 title 或确保唯一，并把 `request_id` 作为重试幂等键；标题应在创建后由 `session.mutate rename` 或首轮自动标题设置。
+- 当前 live 测试仅连接隔离实例，不进入 CI（依赖本机 19419/19420 与 600 凭据）；生产接入前建议在隔离环境固定版本跑本套 live 回归，再以 feature flag 接入生产服务（不改生产配置/不自动升级）。
+- 生产 iOS 仍走 `URLSessionWebSocketTask` 标准路径；Linux 的延迟 close 仅 `#if os(Linux)`。`URLSessionWebSocketTask` 握手 HTTP 403（鉴权失败）仍主要映射为连接失败/重连，生产前需在 TLS/反向代理场景验证错误可观测性。
+- 下一步：补 `session.mutate/transcript/error_500` live 用例；把 live 套件加入隔离环境定期任务（每三天上游检查时运行）；M4 基于 `HermesClient` 公共 API 建 `NexusHermesKitUI`。
