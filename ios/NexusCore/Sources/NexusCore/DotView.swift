@@ -55,7 +55,7 @@ struct DotView: View {
                         }
                     }
                     .font(NexusFont.caption.weight(.medium))
-                    .disabled(creating || model.dotStreaming)
+                    .disabled(creating || model.dotStreaming || model.dotPreparing)
                 }
                 if s.online != true {
                     Text("Hermes 离线时状态与记忆仍可查看，对话暂不可用。")

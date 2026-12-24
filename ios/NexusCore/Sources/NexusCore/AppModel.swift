@@ -63,6 +63,9 @@ public final class AppModel: ObservableObject {
     @Published public var dotStatus: DotStatus?
     @Published public var dotBriefing: DotBriefing?
     @Published public var dotMemory: DotMemory?
+    @Published var dotPhotos: [Data] = []
+    @Published var dotFiles: [PendingAttachment] = []
+    @Published var dotPreparing = false
     @Published public var dotLoaded = false
     @Published public var dotError: String?
     @Published public var dotSessionId: String?
@@ -272,6 +275,7 @@ public final class AppModel: ObservableObject {
         agents = []; devices = []; notifications = []; unread = 0
         attention = []; attentionQuiet = true; incidents = []; opsQuiet = true; opsError = nil
         tasksV2 = nil; tasksV2Error = nil; projectsV2 = []; projectsV2Error = nil; projectDetails = [:]
+        dotPhotos = []; dotFiles = []; dotPreparing = false
         dotStatus = nil; dotBriefing = nil; dotMemory = nil; dotLoaded = false; dotError = nil
         dotSessionId = nil; dotMessages = []; dotStreaming = false; dotPendingText = ""; dotPendingStatus = ""; dotDraft = ""
         providers = []; providerPresets = []; providersError = nil

@@ -98,9 +98,11 @@ extension AppModel {
         }
     }
 
-    public func sendDot(_ text: String) async {
+    public func sendDot(_ text: String, photos: [Data] = [], files: [PendingAttachment] = []) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !dotStreaming else { return }
+        guard !dotStreaming, !dotPreparing, !trimmed.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
+        dotPreparing = true
+        defer { dotPreparing = false }
         if dotSessionId == nil || dotSessionId?.isEmpty == true {
             if let err = await newDotSession() { dotError = err; return }
         }
@@ -108,7 +110,28 @@ extension AppModel {
             dotError = "Dot 会话尚未就绪"
             return
         }
-        dotMessages.append(ChatMessage(role: "user", text: trimmed))
+        var uploaded: [AttachmentItem] = []
+        for file in files {
+            do {
+                let item = try await client.uploadAttachment(agent: "hermes", sid: sid, name: file.name,
+                                                             mimeType: file.mimeType, data: file.data)
+                guard let ref = item.ref, !ref.isEmpty else {
+                    dotError = "附件未返回引用，请重新选择。"
+                    return
+                }
+                uploaded.append(item)
+            } catch {
+                dotError = "附件上传失败，请重试。"
+                return
+            }
+        }
+        guard authenticated, dotSessionId == sid else { return }
+        let refs = uploaded.compactMap { $0.ref }
+        let content = ([trimmed] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        dotMessages.append(ChatMessage(role: "user", text: trimmed, attachments: uploaded, localImages: photos))
+        dotFiles = []
+        dotPhotos = []
+        dotPreparing = false
         dotDraft = ""
         dotStreaming = true
         dotPendingText = ""
@@ -117,7 +140,8 @@ extension AppModel {
         Haptics.impact()
         var finished = false
         var streamError: String?
-        let body = jsonBody(["text": trimmed])
+        let images = photos.map { ["data": $0.base64EncodedString(), "mediaType": "image/jpeg"] }
+        let body = jsonBody(["text": content, "images": images])
         do {
             try await streamSSE(path: "api/agents/hermes/sessions/\(enc(sid))/message", body: body) { ev in
                 switch ev.type {
@@ -165,8 +189,7 @@ extension AppModel {
         dotStreaming = false
         Haptics.success()
         if finished && streamError == nil {
-            await loadDotMessages(sid)
-            await refreshDotBriefingOnly()
+            if dotSessionId == sid { await refreshDotBriefingOnly() }
         }
     }
 

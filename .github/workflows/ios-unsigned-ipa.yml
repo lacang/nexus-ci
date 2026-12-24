@@ -156,3 +156,14 @@ jobs:
         with:
           name: chat-previews
           path: ios/previews/*.png
+  self-test:
+    if: github.ref == 'refs/heads/codex/nexus-chat-dsh-041'
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test session, streaming and DSH navigation contracts
+        working-directory: ios/NexusCore
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+        run: swift run NexusSelfTest

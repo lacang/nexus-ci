@@ -45,6 +45,4 @@ for scene in empty message drawer dark; do
     xcrun simctl launch --terminate-running-process "$UDID" com.tianshu.nexus "$scene" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
     sleep 4
     xcrun simctl io "$UDID" screenshot "$OUT/$scene.png"
-    sips -Z 845 -s format jpeg -s formatOptions 78 "$OUT/$scene.png" --out "$scene.jpg" >/dev/null
-    echo "preview-$scene $(base64 -i "$scene.jpg")"
 done

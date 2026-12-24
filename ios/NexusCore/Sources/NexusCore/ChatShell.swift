@@ -1,6 +1,9 @@
 import SwiftUI
+import UniformTypeIdentifiers
 #if os(iOS)
 import UIKit
+import PhotosUI
+import ImageIO
 #endif
 
 struct DrawerButton: View {
@@ -108,7 +111,9 @@ struct ChatDrawer: View {
             row(model.sessionTitle("hermes", session), "bubble.left") {
                 model.selectedTab = .chat
                 Task {
-                    await model.selectEngine(.hermes)
+                    model.selectedEngine = .hermes
+                    UserDefaults.standard.set(ChatEngine.hermes.storageKey, forKey: "nexus.selectedEngine")
+                    model.chatError = nil
                     await model.selectSession("hermes", session.id)
                 }
             }.disabled(model.streaming["hermes"] == true)
@@ -119,6 +124,8 @@ struct ChatDrawer: View {
 struct ChatRootView: View {
     @ObservedObject var model: AppModel
     @State private var creating = false
+    @State private var showBriefing = false
+    @State private var showProviders = false
     private var dot: Bool { model.selectedTab == .dot }
     private var title: String {
         if dot { return "Dot" }
@@ -131,7 +138,7 @@ struct ChatRootView: View {
         }
     }
     private var busy: Bool {
-        if dot { return model.dotStreaming || !model.dotLoaded }
+        if dot { return model.dotStreaming || model.dotPreparing || !model.dotLoaded }
         if let id = model.selectedEngine.providerId { return model.providerStreaming[id] == true }
         return model.streaming["hermes"] == true
     }
@@ -166,6 +173,8 @@ struct ChatRootView: View {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Color.chatPaper.ignoresSafeArea())
+            .navigationDestination(isPresented: $showBriefing) { DotView(model: model) }
+            .navigationDestination(isPresented: $showProviders) { ProvidersView(model: model) }
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
             #endif
@@ -194,16 +203,16 @@ struct ChatRootView: View {
     private var options: some View {
         Menu {
             if dot {
-                NavigationLink { DotView(model: model) } label: { Label("简报与记忆", systemImage: "book") }
+                Button { showBriefing = true } label: { Label("简报与记忆", systemImage: "book") }
             } else {
                 Button { model.showChatHistory = true } label: {
                     Label("管理会话", systemImage: "clock")
                 }.disabled(busy)
                 if let id = model.selectedEngine.providerId {
                     if let u = model.providerUsage[id] {
-                        Text("用量 · 输入 \(u.input ?? 0) · 输出 \(u.output ?? 0)")
+                        Text("输入 \(nexusTokens(u.input.map { Double($0) })) · 输出 \(nexusTokens(u.output.map { Double($0) }))")
                     }
-                    NavigationLink { ProvidersView(model: model) } label: { Label("供应商设置", systemImage: "slider.horizontal.3") }
+                    Button { showProviders = true } label: { Label("供应商设置", systemImage: "slider.horizontal.3") }
                 }
             }
             Button { model.showSettings = true } label: { Label("设置", systemImage: "gearshape") }
@@ -219,7 +228,13 @@ struct ChatRootView: View {
         let engine = model.selectedEngine
         Task {
             defer { creating = false }
-            if isDot { _ = await model.newDotSession() }
+            if isDot {
+                if await model.newDotSession() == nil {
+                    model.dotDraft = ""
+                    model.dotPhotos = []
+                    model.dotFiles = []
+                }
+            }
             else if let id = engine.providerId { _ = await model.newProviderSession(id) }
             else if engine == .hermes { _ = await model.newSession("hermes") }
         }
@@ -228,20 +243,18 @@ struct ChatRootView: View {
 
 struct DotChat: View {
     @ObservedObject var model: AppModel
+    @State private var selected: SelectedAttachment?
     var body: some View {
         VStack(spacing: 0) {
             if let err = model.dotError { ErrorBanner(err) { Task { await model.refreshDot() } } }
             ConversationFeed(messages: model.dotMessages, pending: model.dotPendingText,
-                             status: model.dotPendingStatus, streaming: model.dotStreaming)
-                .id(model.dotSessionId)
-            ChatInput(text: $model.dotDraft, streaming: model.dotStreaming) {
-                let text = model.dotDraft
-                Task {
-                    if model.dotStreaming { await model.stopDot() }
-                    else { await model.sendDot(text) }
-                }
-            }.disabled(!model.dotLoaded)
+                             status: model.dotPendingStatus, streaming: model.dotStreaming) { item in
+                selected = SelectedAttachment(item: item, agent: "hermes", sid: model.dotSessionId ?? "")
+            }.id(model.dotSessionId)
+            DotInput(model: model)
+                .disabled(!model.dotLoaded || model.dotPreparing)
         }
+        .sheet(item: $selected) { AttachmentPreviewSheet(model: model, selection: $0) }
         .task { if !model.dotLoaded && !model.dotRefreshing { await model.refreshDot() } }
     }
 }
@@ -342,4 +355,99 @@ struct ChatInput: View {
         }
         .buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 8)
     }
+}
+
+private struct DotInput: View {
+    @ObservedObject var model: AppModel
+    #if os(iOS)
+    @State private var photo: PhotosPickerItem?
+    @State private var showPhoto = false
+    @State private var showFile = false
+    @State private var loading = false
+    @State private var error: String?
+    #endif
+
+    private func submit() {
+        if model.dotStreaming { Task { await model.stopDot() }; return }
+        let text = model.dotDraft
+        let photos = model.dotPhotos
+        let files = model.dotFiles
+        Task { await model.sendDot(text, photos: photos, files: files) }
+    }
+    var body: some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 0) {
+            if let error { Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
+            if loading { ProgressView().padding(.horizontal) }
+            if !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(Array(model.dotPhotos.enumerated()), id: \.offset) { index, data in
+                            if let ui = UIImage(data: data) {
+                                Button { model.dotPhotos.remove(at: index) } label: {
+                                    Image(uiImage: ui).resizable().scaledToFill().frame(width: 62, height: 62)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                                        .overlay(alignment: .topTrailing) { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.multicolor) }
+                                }.accessibilityLabel("移除图片")
+                            }
+                        }
+                        ForEach(model.dotFiles) { file in
+                            Button { model.dotFiles.removeAll { $0.id == file.id } } label: {
+                                Label(file.name, systemImage: "xmark.circle").font(.footnote).padding(10)
+                                    .background(Capsule().fill(Color.chatFill))
+                            }
+                        }
+                    }.padding(.horizontal)
+                }
+            }
+            ChatInput(text: $model.dotDraft, streaming: model.dotStreaming,
+                      hasFiles: !model.dotFiles.isEmpty || !model.dotPhotos.isEmpty,
+                      image: { error = nil; showPhoto = true }, file: { error = nil; showFile = true },
+                      submit: submit)
+                .disabled(loading)
+        }
+        .photosPicker(isPresented: $showPhoto, selection: $photo, matching: .images)
+        .onChange(of: photo) { item in
+            guard let item else { return }
+            guard model.dotPhotos.count < 4 else { error = "每次最多选择四张图片。"; photo = nil; return }
+            loading = true
+            let sid = model.dotSessionId
+            Task {
+                defer { photo = nil; loading = false }
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let jpeg = await Task.detached(priority: .userInitiated, operation: { Self.jpeg(data) }).value else {
+                    error = "无法读取图片，请换一张重试。"
+                    return
+                }
+                if model.authenticated && model.dotSessionId == sid { model.dotPhotos.append(jpeg) }
+            }
+        }
+        .fileImporter(isPresented: $showFile, allowedContentTypes: [.item]) { result in
+            guard case let .success(url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  size <= 10_000_000, let data = try? Data(contentsOf: url), data.count <= 10_000_000 else {
+                error = "请选择可读取且不超过 10 MB 的文件。"
+                return
+            }
+            let name = url.lastPathComponent
+            model.dotFiles.append(PendingAttachment(name: name, mimeType: nexusMimeType(forFileName: name), data: data))
+        }
+        #else
+        ChatInput(text: $model.dotDraft, streaming: model.dotStreaming, submit: submit)
+        #endif
+    }
+    #if os(iOS)
+    nonisolated private static func jpeg(_ data: Data) -> Data? {
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                        kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: 2048]
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let result = UIImage(cgImage: cg).jpegData(compressionQuality: 0.85),
+              result.count <= 6 * 1024 * 1024 else { return nil }
+        return result
+    }
+    #endif
 }
