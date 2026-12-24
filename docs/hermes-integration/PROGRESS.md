@@ -132,3 +132,49 @@
 - 版本一致性目前靠人工同步四处；token 补齐 workflow scope 后应加 CI guard 校验 `project.yml` / `AppModel.appVersion` / 输入 version 一致。
 - 测试门禁目前运行的是现有 `NexusSelfTest`（SwiftPM 可执行目标，非 XCTest）；尚无 `NexusHermesKitTests`、无模拟器测试；后续接入模块时需补 XCTest 并扩展 workflow。
 - 当前 CI 只验证 IPA 构建与 NexusSelfTest；真机安装、SideStore 重签、运行态仍属 M6 后续。
+
+## 9. M3 批次 1：NexusHermesKit 协议、传输、鉴权与单测（任务 `tsk_f75095e0fd`）
+
+### 9.1 范围与提交
+
+- 新增本地 SwiftPM 包 `ios/Modules/NexusHermesKit/`（`swift-tools-version:5.9`，iOS 16 + macOS 13，Swift 5 语言模式，Foundation-only，不依赖 SwiftUI/NexusCore）。
+- 接入 `ios/project.yml`：`packages` 增加 `NexusHermesKit: { path: Modules/NexusHermesKit }`，`Nexus` target 依赖产品 `NexusHermesKit`。
+- 扩展 `ios/run-core-tests.sh`：先跑 `swift run --package-path NexusCore NexusSelfTest`，再跑 `swift test --package-path Modules/NexusHermesKit`；任一失败返回非 0；CI 环境把两套测试结果写入 `ios/toolchain.txt`（随现有 IPA artifact 上传）。
+- 未修改 `.github/workflows`、`releases/*`、其他现有源码、`NexusCore` 逻辑；未改 master。
+- 提交（分支 `feat/hermes-official-ios-integration`）：
+  - `89b6488`：骨架 + 协议契约（Package、JSONValue/JSON-RPC、Methods、Events、ServerRequests、占位 README）
+  - `e517340`：Transport/Auth/Support + 51 项 XCTest + 模块 README
+  - `aea6100`：接入 `project.yml` 与 `run-core-tests.sh` 双测试门禁
+- 目录：`Sources/NexusHermesKit/{Protocol,Transport,Auth,Support}`；`Sessions/`、`Messages/`、`Capabilities/` 仅占位 README（M3 后续批次实现状态机/能力）；`NexusHermesKitUI` 留 M4。
+
+### 9.2 公共 API 摘要（后续 worker 可直接依赖）
+
+- **Protocol**：`JSONValue`；`RPCID`/`JSONRPCRequest`/`JSONRPCResponse`/`JSONRPCError`/`JSONRPCInbound`/`JSONRPCCodec`；`GatewayMethod` 18 个方法常量；参数/结果模型覆盖 `session.create/resume/detach/list/transcript/events.since/interrupt/steer/redirect/mutate`、`prompt.submit/cancel/background`、`approval.respond`、`clarify.respond`、`runtime.describe`、`client.hello/capabilities`；`GatewayEvent` + `GatewayEventKind`（message/reasoning/thinking/tool/approval.cancelled/request.cancel/session.replay_gap/background.complete/error/status.update 等，未知事件 `.unknown` 无损保留 `raw`）；`ServerRequest`（`approval`/`clarify` 类型化访问器、未知方法保留原 method/params/raw）。
+- **Transport**：`GatewayClient`（actor：`connect/disconnect/request/events()/stateUpdates()/respond` + `GatewayClient+Methods` 类型化调用；请求 id 对应、120s 默认超时、`approval.respond` 300s、15s ping、45s 无入站判死、300ms–15s full jitter、稳定 5s 重置、自动重连状态机）；`WebSocketEngine`/`GatewaySocket` 可替换抽象 + `URLSessionWebSocketEngine`（Linux 显式 `Connection: Upgrade`）；`HTTPClient`（Bearer/sessionToken、GET/POST/PUT/DELETE JSON、multipart、SSE、统一错误分类）；`LineFramer`、`SSEParser`、`MultipartFormData`；`NexusHermesError` 为 HTTP/WS 共享错误模型；`GatewayLogger`/`RedactingLogger`/`SecretRedactor`。
+- **Auth**：`Credentials`（serverURL/sessionToken/access/refresh/provider/expiry/loginID）；`CredentialStore` + `InMemoryCredentialStore` + `KeychainCredentialStore`（`#if canImport(Security)`）；`ServerTokenProviding`/`StaticTokenProvider`；`AuthSession` actor（过期单飞 refresh、Bearer token、WS ticket 401 刷新重试、logout、脱敏摘要）；`HermesAuthClient`（`/auth/native/token|refresh|logout`、`/api/auth/ws-ticket`、预留 `/auth/password-login`）；`PKCE`（S256，纯 Swift SHA-256）、`LoopbackRedirectURI`、`NativeOAuth.makeAuthorizationRequest/parseCallback`、`SHA256`。
+- 未知方法/事件透传约定：请求/通知保留 `raw: JSONValue`；事件未知类型为 `GatewayEventKind.unknown(type:payload:)`，完整信封仍在 `GatewayEvent.raw`；`ServerRequest` 未知方法保留 `method/params/raw`，未处理默认回 `-32601`。
+
+### 9.3 本机 Linux 单测（真实执行）
+
+- 命令：`source /opt/data/toolchains/swift-env.sh && cd ios/Modules/NexusHermesKit && swift test`
+- 环境：Swift 6.1.2（x86_64-unknown-linux-gnu，工具链 `/opt/data/toolchains/swift`）
+- 结果：**51 tests, 0 failures**（AuthTests 14、GatewayClientTests 14、HTTPTests 10、ProtocolTests 13；耗时约 4.2s）。
+- 覆盖：分帧（跨帧/多帧/CRLF/1MB 大帧/跨帧 UTF-8）、请求-响应关联与 id 递增、RPC 错误、超时、取消、断线失败 pending、自动重连、心跳 ping/判死缩时、退避 full jitter/稳定窗口、PKCE RFC 7636 向量、SHA-256 向量、授权 URL/loopback 回调校验、凭据过期/刷新单飞/401 重试、HTTP 错误分类（401/403/404/409/429/5xx/网络/解码/取消）、multipart、SSE 解析/流式 Mock、日志脱敏、未知事件/通知无损透传。
+- 说明：Linux 无 SwiftUI，不能本机运行 `NexusSelfTest`；其 macOS 验证见 §9.4。
+
+### 9.4 macOS CI 实测（真实执行）
+
+- Run：**https://github.com/lacang/nexus/actions/runs/51654595090**（`workflow_dispatch`，ref `feat/hermes-official-ios-integration`，`version=0.7.0`，`force=true`，commit `aea6100`）
+- 结果：**success**；guard 3s，build 1m42s；macos-15 / Xcode 16.4 / iOS SDK 18.5 / XcodeGen 2.49.1（沿用现有 workflow 参数）。
+- 构建阶段测试门禁（`ios/run-core-tests.sh` 在 CI preBuildScripts 执行）真实结果（artifact 内 `ios/toolchain.txt`）：
+  - `NexusSelfTest: 138/138 checks passed, failures=0`，`NEXUS_SELFTEST_EXIT=0`
+  - `Executed 51 tests, with 0 failures (0 unexpected) in 1.511 (1.515) seconds`，`NEXUSHERMESKIT_TEST_EXIT=0`
+- Artifact：`nexus-0.7.0-unsigned-ipa`（id `17795802079`，zip 3,323,103 bytes，digest `sha256:42a1303c989fd15bc5a311e776f2470a24d6d7284a1050fae1eada74478d0106`）；下载后 IPA `3,357,685` bytes，SHA-256 `a98587ba6639df18cb56506d3e5f7227737bb17504189590f0221cee72f61fa6`（与 `Nexus-0.7.0.sha256` 一致）；Info.plist 仍为 `com.tianshu.nexus`、`0.7.0`、build `12`、ASCII 名称、arm64。
+- 未发布：未打 tag、未写 `releases/*`、未发布 SideStore、未改生产。
+
+### 9.5 已知限制与下一步
+
+- `URLSessionWebSocketEngine` 在 Linux 编译通过（`URLRequest` + `Connection: Upgrade`）；wss/TLS、实际子协议 `Sec-WebSocket-Protocol` 协商、ping-pong、分片/大帧未在 Linux 实测；macOS/iOS 走系统 `URLSessionWebSocketTask`。生产路径本轮未连接真实 Gateway 做握手/鉴权联调（测试全部为合成数据/本地替身）。
+- `gateway.ready` 折叠握手与 `client.capabilities` 仅提供类型化方法，未自动执行 `gateway.ready → replay → session.resume → client.capabilities` 顺序；`Sessions/Messages` 状态机、replay 水位与去重、审批/追问 UI 是下一批次任务。
+- `ClientHelloResult` 等少量结果类型保留宽松字段；`SessionEventsResult.events` 复用 `GatewayEvent`，重放帧附带的 `replay_epoch` 保留在 `GatewayEvent.raw`。
+- 下一步：M3 批次 2 基于 `SessionStore`/`MessageStore` + `GatewayEventKind` 实现会话恢复/事件去重/发送状态机；M4 再建 `NexusHermesKitUI` 并接入 SwiftUI 视图。
