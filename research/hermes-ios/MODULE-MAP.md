@@ -134,3 +134,8 @@ M4 接 UI 后追加：
 ---
 
 *文档版本：2026-12-25；审计基线 `4cb9371`；详见面板主报告与 `TEST-PLAN.md`。*
+
+## 7. 交付记录
+
+- 首笔研究文档提交：`ce8439a`（`docs(hermes-ios): 审计现有 iOS 架构与旧 Hermes 入口，输出模块映射与测试接入建议`），包含 `AUDIT-REPORT.md`、`MODULE-MAP.md`、`TEST-PLAN.md`。
+- 本记录追加提交的 SHA 见最终交付消息（git log 可复核）；未修改任何现有源码/构建文件/发布元数据。

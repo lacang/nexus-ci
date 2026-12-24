@@ -364,6 +364,6 @@
 - `research/hermes-ios/AUDIT-REPORT.md`（本报告）
 - `research/hermes-ios/MODULE-MAP.md`（模块/文件/所有权明细）
 - `research/hermes-ios/TEST-PLAN.md`（测试与 CI 方案）
-- 提交：见本报告所在分支的 `git log`；首笔研究文档提交 SHA 记录在最终交付消息与 `MODULE-MAP.md` 末尾（本报告不包含自引用的最终 SHA）。
+- 提交：首笔研究文档提交 `ce8439a`（仅新增上述 3 个文件）；`MODULE-MAP.md` 末尾记录了该 SHA。
 
 未修改：任何现有 iOS 源码、`prototype/*`、`ios/project.yml`、CI workflow、`releases/*`、主工作树未提交文件。
