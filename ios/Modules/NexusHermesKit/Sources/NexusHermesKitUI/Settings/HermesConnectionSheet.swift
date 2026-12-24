@@ -6,6 +6,7 @@ public struct HermesConnectionSheet: View {
     @ObservedObject var model: HermesWorkspaceModel
     @Environment(\.dismiss) private var dismiss
 
+    @State private var serverName: String = ""
     @State private var serverURL: String = ""
     @State private var token: String = ""
     @State private var didLoad = false
@@ -25,6 +26,14 @@ public struct HermesConnectionSheet: View {
 
                 Section {
                     VStack(alignment: .leading, spacing: HermesSpace.xs) {
+                        Text(L10n.string("servers.name"))
+                            .font(HermesFont.caption.weight(.semibold))
+                            .foregroundStyle(HermesPalette.textSecondary)
+                        TextField("", text: $serverName)
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityLabel(Text(L10n.string("servers.name")))
+                    }
+                    VStack(alignment: .leading, spacing: HermesSpace.xs) {
                         Text(L10n.string("settings.server.url"))
                             .font(HermesFont.caption.weight(.semibold))
                             .foregroundStyle(HermesPalette.textSecondary)
@@ -39,6 +48,9 @@ public struct HermesConnectionSheet: View {
                         SecureField("", text: $token)
                             .textFieldStyle(.roundedBorder)
                             .accessibilityLabel(Text(L10n.string("servers.token")))
+                        Text(L10n.string("servers.tokenHelp"))
+                            .font(HermesFont.caption2)
+                            .foregroundStyle(HermesPalette.textTertiary)
                     }
                 } header: {
                     Text(L10n.string("servers.connectionSettings"))
@@ -53,7 +65,7 @@ public struct HermesConnectionSheet: View {
                 Section {
                     Button {
                         Task {
-                            await model.connect(serverURL: serverURL, token: token)
+                            await model.connect(serverURL: serverURL, token: token, name: serverName)
                             if model.isConnected { dismiss() }
                         }
                     } label: {
@@ -99,6 +111,13 @@ public struct HermesConnectionSheet: View {
                     serverURL = model.defaultServerURL
                 } else {
                     serverURL = model.serverURL
+                }
+                if serverName.isEmpty {
+                    if let active = model.activeServerID, let profile = model.servers.first(where: { $0.id == active }) {
+                        serverName = profile.name
+                    } else {
+                        serverName = HermesServerURL.defaultName(for: serverURL)
+                    }
                 }
             }
         }

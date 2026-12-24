@@ -38,6 +38,9 @@ public struct HermesWorkspaceView: View {
             .sheet(isPresented: $model.showDiagnostics) {
                 HermesDiagnosticsView(model: model)
             }
+            .sheet(isPresented: $model.showSettings) {
+                HermesSettingsView(workspace: model)
+            }
             .sheet(isPresented: $showAbout) {
                 HermesAboutView()
             }

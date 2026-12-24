@@ -78,8 +78,14 @@ public final class HermesWorkspaceModel: ObservableObject {
     @Published public var defaultServerURL: String = ""
     @Published public var showConnectionSheet = false
     @Published public var showDiagnostics = false
+    @Published public var showSettings = false
+    @Published public var servers: [HermesServerProfile] = []
+    @Published public var activeServerID: String?
+    @Published public var serverSearchResults: [SessionSummary] = []
+    @Published public var isSearching = false
 
     private var client: HermesClient?
+    private let serverStore = HermesServerStore()
     private var tasks: [Task<Void, Never>] = []
     private var refreshTasks: [String: Task<Void, Never>] = [:]
     private var hasConfigured = false
@@ -88,6 +94,11 @@ public final class HermesWorkspaceModel: ObservableObject {
 
     public var hasClient: Bool { client != nil }
     public var isConnected: Bool { status.connection == .connected }
+    public var currentHTTPClient: HTTPClient? { client?.httpClient }
+    public var currentServerName: String {
+        if let activeServerID, let match = servers.first(where: { $0.id == activeServerID }) { return match.name }
+        return servers.first?.name ?? L10n.string("servers.connectionSettings")
+    }
     @Published public var serverURL: String = ""
 
     public init() {}
@@ -100,25 +111,55 @@ public final class HermesWorkspaceModel: ObservableObject {
         let fallback = defaultServerURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.defaultServerURL = fallback
 
+        servers = serverStore.load()
         #if canImport(Security)
-        if let saved = try? await KeychainCredentialStore().loadCredentials(),
-           let token = saved.bearerToken, !token.isEmpty {
-            serverURL = saved.serverURL.absoluteString
-            do {
-                try await adoptClient(serverURL: saved.serverURL, token: token, save: false)
-                return
-            } catch {
-                connectionError = HermesErrorPresenter.message(for: error)
-            }
+        if servers.isEmpty,
+           let legacy = try? await KeychainCredentialStore().loadCredentials(),
+           let token = legacy.bearerToken, !token.isEmpty {
+            let rawURL = legacy.serverURL.absoluteString
+            let normalized = HermesServerURL.normalize(rawURL) ?? rawURL
+            let profile = HermesServerProfile(
+                id: "legacy",
+                name: HermesServerURL.defaultName(for: normalized),
+                serverURL: normalized
+            )
+            let accountStore = KeychainCredentialStore(
+                service: HermesServerCredentialAccount.service,
+                account: HermesServerCredentialAccount.account(for: profile.id)
+            )
+            try? await accountStore.saveCredentials(Credentials(serverURL: legacy.serverURL, sessionToken: token, issuedAt: Date()))
+            servers = [profile]
+            serverStore.save(servers)
+            serverStore.setActiveID(profile.id)
         }
         #endif
-        if serverURL.isEmpty { serverURL = fallback }
+
+        if let activeID = serverStore.activeID() ?? servers.first?.id,
+           let profile = servers.first(where: { $0.id == activeID }) ?? servers.first {
+            activeServerID = profile.id
+            serverURL = profile.serverURL
+            #if canImport(Security)
+            if let token = await loadToken(for: profile.id), !token.isEmpty {
+                do {
+                    try await adoptClient(serverURL: profile.serverURL, token: token, profileID: profile.id, save: false)
+                    return
+                } catch {
+                    connectionError = HermesErrorPresenter.message(for: error)
+                }
+            }
+            #endif
+        } else if serverURL.isEmpty {
+            serverURL = fallback
+        }
     }
 
-    public func connect(serverURL: String, token: String) async {
-        let trimmedURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+    public func connect(serverURL: String, token: String, name: String? = nil) async {
         let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmedURL), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+        guard let normalized = HermesServerURL.normalize(serverURL) else {
+            connectionError = L10n.string("servers.url.invalid")
+            return
+        }
+        guard let url = URL(string: normalized) else {
             connectionError = L10n.string("servers.url.invalid")
             return
         }
@@ -129,8 +170,26 @@ public final class HermesWorkspaceModel: ObservableObject {
         isConnecting = true
         connectionError = nil
         defer { isConnecting = false }
+        var profile = servers.first(where: { HermesServerURL.normalize($0.serverURL) == normalized })
+        if profile == nil {
+            profile = HermesServerProfile(
+                name: (name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? name! : HermesServerURL.defaultName(for: normalized)),
+                serverURL: normalized
+            )
+        } else if let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            profile?.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard let profile else { return }
         do {
-            try await adoptClient(serverURL: url, token: trimmedToken, save: true)
+            try await adoptClient(serverURL: url, token: trimmedToken, profileID: profile.id, save: true)
+            if let index = servers.firstIndex(where: { $0.id == profile.id }) {
+                servers[index] = profile
+            } else {
+                servers.append(profile)
+            }
+            serverStore.save(servers)
+            serverStore.setActiveID(profile.id)
+            activeServerID = profile.id
             showConnectionSheet = false
         } catch {
             connectionError = HermesErrorPresenter.message(for: error)
@@ -138,8 +197,94 @@ public final class HermesWorkspaceModel: ObservableObject {
         }
     }
 
+    public func switchServer(_ profileID: String) async -> Bool {
+        guard let profile = servers.first(where: { $0.id == profileID }), let url = URL(string: profile.serverURL) else { return false }
+        guard let token = await loadToken(for: profileID), !token.isEmpty else {
+            activeServerID = profile.id
+            serverURL = profile.serverURL
+            connectionError = L10n.string("servers.tokenMissing")
+            showConnectionSheet = true
+            return false
+        }
+        isConnecting = true
+        connectionError = nil
+        defer { isConnecting = false }
+        do {
+            try await adoptClient(serverURL: url, token: token, profileID: profile.id, save: false)
+            activeServerID = profile.id
+            serverStore.setActiveID(profile.id)
+            return true
+        } catch {
+            connectionError = HermesErrorPresenter.message(for: error)
+            connectionBanner = .serverUnavailable
+            return false
+        }
+    }
+
+    public func deleteServer(_ profileID: String) async {
+        if activeServerID == profileID {
+            await disconnect()
+            activeServerID = nil
+        }
+        #if canImport(Security)
+        let store = KeychainCredentialStore(
+            service: HermesServerCredentialAccount.service,
+            account: HermesServerCredentialAccount.account(for: profileID)
+        )
+        try? await store.deleteCredentials()
+        #endif
+        servers.removeAll { $0.id == profileID }
+        serverStore.save(servers)
+        if let next = servers.first {
+            activeServerID = next.id
+            serverStore.setActiveID(next.id)
+            serverURL = next.serverURL
+            _ = await switchServer(next.id)
+        } else {
+            serverStore.setActiveID(nil)
+            serverURL = defaultServerURL
+        }
+    }
+
+    public func forgetActiveCredentials() async {
+        if let activeServerID {
+            #if canImport(Security)
+            let store = KeychainCredentialStore(
+                service: HermesServerCredentialAccount.service,
+                account: HermesServerCredentialAccount.account(for: activeServerID)
+            )
+            try? await store.deleteCredentials()
+            #endif
+        }
+        await disconnect()
+        authExpired = false
+        connectionBanner = .none
+        connectionError = nil
+        if let activeServerID, let profile = servers.first(where: { $0.id == activeServerID }) {
+            serverURL = profile.serverURL
+        } else {
+            serverURL = defaultServerURL
+        }
+    }
+
+    private func loadToken(for profileID: String) async -> String? {
+        #if canImport(Security)
+        let store = KeychainCredentialStore(
+            service: HermesServerCredentialAccount.service,
+            account: HermesServerCredentialAccount.account(for: profileID)
+        )
+        if let saved = try? await store.loadCredentials(), let token = saved.bearerToken, !token.isEmpty {
+            return token
+        }
+        #endif
+        return nil
+    }
+
     public func retryConnection() async {
-        guard let client else { return }
+        guard let client else {
+            if let activeServerID { _ = await switchServer(activeServerID) }
+            return
+        }
         isConnecting = true
         connectionError = nil
         defer { isConnecting = false }
@@ -173,17 +318,14 @@ public final class HermesWorkspaceModel: ObservableObject {
     }
 
     public func forgetConnection() async {
-        await disconnect()
-        #if canImport(Security)
-        try? await KeychainCredentialStore().deleteCredentials()
-        #endif
-        connectionBanner = .none
-        serverURL = defaultServerURL
-        connectionError = nil
+        await forgetActiveCredentials()
     }
 
-    private func adoptClient(serverURL: URL, token: String, save: Bool) async throws {
-        let store = KeychainCredentialStore()
+    private func adoptClient(serverURL: URL, token: String, profileID: String, save: Bool) async throws {
+        let store = KeychainCredentialStore(
+            service: HermesServerCredentialAccount.service,
+            account: HermesServerCredentialAccount.account(for: profileID)
+        )
         let authHTTP = HTTPClient(baseURL: serverURL)
         let authClient = HermesAuthClient(http: authHTTP)
         let authSession = AuthSession(serverURL: serverURL, client: authClient, store: store)
@@ -210,6 +352,7 @@ public final class HermesWorkspaceModel: ObservableObject {
         refreshTasks.removeAll()
         client = newClient
         self.serverURL = serverURL.absoluteString
+        self.activeServerID = profileID
         authExpired = false
         connectionError = nil
         connectionBanner = .none
@@ -496,6 +639,72 @@ public final class HermesWorkspaceModel: ObservableObject {
             await refreshSessions()
         } catch {
             errorMessage = L10n.format("sessions.delete.failed", HermesErrorPresenter.message(for: error))
+        }
+    }
+
+    // MARK: - P1 会话管理
+
+    public func searchSessions(query: String) async {
+        guard let client else { return }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { serverSearchResults = []; return }
+        isSearching = true
+        defer { isSearching = false }
+        errorMessage = nil
+        do {
+            serverSearchResults = try await client.searchSessions(query: trimmed)
+        } catch {
+            serverSearchResults = []
+            errorMessage = HermesErrorPresenter.message(for: error)
+        }
+    }
+
+    public func clearServerSearch() {
+        serverSearchResults = []
+    }
+
+    public func setSessionPinned(_ sessionID: String, pinned: Bool) async -> String? {
+        guard let client else { return L10n.string("error.notConnected") }
+        do {
+            _ = try await client.mutateSession(
+                sessionID: sessionID,
+                operation: "sidebar",
+                payload: .object(["pinned": .bool(pinned)])
+            )
+            await refreshSessions()
+            return nil
+        } catch {
+            let message = HermesErrorPresenter.message(for: error)
+            errorMessage = message
+            return message
+        }
+    }
+
+    public func setSessionModel(sessionID: String, model: String, provider: String?, reasoning: String?) async -> String? {
+        guard let client else { return L10n.string("error.notConnected") }
+        do {
+            _ = try await client.setSessionModel(sessionID: sessionID, model: model, provider: provider, reasoning: reasoning)
+            await refreshSession(sessionID)
+            await refreshSessions()
+            return nil
+        } catch {
+            let message = HermesErrorPresenter.message(for: error)
+            errorMessage = message
+            return message
+        }
+    }
+
+    public func setSessionReasoning(sessionID: String, effort: String) async -> String? {
+        guard let client else { return L10n.string("error.notConnected") }
+        do {
+            _ = try await client.setSessionReasoning(sessionID: sessionID, effort: effort)
+            await refreshSession(sessionID)
+            await refreshSessions()
+            return nil
+        } catch {
+            let message = HermesErrorPresenter.message(for: error)
+            errorMessage = message
+            return message
         }
     }
 

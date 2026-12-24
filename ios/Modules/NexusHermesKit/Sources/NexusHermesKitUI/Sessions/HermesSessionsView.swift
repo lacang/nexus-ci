@@ -156,6 +156,11 @@ public struct HermesSessionsView: View {
             .accessibilityLabel(Text(L10n.string("a11y.newSession")))
             Menu {
                 Button {
+                    model.showSettings = true
+                } label: {
+                    Text(L10n.string("settings.title"))
+                }
+                Button {
                     model.showDiagnostics = true
                 } label: {
                     Text(L10n.string("diagnostics.title"))
