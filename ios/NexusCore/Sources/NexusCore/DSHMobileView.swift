@@ -77,7 +77,7 @@ final class DSHBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         clearing = true
         WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
                                                 modifiedSince: .distantPast) { [weak self] in
-            self?.clearing = false
+            Task { @MainActor in self?.clearing = false }
         }
     }
 

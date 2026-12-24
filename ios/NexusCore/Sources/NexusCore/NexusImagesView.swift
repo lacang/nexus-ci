@@ -17,6 +17,9 @@ struct NexusImagesView: View {
     @AppStorage("nexus.image.model") private var imageModel = ""
     @AppStorage("nexus.image.favorites") private var favoriteString = ""
     @State private var apiKey = ""
+    @State private var draftEndpoint = ""
+    @State private var draftModel = ""
+    @State private var configError: String?
     @State private var query = ""
     @State private var category = "全部"
     @State private var selected: NexusImageTemplate?
@@ -52,7 +55,7 @@ struct NexusImagesView: View {
         }
         .navigationTitle("图像工坊")
         .searchable(text: $query, prompt: "搜索创作方案")
-        .toolbar { ToolbarItem(placement: .primaryAction) { Button { apiKey = KeychainStore.load(key: "nexus_image_key") ?? ""; showConfig = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("配置图像服务") } }
+        .toolbar { ToolbarItem(placement: .primaryAction) { Button { draftEndpoint = endpoint; draftModel = imageModel; apiKey = KeychainStore.load(key: "nexus_image_key") ?? ""; configError = nil; showConfig = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("配置图像服务") } }
         .sheet(item: $selected) { item in
             NexusImageEditor(template: item, endpoint: endpoint, modelName: imageModel)
         }
@@ -60,10 +63,16 @@ struct NexusImagesView: View {
             NavigationStack {
                 Form {
                     Section("自有图像服务") {
-                        TextField("HTTPS 完整 images/generations 地址", text: $endpoint).autocorrectionDisabled()
-                        TextField("模型 ID", text: $imageModel)
+                        TextField("HTTPS 完整 images/generations 地址", text: $draftEndpoint).autocorrectionDisabled().onChange(of: draftEndpoint) { new in if new != endpoint { apiKey = "" } }
+                        TextField("模型 ID", text: $draftModel)
                         SecureField("API Key", text: $apiKey)
-                        Button("保存密钥") {
+                        if let configError { Text(configError).foregroundStyle(.red) }
+                        Button("保存配置") {
+                            let clean = draftEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard let url = URL(string: clean), url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else {
+                                configError = "请输入有效的 HTTPS 接口地址。"; return
+                            }
+                            endpoint = clean; imageModel = draftModel
                             if apiKey.isEmpty { KeychainStore.delete(key: "nexus_image_key") }
                             else { KeychainStore.save(apiKey, key: "nexus_image_key") }
                             showConfig = false
@@ -175,7 +184,7 @@ struct NexusImageEditor: View {
             #endif
             try normalized.write(to: file, options: .atomic)
             imageData = normalized
-        } catch { error = "图像服务未完成，请检查网络、模型与接口配置。" }
+        } catch { self.error = "图像服务未完成，请检查网络、模型与接口配置。" }
     }
     private struct ImageResponse: Decodable { let data: [Item]; struct Item: Decodable { let b64_json: String?; let url: String? } }
 }

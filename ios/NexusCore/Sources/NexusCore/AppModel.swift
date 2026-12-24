@@ -265,6 +265,7 @@ public final class AppModel: ObservableObject {
     }
 
     public func clearCredentials() {
+        NexusReplyReader.shared.stop()
         drawerOpen = false
         showFeatureHub = false
         showEngines = false
@@ -627,7 +628,7 @@ public final class AppModel: ObservableObject {
     public func setBiometric(_ on: Bool) {
         biometricEnabled = on
         UserDefaults.standard.set(on, forKey: "nexus.biometric")
-        if on { locked = true }
+        if on { NexusReplyReader.shared.stop(); locked = true }
     }
 
     public func unlockWithBiometrics() async -> Bool {

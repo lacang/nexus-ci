@@ -68,12 +68,20 @@ extension AppModel {
         do {
             let r: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/hermes/sessions/\(enc(sid))/messages")
             guard dotSessionId == sid, !dotStreaming else { return }
-            dotMessages = (r.messages ?? []).compactMap { row in
+            let incoming: [ChatMessage] = (r.messages ?? []).compactMap { row in
                 guard let role = row.role else { return nil }
                 let text = row.text ?? ""
                 if text.isEmpty && role != "user" { return nil }
                 return ChatMessage(role: role, text: text, ts: row.ts ?? 0)
             }
+            // Do not rebuild identical rows or erase a just-sent optimistic turn while storage catches up.
+            guard incoming.count >= dotMessages.count || dotMessages.isEmpty else { return }
+            let previous = dotMessages
+            dotMessages = incoming.enumerated().map { idx, row in
+                if previous.indices.contains(idx), previous[idx].role == row.role, previous[idx].text == row.text { return previous[idx] }
+                return row
+            }
+            if incoming.last?.role == "assistant", incoming.count > previous.count { dotError = nil }
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
         } catch {}

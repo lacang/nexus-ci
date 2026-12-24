@@ -377,6 +377,7 @@ public struct MarkdownText: View {
 // MARK: - 消息气泡
 public struct ChatMessageBubble: View {
     public let message: ChatMessage
+    @State private var localRating = 0
     public var onAttachment: ((AttachmentItem) -> Void)?
     public init(message: ChatMessage, onAttachment: ((AttachmentItem) -> Void)? = nil) {
         self.message = message; self.onAttachment = onAttachment
@@ -427,6 +428,13 @@ public struct ChatMessageBubble: View {
                         Button { NexusPlatform.copy(message.text) } label: {
                             Image(systemName: "doc.on.doc").frame(width: 36, height: 36)
                         }.accessibilityLabel("复制回复")
+                        Button { localRating = localRating == 1 ? 0 : 1 } label: {
+                            Image(systemName: localRating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup").frame(width: 32, height: 36)
+                        }.accessibilityLabel("本机评价：赞")
+                        Button { localRating = localRating == -1 ? 0 : -1 } label: {
+                            Image(systemName: localRating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown").frame(width: 32, height: 36)
+                        }.accessibilityLabel("本机评价：不赞")
+                        NexusReplyReadButton(message: message)
                         ShareLink(item: message.text) {
                             Image(systemName: "square.and.arrow.up").frame(width: 36, height: 36)
                         }.accessibilityLabel("分享回复")

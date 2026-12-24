@@ -318,7 +318,16 @@ struct DotChat: View {
                 .disabled(!model.dotLoaded || model.dotPreparing)
         }
         .sheet(item: $selected) { AttachmentPreviewSheet(model: model, selection: $0) }
-        .task { if !model.dotLoaded && !model.dotRefreshing { await model.refreshDot() } }
+        .task {
+            if !model.dotLoaded && !model.dotRefreshing { await model.refreshDot() }
+            while !Task.isCancelled && model.authenticated {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if Task.isCancelled { break }
+                if !model.dotStreaming, !model.dotPreparing, !model.dotRefreshing, let sid = model.dotSessionId {
+                    await model.loadDotMessages(sid)
+                }
+            }
+        }
     }
 }
 
@@ -389,6 +398,7 @@ struct ChatInput: View {
     var file: (() -> Void)? = nil
     var camera: (() -> Void)? = nil
     var skills: (() -> Void)? = nil
+    var microphone: (() -> Void)? = nil
     let submit: () -> Void
     private var ready: Bool {
         streaming || hasFiles || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -410,6 +420,9 @@ struct ChatInput: View {
             HStack(alignment: .bottom, spacing: 6) {
                 TextField("发消息", text: $text, axis: .vertical)
                     .textFieldStyle(.plain).lineLimit(1...7).padding(.leading, 16).padding(.vertical, 13)
+                if !streaming, let microphone, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button(action: microphone) { Image(systemName: "mic").font(.title3).frame(width: 34, height: 46) }.accessibilityLabel("语音输入")
+                }
                 Button(action: submit) {
                     Image(systemName: streaming ? "stop.fill" : "arrow.up")
                         .font(.body.weight(.bold)).foregroundStyle(Color.chatPaper)
@@ -432,6 +445,7 @@ private struct DotInput: View {
     @State private var showFile = false
     @State private var showCamera = false
     @State private var showSkills = false
+    @State private var showDictation = false
     @State private var loading = false
     @State private var error: String?
     #endif
@@ -475,8 +489,11 @@ private struct DotInput: View {
                       camera: {
                           if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true }
                           else { error = "相机不可用" }
-                      }, skills: { showSkills = true }, submit: submit)
+                      }, skills: { showSkills = true }, microphone: { showDictation = true }, submit: submit)
                 .disabled(loading)
+        }
+        .sheet(isPresented: $showDictation) {
+            NexusDictationSheet { text in model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n") + text }
         }
         .sheet(isPresented: $showCamera) {
             NexusCameraPicker { image in

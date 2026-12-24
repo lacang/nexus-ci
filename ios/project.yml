@@ -31,7 +31,8 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         NSCameraUsageDescription: 在 DSH 网页选择拍照时添加照片
         NSPhotoLibraryUsageDescription: 将你选择的照片上传到 DSH
-        NSMicrophoneUsageDescription: 在 DSH 网页选择录制视频时采集声音
+        NSMicrophoneUsageDescription: 经你允许，采集语音输入或 DSH 网页录制视频的声音
+        NSSpeechRecognitionUsageDescription: 在设备上将你主动录入的中文语音识别为消息草稿
         NSFaceIDUsageDescription: 使用 Face ID 或本机密码解锁天枢 Nexus 控制中心
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
