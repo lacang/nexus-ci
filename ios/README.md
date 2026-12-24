@@ -1,4 +1,14 @@
-# 天枢 Nexus iOS 原生客户端（v0.4.0）
+# 天枢 Nexus iOS 0.4.1 (6)
+
+- 登录后直接进入 Dot 对话。左上角或左缘右滑打开侧栏。点顶部名称可在 Dot、普通模型与智能体之间切换。点右上角纸笔新建会话。Dot 的简报和记忆移到更多菜单。
+- 顶部 DSH 和侧栏 DSH 手机版均使用原版 DSH Mobile Access。原生 DSH Server 和 DSH Mac 工具页仍在引擎列表里。原始网页由 Mac 提供，需在线。网页配对和 Nexus 登录彼此独立。
+- 如需配对，在 Mac 打开 DSH → Mobile Access 并开启配对窗口，在天枢的 DSH 页面点 Open pairing，或点右上角更多菜单里的重新配对。只在原网页中输入配对信息。退出 Nexus 登录会清理内嵌网页数据，关闭 DSH 窗口会保留页面实例。
+- 测试时请检查配对、历史、实时事件、停止、文件上传与下载，切回 Dot 再打开 DSH 并核对原会话和草稿。分别验证 Mac 不在线、配对过期和前后台切换。模拟器预览只使用示例对话，不能证明生产账号已配对。
+- 版本号与 build 见 project.yml。使用原有 bundle ID 与 SideStore 流程。分支构建产物独立于线上分发源。可在安装 Xcode 16.4、iOS 18 模拟器、XcodeGen 的 Mac 上从 ios 目录运行 bash preview-chat.sh 生成界面截图。
+
+---
+
+## 历史说明 · 天枢 Nexus iOS 原生客户端（v0.4.0）
 
 SwiftUI 原生客户端，最低 iOS 16.0。版本 `0.4.0`（build `5`），Bundle ID `com.tianshu.nexus`，应用注册名保持 ASCII `Tianshu Nexus`，URL Scheme `nexus://`。
 

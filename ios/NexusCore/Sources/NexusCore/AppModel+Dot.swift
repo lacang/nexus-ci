@@ -11,7 +11,7 @@ extension AppModel {
     }
 
     public func refreshDot() async {
-        guard authenticated, !locked else { return }
+        guard authenticated, !locked, !dotRefreshing, !dotStreaming else { return }
         dotRefreshing = true
         defer { dotRefreshing = false }
         var errors: [String] = []
@@ -27,6 +27,13 @@ extension AppModel {
         } catch {
             errors.append("Dot 状态：读取失败")
         }
+        if let sid = dotSessionId, !sid.isEmpty {
+            await loadDotMessages(sid)
+        } else {
+            dotMessages = []
+        }
+        dotLoaded = true
+        guard authenticated, !locked else { return }
         do {
             let b: DotBriefing = try await client.decode(DotBriefing.self, path: "api/dot/briefing")
             dotBriefing = b
@@ -42,17 +49,11 @@ extension AppModel {
         } catch {
             if dotMemory == nil { dotMemory = dotStatus?.memory }
         }
-        if let sid = dotSessionId, !sid.isEmpty {
-            await loadDotMessages(sid)
-        } else {
-            dotMessages = []
-        }
-        dotLoaded = true
         dotError = errors.isEmpty ? nil : errors.joined(separator: "；")
     }
 
     public func refreshDotBriefingOnly() async {
-        guard authenticated, !locked else { return }
+        guard authenticated, !locked, !dotStreaming else { return }
         if let b: DotBriefing = try? await client.decode(DotBriefing.self, path: "api/dot/briefing") {
             dotBriefing = b
         }
@@ -66,6 +67,7 @@ extension AppModel {
         guard !sid.isEmpty else { return }
         do {
             let r: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/hermes/sessions/\(enc(sid))/messages")
+            guard dotSessionId == sid, !dotStreaming else { return }
             dotMessages = (r.messages ?? []).compactMap { row in
                 guard let role = row.role else { return nil }
                 let text = row.text ?? ""

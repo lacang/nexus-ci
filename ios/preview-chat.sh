@@ -1,0 +1,50 @@
+#!/bin/bash
+# Run in a temporary project. The preview never launches the production
+# app, reads a real user session, or contacts the Nexus/DSH servers.
+set -euo pipefail
+OUT="$PWD/previews"
+mkdir -p "$OUT"
+WORK=$(mktemp -d)
+cp -R App Assets.xcassets NexusCore project.yml "$WORK/"
+cd "$WORK"
+cat > App/NexusApp.swift <<'SWIFT'
+import SwiftUI
+import NexusCore
+
+@main
+struct PreviewApp: App {
+    @StateObject var model = AppModel()
+    var body: some Scene {
+        WindowGroup {
+            MainTabs(model: model)
+                .onAppear {
+                    model.dotLoaded = true
+                    model.chatSessions["hermes"] = []
+                    if CommandLine.arguments.contains("message") {
+                        model.dotMessages = [
+                            ChatMessage(role: "user", text: "这包曼特宁，36 克豆子怎么冲？"),
+                            ChatMessage(role: "assistant", text: "先试试 **87°C、540 克水**。你的聪明杯一次放不下，分两次冲，每次用 18 克粉。\n\n**第一步，磨豆**\nC40 先用 22 格。滤纸冲洗好，关上底阀。\n\n**第二步，浸泡**\n加 270 克水，轻轻搅拌，让粉全部浸湿。等 3 分钟，打开底阀放液。\n\n**第三步，试味**\n两杯混合后先尝一口。觉得太浓，再每次加 20 克水，尝到喜欢的浓度就停。")
+                        ]
+                    }
+                    if CommandLine.arguments.contains("drawer") { model.drawerOpen = true }
+                }
+        }
+    }
+}
+SWIFT
+xcodegen generate
+UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; ds=[d for r,l in json.load(sys.stdin)["devices"].items() if "iOS-18" in r for d in l if "iPhone" in d["name"]]; print(next((d for d in ds if "Pro Max" in d["name"]),ds[0])["udid"])')
+xcrun simctl boot "$UDID" || xcrun simctl bootstatus "$UDID"
+xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
+    -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim CODE_SIGNING_ALLOWED=NO build
+xcrun simctl bootstatus "$UDID" -b
+xcrun simctl install "$UDID" sim/Build/Products/Debug-iphonesimulator/Nexus.app
+xcrun simctl status_bar "$UDID" override --time "9:41" --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+for scene in empty message drawer dark; do
+    if [ "$scene" = dark ]; then xcrun simctl ui "$UDID" appearance dark; fi
+    xcrun simctl launch --terminate-running-process "$UDID" com.tianshu.nexus "$scene" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+    sleep 4
+    xcrun simctl io "$UDID" screenshot "$OUT/$scene.png"
+    sips -Z 845 -s format jpeg -s formatOptions 78 "$OUT/$scene.png" --out "$scene.jpg" >/dev/null
+    echo "preview-$scene $(base64 -i "$scene.jpg")"
+done

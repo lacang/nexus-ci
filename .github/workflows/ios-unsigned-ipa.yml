@@ -145,3 +145,14 @@ jobs:
             if [ -f ios/build-meta.txt ]; then cat ios/build-meta.txt; fi
             if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Inspect chat screens with synthetic data
+        if: github.ref == 'refs/heads/codex/nexus-chat-dsh-041'
+        working-directory: ios
+        timeout-minutes: 8
+        run: bash preview-chat.sh
+      - name: Upload simulator screenshots
+        if: github.ref == 'refs/heads/codex/nexus-chat-dsh-041'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-previews
+          path: ios/previews/*.png

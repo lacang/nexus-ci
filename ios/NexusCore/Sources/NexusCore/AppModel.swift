@@ -213,6 +213,7 @@ public final class AppModel: ObservableObject {
                     biometricAvailable = checkBiometric()
                     locked = true
                 }
+                booting = false
                 startEventStream()
                 await refreshAll()
                 if selectedTab == .chat && !locked { await onChatAppear() }
@@ -645,6 +646,6 @@ public final class AppModel: ObservableObject {
 
     public var updateAvailable: Bool {
         guard let v = versionInfo, v.available == true, let latest = v.latest else { return false }
-        return latest != AppModel.appVersion
+        return latest.compare(AppModel.appVersion, options: .numeric) == .orderedDescending
     }
 }

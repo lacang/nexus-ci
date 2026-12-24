@@ -32,8 +32,11 @@ extension AppModel {
 
     // MARK: 模型会话
     public func loadProviderSessions(_ providerId: String) async {
+        guard providerStreaming[providerId] != true else { return }
+        let initial = providerCurrentSession[providerId]
         do {
             let r: ChatSessionsResponse = try await client.decode(ChatSessionsResponse.self, path: "api/chat/sessions?provider=\(nexusQueryEncode(providerId))")
+            guard providerCurrentSession[providerId] == initial, providerStreaming[providerId] != true else { return }
             let list = r.sessions ?? []
             providerSessions[providerId] = list
             if let cur = providerCurrentSession[providerId], list.contains(where: { $0.id == cur }) {
@@ -54,6 +57,7 @@ extension AppModel {
     public func loadProviderMessages(_ providerId: String, sid: String) async {
         do {
             let r: ChatHistoryResponse = try await client.decode(ChatHistoryResponse.self, path: "api/chat/sessions/\(enc(sid))")
+            guard providerCurrentSession[providerId] == sid, providerStreaming[providerId] != true else { return }
             providerMessages[providerId] = (r.messages ?? []).compactMap { m in
                 guard let role = m.role, let content = m.content, !content.isEmpty else { return nil }
                 return ChatMessage(role: role, text: content, ts: m.ts ?? 0, model: m.model)
@@ -96,6 +100,8 @@ extension AppModel {
     }
 
     public func selectProviderSession(_ providerId: String, _ sid: String) async {
+        guard providerStreaming[providerId] != true else { return }
+        if providerCurrentSession[providerId] != sid { providerMessages[providerId] = [] }
         providerCurrentSession[providerId] = sid
         await loadProviderMessages(providerId, sid: sid)
     }
@@ -239,7 +245,6 @@ extension AppModel {
         providerStreaming[providerId] = false
         Haptics.success()
         if finished && streamError == nil {
-            await loadProviderMessages(providerId, sid: sid)
             await loadProviderSessions(providerId)
         }
     }

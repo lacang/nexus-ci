@@ -54,11 +54,13 @@ extension AppModel {
 
     // MARK: 旧版智能体会话（Hermes / DSH）
     public func loadSessions(_ agent: String) async {
-        guard agent == "hermes" || agent == "dsh" else { return }
+        guard agent == "hermes" || agent == "dsh", streaming[agent] != true else { return }
+        let initial = currentSessionId[agent]
         do {
             let r: SessionsResponse = try await client.decode(SessionsResponse.self, path: "api/agents/\(agent)/sessions")
             let list = r.sessions ?? []
             await loadOverlay(agent)
+            guard currentSessionId[agent] == initial, streaming[agent] != true else { return }
             chatSessions[agent] = list
             if currentSessionId[agent] == nil || !list.contains(where: { $0.id == currentSessionId[agent] }) {
                 let pick = list.first(where: { !sessionArchived(agent, $0) }) ?? list.first
@@ -78,6 +80,7 @@ extension AppModel {
     public func loadMessages(_ agent: String, sid: String) async {
         do {
             let r: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/\(agent)/sessions/\(enc(sid))/messages")
+            guard currentSessionId[agent] == sid, streaming[agent] != true else { return }
             messages[agent] = (r.messages ?? []).compactMap { row in
                 guard let role = row.role else { return nil }
                 let text = row.text ?? ""
@@ -181,6 +184,8 @@ extension AppModel {
     }
 
     public func selectSession(_ agent: String, _ sid: String) async {
+        guard streaming[agent] != true else { return }
+        if currentSessionId[agent] != sid { messages[agent] = [] }
         currentSessionId[agent] = sid
         await loadMessages(agent, sid: sid)
         if agent == "dsh" { await refreshDshSessionExtras(sid) }
