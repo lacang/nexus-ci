@@ -21,13 +21,11 @@ targets:
       - name: "Run NexusCore self tests (CI)"
         script: |
           set -euo pipefail
-          if [ "${CI:-}" != "true" ]; then
+          if [ "${CI:-}" = "true" ] || [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+            bash "$SRCROOT/run-core-tests.sh"
+          else
             echo "Skipping NexusSelfTest (not CI)"
-            exit 0
           fi
-          cd "$SRCROOT"
-          unset SDKROOT IPHONEOS_DEPLOYMENT_TARGET TARGETED_DEVICE_FAMILY
-          swift run --package-path NexusCore NexusSelfTest
         basedOnDependencyAnalysis: false
     info:
       path: App/Info.plist
