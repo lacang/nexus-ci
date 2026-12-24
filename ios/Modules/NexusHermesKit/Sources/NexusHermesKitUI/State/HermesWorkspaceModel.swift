@@ -1,0 +1,653 @@
+#if canImport(SwiftUI)
+import Foundation
+import SwiftUI
+import Combine
+import NexusHermesKit
+
+#if canImport(Network)
+import Network
+#endif
+
+#if canImport(Security)
+import Security
+#endif
+
+/// 只由网/服/认证决定的连接横幅；生成/工具/后台状态不进入这里。
+public enum HermesConnectionBannerState: Equatable {
+    case none
+    case networkOffline
+    case authExpired
+    case serverUnavailable
+    case reconnecting(attempt: Int, delayMs: Int)
+    case degraded
+
+    public var messageKey: String? {
+        switch self {
+        case .none: return nil
+        case .networkOffline: return "error.network.offline"
+        case .authExpired: return "error.auth.expired"
+        case .serverUnavailable: return "error.server.unreachable"
+        case .reconnecting: return "status.connection.reconnecting"
+        case .degraded: return "status.server.degraded"
+        }
+    }
+
+    public var tone: HermesTone {
+        switch self {
+        case .none, .reconnecting, .degraded: return .warning
+        case .networkOffline, .authExpired, .serverUnavailable: return .danger
+        }
+    }
+}
+
+public struct HermesTransientNotice: Identifiable, Equatable {
+    public let id = UUID()
+    public let message: String
+    public let tone: HermesTone
+
+    public init(message: String, tone: HermesTone = .info) {
+        self.message = message
+        self.tone = tone
+    }
+}
+
+/// P0 工作区模型。数据来自 `HermesClient`/stores；UI 只保留草稿、滚动、展开、sheet 等展示态。
+@MainActor
+public final class HermesWorkspaceModel: ObservableObject {
+    @Published public var status = HermesStatusSnapshot()
+    @Published public var diagnostics: HermesDiagnostics?
+    @Published public var sessions: [SessionSummary] = []
+    @Published public var activeSessionID: String?
+    @Published public var messagesBySession: [String: [ChatMessage]] = [:]
+    @Published public var turnStatesBySession: [String: TurnState] = [:]
+    @Published public var pendingBySession: [String: [PendingInteraction]] = [:]
+    @Published public var backgroundBySession: [String: [BackgroundCompletion]] = [:]
+    @Published public var draftsBySession: [String: String] = [:]
+    @Published public var sendingBySession: [String: Bool] = [:]
+    @Published public var loadingBySession: [String: Bool] = [:]
+    @Published public var hasOlderBySession: [String: Bool] = [:]
+    @Published public var cursorsBySession: [String: String] = [:]
+
+    @Published public var isLoadingSessions = false
+    @Published public var errorMessage: String?
+    @Published public var transientNotice: HermesTransientNotice?
+    @Published public var connectionBanner: HermesConnectionBannerState = .none
+    @Published public var isConnecting = false
+    @Published public var connectionError: String?
+    @Published public var authExpired = false
+    @Published public var defaultServerURL: String = ""
+    @Published public var showConnectionSheet = false
+    @Published public var showDiagnostics = false
+
+    private var client: HermesClient?
+    private var tasks: [Task<Void, Never>] = []
+    private var refreshTasks: [String: Task<Void, Never>] = [:]
+    private var hasConfigured = false
+    private var pathMonitor: NWPathMonitor?
+    private let pathQueue = DispatchQueue(label: "com.tianshu.nexus.hermes.network")
+
+    public var hasClient: Bool { client != nil }
+    public var isConnected: Bool { status.connection == .connected }
+    @Published public var serverURL: String = ""
+
+    public init() {}
+
+    // MARK: - 生命周期 / 连接
+
+    public func configure(defaultServerURL: String?) async {
+        guard !hasConfigured else { return }
+        hasConfigured = true
+        let fallback = defaultServerURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.defaultServerURL = fallback
+
+        #if canImport(Security)
+        if let saved = try? await KeychainCredentialStore().loadCredentials(),
+           let token = saved.bearerToken, !token.isEmpty {
+            serverURL = saved.serverURL.absoluteString
+            do {
+                try await adoptClient(serverURL: saved.serverURL, token: token, save: false)
+                return
+            } catch {
+                connectionError = HermesErrorPresenter.message(for: error)
+            }
+        }
+        #endif
+        if serverURL.isEmpty { serverURL = fallback }
+    }
+
+    public func connect(serverURL: String, token: String) async {
+        let trimmedURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmedURL), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            connectionError = L10n.string("servers.url.invalid")
+            return
+        }
+        guard !trimmedToken.isEmpty else {
+            connectionError = L10n.string("error.auth.expired")
+            return
+        }
+        isConnecting = true
+        connectionError = nil
+        defer { isConnecting = false }
+        do {
+            try await adoptClient(serverURL: url, token: trimmedToken, save: true)
+            showConnectionSheet = false
+        } catch {
+            connectionError = HermesErrorPresenter.message(for: error)
+            connectionBanner = .serverUnavailable
+        }
+    }
+
+    public func retryConnection() async {
+        guard let client else { return }
+        isConnecting = true
+        connectionError = nil
+        defer { isConnecting = false }
+        do {
+            try await client.connect()
+            await refreshSessions()
+        } catch {
+            connectionError = HermesErrorPresenter.message(for: error)
+        }
+    }
+
+    public func reconnect() async {
+        guard let client else { return }
+        await client.reconnectNow()
+    }
+
+    public func disconnect() async {
+        tasks.forEach { $0.cancel() }
+        tasks.removeAll()
+        refreshTasks.values.forEach { $0.cancel() }
+        refreshTasks.removeAll()
+        await client?.disconnect()
+        client = nil
+        status = HermesStatusSnapshot()
+        connectionBanner = .none
+        sessions = []
+        messagesBySession = [:]
+        turnStatesBySession = [:]
+        pendingBySession = [:]
+        backgroundBySession = [:]
+    }
+
+    public func forgetConnection() async {
+        await disconnect()
+        #if canImport(Security)
+        try? await KeychainCredentialStore().deleteCredentials()
+        #endif
+        connectionBanner = .none
+        serverURL = defaultServerURL
+        connectionError = nil
+    }
+
+    private func adoptClient(serverURL: URL, token: String, save: Bool) async throws {
+        let store = KeychainCredentialStore()
+        let authHTTP = HTTPClient(baseURL: serverURL)
+        let authClient = HermesAuthClient(http: authHTTP)
+        let authSession = AuthSession(serverURL: serverURL, client: authClient, store: store)
+        if save {
+            try await authSession.save(Credentials(serverURL: serverURL, sessionToken: token))
+        }
+        let http = HTTPClient(baseURL: serverURL, authProvider: {
+            .bearer(try await authSession.bearerToken())
+        })
+        let configuration = HermesClientConfiguration(
+            serverURL: serverURL,
+            clientIdentity: ClientIdentity(name: "nexus-ios", version: "0.7.0", kind: "mobile")
+        )
+        let newClient = HermesClient(
+            configuration: configuration,
+            httpClient: http,
+            authSession: authSession,
+            webSocketEngine: URLSessionWebSocketEngine()
+        )
+        await client?.disconnect()
+        tasks.forEach { $0.cancel() }
+        tasks.removeAll()
+        refreshTasks.values.forEach { $0.cancel() }
+        refreshTasks.removeAll()
+        client = newClient
+        self.serverURL = serverURL.absoluteString
+        authExpired = false
+        connectionError = nil
+        connectionBanner = .none
+        startTasks(for: newClient)
+        do {
+            try await newClient.connect()
+            await refreshSessions()
+        } catch {
+            connectionError = HermesErrorPresenter.message(for: error)
+            if let hermesError = error as? NexusHermesError, case .unauthorized = hermesError { authExpired = true }
+            updateBanner()
+            throw error
+        }
+    }
+
+    private func startTasks(for client: HermesClient) {
+        let statusTask = Task { @MainActor [weak self] in
+            for await snapshot in await client.statusStream() {
+                guard !Task.isCancelled else { break }
+                self?.status = snapshot
+                self?.updateBanner()
+            }
+        }
+        let eventTask = Task { @MainActor [weak self] in
+            for await event in await client.events() {
+                guard !Task.isCancelled else { break }
+                self?.handle(event)
+            }
+        }
+        let expiryTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled, let self, let client = self.client else { continue }
+                let expired = await client.expireInteractions()
+                if !expired.isEmpty {
+                    await self.refreshSessions()
+                    if let active = self.activeSessionID {
+                        await self.refreshSession(active)
+                    }
+                    self.transientNotice = HermesTransientNotice(
+                        message: L10n.string("approval.timeout.description"),
+                        tone: .warning
+                    )
+                }
+            }
+        }
+        tasks = [statusTask, eventTask, expiryTask]
+        startNetworkMonitor(for: client)
+    }
+
+    private func startNetworkMonitor(for client: HermesClient) {
+        #if canImport(Network)
+        pathMonitor?.cancel()
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in
+            let network: NetworkStatus
+            switch path.status {
+            case .satisfied: network = .online
+            case .unsatisfied: network = .offline
+            default: network = .unknown
+            }
+            Task { await client.setNetworkStatus(network) }
+        }
+        monitor.start(queue: pathQueue)
+        pathMonitor = monitor
+        #endif
+    }
+
+    private func updateBanner() {
+        if status.network == .offline {
+            connectionBanner = .networkOffline
+        } else if authExpired {
+            connectionBanner = .authExpired
+        } else if case .reconnecting(let attempt, let delayMs) = status.connection {
+            connectionBanner = .reconnecting(attempt: attempt, delayMs: delayMs)
+        } else if status.connection == .disconnected {
+            connectionBanner = client == nil ? .none : .serverUnavailable
+        } else if case .failed = status.connection {
+            connectionBanner = .serverUnavailable
+        } else if status.server == .degraded {
+            connectionBanner = .degraded
+        } else if status.connection == .connected {
+            connectionBanner = .none
+        } else {
+            connectionBanner = .none
+        }
+    }
+
+    private func handle(_ event: GatewayEvent) {
+        if event.type.hasPrefix("session.") || event.type == "gateway.ready" || event.type == "error" {
+            Task { @MainActor [weak self] in
+                await self?.refreshSessions()
+                if let sid = event.sessionID {
+                    await self?.scheduleRefresh(sessionID: sid)
+                }
+            }
+        } else if let sid = event.sessionID {
+            scheduleRefresh(sessionID: sid)
+        }
+        if event.type == "message.complete" || event.type == "error" {
+            if let sid = event.sessionID {
+                Task { @MainActor [weak self] in await self?.refreshSession(sid) }
+            }
+        }
+    }
+
+    private func scheduleRefresh(sessionID: String) {
+        refreshTasks[sessionID]?.cancel()
+        refreshTasks[sessionID] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.refreshSession(sessionID)
+        }
+    }
+
+    // MARK: - 读取
+
+    public func messages(for sessionID: String) -> [ChatMessage] {
+        messagesBySession[sessionID] ?? []
+    }
+
+    public func pending(for sessionID: String) -> [PendingInteraction] {
+        pendingBySession[sessionID] ?? []
+    }
+
+    public func turnState(for sessionID: String) -> TurnState {
+        turnStatesBySession[sessionID] ?? .idle
+    }
+
+    public func backgroundCompletions(for sessionID: String) -> [BackgroundCompletion] {
+        backgroundBySession[sessionID] ?? []
+    }
+
+    public func title(for sessionID: String) -> String {
+        if let match = sessions.first(where: { $0.id == sessionID }), !match.title.isEmpty {
+            return match.title
+        }
+        return L10n.string("sessions.untitled")
+    }
+
+    public func draft(for sessionID: String) -> String {
+        draftsBySession[sessionID] ?? ""
+    }
+
+    public func setDraft(_ text: String, for sessionID: String) {
+        draftsBySession[sessionID] = text
+    }
+
+    // MARK: - 刷新
+
+    public func refreshSessions() async {
+        guard let client else {
+            sessions = []
+            return
+        }
+        if !isLoadingSessions { isLoadingSessions = true }
+        defer { isLoadingSessions = false }
+        do {
+            _ = try await client.refreshSessions()
+            let loaded = await client.catalog.sessions
+            sessions = loaded
+            if let active = await client.sessionStore.activeSessionID {
+                activeSessionID = active
+            }
+            var turns: [String: TurnState] = [:]
+            var pending: [String: [PendingInteraction]] = [:]
+            var backgrounds: [String: [BackgroundCompletion]] = [:]
+            for session in loaded {
+                turns[session.id] = await client.messageStore.turnState(for: session.id)
+                pending[session.id] = await client.interactionStore.pending(sessionID: session.id)
+                backgrounds[session.id] = await client.messageStore.backgroundCompletions(for: session.id)
+            }
+            turnStatesBySession = turns
+            pendingBySession = pending
+            backgroundBySession = backgrounds
+            errorMessage = nil
+        } catch {
+            errorMessage = HermesErrorPresenter.message(for: error)
+            if let hermesError = error as? NexusHermesError, case .unauthorized = hermesError { authExpired = true }
+        }
+    }
+
+    public func refreshSession(_ sessionID: String) async {
+        guard let client else { return }
+        loadingBySession[sessionID] = true
+        defer { loadingBySession[sessionID] = nil }
+        let messages = await client.messageStore.messages(for: sessionID)
+        let turn = await client.messageStore.turnState(for: sessionID)
+        let pending = await client.interactionStore.pending(sessionID: sessionID)
+        let background = await client.messageStore.backgroundCompletions(for: sessionID)
+        messagesBySession[sessionID] = messages
+        turnStatesBySession[sessionID] = turn
+        pendingBySession[sessionID] = pending
+        backgroundBySession[sessionID] = background
+    }
+
+    public func openSession(_ sessionID: String) async {
+        guard let client else { return }
+        activeSessionID = sessionID
+        loadingBySession[sessionID] = true
+        errorMessage = nil
+        do {
+            _ = try await client.switchSession(sessionID)
+            let existing = await client.messageStore.messages(for: sessionID)
+            if existing.isEmpty {
+                let page = try await client.loadTranscript(sessionID: sessionID)
+                hasOlderBySession[sessionID] = page.hasMore
+                cursorsBySession[sessionID] = page.nextCursor ?? ""
+            }
+            await refreshSession(sessionID)
+            await refreshSessions()
+        } catch {
+            errorMessage = HermesErrorPresenter.message(for: error)
+        }
+        loadingBySession[sessionID] = nil
+    }
+
+    public func loadOlder(sessionID: String) async {
+        guard let client, hasOlderBySession[sessionID] == true else { return }
+        loadingBySession[sessionID] = true
+        defer { loadingBySession[sessionID] = nil }
+        do {
+            let page = try await client.loadTranscript(
+                sessionID: sessionID,
+                cursor: cursorsBySession[sessionID],
+                order: "asc",
+                replace: false
+            )
+            hasOlderBySession[sessionID] = page.hasMore
+            cursorsBySession[sessionID] = page.nextCursor ?? ""
+            await refreshSession(sessionID)
+        } catch {
+            errorMessage = HermesErrorPresenter.message(for: error)
+        }
+    }
+
+    // MARK: - 会话操作
+
+    @discardableResult
+    public func createSession() async -> SessionSummary? {
+        guard let client else { return nil }
+        errorMessage = nil
+        do {
+            let summary = try await client.createSession()
+            activeSessionID = summary.id
+            await refreshSessions()
+            await refreshSession(summary.id)
+            return summary
+        } catch {
+            errorMessage = L10n.format("sessions.new.failed", HermesErrorPresenter.message(for: error))
+            return nil
+        }
+    }
+
+    public func renameSession(_ sessionID: String, title: String) async -> Bool {
+        guard let client else { return false }
+        do {
+            _ = try await client.renameSession(sessionID: sessionID, title: title)
+            await refreshSessions()
+            return true
+        } catch {
+            errorMessage = L10n.format("sessions.rename.failed", HermesErrorPresenter.message(for: error))
+            return false
+        }
+    }
+
+    public func archiveSession(_ sessionID: String, archived: Bool) async {
+        guard let client else { return }
+        do {
+            _ = try await client.archiveSession(sessionID: sessionID, archived: archived)
+            await refreshSessions()
+        } catch {
+            errorMessage = L10n.format("sessions.archive.failed", HermesErrorPresenter.message(for: error))
+        }
+    }
+
+    public func deleteSession(_ sessionID: String) async {
+        guard let client else { return }
+        do {
+            try await client.deleteSession(sessionID: sessionID)
+            if activeSessionID == sessionID { activeSessionID = nil }
+            await refreshSessions()
+        } catch {
+            errorMessage = L10n.format("sessions.delete.failed", HermesErrorPresenter.message(for: error))
+        }
+    }
+
+    // MARK: - 发送 / 控制
+
+    public func send(sessionID: String, text: String, queued: Bool? = nil) async {
+        guard let client else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        sendingBySession[sessionID] = true
+        errorMessage = nil
+        defer { sendingBySession[sessionID] = nil }
+        do {
+            _ = try await client.send(sessionID: sessionID, text: trimmed, queued: queued)
+            draftsBySession[sessionID] = ""
+            await refreshSession(sessionID)
+        } catch {
+            errorMessage = L10n.format("chat.sendFailed", HermesErrorPresenter.message(for: error))
+            await refreshSession(sessionID)
+        }
+    }
+
+    public func retrySend(sessionID: String, clientMessageID: String) async {
+        guard let client else { return }
+        sendingBySession[sessionID] = true
+        errorMessage = nil
+        defer { sendingBySession[sessionID] = nil }
+        do {
+            _ = try await client.retrySubmit(sessionID: sessionID, clientMessageID: clientMessageID)
+            await refreshSession(sessionID)
+        } catch {
+            errorMessage = L10n.format("chat.sendFailed", HermesErrorPresenter.message(for: error))
+        }
+    }
+
+    public func stop(sessionID: String) async {
+        guard let client else { return }
+        errorMessage = nil
+        do {
+            try await client.stop(sessionID: sessionID, holdQueue: true)
+            await refreshSession(sessionID)
+        } catch {
+            errorMessage = L10n.format("chat.stop.failed", HermesErrorPresenter.message(for: error))
+        }
+    }
+
+    public func steer(sessionID: String, text: String) async {
+        guard let client else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        errorMessage = nil
+        do {
+            _ = try await client.steer(sessionID: sessionID, text: trimmed)
+            draftsBySession[sessionID] = ""
+            await refreshSession(sessionID)
+        } catch {
+            errorMessage = L10n.format("chat.steer.failed", HermesErrorPresenter.message(for: error))
+        }
+    }
+
+    public func redirect(sessionID: String, text: String) async {
+        guard let client else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        errorMessage = nil
+        do {
+            _ = try await client.redirect(sessionID: sessionID, text: trimmed)
+            draftsBySession[sessionID] = ""
+            await refreshSession(sessionID)
+        } catch {
+            errorMessage = L10n.format("chat.steer.failed", HermesErrorPresenter.message(for: error))
+        }
+    }
+
+    public func cancelQueued(sessionID: String, admissionID: String) async {
+        guard let client else { return }
+        do {
+            _ = try await client.cancelQueued(sessionID: sessionID, admissionID: admissionID)
+            await refreshSession(sessionID)
+        } catch {
+            errorMessage = L10n.format("chat.queue.failed", HermesErrorPresenter.message(for: error))
+        }
+    }
+
+    public func editResend(sessionID: String, messageID: String, text: String) async -> Bool {
+        guard let client else { return false }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        errorMessage = nil
+        do {
+            _ = try await client.mutateSession(
+                sessionID: sessionID,
+                operation: "rewind",
+                payload: .object(["target_message_id": .string(messageID)])
+            )
+            _ = try await client.send(sessionID: sessionID, text: trimmed)
+            let page = try await client.loadTranscript(sessionID: sessionID)
+            hasOlderBySession[sessionID] = page.hasMore
+            cursorsBySession[sessionID] = page.nextCursor ?? ""
+            await refreshSession(sessionID)
+            return true
+        } catch {
+            errorMessage = L10n.format("chat.editResend.failed", HermesErrorPresenter.message(for: error))
+            return false
+        }
+    }
+
+    // MARK: - 审批 / 追问
+
+    public func answerApproval(id: String, choice: String, reason: String?) async -> String? {
+        guard let client else { return L10n.string("error.notConnected") }
+        do {
+            try await client.answerApproval(id: id, choice: choice, reason: reason)
+            if let sid = activeSessionID { await refreshSession(sid) }
+            return nil
+        } catch {
+            let message = HermesErrorPresenter.message(for: error)
+            if let sid = activeSessionID { await refreshSession(sid) }
+            return message
+        }
+    }
+
+    public func answerClarify(id: String, answers: [String: JSONValue]?, outcome: String?) async -> String? {
+        guard let client else { return L10n.string("error.notConnected") }
+        do {
+            try await client.answerClarify(id: id, answers: answers, outcome: outcome)
+            if let sid = activeSessionID { await refreshSession(sid) }
+            return nil
+        } catch {
+            let message = HermesErrorPresenter.message(for: error)
+            if let sid = activeSessionID { await refreshSession(sid) }
+            return message
+        }
+    }
+
+    public func cancelInteraction(id: String) async {
+        guard let client else { return }
+        await client.cancelInteraction(id: id)
+        if let sid = activeSessionID { await refreshSession(sid) }
+    }
+
+    // MARK: - 诊断
+
+    public func refreshDiagnostics() async {
+        guard let client else { return }
+        diagnostics = await client.diagnostics()
+    }
+
+    public func clearError() {
+        errorMessage = nil
+    }
+
+    public func showNotice(_ message: String, tone: HermesTone = .info) {
+        transientNotice = HermesTransientNotice(message: message, tone: tone)
+    }
+}
+#endif
