@@ -2,8 +2,8 @@
 
 - 任务：`tsk_e9eaf1ccbd`；分支 `feat/hermeskit-ui`；基线 `acdf83d`（core batch2）。
 - 范围：新增 `NexusHermesKitUI` target/product、P0 工作区、`zh-Hans` String Catalog、`ChatView` Hermes 入口替换；不改 core 的 `Protocol/Transport/Auth/Support/Sessions/Messages/Events/Capabilities/Automations/Attachments/Voice/Notifications`，不改 `.github/workflows`、`releases/*`、master。
-- 实现提交：`c79d1eacc092c78f28f7d3cc2fe3e4eb4c258eb9`（CI 运行于该提交）；本文件随后的 docs 提交仅补记录。
-- CI：`https://github.com/lacang/nexus/actions/runs/51659870521`（`workflow_dispatch`，ref=`feat/hermeskit-ui`，version=`0.7.0`，force=`true`）；结果见 §7。
+- 最终代码提交：`ad6b830db3d9c18537aa67c1dd2e47282a3f8b34`（最终 CI 运行于该提交）；本文件随后的 docs 提交仅补记录。
+- CI：`https://github.com/lacang/nexus/actions/runs/51660542238`（attempt 2，`workflow_dispatch`，ref=`feat/hermeskit-ui`，version=`0.7.0`，force=`true`）；结果见 §7。
 
 ## 1. 实现清单
 
@@ -98,8 +98,10 @@
 
 ## 7. CI
 
-- 触发：`GH_TOKEN` 环境变量注入（不输出值），`gh api -X POST repos/lacang/nexus/actions/workflows/ios-unsigned-ipa.yml/dispatches -f ref=feat/hermeskit-ui -f 'inputs[version]=0.7.0' -f 'inputs[force]=true'`。
-- Run：**https://github.com/lacang/nexus/actions/runs/51659870521**；headSha `c79d1eacc092c78f28f7d3cc2fe3e4eb4c258eb9`；状态 **completed / success**（workflow_dispatch，2026-12-24T20:16:04Z → 20:18:33Z；guard 2s，build 123s）。
-- 构建：macOS 15 / Xcode 16.4 / iOS 18.5 SDK / XcodeGen 2.49.1；`xcodegen generate` 成功；`xcodebuild` Release arm64 无签名成功；IPA `Nexus-0.7.0-unsigned.ipa` 4,180,169 bytes，SHA-256 `50d33f3ff7b84c1c22e8f7d8b93c3829de50558844d3b7521ea56e54d9397b59`（artifact 内 `Nexus-0.7.0.sha256`）。
-- 测试门禁（artifact `toolchain.txt`）：`NexusSelfTest: 138/138 checks passed, failures=0`；`NEXUS_SELFTEST_EXIT=0`；`swift test` 107 tests, 0 failures（含 2 个 UI `ErrorPresenterTests`）；`NEXUSHERMESKIT_TEST_EXIT=0`。
+- 触发方式：`GH_TOKEN` 环境变量注入（不输出值），`gh api -X POST repos/lacang/nexus/actions/workflows/ios-unsigned-ipa.yml/dispatches -f ref=feat/hermeskit-ui -f 'inputs[version]=0.7.0' -f 'inputs[force]=true'`。
+- **最终代码 run**：**https://github.com/lacang/nexus/actions/runs/51660542238**（attempt 2）；headSha `ad6b830db3d9c18537aa67c1dd2e47282a3f8b34`；状态 **completed / success**（workflow_dispatch，2026-12-24T20:20:42Z 创建，build 139s）。
+  - 构建：macOS 15 / Xcode 16.4 / iOS 18.5 SDK / XcodeGen 2.49.1；`xcodegen generate` 成功；`xcodebuild` Release arm64 无签名成功；IPA `Nexus-0.7.0-unsigned.ipa` 4,179,552 bytes，SHA-256 `71d3a86804b87fbf6e7daa2a45dbbd1b960bdc64184df985b8b81701d9a22c75`（artifact 内 `Nexus-0.7.0.sha256`）。
+  - 测试门禁（artifact `toolchain.txt`）：`NexusSelfTest: 138/138 checks passed, failures=0`；`NEXUS_SELFTEST_EXIT=0`；`swift test` 107 tests, 0 failures（含 2 个 UI `ErrorPresenterTests`）；`NEXUSHERMESKIT_TEST_EXIT=0`。
+  - 说明：同一提交 attempt 1 的 `swift test` 曾报告 1 个失败；因 workflow 对 `xcodebuild` 输出做 `tail -60`，失败用例名未进入 GitHub log；attempt 2 同提交 107/107 通过，本地连续 5 次 107/107 通过。暂按异步时序/瞬时 flaky 记录，未定位到具体用例；建议 core owner 关注 `HermesClientTests`/`ReconnectTests` 的时序断言。
+- 首次成功 run（前一实现提交 `c79d1ea`）：`https://github.com/lacang/nexus/actions/runs/51659870521`，success；IPA 4,180,169 bytes，SHA-256 `50d33f3ff7b84c1c22e8f7d8b93c3829de50558844d3b7521ea56e54d9397b59`。该 run 证明 SwiftUI UI 代码、`NexusHermesKitUITests`、`NexusSelfTest` 与 core tests 的 macOS 编译/测试链路可通过。
 - 说明：workflow 只构建 IPA + preBuildScript 的 `NexusSelfTest` + `swift test`（`ios/run-core-tests.sh`）；本次未改 workflow。
