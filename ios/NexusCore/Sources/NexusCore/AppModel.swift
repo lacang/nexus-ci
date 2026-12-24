@@ -324,16 +324,24 @@ public final class AppModel: ObservableObject {
         async let a = fetchAgents()
         async let d = fetchDevicesLegacy()
         async let n = fetchNotifications()
-        async let ops = fetchOpsCenter()
         async let v = fetchVersion()
         async let t = fetchTasksV2()
         async let p = fetchProjectsV2()
         async let pr = fetchProviders()
         async let dot = fetchDot()
-        let (aa, dd, nn, _) = await (a, d, n, ops)
+        let (aa, dd, nn) = await (a, d, n)
         let (vv, tt, pp, ppr, _) = await (v, t, p, pr, dot)
-        agents = aa; devices = dd
-        if let nn { notifications = nn.items ?? []; unread = nn.unread ?? nn.items?.filter { $0.unread == true }.count ?? 0 }
+        agents = aa
+        devices = dd
+        if let nn {
+            let items = nn.items ?? []
+            notifications = items
+            if let u = nn.unread {
+                unread = u
+            } else {
+                unread = items.filter { $0.unread == true }.count
+            }
+        }
         if let vv { versionInfo = vv }
         tasksV2 = tt.value
         tasksV2Error = tt.error
@@ -341,6 +349,7 @@ public final class AppModel: ObservableObject {
         projectsV2Error = pp.error
         providers = ppr.value
         if let err = ppr.error { providersError = err } else { providersError = nil }
+        _ = await refreshOpsCenter()
     }
 
     private func fetchAgents() async -> [Agent] {
