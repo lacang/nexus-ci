@@ -83,6 +83,7 @@ public final class HermesWorkspaceModel: ObservableObject {
     @Published public var activeServerID: String?
     @Published public var serverSearchResults: [SessionSummary] = []
     @Published public var isSearching = false
+    @Published public var currentHTTPClient: HTTPClient?
 
     private var client: HermesClient?
     private let serverStore = HermesServerStore()
@@ -94,7 +95,6 @@ public final class HermesWorkspaceModel: ObservableObject {
 
     public var hasClient: Bool { client != nil }
     public var isConnected: Bool { status.connection == .connected }
-    public var currentHTTPClient: HTTPClient? { client?.httpClient }
     public var currentServerName: String {
         if let activeServerID, let match = servers.first(where: { $0.id == activeServerID }) { return match.name }
         return servers.first?.name ?? L10n.string("servers.connectionSettings")
@@ -139,9 +139,10 @@ public final class HermesWorkspaceModel: ObservableObject {
             activeServerID = profile.id
             serverURL = profile.serverURL
             #if canImport(Security)
-            if let token = await loadToken(for: profile.id), !token.isEmpty {
+            if let token = await loadToken(for: profile.id), !token.isEmpty,
+               let url = URL(string: profile.serverURL) {
                 do {
-                    try await adoptClient(serverURL: profile.serverURL, token: token, profileID: profile.id, save: false)
+                    try await adoptClient(serverURL: url, token: token, profileID: profile.id, save: false)
                     return
                 } catch {
                     connectionError = HermesErrorPresenter.message(for: error)
@@ -308,6 +309,7 @@ public final class HermesWorkspaceModel: ObservableObject {
         refreshTasks.removeAll()
         await client?.disconnect()
         client = nil
+        currentHTTPClient = nil
         status = HermesStatusSnapshot()
         connectionBanner = .none
         sessions = []
@@ -335,6 +337,7 @@ public final class HermesWorkspaceModel: ObservableObject {
         let http = HTTPClient(baseURL: serverURL, authProvider: {
             .bearer(try await authSession.bearerToken())
         })
+        self.currentHTTPClient = http
         let configuration = HermesClientConfiguration(
             serverURL: serverURL,
             clientIdentity: ClientIdentity(name: "nexus-ios", version: "0.7.0", kind: "mobile")
@@ -446,7 +449,7 @@ public final class HermesWorkspaceModel: ObservableObject {
             Task { @MainActor [weak self] in
                 await self?.refreshSessions()
                 if let sid = event.sessionID {
-                    await self?.scheduleRefresh(sessionID: sid)
+                    self?.scheduleRefresh(sessionID: sid)
                 }
             }
         } else if let sid = event.sessionID {
