@@ -178,3 +178,73 @@
 - `gateway.ready` 折叠握手与 `client.capabilities` 仅提供类型化方法，未自动执行 `gateway.ready → replay → session.resume → client.capabilities` 顺序；`Sessions/Messages` 状态机、replay 水位与去重、审批/追问 UI 是下一批次任务。
 - `ClientHelloResult` 等少量结果类型保留宽松字段；`SessionEventsResult.events` 复用 `GatewayEvent`，重放帧附带的 `replay_epoch` 保留在 `GatewayEvent.raw`。
 - 下一步：M3 批次 2 基于 `SessionStore`/`MessageStore` + `GatewayEventKind` 实现会话恢复/事件去重/发送状态机；M4 再建 `NexusHermesKitUI` 并接入 SwiftUI 视图。
+
+## 10. M3 批次 2：状态机、编排与重连恢复（任务 `tsk_c754d23325`）
+
+### 10.1 范围与提交
+
+- 新增（`ios/Modules/NexusHermesKit/Sources/NexusHermesKit/`）：
+  - `Events/HermesClient.swift`、`HermesClient+Actions.swift`、`HermesStatus.swift`、`InteractionStore.swift`、`EventGate.swift`
+  - `Sessions/SessionModels.swift`、`SessionCatalog.swift`、`SessionStore.swift`
+  - `Messages/MessageModels.swift`、`MessageStore.swift`
+- 按隔离实例 Hermes 1.1.0 实测（`protocol-recordings/`）修正共享文件（本轮已获准）：
+  - `Protocol/ServerRequests.swift`：`ApprovalRequest` 补充 `runs_on/boundary/why/timeout_s/created_at/deadline_at`；`ClarifyRequest` 补充单问题形态字段 `kind/question/choices/multi_select/timeout_s/created_at/deadline_at`。
+  - `Auth/AuthClient.swift`、`Auth/AuthSession.swift`：新增 `requestWebappSocketTicket`（`POST /api/webapp/socket-ticket?socket=gateway`）；`requestWSTicket` 在 401/404 且可刷新时刷新重试，仍失败或 loopback 无 refresh 时回退 socket-ticket。
+- 未修改 `Package.swift`、`project.yml`、`.github/workflows`、`releases/*`、其他现有源码；未改 master。
+- 提交（分支 `feat/hermes-official-ios-integration`）：
+  - `acdf83d`：连接编排 + 会话/消息/事件状态机 + 审批追问 + 重连重放 + 54 项新测试
+  - `9287806`：resume 使用 `running/pending` 重建 turn 状态（实测无 `inflight`）
+
+### 10.2 公共 API 摘要（UI/集成入口）
+
+- **`HermesClient`**（actor）：`configuration: HermesClientConfiguration`、`init(configuration:httpClient:authSession:webSocketEngine:sessionStore:catalog:messageStore:interactionStore:eventGate:clock:)`。
+  - 连接：`connect()`、`disconnect()`、`reconnectNow()`、`events() -> AsyncStream<GatewayEvent>`、`statusStream() -> AsyncStream<HermesStatusSnapshot>`、`connectionStateStream()`、`status()`、`diagnostics()`、`setNetworkStatus(_:)`。
+  - 会话：`refreshSessions(scope:limit:includeHidden:query:cursor:append:)`（`session.list`，-32601 回退 REST `api/sessions`）、`searchSessions(query:profile:)`（REST `/api/sessions/search?q=`）、`createSession(title:cwd:model:provider:requestID:profile:)`（request_id 幂等）、`resumeSession(sessionID:omitMessages:)`、`detachSession(sessionID:)`、`switchSession(_:)`（只改 active，不清其他会话）、`loadTranscript(sessionID:cursor:limit:order:replace:)`、`mutateSession(...)`（request_id/expected_revision/expected_generation 栅栏）、`renameSession`、`archiveSession`、`deleteSession`、`setSessionModel`、`setSessionReasoning`。
+  - 消息/Turn：`send(sessionID:text:clientMessageID:submissionID:attachments:queued:interruptAdmissionID:)`、`retrySubmit(sessionID:clientMessageID:)`、`stop(sessionID:holdQueue:)`、`steer(sessionID:text:attachments:)`、`redirect(sessionID:text:)`、`cancelQueued(sessionID:admissionID:inputID:)`、`background(sessionID:text:question:)`。
+  - 审批/追问：`answerApproval(id:choice:include:reason:expectedGeneration:)`、`answerClarify(id:answers:answer:outcome:expectedGeneration:)`、`cancelInteraction(id:reason:)`、`expireInteractions(now:)`。
+- **存储/模型**：`SessionStore`（`SessionRuntime` 按 session 隔离：running/executionGeneration/authorityEpoch/revision/lastSequence/replayEpoch/epoch/openRequests/attached）、`SessionCatalog`（live/stored 分页 cursor、merge/rename/archive/filter）、`SessionSummary`、`SessionListPage`、`TranscriptPage`。
+- **`MessageStore`**：`ChatMessage`（server/client/submission/admission ID、turnID、status、interrupted、error、reasoning/thinking、toolCalls、interim/background、usage）、`ToolCallState`（generating/running/completed/failed、args/result/summary/duration/progress/error）、`TurnState`（idle/submitting/admitted/queued/streaming/toolRunning/waitingInput/steerQueued/stopping/stopped/completed/interrupted/failed）、`BackgroundCompletion`；`messages(for:)`、`turnState(for:)`、`appendOptimisticUser`、`markSubmissionAcknowledged/Failed`、`apply(event:fallbackSessionID:)`、`mergeSnapshotMessages`、`mergeTranscriptMessages`、`hasRunningTools`、`latestToolPhase`。
+- **`SessionEventGate`**：`accept(_:fallbackSessionID:) -> EventGateDecision`、`beginReplayHold`、`completeReplay(sessionID:window:) -> ReplayResult`（applied/snapshotRequired/truncated/notFound/failed）、`clear/advance/setReplayEpoch`、`adoptProcessReplayEpoch`；`SessionWatermarkStoring` + `InMemorySessionWatermarkStore` 可注入持久化。
+- **`InteractionStore`**：`PendingInteraction`（id/kind/sessionID/source/state/promptID/executionGeneration/approval/clarify/rawParams/expiresAt/isReplayed）、`InteractionSource`（canonicalPrompt / legacyServerRequest / replayedOpenRequest）、`InteractionState`（pending/answering/answered/settledOther/cancelled/timedOut）；`pending(sessionID:)`、`parkApproval/parkClarify`、`restoreOpenRequests`、`handleServerRequest`、`beginAnswer/finishAnswer/failAnswer`、`resolveLegacy/rejectLegacy`、`cancel/settle/cancelAll/expire`。
+- **`HermesStatusSnapshot`**（六类独立状态）：`connection`（disconnected/connecting/connected/reconnecting(attempt,delayMs)/failed）、`network`（unknown/online/offline）、`server`（unknown/available/degraded/unavailable）、`inFlightRequests`、`modelGeneration`（idle/generating/waitingForInput/failed）、`toolExecution`（idle/running/failed）、`backgroundTasks`（idle/running + backgroundTaskIDs）、`activeSessionID`、`runningSessionIDs`、`waitingInteractionIDs`；`HermesDiagnostics` 含 routeMode/readyPayload/capabilities/replayEpoch/lastError/watermarks/pendingInteractions/attachedSessionIDs/gatewayConnectionState。
+
+### 10.3 事件归并 / 去重 / 重放规则（实现不变量）
+
+- **按 session 隔离**：`EventGate` 水位、`SessionStore` runtime、`MessageStore` 消息/turn/tool、`InteractionStore` 卡片均按 `session_id` 分区；切换 active 只改 `activeSessionID`，不中断/清空其他会话。
+- **seq**：每 session 单调；`seq <= lastSequence` 丢弃；无 seq 的全局事件直通；`lastSequence` 持久化到注入的 `SessionWatermarkStoring`。
+- **hold + replay**：`beginReplayHold` 期间带 seq 的 live 帧先缓存；`completeReplay` 合并窗口与 held 帧，按 seq 排序、只应用 `> lastSequence`；`session.events.since` 带每会话 `last_sequence` + `last_seen` + 该会话 `replay_epoch`（不是 `gateway.ready.replay_epoch`）。
+- **snapshot_required / 会话 epoch 变化**：清该会话 cursor、返回 `.snapshotRequired`；`HermesClient` 随后 `session.resume`；`replay_gap` 事件同样清水位并触发 resume。
+- **truncated**：跳过整个窗口、把水位推到 `max(latest_seq,last_sequence,窗口最大seq)`，仅释放 head 之后的 held live 帧，并让会话走权威 resume 补齐。
+- **进程 epoch**：`gateway.ready.replay_epoch` 与每会话 `replay_epoch` 分开存储；进程 epoch 变化清所有旧编号水位。
+- **握手**：`gateway.ready` → `resumed_handshake=true` 时 `client.hello`（capabilities 对象、watermarks、session_epochs、replay_epoch）→ `-32601`/超时同 socket 回退 `client.capabilities {server_requests:true}` + 每会话 `session.events.since`，不重拨；无 `resumed_handshake` 走 legacy 序列；之后对 attached 会话 `session.resume`。
+- **审批/追问**：canonical `approval.request`/`clarify.request` 事件 → `approval.respond`/`clarify.respond`（生成号 + prompt_id 栅栏，approval 客户端 330s）→ `approval.settled`/`clarify.settled` 清卡；`approval.cancelled`/`request.cancel` 清卡；legacy server→client `approval`/`clarify` 请求帧继续兼容（同一 request id 回复）；`open_requests` 重投为 `replayedOpenRequest`（客户端主动回 response）；超时只标 `.timedOut`，不自动回答/不重试；迟到/错误 generation 的 answer 拒绝且不消耗卡片；多端冲突/已处理拒绝。
+- **乐观消息**：`clientMessageID`/`submissionID` 去重；`message.start.user_submission_id` 绑定；无 submission id 时只绑定“尚未归属 turn 的最后一条同文本待发用户消息”；服务端回执 `user_row_id` 绑定；同文本不同 clientMessageID 不误去重。
+- **delta**：`turn_id + segment + offset`；同 segment 只应用未覆盖尾，旧 segment/重复 offset 忽略；`text=null` 为段边界；`message.interim` 封段、重复/已流式文本不重复建气泡；final 与相同 interim 折叠。
+- **工具**：`tool.generating` 不建行；`tool.start` 按 `tool_id` 创建/更新；`tool.progress` 仅更新进度；`tool.complete` 清进度并按 `is_error`/`error`/`status` 判定失败（失败保留 `.failed` + error，不显示完成）；`result` 为字符串化 JSON 时二次解析；重投终态不覆盖；`tool_call_id/tool_name` 兼容。
+- **终态与错误**：`message.complete` 使用 `status` + `outcome`（`complete/completed`、`error/failed`+`failure_reason`/`error_surface`、`interrupted`、`cancelled/stopped`）；已失败 turn 不被后续 done 覆盖（错误后 done 不吞错）；`content`/`text` 只取一次；空占位不生成“（本轮未产生文本）”。
+- **标题/元数据**：实测无 `session.title`；`session.info.payload.title` 更新标题/模型；`session.updated` 更新 pinned/archived 并刷新目录。
+- **Stop/Steer**：`session.interrupt`/`session.steer`/`session.redirect` 必须携带当前 `execution_generation`（缺失本地拒绝，避免盲发）；Stop 保持 `.stopping` 直到 `message.complete`（cancelled/interrupted）落定；失败回滚 turn 状态；后台任务/子 agent 不因 Stop 被清。
+- **六类状态**：网络/服务端/在途请求计数/模型生成/工具执行/后台任务分别维护；`refreshStatus` 聚合生成/工具状态时不覆盖 network/server；`setNetworkStatus` 独立。
+
+### 10.4 测试与 CI
+
+- 本机 Linux（Swift 6.1.2，`source /opt/data/toolchains/swift-env.sh && cd ios/Modules/NexusHermesKit && swift test`）：**105 tests, 0 failures**（约 5.1s）。
+  - 既有 51 项：AuthTests 14、GatewayClientTests 14、HTTPTests 10、ProtocolTests 13。
+  - 新增 54 项：Auth 相关已含；EventGateTests 9、HermesClientTests 16、InteractionStoreTests 6、MessageStoreTests 12、ReconnectTests 5、SessionStoreTests 6。
+  - 覆盖：正常流式/乐观去重、多会话切换隔离、delta 重复/乱序/段边界、tool 成功/失败/重投、error 后 done、消息终态 error/interrupted、seq 去重/无 seq、hold+replay、snapshot_required/epoch/truncated/not_found、持久化水位、hello 折叠与 -32601 回退、legacy 握手、create/mutate 栅栏/transcript/search REST、stop/steer/redirect 状态回写与失败回滚、canonical 审批事件应答/过期 generation/超时/legacy server request/open_requests、approval.cancelled/request.cancel、六类状态互不覆盖、断线重连 events.since（带会话 replay_epoch）、重连 hello 折叠（watermarks/session_epochs）、重连重新 mint ticket、snapshot_required 触发 resume、loopback socket-ticket 回退。
+- macOS CI（真实执行）：**https://github.com/lacang/nexus/actions/runs/51658415174**（`workflow_dispatch`，ref 专项分支，`version=0.7.0`，`force=true`，commit `9287806`）→ **success**，build 1m44s。
+  - artifact `ios/toolchain.txt`：`NexusSelfTest: 138/138 checks passed, failures=0`；`Executed 105 tests, with 0 failures`；二者退出码 0。
+  - artifact `nexus-0.7.0-unsigned-ipa`；IPA `3,716,103` bytes，SHA-256 `5438bc04d8c7d593498e8294c2281c7c94e330dbf75479eb425515b294564e47`（与包内 `.sha256` 一致）；plist 仍为 `0.7.0(12)`、`com.tianshu.nexus`、arm64。
+  - 此前 `acdf83d` 的 run `51657887770` 也成功（同一 105 项）。
+
+### 10.5 未完成 / 风险 / 下一步
+
+- 未连接真实生产 Gateway 做联调；本机测试全部为合成帧/内存替身，macOS CI 只跑构建+单测。
+- `URLSessionWebSocketEngine` 握手 HTTP 403（实测鉴权失败形态）未在客户端精细分类为 `.forbidden`/停止重连；当前表现为连接失败 + 退避重连，需真机/本地 TLS/loopback 验证（wss、子协议协商、ticket 复用/单次、ping-pong）。
+- 当前 `GatewayAuth.ticket` 同时带 `?ticket=` 与 `hermes-gateway-ticket.<ticket>` 子协议（兼容既有测试/客户端）；实测 query ticket 不回选子协议、子协议 ticket 回选 `hermes-gateway-v1`，真机侧建议确认网关是否接受二者并存。
+- `GatewayClient` 心跳目前按 15s/45s 常驻，不依赖 `gateway.ready.heartbeat` 布尔值（既有 Transport 行为）；旧后端 `-32601` 容忍需真机验证。
+- 挂起卡到期（300s/3600s）由 `InteractionStore.expire` 提供，当前未在客户端内自动起定时器；App 层需定时调用 `expireInteractions()`（或后续加 timer）。`approval.respond` 超时（客户端 330s）已由 `GatewayClientOptions.approvalRespondTimeout`/`HermesClient` 处理。
+- `session.resume` 的 `pending` 仅用于重建 turn 状态（started/queued）；`queue_held`、`pending_connection`、多问题 clarify 的 `clarify.lock` 批量流程、`session.activate`、`session.redirect` 真实服务端返回、`prompt.steer_queued/replace_queued/resume_queue`、`request.cancel`/`approval.cancelled` 实测帧、`tool.complete` `duration_s` 之外的 `inline_diff/image_path` 展示、附件/媒体 attach 未实现。
+- 重连后 `session.resume` 合并目前保留失败/待发乐观消息、以服务端快照替换其余历史；`inflight` 实测不存在，未处理旧版 `inflight.corrections`；`truncated` 走 resume 补齐策略需真机验证。
+- `session.transcript`/`loadTranscript` 字段形态兼容 `messages/transcript/data` 与 `next_cursor/cursor`，真机分页/压缩链未实测。
+- 下一步：M3 批次 3（或 M4 前置）接真实隔离 gateway 做端到端握手/重放/审批/Stop/重连验证；补齐多问题 clarify、队列控制、附件、错误分层 UI 映射；M4 建 `NexusHermesKitUI`。
