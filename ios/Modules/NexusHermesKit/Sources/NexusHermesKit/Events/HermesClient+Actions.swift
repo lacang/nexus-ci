@@ -181,6 +181,15 @@ public extension HermesClient {
                 await restoreSnapshotPrompt(prompt, sessionID: sessionID, snapshot: snapshot)
             }
         }
+        // 实测 session.resume 没有 inflight 字段；用 running/pending 重建 turn 状态。
+        if await messageStore.turnState(for: sessionID) == .idle {
+            let pendingStates = (snapshot.pending ?? []).compactMap { $0["status"]?.stringValue?.lowercased() }
+            if pendingStates.contains("started") || snapshot.running == true {
+                await messageStore.setTurnState(.admitted, for: sessionID)
+            } else if pendingStates.contains("queued") {
+                await messageStore.setTurnState(.queued, for: sessionID)
+            }
+        }
         let existingSummary = await catalog.session(id: sessionID)
         let resolvedTitle = snapshot.info?["title"]?.stringValue ?? existingSummary?.title ?? "新会话"
         var updated = existingSummary ?? SessionSummary(sessionID: sessionID, snapshot: snapshot, fallbackTitle: resolvedTitle)
