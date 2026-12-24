@@ -83,7 +83,7 @@ targets:
     type: app-extension
     platform: iOS
     deploymentTarget:
-      iOS: "16.1"
+      iOS: "16.2"
     sources:
       - path: Widgets
     dependencies:

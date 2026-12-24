@@ -3,7 +3,7 @@ import Foundation
 import ActivityKit
 
 /// 本地 Live Activity 的共享属性；只放会话标题/运行阶段/工具名，不含消息正文/路径/凭据。
-@available(iOS 16.1, *)
+@available(iOS 16.2, *)
 public struct HermesActivityAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
         public var title: String
@@ -27,7 +27,7 @@ public struct HermesActivityAttributes: ActivityAttributes {
 }
 
 /// 仅本地 start/update/end；不注册/更新 Activity push token，不实现远程 Live Activity 更新。
-@available(iOS 16.1, *)
+@available(iOS 16.2, *)
 @MainActor
 public final class HermesLiveActivityManager {
     public static let shared = HermesLiveActivityManager()

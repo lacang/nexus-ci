@@ -562,7 +562,7 @@ public final class HermesWorkspaceModel: ObservableObject {
     private func syncLiveActivity(sessionID: String) async {
         #if os(iOS) && canImport(ActivityKit)
         guard sessionID == activeSessionID else { return }
-        if #available(iOS 16.1, *) {
+        if #available(iOS 16.2, *) {
             let turn = turnStatesBySession[sessionID] ?? .idle
             guard turn.isRunning else {
                 await HermesLiveActivityManager.shared.endIfSession(sessionID)
