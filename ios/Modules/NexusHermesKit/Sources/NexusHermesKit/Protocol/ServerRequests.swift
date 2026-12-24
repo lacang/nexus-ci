@@ -65,8 +65,14 @@ public struct ApprovalRequest: Codable, Sendable, Equatable {
     public var risk: JSONValue?
     public var jobs: [ApprovalJob]?
     public var toolName: String?
+    public var runsOn: String?
+    public var boundary: JSONValue?
+    public var why: String?
+    public var timeoutS: Double?
+    public var createdAt: Double?
+    public var deadlineAt: Double?
 
-    public init(requestID: String? = nil, promptID: String? = nil, sessionID: String? = nil, sessionIDHint: String? = nil, executionGeneration: Int? = nil, command: String? = nil, description: String? = nil, choices: [String]? = nil, kind: String? = nil, path: String? = nil, access: String? = nil, host: String? = nil, label: String? = nil, risk: JSONValue? = nil, jobs: [ApprovalJob]? = nil, toolName: String? = nil) {
+    public init(requestID: String? = nil, promptID: String? = nil, sessionID: String? = nil, sessionIDHint: String? = nil, executionGeneration: Int? = nil, command: String? = nil, description: String? = nil, choices: [String]? = nil, kind: String? = nil, path: String? = nil, access: String? = nil, host: String? = nil, label: String? = nil, risk: JSONValue? = nil, jobs: [ApprovalJob]? = nil, toolName: String? = nil, runsOn: String? = nil, boundary: JSONValue? = nil, why: String? = nil, timeoutS: Double? = nil, createdAt: Double? = nil, deadlineAt: Double? = nil) {
         self.requestID = requestID
         self.promptID = promptID
         self.sessionID = sessionID
@@ -83,16 +89,26 @@ public struct ApprovalRequest: Codable, Sendable, Equatable {
         self.risk = risk
         self.jobs = jobs
         self.toolName = toolName
+        self.runsOn = runsOn
+        self.boundary = boundary
+        self.why = why
+        self.timeoutS = timeoutS
+        self.createdAt = createdAt
+        self.deadlineAt = deadlineAt
     }
 
     public enum CodingKeys: String, CodingKey {
-        case command, description, choices, kind, path, access, host, label, risk, jobs
+        case command, description, choices, kind, path, access, host, label, risk, jobs, boundary, why
         case requestID = "request_id"
         case promptID = "prompt_id"
         case sessionID = "session_id"
         case sessionIDHint = "session_id_hint"
         case executionGeneration = "execution_generation"
         case toolName = "tool_name"
+        case runsOn = "runs_on"
+        case timeoutS = "timeout_s"
+        case createdAt = "created_at"
+        case deadlineAt = "deadline_at"
     }
 }
 
@@ -115,13 +131,24 @@ public struct ClarifyRequest: Codable, Sendable, Equatable {
     public var executionGeneration: Int?
     public var questions: [ClarifyQuestion]?
     public var answers: JSONValue?
+    public var kind: String?
+    public var question: String?
+    public var choices: [JSONValue]?
+    public var multiSelect: Bool?
+    public var timeoutS: Double?
+    public var createdAt: Double?
+    public var deadlineAt: Double?
 
     public enum CodingKeys: String, CodingKey {
-        case questions, answers
+        case questions, answers, kind, question, choices
         case requestID = "request_id"
         case promptID = "prompt_id"
         case sessionID = "session_id"
         case executionGeneration = "execution_generation"
+        case multiSelect = "multi_select"
+        case timeoutS = "timeout_s"
+        case createdAt = "created_at"
+        case deadlineAt = "deadline_at"
     }
 }
 

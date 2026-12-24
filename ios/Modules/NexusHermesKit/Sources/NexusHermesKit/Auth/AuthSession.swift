@@ -151,18 +151,28 @@ public actor AuthSession: ServerTokenProviding {
         }
     }
 
-    /// 获取一次性 WS ticket；若现有 token 401 且可刷新，刷新后重试一次。
+    /// 获取一次性 WS ticket。
+    ///
+    /// 优先 `POST /api/auth/ws-ticket`；401 且可刷新时刷新 token 再试一次；
+    /// 仍 401/404（或 loopback 无 refresh token）时回退
+    /// `POST /api/webapp/socket-ticket?socket=gateway`（实测 loopback 有效端点）。
     public func requestWSTicket() async throws -> WSTicket {
-        let token = try await bearerToken()
+        var token = try await bearerToken()
         do {
             return try await client.requestWSTicket(token: token)
-        } catch let error as NexusHermesError where error.isUnauthorized {
-            guard let current = try await load(), current.hasRefreshToken else { throw error }
-            let refreshed = try await refreshIfNeeded(force: true)
-            guard let newToken = refreshed.accessToken ?? refreshed.sessionToken else {
-                throw NexusHermesError.auth("刷新后没有可用访问令牌")
+        } catch let error as NexusHermesError where error.isUnauthorized || error.httpStatusCode == 404 {
+            if let current = try await load(), current.hasRefreshToken {
+                let refreshed = try await refreshIfNeeded(force: true)
+                if let newToken = refreshed.accessToken ?? refreshed.sessionToken, !newToken.isEmpty {
+                    token = newToken
+                    do {
+                        return try await client.requestWSTicket(token: token)
+                    } catch let retryError as NexusHermesError where retryError.isUnauthorized || retryError.httpStatusCode == 404 {
+                        // 继续 fallback
+                    }
+                }
             }
-            return try await client.requestWSTicket(token: newToken)
+            return try await client.requestWebappSocketTicket(token: token)
         }
     }
 

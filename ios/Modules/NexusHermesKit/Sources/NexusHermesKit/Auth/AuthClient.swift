@@ -99,12 +99,26 @@ public struct HermesAuthClient: Sendable {
         return response.revoked ?? false
     }
 
-    /// `POST /api/auth/ws-ticket`：一次性 30s WS ticket。
+    /// `POST /api/auth/ws-ticket`：gated 登录使用。
     public func requestWSTicket(token: String) async throws -> WSTicket {
         try await http.postJSON(
             WSTicket.self,
             path: "api/auth/ws-ticket",
             body: EmptyBody(),
+            auth: .bearer(token)
+        )
+    }
+
+    /// `POST /api/webapp/socket-ticket?socket=gateway`：实测 loopback 实例的有效 socket ticket 端点
+    ///（`/api/auth/ws-ticket` 在 loopback session token 下返回 401）。
+    public func requestWebappSocketTicket(token: String) async throws -> WSTicket {
+        let body = try http.encodeJSON(EmptyBody())
+        return try await http.json(
+            WSTicket.self,
+            path: "api/webapp/socket-ticket",
+            method: "POST",
+            query: ["socket": "gateway"],
+            body: body,
             auth: .bearer(token)
         )
     }
