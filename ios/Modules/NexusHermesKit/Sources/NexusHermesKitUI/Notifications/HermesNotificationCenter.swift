@@ -20,6 +20,14 @@ private final class HermesLocalNotificationDelegate: NSObject, UNUserNotificatio
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        let sessionID = response.notification.request.content.userInfo["session_id"] as? String
+        Task { @MainActor in
+            if let sessionID, !sessionID.isEmpty {
+                _ = HermesDeepLinkRouter.shared.handle(HermesDeepLink.conversation(sessionID: sessionID))
+            } else {
+                _ = HermesDeepLinkRouter.shared.handle(HermesDeepLink.notifications)
+            }
+        }
         completionHandler()
     }
 }
@@ -250,9 +258,9 @@ public struct HermesNotificationBanner: View {
 
 public struct HermesNotificationBannerOverlay: View {
     @ObservedObject var center: HermesNotificationCenter
-    var onOpen: () -> Void
+    var onOpen: (HermesInAppNotification) -> Void
 
-    public init(center: HermesNotificationCenter, onOpen: @escaping () -> Void) {
+    public init(center: HermesNotificationCenter, onOpen: @escaping (HermesInAppNotification) -> Void) {
         self.center = center
         self.onOpen = onOpen
     }
@@ -262,8 +270,7 @@ public struct HermesNotificationBannerOverlay: View {
             HermesNotificationBanner(
                 record: banner,
                 onOpen: {
-                    center.markRead(id: banner.id)
-                    onOpen()
+                    onOpen(banner)
                 },
                 onDismiss: { center.dismissBanner() }
             )
@@ -306,10 +313,12 @@ public struct HermesNotificationBell: View {
 
 public struct HermesNotificationCenterView: View {
     @ObservedObject var center: HermesNotificationCenter
+    var onOpenSession: ((String) -> Void)?
     @Environment(\.dismiss) private var dismiss
 
-    public init(center: HermesNotificationCenter) {
+    public init(center: HermesNotificationCenter, onOpenSession: ((String) -> Void)? = nil) {
         self.center = center
+        self.onOpenSession = onOpenSession
     }
 
     public var body: some View {
@@ -445,6 +454,12 @@ public struct HermesNotificationCenterView: View {
             }
         }
         .padding(.vertical, HermesSpace.xs)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if let sessionID = item.sessionID, let onOpenSession {
+                onOpenSession(sessionID)
+            }
+        }
     }
 
     private var authorizationText: String {

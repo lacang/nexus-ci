@@ -20,6 +20,7 @@ public struct HermesRootView: View {
 
 public struct HermesWorkspaceView: View {
     @StateObject private var model = HermesWorkspaceModel()
+    @ObservedObject private var deepLinkRouter = HermesDeepLinkRouter.shared
     private let defaultServerURL: String?
     @State private var showAbout = false
 
@@ -30,12 +31,22 @@ public struct HermesWorkspaceView: View {
     public var body: some View {
         HermesSessionsView(model: model, onAbout: { showAbout = true })
             .overlay(alignment: .top) {
-                HermesNotificationBannerOverlay(center: model.notifications) {
-                    model.showNotificationCenter = true
+                HermesNotificationBannerOverlay(center: model.notifications) { record in
+                    model.notifications.markRead(id: record.id)
+                    if let sessionID = record.sessionID, !sessionID.isEmpty {
+                        model.showNotificationCenter = false
+                        model.pendingOpenSessionID = sessionID
+                    } else {
+                        model.showNotificationCenter = true
+                    }
                 }
             }
             .task {
                 await model.configure(defaultServerURL: defaultServerURL)
+                await model.consumePendingDeepLink(from: deepLinkRouter)
+            }
+            .onChange(of: deepLinkRouter.pending) { _ in
+                Task { await model.consumePendingDeepLink(from: deepLinkRouter) }
             }
             .sheet(isPresented: $model.showConnectionSheet) {
                 HermesConnectionSheet(model: model)
@@ -47,7 +58,10 @@ public struct HermesWorkspaceView: View {
                 HermesSettingsView(workspace: model)
             }
             .sheet(isPresented: $model.showNotificationCenter) {
-                HermesNotificationCenterView(center: model.notifications)
+                HermesNotificationCenterView(center: model.notifications) { sessionID in
+                    model.showNotificationCenter = false
+                    model.pendingOpenSessionID = sessionID
+                }
             }
             .sheet(isPresented: $showAbout) {
                 HermesAboutView()

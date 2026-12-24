@@ -59,6 +59,9 @@ targets:
           - CFBundleURLName: com.tianshu.nexus
             CFBundleURLSchemes:
               - nexus
+          - CFBundleURLName: com.tianshu.nexus.hermes
+            CFBundleURLSchemes:
+              - nexus-hermes
         LSApplicationQueriesSchemes:
           - chatgpt
     settings:

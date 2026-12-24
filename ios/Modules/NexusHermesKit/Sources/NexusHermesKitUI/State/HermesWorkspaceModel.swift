@@ -87,6 +87,7 @@ public final class HermesWorkspaceModel: ObservableObject {
     @Published public var pendingAttachmentsBySession: [String: [HermesPendingAttachment]] = [:]
     @Published public var localAttachmentPreviews: [String: Data] = [:]
     @Published public var showNotificationCenter = false
+    @Published public var pendingOpenSessionID: String?
     public let notifications = HermesNotificationCenter()
 
     private var client: HermesClient?
@@ -595,6 +596,35 @@ public final class HermesWorkspaceModel: ObservableObject {
         } catch {
             errorMessage = HermesErrorPresenter.message(for: error)
         }
+    }
+
+    // MARK: - 深链 / App Intents
+
+    public func apply(deepLink: HermesDeepLink) async {
+        switch deepLink {
+        case .conversation(let sessionID):
+            if let sessionID, !sessionID.isEmpty {
+                pendingOpenSessionID = sessionID
+            }
+        case .newConversation(let prompt):
+            if let summary = await createSession() {
+                if let prompt, !prompt.isEmpty {
+                    appendDraft(prompt, for: summary.id)
+                }
+                pendingOpenSessionID = summary.id
+            } else {
+                showConnectionSheet = true
+            }
+        case .notifications:
+            showNotificationCenter = true
+        case .settings:
+            showSettings = true
+        }
+    }
+
+    public func consumePendingDeepLink(from router: HermesDeepLinkRouter) async {
+        guard let link = router.consume() else { return }
+        await apply(deepLink: link)
     }
 
     // MARK: - 会话操作

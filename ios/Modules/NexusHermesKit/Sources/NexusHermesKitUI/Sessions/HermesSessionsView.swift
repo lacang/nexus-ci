@@ -91,6 +91,17 @@ public struct HermesSessionsView: View {
                     EmptyView()
                 }
                 .hidden()
+                NavigationLink(
+                    destination: HermesConversationView(model: model, sessionID: model.pendingOpenSessionID ?? "")
+                        .id(model.pendingOpenSessionID ?? ""),
+                    isActive: Binding(
+                        get: { model.pendingOpenSessionID != nil },
+                        set: { if !$0 { model.pendingOpenSessionID = nil } }
+                    )
+                ) {
+                    EmptyView()
+                }
+                .hidden()
             }
             .padding(.horizontal, HermesSpace.md)
             .padding(.vertical, HermesSpace.sm)
