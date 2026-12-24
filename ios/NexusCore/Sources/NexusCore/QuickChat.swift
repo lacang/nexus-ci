@@ -100,11 +100,18 @@ struct QuickThread: Identifiable {
 struct QuickChat: View {
     @ObservedObject var model:AppModel
     @ObservedObject var q:QuickStore
-    @State private var picker = false, archive = false, importing = false, config = false, skills = false, naming = false
+    @State private var picker = false
+    @State private var archive = false
+    @State private var importing = false
+    @State private var config = false
+    @State private var skills = false
+    @State private var naming = false
     @State private var query = ""
     #if os(iOS)
     @State private var photo:PhotosPickerItem?
-    @State private var album = false, camera = false, dictating = false
+    @State private var album = false
+    @State private var camera = false
+    @State private var dictating = false
     #endif
     init(model:AppModel) { self.model = model; self.q = model.quickStore }
     var label:String { ["":"自动","low":"低","medium":"中","high":"高","xhigh":"极高","none":"关闭"][q.effort] ?? q.effort }

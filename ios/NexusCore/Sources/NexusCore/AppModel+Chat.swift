@@ -41,17 +41,17 @@ extension AppModel {
             let data = try await bytes.reduce(into: Data()) { $0.append($1) }
             throw APIError.http(http.statusCode, APIClient.errorMessage(data, status: http.statusCode))
         }
-        var parser = SSEParser()
-        for try await line in bytes.lines {
+        var parser = EventBytes()
+        for try await byte in bytes {
             if Task.isCancelled { break }
-            guard let frame = parser.feed(line: line) else { continue }
+            guard let frame = try parser.feed(byte) else { continue }
             guard let data = frame.data.data(using: .utf8) else { continue }
             if let ev = decodeChatEvent(data, event: frame.event) {
                 onEvent(ev)
                 if ev.type == "done" || ev.type == "error" { return }
             }
         }
-        if let frame = parser.feed(line: ""), let data = frame.data.data(using: .utf8),
+        if let frame = parser.finish(), let data = frame.data.data(using: .utf8),
            let ev = decodeChatEvent(data, event: frame.event) { onEvent(ev) }
     }
 

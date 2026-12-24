@@ -31,9 +31,9 @@ private struct Petal: Shape {
     func path(in rect:CGRect) -> Path {
         var path = Path()
         for i in 0...180 {
-            let t = Double(i)*Double.pi/90
+            let t: Double = Double(i)*Double.pi/90
             let lobes = [0,7,4,3,10,5][variant]
-            let r = lobes == 0 ? 0.5 : 0.46 + 0.04*cos(Double(lobes)*(t+Double.pi/2))
+            let r: Double = lobes == 0 ? 0.5 : 0.46 + 0.04*cos(Double(lobes)*(t+Double.pi/2.0))
             let p = CGPoint(x:rect.midX+rect.width*r*cos(t),y:rect.midY+rect.height*r*sin(t))
             if i == 0 { path.move(to:p) } else { path.addLine(to:p) }
         }

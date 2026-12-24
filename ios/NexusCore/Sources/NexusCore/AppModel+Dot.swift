@@ -163,10 +163,10 @@ extension AppModel {
                 case "status":
                     dotPendingStatus = activityLabel(ev.stage)
                 case "tool":
-                    dotPendingStatus = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
+                    dotPendingStatus = ev.phase == "failed" ? "工具失败 · " + (ev.name ?? "") : ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
                     dotSteps.append(dotPendingStatus)
                 case "done":
-                    let final = dotPendingText.isEmpty ? (ev.text ?? ev.messageText ?? "") : dotPendingText
+                    let final = [ev.text, ev.messageText, dotPendingText].compactMap { $0 }.first(where: { !$0.isEmpty }) ?? ""
                     if !final.isEmpty {
                         finished = true
                         dotMessages.append(ChatMessage(role: "assistant", text: final, model: ev.messageModel))

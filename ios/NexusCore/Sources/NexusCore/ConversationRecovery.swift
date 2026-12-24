@@ -40,3 +40,26 @@ extension AppModel {
         return nil
     }
 }
+
+// Preserve the empty line separating SSE events even when AsyncBytes.lines collapses it.
+struct EventBytes {
+    private var buffer = Data()
+    private var parser = SSEParser()
+    private var seenCR = false
+    mutating func feed(_ byte:UInt8) throws -> SSEFrame? {
+        if byte == 10 && seenCR { seenCR = false; return nil }
+        seenCR = byte == 13
+        if byte != 10 && byte != 13 {
+            guard buffer.count < 8_388_608 else { throw URLError(.dataLengthExceedsMaximum) }
+            buffer.append(byte)
+            return nil
+        }
+        let line = String(decoding:buffer,as:UTF8.self)
+        buffer.removeAll(keepingCapacity:true)
+        return parser.feed(line:line)
+    }
+    mutating func finish() -> SSEFrame? {
+        if !buffer.isEmpty { _ = parser.feed(line:String(decoding:buffer,as:UTF8.self)) }
+        return parser.feed(line:"")
+    }
+}

@@ -338,7 +338,7 @@ struct DotChat: View {
             while !Task.isCancelled && model.authenticated {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 if Task.isCancelled { break }
-                if !model.dotStreaming, !model.dotPreparing, !model.dotRefreshing, let sid = model.dotSessionId {
+                if !model.eventConnected || model.dotError != nil, !model.dotStreaming, !model.dotPreparing, !model.dotRefreshing, let sid = model.dotSessionId {
                     await model.loadDotMessages(sid)
                 }
             }

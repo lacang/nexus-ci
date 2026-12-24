@@ -576,10 +576,10 @@ public final class AppModel: ObservableObject {
                 }
                 eventConnected = true
                 backoff = 1_000_000_000
-                var parser = SSEParser()
-                for try await line in bytes.lines {
+                var parser = EventBytes()
+                for try await byte in bytes {
                     if Task.isCancelled { break }
-                    if let frame = parser.feed(line: line) {
+                    if let frame = try parser.feed(byte) {
                         if let id = frame.id, let seq = Int(id) {
                             if seq <= lastEventSeq { continue }
                             lastEventSeq = seq
@@ -592,7 +592,11 @@ public final class AppModel: ObservableObject {
                                 scheduleTaskRefresh()
                             }
                             if ev.type == "task.completed" || ev.type == "task.failed" || ev.type == "task.cancelled" {
-                                Task { [weak self] in await self?.refreshNotifications() }
+                                Task { [weak self] in
+                                    guard let self else { return }
+                                    if ev.agent == "hermes", let sid = self.dotSessionId, ev.task_id == sid, !self.dotStreaming { await self.loadDotMessages(sid) }
+                                    await self.refreshNotifications()
+                                }
                             }
                         }
                     }
