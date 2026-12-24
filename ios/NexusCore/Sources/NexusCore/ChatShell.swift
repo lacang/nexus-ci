@@ -1,3 +1,6 @@
+#if os(iOS)
+import DSHm
+#endif
 import SwiftUI
 import UniformTypeIdentifiers
 #if os(iOS)
@@ -128,6 +131,7 @@ struct ChatRootView: View {
     @State private var showBriefing = false
     @State private var calling = false
     @State private var showProviders = false
+    @State private var harness = false
     @State private var findChat = false
     @State private var findQuery = ""
     @State private var showFiles = false
@@ -180,6 +184,9 @@ struct ChatRootView: View {
                             .disabled(busy || !model.dotDraft.isEmpty || !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty)
                             .accessibilityLabel("与 Dot 语音通话")
                             .fullScreenCover(isPresented:$calling) { LiveTalk(model:model) }
+                    } else if model.selectedEngine == .dshmac || model.selectedEngine == .dsh {
+                        Button("DSH-m") { harness = true }.frame(minHeight:44)
+                            .fullScreenCover(isPresented:$harness) { VStack(spacing:0) { HStack { Button("返回天枢") { harness=false }; Spacer(); Text("DSH-m · 独立桥接").font(.caption) }.padding(.horizontal).frame(height:44); HarnessWorkspace() } }
                     } else if model.selectedEngine != .dsh && model.selectedEngine != .dshmac {
                     Button { model.openNode(.dsh) } label: {
                         Text("DSH").font(.subheadline.weight(.semibold)).padding(.horizontal, 11)

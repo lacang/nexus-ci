@@ -2,7 +2,7 @@ name: Nexus
 options:
   bundleIdPrefix: com.tianshu
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
   createIntermediateGroups: true
 packages:
   NexusCore:
@@ -22,13 +22,14 @@ targets:
       properties:
         CFBundleName: "Tianshu Nexus"
         CFBundleDisplayName: "Tianshu Nexus"
-        CFBundleShortVersionString: "0.6.0"
-        CFBundleVersion: "10"
+        CFBundleShortVersionString: "0.6.1"
+        CFBundleVersion: "11"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        NSLocalNetworkUsageDescription: 连接你选择的 DeepSeek Harness 设备
         NSCameraUsageDescription: 拍照并将所选照片附加到对话
         NSPhotoLibraryUsageDescription: 将你选择的照片附加到对话
         NSMicrophoneUsageDescription: 经你允许，用于语音输入和实时通话
@@ -44,8 +45,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus
-        MARKETING_VERSION: "0.6.0"
-        CURRENT_PROJECT_VERSION: "10"
+        MARKETING_VERSION: "0.6.1"
+        CURRENT_PROJECT_VERSION: "11"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic
