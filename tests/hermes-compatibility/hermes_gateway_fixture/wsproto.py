@@ -184,7 +184,12 @@ class WebSocket:
     # -- handshake ---------------------------------------------------------
     @classmethod
     async def accept(
-        cls, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, request: HttpRequest
+        cls,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        request: HttpRequest,
+        *,
+        select_subprotocol: bool = True,
     ) -> "WebSocket":
         path, query = parse_query(request.target)
         headers = request.headers
@@ -199,9 +204,11 @@ class WebSocket:
             for item in headers.get("sec-websocket-protocol", "").split(",")
             if item.strip()
         ]
-        # The gateway always answers the stable protocol when the client offers it; a
-        # ticket-only subprotocol is consumed by auth and never echoed back.
-        selected = "hermes-gateway-v1" if "hermes-gateway-v1" in offered else None
+        # Real Hermes 1.1.0 recording: a query-token / query-ticket connection gets no
+        # Sec-WebSocket-Protocol echo (ws.subprotocol=None); a ticket offered as the
+        # ``hermes-gateway-ticket.<ticket>`` subprotocol (native dial) selects the stable
+        # ``hermes-gateway-v1``. The caller decides via ``select_subprotocol``.
+        selected = "hermes-gateway-v1" if (select_subprotocol and "hermes-gateway-v1" in offered) else None
         peer = ""
         try:
             peer = str(writer.get_extra_info("peername") or "")

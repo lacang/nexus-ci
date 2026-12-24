@@ -37,7 +37,7 @@ class ScenarioConfig:
     approval_timeout_ms: int = 300000
     approval_cancel_ms: int = 200
     clarify_mode: str = "none"
-    clarify_timeout_ms: int = 300000
+    clarify_timeout_ms: int = 90000
     clarify_cancel_ms: int = 200
     clarify_questions: list[dict[str, Any]] = field(
         default_factory=lambda: [
@@ -57,7 +57,26 @@ class ScenarioConfig:
     disconnect_reason: str = "fixture: simulated server restart"
     bump_epoch_on_disconnect: bool = True
 
-    # Handshake / REST compatibility
+    # Handshake / wire compatibility (real Hermes 1.1.0 recording aligned)
+    #: "legacy": server->client approval/clarify JSON-RPC requests, no session_authority.
+    #: "canonical": gateway.ready.session_authority=true, approval.request/clarify.request
+    #: events + approval.respond/clarify.respond + *.settled events.
+    authority_mode: str = "legacy"
+    #: "http_403" (real 1.1.0 loopback recording: upgrade rejected before 101) or
+    #: "close_4401" (M1 gated-mode close code).
+    auth_failure_mode: str = "http_403"
+    #: Real 1.1.0 requires the per-session replay_epoch on session.events.since/client.hello;
+    #: missing/wrong epoch => truncated+snapshot_required. Set false for pre-1.1 backends.
+    require_replay_epoch: bool = True
+    #: Legacy M1 clients read user_text/display_text from message.start; real 1.1.0 sends
+    #: only {"turn_id"} (peer-viewer fields appear only when another viewer is attached).
+    message_start_verbose: bool = False
+    #: Emit a message.delta {text:null, turn_id, segment:0, offset:0} reply-segment boundary
+    #: before tool lines, then stream the reply in segment 1 (client-behavior 02 contract).
+    emit_segment_boundary: bool = False
+    #: Extra M1-era snapshot fields (inflight/queued/pending_approval). None = auto:
+    #: legacy mode includes them, canonical mode follows the real 1.1.0 snapshot (absent).
+    compat_resume_fields: bool | None = None
     resumed_handshake: bool = True
     client_upgrade_required: bool = False
 
@@ -83,6 +102,9 @@ class ScenarioConfig:
         "bump_epoch_on_disconnect",
         "resumed_handshake",
         "client_upgrade_required",
+        "require_replay_epoch",
+        "message_start_verbose",
+        "emit_segment_boundary",
     )
     _STR_FIELDS = (
         "description",
@@ -92,6 +114,8 @@ class ScenarioConfig:
         "approval_mode",
         "clarify_mode",
         "disconnect_reason",
+        "authority_mode",
+        "auth_failure_mode",
     )
 
     def __post_init__(self) -> None:
@@ -112,6 +136,12 @@ class ScenarioConfig:
             raise ValueError("approval_mode must be one of %s" % (APPROVAL_MODES,))
         if self.clarify_mode not in CLARIFY_MODES:
             raise ValueError("clarify_mode must be one of %s" % (CLARIFY_MODES,))
+        if self.authority_mode not in ("legacy", "canonical"):
+            raise ValueError("authority_mode must be 'legacy' or 'canonical'")
+        if self.auth_failure_mode not in ("http_403", "close_4401"):
+            raise ValueError("auth_failure_mode must be 'http_403' or 'close_4401'")
+        if self.compat_resume_fields is not None and not isinstance(self.compat_resume_fields, bool):
+            raise ValueError("compat_resume_fields must be true, false or null")
         for name in self._BOOL_FIELDS:
             if not isinstance(getattr(self, name), bool):
                 raise ValueError("%s must be a boolean" % name)
@@ -166,6 +196,17 @@ def _base_descriptions() -> dict[str, str]:
         "concurrent_sessions": "并发会话：较慢分片，便于两个会话/连接交错验证不串帧。",
         "server_disconnect": "服务端断开：发出 2 条事件后以 1011 关闭连接并轮换 epoch。",
         "client_upgrade_required": "REST 会话写接口强制要求 request_id/expected_revision，缺失返回 409 client_upgrade_required。",
+        "gated_auth_4401": "M1 gated 鉴权失败路径：WS 升级成功后以 4401 关闭（真实 1.1.0 loopback 录制为 HTTP 403）。",
+        "canonical_normal": "canonical 线（session_authority=true, resumed_handshake=true）：真实 1.1.0 录制对齐的正常一轮。",
+        "canonical_slow_stream": "canonical 慢流：用于运行中 resume(pending started)、interrupt/steer/并发。",
+        "canonical_hello_fallback": "canonical 但 resumed_handshake=false：client.hello 回 -32601，客户端同 socket 回退 client.capabilities + 逐会话 events.since。",
+        "canonical_segment_boundary": "canonical 工具流：message.delta text=null 段边界，工具后回复在 segment=1 流式输出。",
+        "canonical_approval_hold": "canonical 审批：approval.request 事件 + approval.respond + approval.settled（无 server→client 请求帧）。",
+        "canonical_approval_timeout": "canonical 审批超时：approval.request → approval.settled → tool.complete(cancelled) → message.complete(interrupted, error=approval_timeout)。",
+        "canonical_approval_cancel": "canonical 审批取消：150ms 后 approval.settled → tool.complete(cancelled) → message.complete(interrupted, error=approval_cancelled)。",
+        "canonical_clarify_hold": "canonical 追问：clarify.request（扁平单题） + clarify.respond/clarify.lock + clarify.settled。",
+        "canonical_clarify_timeout": "canonical 追问超时：clarify.request → clarify.settled → tool.complete(cancelled) → message.complete(interrupted, error=clarify_timeout)。",
+        "canonical_clarify_cancel": "canonical 追问取消：clarify.request → clarify.settled → tool.complete(cancelled) → message.complete(interrupted, error=clarify_cancelled)。",
     }
 
 
@@ -266,6 +307,68 @@ def build_scenarios() -> dict[str, ScenarioConfig]:
         chunk_delay_ms=30,
     )
     add("client_upgrade_required", client_upgrade_required=True)
+    add("gated_auth_4401", authority_mode="canonical", auth_failure_mode="close_4401")
+
+    def add_canonical(name: str, **overrides: Any) -> None:
+        values: dict[str, Any] = {"name": name, "description": descriptions[name], "authority_mode": "canonical"}
+        values.update(overrides)
+        configs[name] = ScenarioConfig(**values)
+
+    add_canonical("canonical_normal")
+    add_canonical(
+        "canonical_slow_stream",
+        reply_text="慢速流式输出：每个分片之间都有明显延迟。",
+        chunk_size=2,
+        chunk_delay_ms=60,
+    )
+    add_canonical("canonical_hello_fallback", resumed_handshake=False)
+    add_canonical(
+        "canonical_segment_boundary",
+        reply_text="分段输出：工具调用前后各有一段。",
+        chunk_size=4,
+        tool_use=True,
+        emit_segment_boundary=True,
+    )
+    add_canonical(
+        "canonical_approval_hold",
+        tool_use=True,
+        approval_mode="hold",
+        reply_text="审批已通过，命令执行完成。",
+    )
+    add_canonical(
+        "canonical_approval_timeout",
+        tool_use=True,
+        approval_mode="timeout",
+        approval_timeout_ms=300,
+        reply_text="",
+    )
+    add_canonical(
+        "canonical_approval_cancel",
+        tool_use=True,
+        approval_mode="cancel",
+        approval_cancel_ms=150,
+        reply_text="",
+    )
+    add_canonical(
+        "canonical_clarify_hold",
+        tool_use=True,
+        clarify_mode="hold",
+        reply_text="已收到你的回答。",
+    )
+    add_canonical(
+        "canonical_clarify_timeout",
+        tool_use=True,
+        clarify_mode="timeout",
+        clarify_timeout_ms=300,
+        reply_text="",
+    )
+    add_canonical(
+        "canonical_clarify_cancel",
+        tool_use=True,
+        clarify_mode="cancel",
+        clarify_cancel_ms=150,
+        reply_text="",
+    )
     return configs
 
 

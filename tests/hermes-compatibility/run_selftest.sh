@@ -20,7 +20,7 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 SMOKE_PORT="${FIXTURE_SMOKE_PORT:-19511}"
 export FIXTURE_STATE_DIR="$SCRIPT_DIR/.run/selftest"
 export FIXTURE_PORT="$SMOKE_PORT"
-export FIXTURE_SCENARIO="${FIXTURE_SMOKE_SCENARIO:-normal}"
+export FIXTURE_SCENARIO="${FIXTURE_SMOKE_SCENARIO:-canonical_normal}"
 mkdir -p "$FIXTURE_STATE_DIR"
 
 cleanup() {

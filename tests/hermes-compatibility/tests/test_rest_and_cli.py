@@ -253,7 +253,9 @@ class RestTest(FixtureTestBase):
             port, "PATCH", "/api/sessions/" + sid, token=TOKEN, body={"title": "old client"}
         )
         self.assertEqual(refused.status, 409, refused.body)
-        self.assertEqual(refused.json()["detail"], "client_upgrade_required")
+        # Recorded 1.1.0 detail: "client_upgrade_required: this app is out of sync ...".
+        self.assertTrue(refused.json()["detail"].startswith("client_upgrade_required: "))
+        self.assertIn("out of sync", refused.json()["detail"])
         only_request_id = await http_request(
             port,
             "PATCH",
@@ -262,7 +264,7 @@ class RestTest(FixtureTestBase):
             body={"title": "old client", "request_id": "rest-1"},
         )
         self.assertEqual(only_request_id.status, 409)
-        self.assertEqual(only_request_id.json()["detail"], "client_upgrade_required")
+        self.assertTrue(only_request_id.json()["detail"].startswith("client_upgrade_required: "))
 
         fenced = await http_request(
             port,
@@ -305,6 +307,23 @@ class RestTest(FixtureTestBase):
             body={"title": "x", "request_id": "r", "expected_revision": 0},
         )
         self.assertEqual(missing.status, 404)
+
+        # Canonical wire enforces the fence by default (real 1.1.0), no switch needed.
+        self.assertEqual((await self.set_scenario_http("canonical_normal")).status, 200)
+        canon_refused = await http_request(
+            port, "PATCH", "/api/sessions/" + sid, token=TOKEN, body={"title": "legacy write"}
+        )
+        self.assertEqual(canon_refused.status, 409, canon_refused.body)
+        self.assertTrue(canon_refused.json()["detail"].startswith("client_upgrade_required: "))
+        canon_ok = await http_request(
+            port,
+            "PATCH",
+            "/api/sessions/" + sid,
+            token=TOKEN,
+            body={"title": "canonical rename", "request_id": "rest-c1", "expected_revision": 2},
+        )
+        self.assertEqual(canon_ok.status, 200, canon_ok.body)
+        self.assertEqual(canon_ok.json()["revision"], 3)
         await self.set_scenario_http("normal")
 
     async def test_scenario_control_endpoint_and_effect(self) -> None:

@@ -21,6 +21,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -46,7 +47,7 @@ PROFILE_ID = "default"
 INSTANCE_ID = "fixture-instance"
 MODEL_ID = "fixture-model"
 SKIN = {
-    "name": "fixture",
+    "name": "default",
     "description": "Deterministic fixture skin",
     "colors": {"accent": "#7c5cff", "background": "#101014", "foreground": "#f5f5f7"},
     "light_colors": {},
@@ -77,25 +78,64 @@ CANONICAL_CAPABILITIES = [
     "slash-exec-attachments-v1",
 ]
 SESSION_CREATE_SOURCES = ["acp", "cli", "gui", "oneshot", "tool", "tui"]
+#: Recorded from the isolated Hermes 1.1.0 instance (runtime.describe.session_create.parameters).
 SESSION_CREATE_PARAMETERS = [
+    "accept_hooks",
+    "api_key",
+    "base_url",
+    "checkpoints",
     "client",
+    "client_env",
     "cwd",
-    "hidden",
+    "cwd_explicit",
+    "editor",
+    "follow_profile_config",
+    "ignore_rules",
+    "ignore_user_config",
     "max_turns",
     "model",
+    "pass_session_id",
     "project_id",
     "provider",
     "reasoning",
     "request_id",
+    "row_cwd",
     "run_budget",
     "safe_mode",
+    "service_tier",
     "skills",
     "source",
     "title",
     "toolsets",
+    "verbose",
     "yolo",
 ]
-SERVER_REQUEST_METHODS = ["approval", "clarify", "sudo", "secret"]
+#: Recorded client.capabilities.server_requests list on Hermes 1.1.0 (21 methods).
+#: The fixture actually sends only approval/clarify (legacy server requests); the rest are
+#: advertised like the real backend so clients exercise the same declaration path.
+SERVER_REQUEST_METHODS = [
+    "approval",
+    "clarify",
+    "device.authorize",
+    "device.cancel",
+    "device.exec",
+    "device.release",
+    "display.install.sudo",
+    "plugin.request",
+    "preview.act",
+    "preview.read",
+    "secret",
+    "setup_beat",
+    "sudo",
+    "terminal.read",
+    "theme.apply",
+    "theme.pick",
+    "tour",
+    "vault.code",
+    "vault.save_login",
+    "vault.unlock_prompt",
+    "window.read",
+]
 
 PUBLIC_REST_PATHS = frozenset(
     {
@@ -112,9 +152,17 @@ PUBLIC_REST_PATHS = frozenset(
 )
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+#: Recorded REST PATCH /api/sessions/{id} detail (prefix is the stable contract).
+CLIENT_UPGRADE_REQUIRED_DETAIL = (
+    "client_upgrade_required: this app is out of sync (different versions) with the "
+    "Hermes backend; update the app to edit sessions"
+)
 _INSTALL_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{32,256}\Z")
 SOURCE_ALIASES = {"desktop": "gui", "webui": "gui"}
+#: Legacy server-request order (M1 audit); the canonical approval.request event uses the
+#: order recorded from Hermes 1.1.0: ["once", "deny", "session", "always"].
 _APPROVAL_CHOICES = ("once", "session", "always", "deny")
+CANONICAL_APPROVAL_CHOICES = ["once", "deny", "session", "always"]
 _APPROVAL_KINDS = ("command", "access", "network", "schedule", "schedule_edit")
 _MUTATION_OPS = (
     "rename",
@@ -185,6 +233,7 @@ class Admission:
     terminal_input_ids: list[str] | None = None
     result: dict[str, Any] | None = None
     usage: dict[str, Any] | None = None
+    user_row_id: int | None = None
 
     def receipt(self, session: "SessionState") -> dict[str, Any]:
         receipt: dict[str, Any] = {
@@ -204,7 +253,19 @@ class Admission:
 
     def pending_entry(self, session: "SessionState") -> dict[str, Any]:
         entry = self.receipt(session)
-        entry.update({"input_id": self.input_id, "text": self.text, "controls": ["steer", "replace"]})
+        controls = ["steer", "replace"] if self.status == "queued" else []
+        entry.update(
+            {
+                "input_id": self.input_id,
+                "text": self.text,
+                "controls": controls,
+                "steering": False,
+                "client": session.info.get("client"),
+                "automation": False,
+                "display_kind": None,
+                "detached_hold": None,
+            }
+        )
         return entry
 
 
@@ -219,7 +280,10 @@ class OpenRequest:
     future: asyncio.Future
     choices: list[str] = field(default_factory=list)
     kind: str = "approval"
+    canonical: bool = False
     resolved: bool = False
+    admission_id: str | None = None
+    question_qid: str | None = None
     created_at: float = field(default_factory=_now)
     deadline_at: float | None = None
     locks: dict[str, Any] = field(default_factory=dict)
@@ -235,6 +299,10 @@ class TurnContext:
     events_emitted: int = 0
     pause_on_interrupt: bool = False
     steers: list[str] = field(default_factory=list)
+    streamed: str = ""
+    segment: int = 0
+    #: Set when message.complete was already emitted for this turn.
+    completed_emitted: bool = False
 
 
 @dataclass
@@ -502,6 +570,14 @@ class GatewaySimulator:
             session.last_sequence = 0
             session.events = []
             session.discarded_through = 0
+            # A process restart drops pending approval/clarify prompts (no viewer can answer
+            # them after the owner died); the snapshot comes back with prompts=[] like the
+            # recording's post-restart resume.
+            for req in list(session.prompts.values()):
+                if not req.future.done():
+                    req.future.set_result({"__cancelled__": "restart"})
+            session.prompts.clear()
+            session.open_requests.clear()
             if session.running:
                 session.restart_abort = True
                 if session.interrupt_event is not None:
@@ -559,27 +635,54 @@ class GatewaySimulator:
         session_token = headers.get("x-hermes-session-token")
         return self._token_matches(session_token)
 
-    def _ws_auth(self, ws: WebSocket) -> bool:
+    # -- dual wire mode helpers -------------------------------------------
+    def is_canonical(self) -> bool:
+        return self.scenario.authority_mode == "canonical"
+
+    def resumed_handshake_enabled(self) -> bool:
+        """Real 1.1.0 only advertises the folded handshake on a session-authority socket."""
+        return self.is_canonical() and bool(self.scenario.resumed_handshake)
+
+    def compat_resume_fields(self) -> bool:
+        value = self.scenario.compat_resume_fields
+        if value is None:
+            # M1-era legacy snapshot keeps inflight/queued/pending_approval; the canonical
+            # wire follows the real 1.1.0 recording where those three keys are absent.
+            return not self.is_canonical()
+        return bool(value)
+
+    def _unknown_method_fault(self, method: str) -> "RpcFault":
+        return RpcFault(
+            -32601,
+            "unknown method: %s — not available on this Hermes backend" % method,
+            {"reason": "unknown_method"},
+        )
+
+    def _ws_auth_request(self, request: HttpRequest, query: dict[str, str]) -> bool:
         if not self.auth_required:
             return True
-        query = ws.query
+        headers = request.headers
         if self._token_matches(query.get("token")):
             return True
+        offered = [
+            item.strip()
+            for item in headers.get("sec-websocket-protocol", "").split(",")
+            if item.strip()
+        ]
         ticket = query.get("ticket")
         if not ticket:
-            for offered in ws.offered_subprotocols:
-                if offered.startswith("hermes-gateway-ticket."):
-                    ticket = offered[len("hermes-gateway-ticket.") :]
+            for item in offered:
+                if item.startswith("hermes-gateway-ticket."):
+                    ticket = item[len("hermes-gateway-ticket.") :]
                     break
         if not ticket:
-            ticket = ws.headers.get("x-hermes-gateway-ticket")
+            ticket = headers.get("x-hermes-gateway-ticket")
         if not ticket:
-            auth = ws.headers.get("authorization", "")
+            auth = headers.get("authorization", "")
             if auth.lower().startswith("bearer "):
                 return self._token_matches(auth[7:].strip())
         if not ticket:
-            session_token = ws.headers.get("x-hermes-session-token")
-            return self._token_matches(session_token)
+            return self._token_matches(headers.get("x-hermes-session-token"))
         expiry = self.tickets.pop(ticket, None)
         if expiry is None:
             return False
@@ -590,33 +693,53 @@ class GatewaySimulator:
     async def _handle_ws(
         self, request: HttpRequest, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        _path, query = parse_query(request.target)
+        offered = [
+            item.strip()
+            for item in request.headers.get("sec-websocket-protocol", "").split(",")
+            if item.strip()
+        ]
+        # Native dial presents the one-time ticket as a subprotocol; that is the only form
+        # the real server answers with Sec-WebSocket-Protocol: hermes-gateway-v1.
+        native_dial = any(item.startswith("hermes-gateway-ticket.") for item in offered)
+        authenticated = self._ws_auth_request(request, query)
+        if not authenticated and self.scenario.auth_failure_mode == "http_403":
+            # Real Hermes 1.1.0 loopback recording: missing/wrong token or ticket is rejected
+            # BEFORE the 101 upgrade with HTTP 403.
+            await write_http_response(writer, 403, {"detail": "Forbidden"})
+            return
         try:
-            ws = await WebSocket.accept(reader, writer, request)
+            ws = await WebSocket.accept(reader, writer, request, select_subprotocol=native_dial)
         except WebSocketProtocolError:
             return
-        if not self._ws_auth(ws):
-            # The real gateway accepts the socket and closes it with 4401 when auth fails.
+        if not authenticated:
+            # M1 gated-mode alternative: accept, then close 4401.
             await ws.close(4401, "unauthorized")
             return
         conn = Connection(id=_new_id("conn"), ws=ws)
         self.connections[conn.id] = conn
+        ready_payload: dict[str, Any] = {
+            "skin": SKIN,
+            "skin_etag": "fixture-skin-v1",
+            "change_events": True,
+            "heartbeat": True,
+            "replay_epoch": self.replay_epoch,
+            "skin_profile": "default",
+            "profile_skins": {},
+        }
+        if self.is_canonical():
+            ready_payload.update(
+                {
+                    "resumed_handshake": bool(self.scenario.resumed_handshake),
+                    "session_authority": True,
+                    "reply_surface": True,
+                }
+            )
         try:
             ready = {
                 "jsonrpc": "2.0",
                 "method": "event",
-                "params": {
-                    "type": "gateway.ready",
-                    "payload": {
-                        "skin": SKIN,
-                        "skin_etag": "fixture-skin-v1",
-                        "change_events": True,
-                        "heartbeat": True,
-                        "replay_epoch": self.replay_epoch,
-                        "resumed_handshake": bool(self.scenario.resumed_handshake),
-                        "session_authority": True,
-                        "reply_surface": True,
-                    },
-                },
+                "params": {"type": "gateway.ready", "payload": ready_payload},
             }
             if not await conn.send(ready):
                 return
@@ -707,7 +830,7 @@ class GatewaySimulator:
         try:
             handler = self._methods.get(method)
             if handler is None:
-                raise RpcFault(-32601, "Method not found", {"method": method})
+                raise self._unknown_method_fault(method)
             result = await handler(conn, params)
         except RpcFault as fault:
             if has_id:
@@ -761,7 +884,12 @@ class GatewaySimulator:
         return session
 
     async def _emit(
-        self, session: SessionState, event_type: str, payload: dict[str, Any]
+        self,
+        session: SessionState,
+        event_type: str,
+        payload: dict[str, Any],
+        *,
+        admission_id: str | None = None,
     ) -> dict[str, Any]:
         session.last_sequence += 1
         seq = session.last_sequence
@@ -774,6 +902,9 @@ class GatewaySimulator:
             "authority_epoch": session.authority_epoch,
             "execution_generation": session.execution_generation,
         }
+        if admission_id is not None:
+            # Real 1.1.0 envelope: turn events carry admission_id next to execution_generation.
+            event_params["admission_id"] = admission_id
         frame = {"jsonrpc": "2.0", "method": "event", "params": event_params}
         session.events.append(frame)
         limit = max(1, int(self.scenario.replay_limit))
@@ -795,7 +926,9 @@ class GatewaySimulator:
     async def _turn_emit(
         self, session: SessionState, turn: TurnContext, event_type: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        params = await self._emit(session, event_type, payload)
+        params = await self._emit(
+            session, event_type, payload, admission_id=turn.admission.admission_id
+        )
         turn.events_emitted += 1
         scenario = self.scenario
         if (
@@ -815,7 +948,10 @@ class GatewaySimulator:
         return params
 
     def _register_open_request(self, session: SessionState, open_req: OpenRequest) -> None:
-        session.open_requests[open_req.id] = open_req
+        # Canonical prompts (approval.request / clarify.request events) are owner prompts, not
+        # server->client JSON-RPC requests: they live in ``prompts`` and never in open_requests.
+        if not open_req.canonical:
+            session.open_requests[open_req.id] = open_req
         session.prompts[open_req.prompt_id] = open_req
 
     async def _send_open_request(self, session: SessionState, open_req: OpenRequest) -> None:
@@ -841,7 +977,7 @@ class GatewaySimulator:
         return False
 
     async def _cancel_open_request(self, session: SessionState, open_req: OpenRequest, reason: str) -> None:
-        was_open = open_req.id in session.open_requests
+        was_open = open_req.id in session.open_requests or open_req.prompt_id in session.prompts
         session.open_requests.pop(open_req.id, None)
         session.prompts.pop(open_req.prompt_id, None)
         if not open_req.resolved:
@@ -852,8 +988,23 @@ class GatewaySimulator:
             open_req.future.set_result({"__cancelled__": reason})
         if not was_open or session.restart_abort:
             return
+        if open_req.canonical:
+            # Canonical prompt events clear cards with *.settled (client-behavior 03: settled is
+            # emitted by any viewer answer, timeout, or turn end). Recording only covered the
+            # answered path; the timeout/cancel path and the absence of request.cancel /
+            # approval.cancelled here are an inference from docs 02/03, not directly recorded.
+            await self._emit(
+                session,
+                "%s.settled" % open_req.method,
+                {"prompt_id": open_req.prompt_id, "execution_generation": open_req.execution_generation},
+                admission_id=open_req.admission_id,
+            )
+            return
         await self._emit(
-            session, "request.cancel", {"id": open_req.id, "method": open_req.method, "reason": reason}
+            session,
+            "request.cancel",
+            {"id": open_req.id, "method": open_req.method, "reason": reason},
+            admission_id=open_req.admission_id,
         )
         if open_req.method == "approval":
             await self._emit(
@@ -866,6 +1017,7 @@ class GatewaySimulator:
                     "cancelled_count": 1,
                     "request_ids": [open_req.prompt_id],
                 },
+                admission_id=open_req.admission_id,
             )
 
     def _open_requests_entries(self, session: SessionState) -> list[dict[str, Any]]:
@@ -925,6 +1077,7 @@ class GatewaySimulator:
         timeout_ms = params.get("timeout_s") or 300
         created = req.created_at
         deadline = req.deadline_at
+        deadline_value = deadline if deadline is not None else created + int(timeout_ms)
         base: dict[str, Any] = {
             "kind": req.method,
             "prompt_id": req.prompt_id,
@@ -932,9 +1085,35 @@ class GatewaySimulator:
             "choices": list(req.choices),
             "timeout_s": int(timeout_ms),
             "created_at": created,
-            "deadline_at": deadline if deadline is not None else created + int(timeout_ms),
-            "remaining_s": max(0.0, (deadline if deadline is not None else created + int(timeout_ms)) - _now()),
+            "deadline_at": deadline_value,
+            "remaining_s": max(0.0, deadline_value - _now()),
         }
+        if req.canonical:
+            # Canonical prompt snapshot entries mirror approval.request / clarify.request payloads
+            # (flat fields, client-behavior 02: snapshotResult projects prompts into prompts).
+            if req.method == "approval":
+                base.update(
+                    {
+                        "command": params.get("command", ""),
+                        "description": params.get("description", ""),
+                        # The canonical approval.request payload's ``kind`` is "approval";
+                        # the pending-prompt card's approval_kind is "command" by default.
+                        "approval_kind": "command",
+                        "runs_on": params.get("runs_on"),
+                        "boundary": params.get("boundary"),
+                        "why": params.get("why"),
+                        "restored": False,
+                    }
+                )
+            else:
+                base.update(
+                    {
+                        "question": params.get("question", ""),
+                        "multi_select": bool(params.get("multi_select", False)),
+                        "restored": False,
+                    }
+                )
+            return base
         if req.method == "approval":
             base.update(
                 {
@@ -958,18 +1137,25 @@ class GatewaySimulator:
         return base
 
     def _snapshot(self, session: SessionState, subscription_id: str | None = None) -> dict[str, Any]:
-        pending = [
+        # Real 1.1.0 running resume: pending carries the started admission first (status
+        # "started", controls []), then queued admissions (status "queued", controls
+        # ["steer","replace"]).
+        pending: list[dict[str, Any]] = []
+        if session.current_turn is not None and session.current_turn.admission.status == "started":
+            pending.append(session.current_turn.admission.pending_entry(session))
+        pending.extend(
             admission.pending_entry(session)
             for admission in list(session.queue)
             if admission.status == "queued"
-        ]
-        prompts = [self._pending_prompt_entry(req) for req in session.open_requests.values()]
+        )
+        prompts = [self._pending_prompt_entry(req) for req in session.prompts.values()]
         info = self._info(session)
-        return {
+        snapshot: dict[str, Any] = {
             "session_id": session.session_id,
             "stored_session_id": session.stored_session_id,
             "messages": [dict(message) for message in session.messages],
             "message_count": len(session.messages),
+            "todo_state": session.todo_state,
             "running": session.running,
             "authority_epoch": session.authority_epoch,
             "replay_epoch": session.replay_epoch,
@@ -982,9 +1168,38 @@ class GatewaySimulator:
             "prompts": prompts,
             "info": info,
             "pending_connection": None,
-            "todo_state": session.todo_state,
             "open_requests": self._open_requests_entries(session),
         }
+        if self.compat_resume_fields():
+            # M1-era / older client compatibility overlay (brief item 3). The real 1.1.0
+            # recording has no inflight/queued/pending_approval keys; set
+            # compat_resume_fields=false (or use canonical_* scenarios) to match it strictly.
+            turn = session.current_turn
+            inflight = None
+            if session.running and turn is not None:
+                inflight = {
+                    "assistant": turn.streamed,
+                    "streaming": not bool(session.prompts),
+                    "user": turn.admission.text,
+                    "display_kind": None,
+                    "corrections": list(turn.steers),
+                    "correction_offsets": [],
+                    "error": None,
+                    "status": "waiting" if session.prompts else "running",
+                    "error_surface": None,
+                }
+            snapshot["inflight"] = inflight
+            snapshot["queued"] = [
+                {"user": admission.text}
+                for admission in session.queue
+                if admission.status == "queued"
+            ]
+            snapshot["pending_approval"] = [
+                self._pending_prompt_entry(req)
+                for req in session.prompts.values()
+                if req.method == "approval"
+            ]
+        return snapshot
 
     def _session_row(self, session: SessionState, picker: bool = False) -> dict[str, Any]:
         row: dict[str, Any] = {
@@ -1033,8 +1248,15 @@ class GatewaySimulator:
         current_epoch = session.replay_epoch
         latest = session.last_sequence
         open_requests = self._open_requests_entries(session)
+        # Real 1.1.0 recording: session.events.since (and client.hello watermarks) MUST carry
+        # the per-session replay_epoch; missing or mismatched epoch answers
+        # truncated=true + snapshot_required=true with an empty event list.
+        missing_epoch = (
+            (replay_epoch is None and bool(self.scenario.require_replay_epoch))
+            or (replay_epoch is not None and replay_epoch != current_epoch)
+        )
         missing = (
-            (replay_epoch is not None and replay_epoch != current_epoch)
+            missing_epoch
             or last_sequence > latest
             or last_sequence < session.discarded_through
         )
@@ -1116,6 +1338,7 @@ class GatewaySimulator:
     def _usage(self, prompt_text: str, reply_text: str) -> dict[str, Any]:
         prompt_tokens = max(1, len(prompt_text) // 4)
         completion_tokens = max(1, utf16_units(reply_text) // 4) if reply_text else 0
+        total = prompt_tokens + completion_tokens
         return {
             "model": MODEL_ID,
             "input": prompt_tokens,
@@ -1123,12 +1346,63 @@ class GatewaySimulator:
             "reasoning": 0,
             "prompt": prompt_tokens,
             "completion": completion_tokens,
-            "total": prompt_tokens + completion_tokens,
+            "total": total,
             "calls": 1,
+            "context_used": total,
+            "context_max": 131072,
+            "context_percent": 0,
+            "context_source": "provider_usage",
+            "context_estimated": False,
+            "compressions": 0,
+            "avg_latency_s": 0.02,
+            "avg_tps": round(completion_tokens / 0.1, 1) if completion_tokens else 0.0,
+            "active_subagents": 0,
+        }
+
+    def _completion_payload(
+        self,
+        admission: Admission,
+        text: str,
+        status: str,
+        outcome: str,
+        usage: dict[str, Any],
+        **extra: Any,
+    ) -> dict[str, Any]:
+        """message.complete payload as recorded from Hermes 1.1.0:
+        text + content + admission_id + outcome + status + usage (+ persisted_turn / error)."""
+        payload: dict[str, Any] = {
+            "text": text,
+            "content": text,
+            "admission_id": admission.admission_id,
+            "outcome": outcome,
+            "status": status,
+            "usage": usage,
+        }
+        payload.update(extra)
+        return payload
+
+    def _persisted_turn(
+        self,
+        user_row_id: int | None,
+        assistant_row_id: int | None = None,
+        *,
+        admission: Admission | None = None,
+        complete: bool = False,
+    ) -> dict[str, Any]:
+        row_ids = [row for row in (user_row_id, assistant_row_id) if row is not None]
+        submission_id = (admission.submission_id or admission.input_id) if admission else None
+        return {
+            "row_ids": row_ids,
+            "complete": complete,
+            "user_row_id": user_row_id,
+            "user_row_ids": [user_row_id] if user_row_id is not None else [],
+            "final_assistant_row_id": assistant_row_id,
+            "submission_id": submission_id,
         }
 
     async def _run_turn(self, session: SessionState, admission: Admission) -> None:
         scenario = self.scenario
+        canonical = self.is_canonical()
         turn = TurnContext(turn_id=_new_id("turn"), admission=admission)
         session.current_turn = turn
         admission.status = "started"
@@ -1141,57 +1415,88 @@ class GatewaySimulator:
         final_status = "complete"
         final_error: str | None = None
         outcome = "completed"
-        partial = False
         tool_id = _new_id("tool") if scenario.tool_use else None
+        tool_name = "clarify" if scenario.clarify_mode != "none" else (scenario.tool_name or "terminal")
+        first_question = scenario.clarify_questions[0] if scenario.clarify_questions else {}
+        tool_context = (
+            str(first_question.get("question", ""))
+            if scenario.clarify_mode != "none"
+            else (scenario.tool_command if tool_name == "terminal" else tool_name)
+        )
+        tool_args = (
+            {"questions": scenario.clarify_questions}
+            if scenario.clarify_mode != "none"
+            else {"command": scenario.tool_command}
+        )
         try:
             # User row is committed when the turn starts (even if it is later interrupted).
+            user_row_id = session.next_row_id()
+            admission.user_row_id = user_row_id
             session.messages.append(
                 {
                     "role": "user",
+                    "content": admission.text,
                     "text": admission.text,
+                    "_db_persisted": True,
+                    "message_uid": uuid.uuid4().hex,
+                    "display_metadata": {
+                        "gateway_input_owner": self.instance_id,
+                        "submission_id": admission.submission_id or admission.input_id,
+                        "presentation": "user",
+                    },
                     "timestamp": _now(),
-                    "row_id": session.next_row_id(),
+                    "message_id": admission.admission_id,
+                    "row_id": user_row_id,
                     "turn_id": turn_id,
-                    "display_metadata": {"submission_id": admission.submission_id, "input_id": admission.input_id},
                 }
             )
-            await self._turn_emit(
-                session,
-                turn,
-                "message.start",
-                {
-                    "turn_id": turn_id,
-                    "user_text": admission.text,
-                    "text": admission.text,
-                    "display_kind": "message",
-                    "display_text": admission.text,
-                    "user_submission_id": admission.submission_id or admission.input_id,
-                },
-            )
+            # Real 1.1.0 recording: message.start carries only {"turn_id"} for the submitter;
+            # public user prompt fields travel to peer viewers (or when verbose_message_start).
+            start_payload: dict[str, Any] = {"turn_id": turn_id}
+            if scenario.message_start_verbose or len(session.viewers) > 1:
+                start_payload.update(
+                    {
+                        "user_text": admission.text,
+                        "text": admission.text,
+                        "display_kind": "message",
+                        "display_text": admission.text,
+                        "user_submission_id": admission.submission_id or admission.input_id,
+                    }
+                )
+            await self._turn_emit(session, turn, "message.start", start_payload)
             if scenario.start_delay_ms:
                 if await self._sleep_or_interrupt(session, scenario.start_delay_ms / 1000.0):
                     raise _TurnInterrupted()
                 if session.restart_abort:
                     raise _TurnAborted()
 
+            # Segment identity (turn_id + segment + offset): an optional text=null boundary
+            # seals segment 0 before tool lines; the visible reply then streams in segment 1.
+            reply_segment = 0
+            if scenario.emit_segment_boundary and scenario.tool_use and tool_id is not None:
+                await self._turn_emit(
+                    session,
+                    turn,
+                    "message.delta",
+                    {"text": None, "turn_id": turn_id, "segment": 0, "offset": 0},
+                )
+                reply_segment = 1
+            turn.segment = reply_segment
+
             cancelled_reason: str | None = None
-            approved = True
             if scenario.tool_use and tool_id is not None:
-                tool_name = (
-                    "clarify"
-                    if scenario.clarify_mode != "none"
-                    else (scenario.tool_name or "terminal")
-                )
-                tool_args = (
-                    {"questions": scenario.clarify_questions}
-                    if scenario.clarify_mode != "none"
-                    else {"command": scenario.tool_command}
-                )
                 await self._turn_emit(
                     session,
                     turn,
                     "tool.start",
-                    {"tool_id": tool_id, "name": tool_name, "args": tool_args, "preview": tool_name},
+                    {
+                        "tool_id": tool_id,
+                        "name": tool_name,
+                        "context": tool_context,
+                        "tool_call_id": tool_id,
+                        "tool_name": tool_name,
+                        "args": tool_args,
+                    },
                 )
                 if scenario.approval_mode != "none":
                     result = await self._handle_approval(session, turn, scenario, tool_id)
@@ -1200,6 +1505,10 @@ class GatewaySimulator:
                     else:
                         approved = result["approved"]
                         choice = result["choice"]
+                        approval_note = (
+                            "Command required approval (%s) and was %s by the user."
+                            % (result.get("description", "fixture approval"), "approved" if approved else "denied")
+                        )
                         await self._turn_emit(
                             session,
                             turn,
@@ -1207,11 +1516,20 @@ class GatewaySimulator:
                             {
                                 "tool_id": tool_id,
                                 "name": tool_name,
+                                "context": tool_context,
+                                "tool_call_id": tool_id,
+                                "tool_name": tool_name,
                                 "args": tool_args,
+                                "is_error": not approved,
+                                "result": {
+                                    "ok": approved,
+                                    "choice": choice,
+                                    "denied": not approved,
+                                    "approval": approval_note,
+                                },
                                 "duration_s": 0.02,
-                                "result": {"ok": approved, "choice": choice, "denied": not approved},
-                                "summary": "approved" if approved else "denied",
-                                "result_text": "ok" if approved else "denied by user",
+                                "inline_diff": None,
+                                "image_path": None,
                             },
                         )
                         if not approved:
@@ -1221,7 +1539,13 @@ class GatewaySimulator:
                     if result["cancelled"]:
                         cancelled_reason = result["reason"]
                     else:
-                        answers = result["answers"]
+                        if canonical:
+                            clarify_result = {
+                                "responses": result["responses"],
+                                "outcome": result["outcome"],
+                            }
+                        else:
+                            clarify_result = {"answers": result["answers"]}
                         await self._turn_emit(
                             session,
                             turn,
@@ -1229,11 +1553,15 @@ class GatewaySimulator:
                             {
                                 "tool_id": tool_id,
                                 "name": tool_name,
+                                "context": tool_context,
+                                "tool_call_id": tool_id,
+                                "tool_name": tool_name,
                                 "args": tool_args,
+                                "is_error": False,
+                                "result": clarify_result,
                                 "duration_s": 0.02,
-                                "result": {"answers": answers},
-                                "summary": "answered",
-                                "result_text": json.dumps(answers, ensure_ascii=False),
+                                "inline_diff": None,
+                                "image_path": None,
                             },
                         )
                 elif scenario.tool_fail:
@@ -1244,11 +1572,15 @@ class GatewaySimulator:
                         {
                             "tool_id": tool_id,
                             "name": tool_name,
+                            "context": tool_context,
+                            "tool_call_id": tool_id,
+                            "tool_name": tool_name,
                             "args": tool_args,
-                            "duration_s": 0.01,
+                            "is_error": True,
                             "result": {"ok": False, "error": "fixture tool failed"},
-                            "summary": "failed",
-                            "result_text": "Error: fixture tool failed",
+                            "duration_s": 0.01,
+                            "inline_diff": None,
+                            "image_path": None,
                         },
                     )
                 else:
@@ -1259,11 +1591,15 @@ class GatewaySimulator:
                         {
                             "tool_id": tool_id,
                             "name": tool_name,
+                            "context": tool_context,
+                            "tool_call_id": tool_id,
+                            "tool_name": tool_name,
                             "args": tool_args,
-                            "duration_s": 0.01,
+                            "is_error": False,
                             "result": {"ok": True},
-                            "summary": "done",
-                            "result_text": "ok",
+                            "duration_s": 0.01,
+                            "inline_diff": None,
+                            "image_path": None,
                         },
                     )
 
@@ -1272,7 +1608,6 @@ class GatewaySimulator:
             if cancelled_reason is not None:
                 final_status = "interrupted"
                 final_text = ""
-                partial = True
                 outcome = "interrupted"
                 if cancelled_reason == "timeout":
                     final_error = "approval_timeout" if scenario.approval_mode != "none" else "clarify_timeout"
@@ -1281,34 +1616,45 @@ class GatewaySimulator:
                         "approval_cancelled" if scenario.approval_mode != "none" else "clarify_cancelled"
                     )
                 if tool_id is not None:
-                    cancel_tool_name = (
-                        "clarify" if scenario.clarify_mode != "none" else (scenario.tool_name or "terminal")
-                    )
                     await self._turn_emit(
                         session,
                         turn,
                         "tool.complete",
                         {
                             "tool_id": tool_id,
-                            "name": cancel_tool_name,
+                            "name": tool_name,
+                            "context": tool_context,
+                            "tool_call_id": tool_id,
+                            "tool_name": tool_name,
+                            "args": tool_args,
+                            "is_error": True,
+                            "result": {
+                                "ok": False,
+                                "cancelled": True,
+                                "reason": cancelled_reason,
+                                "denied": True,
+                            },
                             "duration_s": 0.01,
-                            "result": {"ok": False, "cancelled": True, "reason": cancelled_reason},
-                            "summary": cancelled_reason,
-                            "result_text": cancelled_reason,
+                            "inline_diff": None,
+                            "image_path": None,
                         },
                     )
-                await self._turn_emit(
-                    session,
-                    turn,
-                    "message.complete",
-                    {
-                        "text": "",
-                        "usage": self._usage(admission.text, ""),
-                        "status": "interrupted",
-                        "partial": True,
-                        "error": final_error,
-                    },
+                turn.completed_emitted = True
+                cancel_payload = self._completion_payload(
+                    admission,
+                    "",
+                    "interrupted",
+                    "cancelled",
+                    self._usage(admission.text, ""),
+                    persisted_turn=self._persisted_turn(
+                        user_row_id, None, admission=admission, complete=False
+                    ),
                 )
+                if final_error is not None:
+                    # Fixture extension (inferred; recording did not cover prompt timeout/cancel):
+                    # the reason an approval/clarify prompt ended without an answer.
+                    cancel_payload["error"] = final_error
+                await self._turn_emit(session, turn, "message.complete", cancel_payload)
             else:
                 streamed = ""
                 offset = 0
@@ -1329,62 +1675,86 @@ class GatewaySimulator:
                         {
                             "text": chunk,
                             "turn_id": turn_id,
-                            "segment": 0,
+                            "segment": reply_segment,
                             "offset": offset,
                         },
                     )
                     streamed += chunk
+                    turn.streamed += chunk
                     offset += utf16_units(chunk)
                 if interrupted:
                     final_status = "interrupted"
                     final_text = streamed
-                    partial = True
                     outcome = "interrupted"
-                    await self._turn_emit(
-                        session,
-                        turn,
-                        "message.complete",
-                        {
-                            "text": streamed,
-                            "usage": self._usage(admission.text, streamed),
-                            "status": "interrupted",
-                            "partial": True,
-                            "paused": bool(turn.pause_on_interrupt),
-                            "error": None,
-                        },
+                    turn.completed_emitted = True
+                    interrupted_payload = self._completion_payload(
+                        admission,
+                        streamed,
+                        "interrupted",
+                        "cancelled",
+                        self._usage(admission.text, streamed),
+                        persisted_turn=self._persisted_turn(
+                            user_row_id, None, admission=admission, complete=False
+                        ),
                     )
+                    if turn.pause_on_interrupt:
+                        interrupted_payload["paused"] = True
+                    await self._turn_emit(session, turn, "message.complete", interrupted_payload)
                 else:
                     final_status = "complete"
                     final_text = reply_text
+                    outcome = "completed"
+                    assistant_row_id = session.next_row_id()
+                    session.messages.append(
+                        {
+                            "role": "assistant",
+                            "content": reply_text,
+                            "text": reply_text,
+                            "_db_persisted": True,
+                            "message_uid": uuid.uuid4().hex,
+                            "timestamp": _now(),
+                            "finish_reason": "stop",
+                            "row_id": assistant_row_id,
+                            "turn_id": turn_id,
+                        }
+                    )
+                    turn.completed_emitted = True
                     await self._turn_emit(
                         session,
                         turn,
                         "message.complete",
-                        {
-                            "text": reply_text,
-                            "usage": self._usage(admission.text, reply_text),
-                            "status": "complete",
-                            "partial": False,
-                            "persisted_turn": {"turn_id": turn_id},
-                        },
+                        self._completion_payload(
+                            admission,
+                            reply_text,
+                            "complete",
+                            "completed",
+                            self._usage(admission.text, reply_text),
+                            persisted_turn=self._persisted_turn(
+                                user_row_id,
+                                assistant_row_id,
+                                admission=admission,
+                                complete=True,
+                            ),
+                        ),
                     )
         except _TurnInterrupted:
             final_status = "interrupted"
             final_text = ""
-            partial = True
             outcome = "interrupted"
-            await self._safe_emit_complete(
-                session,
-                turn,
-                {
-                    "text": "",
-                    "usage": self._usage(admission.text, ""),
-                    "status": "interrupted",
-                    "partial": True,
-                    "paused": bool(turn.pause_on_interrupt),
-                    "error": None,
-                },
+            turn.completed_emitted = True
+            interrupted_payload = self._completion_payload(
+                admission,
+                "",
+                "interrupted",
+                "cancelled",
+                self._usage(admission.text, ""),
+                persisted_turn=self._persisted_turn(
+                    admission.user_row_id, None, admission=admission, complete=False
+                ),
             )
+            if turn.pause_on_interrupt:
+                interrupted_payload["paused"] = True
+            await self._safe_emit_complete(session, turn, interrupted_payload)
         except _TurnAborted:
             outcome = "interrupted"
             final_status = "interrupted"
@@ -1396,35 +1766,34 @@ class GatewaySimulator:
         except Exception as exc:  # pragma: no cover - defensive
             final_status = "error"
             final_error = "fixture internal error: %s" % exc
-            outcome = "error"
+            outcome = "failed"
             await self._safe_emit_complete(
                 session,
                 turn,
-                {
-                    "text": "",
-                    "usage": self._usage(admission.text, ""),
-                    "status": "error",
-                    "error": final_error,
-                },
+                self._completion_payload(
+                    admission,
+                    "",
+                    "error",
+                    "failed",
+                    self._usage(admission.text, ""),
+                    error=final_error,
+                    failure_reason="internal",
+                    error_surface={
+                        "layer": "runtime",
+                        "code": "fixture_internal",
+                        "retryable": False,
+                    },
+                    persisted_turn=self._persisted_turn(
+                        admission.user_row_id, None, admission=admission, complete=False
+                    ),
+                ),
             )
         finally:
-            if final_status == "complete":
-                session.messages.append(
-                    {
-                        "role": "assistant",
-                        "text": reply_text,
-                        "timestamp": _now(),
-                        "row_id": session.next_row_id(),
-                        "turn_id": turn_id,
-                    }
-                )
             admission.status = "terminal"
             admission.outcome = outcome
             admission.result = {"status": final_status, "text": final_text, "error": final_error}
             admission.usage = self._usage(admission.text, final_text)
-            if admission.outcome == "interrupted":
-                admission.terminal_input_ids = [admission.input_id]
-            if outcome == "completed":
+            if outcome in ("completed", "interrupted"):
                 admission.terminal_input_ids = [admission.input_id]
             if session.current_turn is turn:
                 session.current_turn = None
@@ -1445,27 +1814,98 @@ class GatewaySimulator:
     async def _handle_approval(
         self, session: SessionState, turn: TurnContext, scenario: ScenarioConfig, tool_id: str
     ) -> dict[str, Any]:
-        self._prompt_seq += 1
-        prompt_id = "req-%d" % self._prompt_seq
-        timeout_s = max(1, int(scenario.approval_timeout_ms // 1000)) if scenario.approval_mode != "hold" else 300
+        canonical = self.is_canonical()
+        generation = session.execution_generation
         created = _now()
-        deadline = created + (scenario.approval_timeout_ms if scenario.approval_mode == "timeout" else timeout_s * 1000) / 1000.0
-        params: dict[str, Any] = {
-            "session_id": session.session_id,
-            "execution_generation": session.execution_generation,
-            "prompt_id": prompt_id,
-            "request_id": prompt_id,
-            "command": scenario.tool_command,
-            "description": "Fixture approval request: %s" % scenario.tool_command,
-            "choices": list(_APPROVAL_CHOICES),
-            "kind": "command",
-            "tool_name": scenario.tool_name,
-            "tool_id": tool_id,
-            "timeout_s": timeout_s,
-        }
-        request = self._new_open_request(session, "approval", params, prompt_id, list(_APPROVAL_CHOICES), created, deadline)
-        self._register_open_request(session, request)
-        await self._send_open_request(session, request)
+        if canonical:
+            # Real 1.1.0 recording: approval.request event -> approval.respond RPC ->
+            # approval.settled event. No server->client JSON-RPC request frame is sent.
+            prompt_id = uuid.uuid4().hex
+            description = "fixture approval request: %s" % scenario.tool_command
+            timeout_s = (
+                max(1, math.ceil(scenario.approval_timeout_ms / 1000))
+                if scenario.approval_mode == "timeout"
+                else 300
+            )
+            deadline = created + (
+                scenario.approval_timeout_ms / 1000.0
+                if scenario.approval_mode == "timeout"
+                else float(timeout_s)
+            )
+            payload: dict[str, Any] = {
+                "kind": "approval",
+                "prompt_id": prompt_id,
+                "execution_generation": generation,
+                "command": scenario.tool_command,
+                "description": description,
+                "choices": list(CANONICAL_APPROVAL_CHOICES),
+                "runs_on": "local",
+                "boundary": {
+                    "host": "tool_host",
+                    "availability": "verified",
+                    "mounts": {"scope": "host", "source": "configured"},
+                    "network": {"policy": "unrestricted", "source": "configured"},
+                },
+                "why": (
+                    "Asked because smart review could not clear this on its own and no saved "
+                    "approval for this chat or profile covers it. A session approval covers only "
+                    "the chat it was given in."
+                ),
+                "timeout_s": timeout_s,
+                "created_at": created,
+                "deadline_at": deadline,
+            }
+            request = self._new_open_request(
+                session,
+                "approval",
+                payload,
+                prompt_id,
+                list(CANONICAL_APPROVAL_CHOICES),
+                created,
+                deadline,
+                canonical=True,
+                admission_id=turn.admission.admission_id,
+            )
+            self._register_open_request(session, request)
+            await self._turn_emit(session, turn, "approval.request", payload)
+        else:
+            self._prompt_seq += 1
+            prompt_id = "req-%d" % self._prompt_seq
+            description = "Fixture approval request: %s" % scenario.tool_command
+            timeout_s = (
+                max(1, int(scenario.approval_timeout_ms // 1000))
+                if scenario.approval_mode != "hold"
+                else 300
+            )
+            deadline = created + (
+                scenario.approval_timeout_ms if scenario.approval_mode == "timeout" else timeout_s * 1000
+            ) / 1000.0
+            params: dict[str, Any] = {
+                "session_id": session.session_id,
+                "execution_generation": generation,
+                "prompt_id": prompt_id,
+                "request_id": prompt_id,
+                "command": scenario.tool_command,
+                "description": description,
+                "choices": list(_APPROVAL_CHOICES),
+                "kind": "command",
+                "tool_name": scenario.tool_name,
+                "tool_id": tool_id,
+                "timeout_s": timeout_s,
+            }
+            request = self._new_open_request(
+                session,
+                "approval",
+                params,
+                prompt_id,
+                list(_APPROVAL_CHOICES),
+                created,
+                deadline,
+                canonical=False,
+                admission_id=turn.admission.admission_id,
+            )
+            self._register_open_request(session, request)
+            await self._send_open_request(session, request)
         status, value = await self._wait_open_request(
             session,
             request,
@@ -1477,36 +1917,107 @@ class GatewaySimulator:
         )
         if status == "cancelled":
             return {"cancelled": True, "reason": value}
+        if canonical:
+            # Any viewer's answer settles the prompt for all viewers.
+            await self._turn_emit(
+                session,
+                turn,
+                "approval.settled",
+                {"prompt_id": prompt_id, "execution_generation": generation},
+            )
         choice = value.get("choice") if isinstance(value, dict) else None
         if choice not in _APPROVAL_CHOICES:
             choice = "deny"
-        return {"cancelled": False, "choice": choice, "approved": choice != "deny"}
+        return {
+            "cancelled": False,
+            "choice": choice,
+            "approved": choice != "deny",
+            "description": description,
+        }
 
     async def _handle_clarify(
         self, session: SessionState, turn: TurnContext, scenario: ScenarioConfig, tool_id: str
     ) -> dict[str, Any]:
-        self._prompt_seq += 1
-        prompt_id = "req-%d" % self._prompt_seq
-        timeout_s = max(1, int(scenario.clarify_timeout_ms // 1000)) if scenario.clarify_mode != "hold" else 300
+        canonical = self.is_canonical()
+        generation = session.execution_generation
         created = _now()
-        deadline = created + (scenario.clarify_timeout_ms if scenario.clarify_mode == "timeout" else timeout_s * 1000) / 1000.0
         questions = [dict(question) for question in scenario.clarify_questions]
-        params: dict[str, Any] = {
-            "session_id": session.session_id,
-            "execution_generation": session.execution_generation,
-            "prompt_id": prompt_id,
-            "request_id": prompt_id,
-            "questions": questions,
-            "tool_id": tool_id,
-            "timeout_s": timeout_s,
-        }
-        first_choices = list(questions[0].get("choices") or []) if questions else []
-        request = self._new_open_request(
-            session, "clarify", params, prompt_id, first_choices, created, deadline
-        )
-        request.locks = {}
-        self._register_open_request(session, request)
-        await self._send_open_request(session, request)
+        first = questions[0] if questions else {"qid": "q1", "question": "", "choices": []}
+        first_choices = list(first.get("choices") or [])
+        if canonical:
+            # Real 1.1.0 recording: clarify.request carries flat single-question fields
+            # (kind/prompt_id/execution_generation/question/choices/multi_select/timeout_s/
+            # created_at/deadline_at); answered with clarify.respond{answer: string} ->
+            # clarify.settled.
+            prompt_id = uuid.uuid4().hex[:10]
+            timeout_s = (
+                max(1, math.ceil(scenario.clarify_timeout_ms / 1000))
+                if scenario.clarify_mode == "timeout"
+                else max(1, int(scenario.clarify_timeout_ms // 1000))
+            )
+            deadline = created + (
+                scenario.clarify_timeout_ms / 1000.0
+                if scenario.clarify_mode == "timeout"
+                else float(timeout_s)
+            )
+            payload: dict[str, Any] = {
+                "kind": "clarify",
+                "prompt_id": prompt_id,
+                "execution_generation": generation,
+                "question": str(first.get("question", "")),
+                "choices": first_choices,
+                "multi_select": bool(first.get("multi_select", False)),
+                "timeout_s": timeout_s,
+                "created_at": created,
+                "deadline_at": deadline,
+            }
+            request = self._new_open_request(
+                session,
+                "clarify",
+                payload,
+                prompt_id,
+                first_choices,
+                created,
+                deadline,
+                canonical=True,
+                admission_id=turn.admission.admission_id,
+            )
+            request.locks = {}
+            request.question_qid = str(first.get("qid", "q1"))
+            self._register_open_request(session, request)
+            await self._turn_emit(session, turn, "clarify.request", payload)
+        else:
+            self._prompt_seq += 1
+            prompt_id = "req-%d" % self._prompt_seq
+            timeout_s = (
+                max(1, int(scenario.clarify_timeout_ms // 1000)) if scenario.clarify_mode != "hold" else 300
+            )
+            deadline = created + (
+                scenario.clarify_timeout_ms if scenario.clarify_mode == "timeout" else timeout_s * 1000
+            ) / 1000.0
+            params: dict[str, Any] = {
+                "session_id": session.session_id,
+                "execution_generation": generation,
+                "prompt_id": prompt_id,
+                "request_id": prompt_id,
+                "questions": questions,
+                "tool_id": tool_id,
+                "timeout_s": timeout_s,
+            }
+            request = self._new_open_request(
+                session,
+                "clarify",
+                params,
+                prompt_id,
+                first_choices,
+                created,
+                deadline,
+                canonical=False,
+                admission_id=turn.admission.admission_id,
+            )
+            request.locks = {}
+            self._register_open_request(session, request)
+            await self._send_open_request(session, request)
         status, value = await self._wait_open_request(
             session,
             request,
@@ -1518,10 +2029,35 @@ class GatewaySimulator:
         )
         if status == "cancelled":
             return {"cancelled": True, "reason": value}
+        if canonical:
+            await self._turn_emit(
+                session,
+                turn,
+                "clarify.settled",
+                {"prompt_id": prompt_id, "execution_generation": generation},
+            )
         answers = value.get("answers") if isinstance(value, dict) else None
         if not isinstance(answers, dict):
             answers = {}
-        return {"cancelled": False, "answers": answers}
+        if canonical:
+            qid = str(first.get("qid", "q1"))
+            answer = answers.get(qid, answers.get("q1", ""))
+            answered = answer is not None and str(answer) != ""
+            responses = [
+                {
+                    "question": str(first.get("question", "")),
+                    "choices_offered": first_choices,
+                    "status": "answered" if answered else "skipped",
+                    "user_response": answer if answered else None,
+                }
+            ]
+            return {
+                "cancelled": False,
+                "answers": answers,
+                "responses": responses,
+                "outcome": "submitted" if answered else "cancelled",
+            }
+        return {"cancelled": False, "answers": answers, "responses": [], "outcome": "submitted"}
 
     def _new_open_request(
         self,
@@ -1532,6 +2068,9 @@ class GatewaySimulator:
         choices: list[str],
         created_at: float,
         deadline_at: float | None,
+        *,
+        canonical: bool = False,
+        admission_id: str | None = None,
     ) -> OpenRequest:
         self._request_seq += 1
         request_id = "srq-%d" % self._request_seq
@@ -1545,6 +2084,8 @@ class GatewaySimulator:
             future=asyncio.get_running_loop().create_future(),
             choices=choices,
             kind=method,
+            canonical=canonical,
+            admission_id=admission_id,
             created_at=created_at,
             deadline_at=deadline_at,
         )
@@ -1574,7 +2115,7 @@ class GatewaySimulator:
     async def rpc_gateway_capabilities(self, conn: Connection, params: dict[str, Any]) -> dict[str, Any]:
         return {
             "server_requests": list(SERVER_REQUEST_METHODS),
-            "resumed_handshake": bool(self.scenario.resumed_handshake),
+            "resumed_handshake": self.resumed_handshake_enabled(),
             "change_events": True,
             "skin_etag": "fixture-skin-v1",
         }
@@ -1584,17 +2125,18 @@ class GatewaySimulator:
         return result
 
     def _capabilities_result(self, conn: Connection) -> dict[str, Any]:
+        # Recorded from Hermes 1.1.0: all capability flags are true on this backend.
         return {
             "server_requests": list(SERVER_REQUEST_METHODS),
-            "declines_not_shown": False,
+            "declines_not_shown": True,
             "canonical_clarify_batch": True,
             "client_activity": True,
             "client_activity_connection": True,
-            "project_sessions_paging": False,
-            "device_bridge": False,
-            "device_bridge_profiles": False,
-            "device_bridge_connections": False,
-            "device_bridge_allowlist": False,
+            "project_sessions_paging": True,
+            "device_bridge": True,
+            "device_bridge_profiles": True,
+            "device_bridge_connections": True,
+            "device_bridge_allowlist": True,
         }
 
     def _apply_client_capabilities(self, conn: Connection, params: dict[str, Any]) -> dict[str, Any]:
@@ -1622,8 +2164,10 @@ class GatewaySimulator:
         return {}
 
     async def rpc_client_hello(self, conn: Connection, params: dict[str, Any]) -> dict[str, Any]:
-        if not self.scenario.resumed_handshake:
-            raise RpcFault(-32601, "Method not found", {"reason": "resumed_handshake_unsupported"})
+        # Real 1.1.0: client.hello is only served by a session-authority socket advertising
+        # resumed_handshake=true; otherwise -32601 and the client falls back on the same socket.
+        if not self.resumed_handshake_enabled():
+            raise self._unknown_method_fault("client.hello")
         capabilities = params.get("capabilities")
         if capabilities is not None:
             if not isinstance(capabilities, dict):
@@ -1864,22 +2408,31 @@ class GatewaySimulator:
             session.last_active_at = _now()
         return window
 
+    def _require_generation(self, session: SessionState, params: dict[str, Any]) -> int:
+        """Real 1.1.0: session.interrupt/steer/redirect require the integer
+        execution_generation; missing => 4001 invalid_params, stale => 4001 stale_generation."""
+        generation = params.get("execution_generation")
+        if isinstance(generation, bool) or not isinstance(generation, int):
+            raise RpcFault(
+                4001,
+                "invalid_params",
+                {"reason": "invalid_params", "fields": ["execution_generation"]},
+            )
+        if generation != session.execution_generation:
+            raise RpcFault(
+                4001,
+                "stale_generation",
+                {
+                    "reason": "stale_generation",
+                    "execution_generation": session.execution_generation,
+                    "got": generation,
+                },
+            )
+        return generation
+
     async def rpc_session_interrupt(self, conn: Connection, params: dict[str, Any]) -> dict[str, Any]:
         session = self._session_or_fault(params)
-        generation = params.get("execution_generation")
-        if generation is not None:
-            if isinstance(generation, bool) or not isinstance(generation, int):
-                raise RpcFault(4001, "invalid_params", {"reason": "invalid_params", "field": "execution_generation"})
-            if session.running and generation != session.execution_generation:
-                raise RpcFault(
-                    4001,
-                    "invalid_params",
-                    {
-                        "reason": "execution_generation_mismatch",
-                        "execution_generation": session.execution_generation,
-                        "got": generation,
-                    },
-                )
+        self._require_generation(session, params)
         hold_queue = bool(params.get("hold_queue", False))
         resume_flag = bool(params.get("resume", False))
         result = self._handle(session)
@@ -1891,7 +2444,7 @@ class GatewaySimulator:
             if session.interrupt_event is not None:
                 session.interrupt_event.set()
         result["execution_state"] = (
-            "waiting" if session.open_requests and session.running else ("running" if session.running else "idle")
+            "waiting" if session.prompts and session.running else ("running" if session.running else "idle")
         )
         return result
 
@@ -1901,20 +2454,7 @@ class GatewaySimulator:
         text = params.get("text")
         if not isinstance(text, str):
             raise RpcFault(4001, "invalid_params", {"reason": "invalid_params", "field": "text"})
-        generation = params.get("execution_generation")
-        if generation is not None:
-            if isinstance(generation, bool) or not isinstance(generation, int):
-                raise RpcFault(-32602, "invalid params", {"reason": "invalid_params", "field": "execution_generation"})
-            if session.running and generation != session.execution_generation:
-                raise RpcFault(
-                    4001,
-                    "invalid_params",
-                    {
-                        "reason": "execution_generation_mismatch",
-                        "execution_generation": session.execution_generation,
-                        "got": generation,
-                    },
-                )
+        self._require_generation(session, params)
         submission_id = _new_id("sub")
         if kind == "steer":
             if not session.running or session.current_turn is None:
@@ -1926,12 +2466,13 @@ class GatewaySimulator:
                     "delivered": False,
                 }
             session.current_turn.steers.append(text)
+            # Real recording: steer ack is {status:"queued", text, execution_generation,
+            # authority_epoch} (no submission_id on this path).
             return {
                 "status": "queued",
                 "text": text,
                 "execution_generation": session.execution_generation,
                 "authority_epoch": session.authority_epoch,
-                "submission_id": submission_id,
             }
         admission = self._enqueue_admission(session, text, submission_id=submission_id, input_id=submission_id)
         self._pump_queue(session)
@@ -1951,6 +2492,52 @@ class GatewaySimulator:
         session = self._session_or_fault(params)
         return await self._correction(session, params, "redirect")
 
+    def _session_info_payload(self, session: SessionState) -> dict[str, Any]:
+        return {
+            "stored_session_id": session.stored_session_id,
+            "pending": [
+                admission.pending_entry(session)
+                for admission in ([session.current_turn.admission] if session.current_turn else [])
+                if admission.status == "started"
+            ]
+            + [
+                admission.pending_entry(session)
+                for admission in list(session.queue)
+                if admission.status == "queued"
+            ],
+            "authority_epoch": session.authority_epoch,
+            "queue_held": session.queue_held,
+            "desktop_protocol": "hermes-gateway-v1",
+            "running": session.running,
+            "execution_generation": session.execution_generation,
+            "revision": session.revision,
+            "title": session.title,
+            "archived": session.archived,
+            "model": session.model,
+            "source": session.source,
+            "last_active_at": session.last_active_at,
+            "profile_id": PROFILE_ID,
+            "profile_name": PROFILE_ID,
+            "cwd": session.info.get("cwd"),
+        }
+
+    async def _complete_mutation(
+        self, session: SessionState, request_id: str, result: dict[str, Any], *, deleted: bool = False
+    ) -> dict[str, Any]:
+        result = dict(result)
+        result.setdefault("execution_generation", session.execution_generation)
+        if deleted:
+            self._deleted_mutation_results[request_id] = result
+            return result
+        session.mutation_results[request_id] = result
+        # Real 1.1.0 recording: session.mutate emits session.updated (payload mirrors the
+        # mutation receipt); there is no session.title event. Title/topic changes also arrive
+        # through session.info.payload.title.
+        await self._emit(session, "session.updated", dict(result))
+        if "title" in result:
+            await self._emit(session, "session.info", self._session_info_payload(session))
+        return result
+
     async def rpc_session_mutate(self, conn: Connection, params: dict[str, Any]) -> dict[str, Any]:
         session_id = params.get("session_id")
         if not isinstance(session_id, str) or not session_id:
@@ -1958,16 +2545,23 @@ class GatewaySimulator:
         session = self.sessions.get(session_id)
         if session is None or session.deleted:
             raise RpcFault(4001, "not_found", {"reason": "not_found", "session_id": session_id})
+        # Real 1.1.0: missing fence fields answer
+        # {"code":4001,"message":"invalid_params","data":{"reason":"invalid_params","fields":[...]}}.
+        missing_fields: list[str] = []
         request_id = params.get("request_id")
         if not isinstance(request_id, str) or not request_id:
-            raise RpcFault(4001, "invalid_params", {"reason": "request_id_required", "field": "request_id"})
+            missing_fields.append("request_id")
+        expected_revision = params.get("expected_revision")
+        if isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
+            missing_fields.append("expected_revision")
+        if missing_fields:
+            raise RpcFault(
+                4001, "invalid_params", {"reason": "invalid_params", "fields": missing_fields}
+            )
         if request_id in session.mutation_results:
             return session.mutation_results[request_id]
         if request_id in self._deleted_mutation_results:
             return self._deleted_mutation_results[request_id]
-        expected_revision = params.get("expected_revision")
-        if isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
-            raise RpcFault(4001, "invalid_params", {"reason": "expected_revision_required", "field": "expected_revision"})
         operation = params.get("operation")
         if not isinstance(operation, str) or not operation:
             raise RpcFault(4001, "invalid_params", {"reason": "invalid_params", "field": "operation"})
@@ -1996,7 +2590,6 @@ class GatewaySimulator:
                 "invalid_params",
                 {"reason": "revision_conflict", "revision": session.revision, "expected_revision": expected_revision},
             )
-        result: dict[str, Any]
         if operation == "rename":
             title = payload.get("title")
             if not isinstance(title, str) or not title:
@@ -2004,14 +2597,17 @@ class GatewaySimulator:
             session.title = title
             session.info["title"] = title
             session.revision += 1
-            result = {"session_id": session.session_id, "operation": "rename", "revision": session.revision, "title": title}
-            session.mutation_results[request_id] = result
-            await self._emit(
+            return await self._complete_mutation(
                 session,
-                "session.title",
-                {"session_id": session.session_id, "stored_session_id": session.stored_session_id, "title": title},
+                request_id,
+                {
+                    "session_id": session.session_id,
+                    "operation": "rename",
+                    "revision": session.revision,
+                    "execution_generation": session.execution_generation,
+                    "title": title,
+                },
             )
-            return result
         if operation == "archive":
             archived = payload.get("archived", True)
             if not isinstance(archived, bool):
@@ -2019,13 +2615,17 @@ class GatewaySimulator:
             session.archived = archived
             session.info["archived"] = archived
             session.revision += 1
-            result = {
-                "session_id": session.session_id,
-                "operation": "archive",
-                "revision": session.revision,
-                "archived": archived,
-            }
-            session.mutation_results[request_id] = result
+            result = await self._complete_mutation(
+                session,
+                request_id,
+                {
+                    "session_id": session.session_id,
+                    "operation": "archive",
+                    "revision": session.revision,
+                    "execution_generation": session.execution_generation,
+                    "archived": archived,
+                },
+            )
             await self._global_emit(
                 "sessions.changed", {"profile_id": PROFILE_ID, "session_id": session.session_id, "change": "archived"}
             )
@@ -2033,14 +2633,17 @@ class GatewaySimulator:
         if operation == "sidebar":
             pinned = bool(payload.get("pinned", False))
             session.revision += 1
-            result = {
-                "session_id": session.session_id,
-                "operation": "sidebar",
-                "revision": session.revision,
-                "pinned": pinned,
-            }
-            session.mutation_results[request_id] = result
-            return result
+            return await self._complete_mutation(
+                session,
+                request_id,
+                {
+                    "session_id": session.session_id,
+                    "operation": "sidebar",
+                    "revision": session.revision,
+                    "execution_generation": session.execution_generation,
+                    "pinned": pinned,
+                },
+            )
         if operation == "model":
             model = payload.get("model")
             if not isinstance(model, str) or not model:
@@ -2051,36 +2654,68 @@ class GatewaySimulator:
                 session.provider = payload["provider"]
                 session.info["provider"] = payload["provider"]
             session.revision += 1
-            result = {"session_id": session.session_id, "operation": "model", "revision": session.revision, "model": model}
-            session.mutation_results[request_id] = result
-            return result
+            return await self._complete_mutation(
+                session,
+                request_id,
+                {
+                    "session_id": session.session_id,
+                    "operation": "model",
+                    "revision": session.revision,
+                    "execution_generation": session.execution_generation,
+                    "model": model,
+                },
+            )
         if operation == "reasoning":
             effort = payload.get("effort")
             if not isinstance(effort, str):
                 raise RpcFault(4001, "invalid_params", {"reason": "invalid_params", "field": "effort"})
             session.info["reasoning_effort"] = effort
             session.revision += 1
-            result = {"session_id": session.session_id, "operation": "reasoning", "revision": session.revision, "reasoning_effort": effort}
-            session.mutation_results[request_id] = result
-            return result
+            return await self._complete_mutation(
+                session,
+                request_id,
+                {
+                    "session_id": session.session_id,
+                    "operation": "reasoning",
+                    "revision": session.revision,
+                    "execution_generation": session.execution_generation,
+                    "reasoning_effort": effort,
+                },
+            )
         if operation == "workspace":
             cwd = payload.get("cwd")
             if not isinstance(cwd, str) or not cwd:
                 raise RpcFault(4001, "invalid_params", {"reason": "invalid_params", "field": "cwd"})
             session.info["cwd"] = cwd
             session.revision += 1
-            result = {"session_id": session.session_id, "operation": "workspace", "revision": session.revision, "cwd": cwd}
-            session.mutation_results[request_id] = result
-            return result
+            return await self._complete_mutation(
+                session,
+                request_id,
+                {
+                    "session_id": session.session_id,
+                    "operation": "workspace",
+                    "revision": session.revision,
+                    "execution_generation": session.execution_generation,
+                    "cwd": cwd,
+                },
+            )
         if operation == "edit_policy":
             policy = payload.get("policy")
             if policy not in ("ask", "workspace_session", "session"):
                 raise RpcFault(4001, "invalid_params", {"reason": "invalid_params", "field": "policy"})
             session.info["edit_approval_policy"] = policy
             session.revision += 1
-            result = {"session_id": session.session_id, "operation": "edit_policy", "revision": session.revision, "policy": policy}
-            session.mutation_results[request_id] = result
-            return result
+            return await self._complete_mutation(
+                session,
+                request_id,
+                {
+                    "session_id": session.session_id,
+                    "operation": "edit_policy",
+                    "revision": session.revision,
+                    "execution_generation": session.execution_generation,
+                    "policy": policy,
+                },
+            )
         if operation == "branch":
             new_session = SessionState(
                 session_id=_new_id("sess"),
@@ -2099,18 +2734,31 @@ class GatewaySimulator:
             new_session.info["title"] = new_session.title
             new_session.info["started_at"] = new_session.created_at
             self.sessions[new_session.session_id] = new_session
-            result = {
-                "session_id": session.session_id,
-                "operation": "branch",
-                "revision": session.revision,
-                "branched_session_id": new_session.session_id,
-            }
-            session.mutation_results[request_id] = result
-            return result
+            return await self._complete_mutation(
+                session,
+                request_id,
+                {
+                    "session_id": session.session_id,
+                    "operation": "branch",
+                    "revision": session.revision,
+                    "execution_generation": session.execution_generation,
+                    "branched_session_id": new_session.session_id,
+                },
+            )
         if operation == "delete":
             session.revision += 1
-            result = {"session_id": session.session_id, "operation": "delete", "revision": session.revision, "deleted": True}
-            self._deleted_mutation_results[request_id] = result
+            result = await self._complete_mutation(
+                session,
+                request_id,
+                {
+                    "session_id": session.session_id,
+                    "operation": "delete",
+                    "revision": session.revision,
+                    "execution_generation": session.execution_generation,
+                    "deleted": True,
+                },
+                deleted=True,
+            )
             session.deleted = True
             if session.interrupt_event is not None:
                 session.interrupt_event.set()
@@ -2123,14 +2771,17 @@ class GatewaySimulator:
             return result
         # rewind / reset / compress / import: accepted, revision-fenced; the fixture keeps rows intact.
         session.revision += 1
-        result = {
-            "session_id": session.session_id,
-            "operation": operation,
-            "revision": session.revision,
-            "status": "ok",
-        }
-        session.mutation_results[request_id] = result
-        return result
+        return await self._complete_mutation(
+            session,
+            request_id,
+            {
+                "session_id": session.session_id,
+                "operation": operation,
+                "revision": session.revision,
+                "execution_generation": session.execution_generation,
+                "status": "ok",
+            },
+        )
 
     # ------------------------------------------------------------------
     # JSON-RPC: prompt methods
@@ -2192,10 +2843,11 @@ class GatewaySimulator:
         admission = self._enqueue_admission(
             session, text, submission_id=submission_id, input_id=input_id
         )
+        # Real 1.1.0 recording: the submit ack always shows status "queued" with
+        # execution_generation null (the turn task increments it afterwards).
+        receipt = admission.receipt(session)
         self._pump_queue(session)
-        # The receipt reflects the admission right after the pump started it (status stays
-        # "queued" until the turn task runs, matching the canonical receipt shape).
-        return admission.receipt(session)
+        return receipt
 
     async def rpc_prompt_cancel(self, conn: Connection, params: dict[str, Any]) -> dict[str, Any]:
         session = self._session_or_fault(params)
@@ -2316,7 +2968,7 @@ class GatewaySimulator:
         text = params.get("text")
         if not isinstance(text, str):
             raise RpcFault(4001, "invalid_params", {"reason": "invalid_params", "field": "text"})
-        task_id = _new_id("bg")
+        task_id = "bg_" + uuid.uuid4().hex[:6]
         scenario = self.scenario
 
         async def finish() -> None:
@@ -2338,7 +2990,7 @@ class GatewaySimulator:
         question = params.get("question") or params.get("text") or ""
         if not isinstance(question, str):
             raise RpcFault(4001, "invalid_params", {"reason": "invalid_params", "field": "question"})
-        task_id = _new_id("btw")
+        task_id = "btw_" + uuid.uuid4().hex[:6]
         scenario = self.scenario
 
         async def finish() -> None:
@@ -2365,7 +3017,7 @@ class GatewaySimulator:
     ) -> OpenRequest | None:
         if prompt_id is None:
             return None
-        for req in session.open_requests.values():
+        for req in session.prompts.values():
             if req.method == method and prompt_id in (req.prompt_id, req.id):
                 return req
         return None
@@ -2373,24 +3025,35 @@ class GatewaySimulator:
     async def rpc_approval_pending(self, conn: Connection, params: dict[str, Any]) -> dict[str, Any]:
         session = self._session_or_fault(params)
         approvals: list[dict[str, Any]] = []
-        for req in session.open_requests.values():
+        # Both transports are replayed here: legacy server-request approvals and canonical
+        # approval.request prompts (docs 03: approval.pending is the authority for live cards;
+        # real 1.1.0 non-empty canonical replay was not recorded -> inference).
+        for req in session.prompts.values():
             if req.method != "approval":
                 continue
             p = req.params
-            approvals.append(
-                {
-                    "request_id": p.get("request_id", req.prompt_id),
-                    "prompt_id": req.prompt_id,
-                    "command": p.get("command", ""),
-                    "description": p.get("description", ""),
-                    "choices": list(req.choices),
-                    "tool_name": p.get("tool_name"),
-                    "kind": p.get("kind", "command"),
-                    "session_id": session.session_id,
-                    "execution_generation": req.execution_generation,
-                    "timeout_s": p.get("timeout_s"),
-                }
-            )
+            entry: dict[str, Any] = {
+                "request_id": p.get("request_id", req.prompt_id),
+                "prompt_id": req.prompt_id,
+                "command": p.get("command", ""),
+                "description": p.get("description", ""),
+                "choices": list(req.choices),
+                "tool_name": p.get("tool_name"),
+                "kind": p.get("kind", "command"),
+                "session_id": session.session_id,
+                "execution_generation": req.execution_generation,
+                "timeout_s": p.get("timeout_s"),
+            }
+            if req.canonical:
+                entry.update(
+                    {
+                        "runs_on": p.get("runs_on"),
+                        "boundary": p.get("boundary"),
+                        "why": p.get("why"),
+                        "requests": [req.entry()] if not req.canonical else [],
+                    }
+                )
+            approvals.append(entry)
         return {"approvals": approvals}
 
     async def rpc_approval_received(self, conn: Connection, params: dict[str, Any]) -> dict[str, Any]:
@@ -2398,7 +3061,7 @@ class GatewaySimulator:
         request_id = params.get("request_id")
         if not isinstance(request_id, str):
             raise RpcFault(4001, "invalid_params", {"reason": "invalid_params", "field": "request_id"})
-        for req in session.open_requests.values():
+        for req in session.prompts.values():
             if req.method == "approval" and request_id in (req.prompt_id, req.params.get("request_id")):
                 return {"acknowledged": True}
         return {"acknowledged": False}
@@ -2462,7 +3125,12 @@ class GatewaySimulator:
                 },
             )
         questions = req.params.get("questions") or []
-        qids = [str(question.get("qid")) for question in questions]
+        if req.canonical:
+            # Recording: clarify.respond takes a single string ``answer``; flat clarify.request
+            # has no qid, so the answer binds to the (single) question's qid (default q1).
+            qids = [req.question_qid or "q1"]
+        else:
+            qids = [str(question.get("qid")) for question in questions]
         answers: dict[str, Any] = {}
         raw_answers = params.get("answers")
         if isinstance(raw_answers, dict):
@@ -2487,7 +3155,7 @@ class GatewaySimulator:
         target_session: SessionState | None = None
         target: OpenRequest | None = None
         for session in self.sessions.values():
-            for req in session.open_requests.values():
+            for req in session.prompts.values():
                 if req.method == "clarify" and request_id in (req.id, req.prompt_id):
                     target_session = session
                     target = req
@@ -2503,8 +3171,11 @@ class GatewaySimulator:
                 return {"status": "expired"}
             raise RpcFault(4001, "not_found", {"reason": "request_not_found", "request_id": request_id})
         target.locks[question_id] = answer
-        questions = target.params.get("questions") or []
-        qids = [str(question.get("qid")) for question in questions]
+        if target.canonical:
+            qids = [target.question_qid or "q1"]
+        else:
+            questions = target.params.get("questions") or []
+            qids = [str(question.get("qid")) for question in questions]
         remaining = [qid for qid in qids if qid not in target.locks]
         if not remaining:
             self._resolve_open_request(
@@ -2519,6 +3190,8 @@ class GatewaySimulator:
             raise RpcFault(4001, "invalid_params", {"reason": "invalid_params"})
         for session in self.sessions.values():
             req = session.open_requests.get(request_id)
+            if req is None:
+                req = next((item for item in session.prompts.values() if item.prompt_id == request_id), None)
             if req is not None:
                 self._resolve_open_request(session, req, result)
                 return {"status": "ok"}
@@ -2641,7 +3314,13 @@ class GatewaySimulator:
                 },
                 None,
             )
-        if path == "/api/auth/ws-ticket" and method == "POST":
+        if path in ("/api/auth/ws-ticket", "/api/webapp/socket-ticket") and method == "POST":
+            # M1 gated path: /api/auth/ws-ticket. Real 1.1.0 loopback recording: that endpoint
+            # answers 401 for a loopback token and clients mint via
+            # POST /api/webapp/socket-ticket?socket=gateway. The fixture keeps both working
+            # (the auth endpoint is a documented divergence; both mint one-use 30s tickets).
+            if path == "/api/webapp/socket-ticket" and query.get("socket", "gateway") not in ("gateway", ""):
+                raise HttpClientError(400, "unknown socket")
             self._ticket_seq += 1
             ticket = "wst_" + secrets.token_urlsafe(24)
             self.tickets[ticket] = _now() + 30.0
@@ -2878,17 +3557,21 @@ class GatewaySimulator:
         }
 
     def _session_patch(self, session: SessionState, data: dict[str, Any]) -> dict[str, Any]:
-        require_fence = bool(self.scenario.client_upgrade_required)
+        # Real 1.1.0 recording: REST session writes without request_id + expected_revision
+        # always answer 409 {"detail": "client_upgrade_required: ..."} (WS mutate instead
+        # answers JSON-RPC 4001 invalid_params + data.fields). Same switch as before can
+        # force the fence on legacy scenarios.
+        require_fence = self.is_canonical() or bool(self.scenario.client_upgrade_required)
         request_id = data.get("request_id")
         expected_revision = data.get("expected_revision")
         if require_fence:
             if not isinstance(request_id, str) or not request_id or isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
-                raise HttpClientError(409, "client_upgrade_required")
+                raise HttpClientError(409, CLIENT_UPGRADE_REQUIRED_DETAIL)
         if isinstance(request_id, str) and request_id in session.mutation_results:
             return dict(session.mutation_results[request_id])
         if expected_revision is not None:
             if isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
-                raise HttpClientError(409, "client_upgrade_required")
+                raise HttpClientError(409, CLIENT_UPGRADE_REQUIRED_DETAIL)
             if expected_revision != session.revision:
                 raise HttpClientError(409, "revision_conflict")
         if "title" in data:
