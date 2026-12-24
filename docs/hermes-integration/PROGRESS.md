@@ -75,3 +75,60 @@
 2. M1 调研 Hermes 官方 iOS 集成面并冻结模块契约。
 3. 确定模块边界后，将 `ios/Modules/NexusHermesKit` 作为本地 SwiftPM 依赖接入 `ios/project.yml` 与 CI。
 4. 7 路并发均从本 worktree / 专项分支或各自 worktree 派生，基线统一为 `12fa48380ab75e7b19b5122db29c67f79cfbcb40`。
+
+## 8. CI / 版本 / 实测 evidence（M6 前置，任务 `tsk_e8837356e2`）
+
+### 8.1 版本对齐（专项分支，不动 master / 不动主工作树 0.6.1 元数据）
+
+- 候选版本：**0.7.0 / build 12**（不改 `releases/*`；发布元数据留待单独发布确认）。
+- 改动（commit `d6621ed`）：
+  - `ios/project.yml`：`CFBundleShortVersionString`、`MARKETING_VERSION` = `0.7.0`；`CFBundleVersion`、`CURRENT_PROJECT_VERSION` = `12`。
+  - `ios/NexusCore/Sources/NexusCore/AppModel.swift`：`appVersion` = `0.7.0`。
+  - `ios/NexusCore/Tests/NexusSelfTest/main.swift`：版本断言同步 `0.7.0`。
+  - `ios/build-unsigned-ipa.sh`：默认版本 `0.3.2` → `0.7.0`。
+- CI 校验规则核对：现有 workflow 仅校验构建产物 Info.plist `CFBundleShortVersionString == 输入 version`（`.github/workflows/ios-unsigned-ipa.yml:91-110`）；无 project.yml/appVersion 一致性检查。`guard` 去重只查 `event=push` 且 `head_branch == v<version>` 的成功记录，分支 `workflow_dispatch` 不受 tag 影响；本轮未创建任何 `v*` tag。
+- 与发布事实的关系：当前发布仍为 0.6.1(11)（主工作树未提交元数据）；本分支 0.7.0(12) 只是候选构建，未发布、未写 `releases/source.json` / `version.json`。
+
+### 8.2 branch `workflow_dispatch` 实测（真实 macOS GitHub Actions）
+
+| 项 | 值 |
+|---|---|
+| 触发 | `gh workflow run ios-unsigned-ipa.yml --ref feat/hermes-official-ios-integration -f version=0.7.0 -f force=false` |
+| 最终 run | **https://github.com/lacang/nexus/actions/runs/51652204984**（commit `4bf7908`） |
+| 结论 | **success**；guard 3s，build 1m16s；Xcode 16.4 / iOS 18.5 / XcodeGen 2.49.1 |
+| artifact | `nexus-0.7.0-unsigned-ipa`，id `17795526118`，zip 大小 **2,773,513** bytes，digest `sha256:83f169ee04d23205bdf934d33cd1413ef991298976e844cf4602389835fe855a` |
+| 下载校验 | `gh run download 51652204984 -n nexus-0.7.0-unsigned-ipa` 后本地实测 IPA `2,801,041` bytes；`shasum -a 256` = **`7bacfbc62991baf0dcf82c5679125c918d978552c0e88fcdb4d75d44ed24b4e2`**，与 artifact 内 `Nexus-0.7.0.sha256` 一致 |
+| IPA Info.plist | `CFBundleIdentifier=com.tianshu.nexus`；`CFBundleShortVersionString=0.7.0`；`CFBundleVersion=12`；`CFBundleName=CFBundleDisplayName=Tianshu Nexus`（ASCII 校验通过）；arm64（`arch.txt`） |
+| 测试门禁 evidence | artifact 内 `toolchain.txt`：`NexusSelfTest: 138/138 checks passed, failures=0`；`NEXUS_SELFTEST_EXIT=0` |
+| 过程记录 | 之前两次 run `51651437526`（d6621ed）、`51651831908`（5e1bb62）也均 success，用于验证构建与测试门禁脚本；最终证据以上表 51652204984 为准 |
+| 发布动作 | 未打 tag、未发布 SideStore、未改生产服务/数据 |
+
+说明：artifact 里没有包含 XcodeGen 版本/工具链全量文件；现有 workflow 在仓库根写 `toolchain.txt`，但上传路径写的是 `ios/toolchain.txt`（路径不一致，属既有 workflow 小缺陷）。为在 CI 中留下测试证据，`ios/run-core-tests.sh` 在 GitHub Actions 环境写出 `ios/toolchain.txt`（含自测结果与退出码），因此当前 artifact 的 `toolchain.txt` 是测试门禁结果，不是 Xcode 工具链信息。
+
+### 8.3 测试门禁（不改 workflow 的落地方式）
+
+- 新增 `ios/run-core-tests.sh`：清理 Xcode 构建导出的 iOS 环境变量后执行 `swift run --package-path NexusCore NexusSelfTest`；失败返回非 0；在 CI/GITHUB_ACTIONS 环境把 `NexusSelfTest:` 结果与退出码写到 `ios/toolchain.txt`。
+- `ios/project.yml` 新增 `preBuildScripts`（`Nexus` target）：仅当 `CI=true` 或 `GITHUB_ACTIONS=true` 时执行 `bash "$SRCROOT/run-core-tests.sh"`；测试失败会让现有 `xcodebuild ... build` 失败，从而阻断 IPA 打包。另设 `ENABLE_USER_SCRIPT_SANDBOXING: NO` 允许脚本调用 SwiftPM 写 `.build`。
+- 真实结果：run `51652204984` 中构建成功且 artifact 记录 `NexusSelfTest: 138/138 checks passed, failures=0`（非仅本地声明）。
+- 本地开发构建在非 CI 环境跳过该脚本；本地可单独 `bash ios/run-core-tests.sh`。
+- 独立测试 workflow 草稿：`ci/ios-test.yml`（`workflow_dispatch` + 分支路径触发，macos-15 / Xcode 16.4，运行 `ios/run-core-tests.sh`；注释预留 NexusHermesKit 接入后的 `swift test`）。因 token 权限未放入 `.github/workflows/`，详见 `ci/README.md`。
+
+### 8.4 token / 权限限制
+
+- 既有 token（`/opt/data/.github_token`，仅经 `GH_TOKEN` 环境变量注入，未输出值）OAuth scope：**`read:user, repo`**，**没有 `workflow` scope**。
+- 结论：该 token 可读 repo、可触发 `workflow_dispatch`/下载 artifact，但无法通过 API/Git 推送修改 `.github/workflows/*`；本次未绕过权限，也未尝试写入 workflow。
+- 替代执行方式：已用 `project.yml` 的 `preBuildScripts` 把测试门禁接入现有 CI 构建；若需要独立测试 job/优化 workflow（上传 `build.log`、修正 `toolchain.txt` 路径、增加版本一致性 guard），由具备 `workflow` scope 的凭据或仓库管理员在网页端应用 `ci/ios-test.yml` 及对应补丁。
+
+### 8.5 NexusHermesKit 后续本地 SwiftPM 接入方式（本轮未接包）
+
+- `ios/Modules/NexusHermesKit/` 建为本地 SwiftPM 包；`ios/project.yml` 在 `packages` 增加 `NexusHermesKit: { path: Modules/NexusHermesKit }`，`Nexus` target 的 `dependencies` 增加 `- package: NexusHermesKit / product: NexusHermesKit`。
+- 核心 target 保持 Foundation-only（macOS 可 `swift test`）；SwiftUI 视图单独放 UI target，保持单向依赖，避免 `NexusCore ↔ NexusHermesKitUI` 循环；若 `NexusCore` 需要引用新核心，需先冻结模块依赖方向。
+- 测试接入：独立测试 workflow（或取得 workflow scope 后的现有 workflow）追加 `swift test --package-path ios/Modules/NexusHermesKit`；模拟器 `xcodebuild test` 需先加 test target 并实测 iOS 18.5 simulator runtime；本轮未接包、未改 `Package.swift`/`project.yml` 的 packages 段。
+
+### 8.6 待确认风险
+
+- 现有 workflow 的 `toolchain.txt` 上传路径与生成路径不一致（根目录 vs `ios/`）；当前 artifact 的 `toolchain.txt` 已被测试门禁用来说明，建议有 workflow 权限后修正并上传 `build.log`。
+- 构建非确定性：同为 0.7.0(12) 的两次成功构建 IPA SHA-256 不同（`987d5c…` vs `7bacfb…`），与无签名/归档时间戳等有关；如发布需要可复现 SHA，需另设确定性构建验证，不要直接把某次 SHA 当稳定值。
+- 版本一致性目前靠人工同步四处；token 补齐 workflow scope 后应加 CI guard 校验 `project.yml` / `AppModel.appVersion` / 输入 version 一致。
+- 测试门禁目前运行的是现有 `NexusSelfTest`（SwiftPM 可执行目标，非 XCTest）；尚无 `NexusHermesKitTests`、无模拟器测试；后续接入模块时需补 XCTest 并扩展 workflow。
+- 当前 CI 只验证 IPA 构建与 NexusSelfTest；真机安装、SideStore 重签、运行态仍属 M6 后续。
