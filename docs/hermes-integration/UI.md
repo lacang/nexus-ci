@@ -185,3 +185,78 @@
 - 模型：当前/推荐/主模型保存；辅助模型+任务槽位；昂贵模型 `confirm_required` 二次确认；保存提示仅新会话生效；无模型/目录空/403。
 - Skills：启停、锁定、查看内容、revoked；MCP：启停/测试/删除、测试失败；插件：仪表盘只读、已安装启停；定时任务：创建校验、暂停/恢复/触发/取消/删除、409/403；配置/环境：脱敏、不 reveal、无 env；会话管理：搜索、置顶、重命名、归档、删除、按会话模型/推理；记忆：暂不可用说明。
 - 回滚：`NEXUS_HERMES_UI_LEGACY` 仍恢复旧 `HermesChatView`；P1 设置/模型页不影响 P0 对话。
+
+## 9. M4 批次 3（P2）：附件、语音、通知与权限
+
+- 任务：`tsk_3239fccfdb`；分支 `feat/hermeskit-ui-p2`；基线 `e46f76c`（P1 分支）。
+- 实现提交：`9c206f2`；docs 提交仅补记录。
+- 范围：`Sources/NexusHermesKitUI/**`、`Tests/NexusHermesKitUITests/**`、`Localizable.xcstrings`、`ios/project.yml`（仅 Info.plist 权限文案）、本文档；**未修改** `ios/NexusCore/**`、core Protocol/Transport/Sessions/Events 等（通知事件直接使用现有 `HermesClient.events()`；附件直接使用现有 `HermesClient.send(attachments:)` 与 `HermesAttachmentService`）。
+
+### 9.1 新增功能/页面
+
+| 功能 | 实现 | 文件 |
+|---|---|---|
+| 图片/文件附件 | composer 新增 PhotosPicker（最多 4 张图片）+ fileImporter；待发送附件缩略图/名称/大小/状态/移除；类型分类与大小校验（图片 25 MiB、文件 16 MiB、媒体 64 MiB）；上传到 `HermesAttachmentService`；随 `prompt.submit` 的 `attachments[{path,mime,name}]` 发送；失败保留草稿/附件并可重试 | `Conversation/HermesAttachmentViews.swift`、`State/HermesAttachmentPolicy.swift`、`State/HermesWorkspaceModel.swift`、`Conversation/HermesComposerView.swift` |
+| 消息附件 | 用户消息附件 chip：本地图片缩略图（本次会话内 `localAttachmentPreviews[path]`）+ 服务端 path/mime/name；不丢发送后的引用 | `Conversation/HermesMessageViews.swift`、`State/HermesWorkspaceModel.swift` |
+| 听写 | 麦克风录音（AVAudioRecorder，AAC/M4A）→ 停止 → `HermesVoiceService.transcribe` → 结果追加到 composer 草稿（可编辑后发送）；权限/空录音/转写失败明确错误，不伪造结果 | `Conversation/HermesAudioSupport.swift`、`Conversation/HermesComposerView.swift`、`ios/project.yml` Info.plist |
+| 朗读 | assistant 消息“朗读/停止朗读”；`HermesVoiceService.speak` → data URL 解码 → AVAudioPlayer 播放；停止真实停止；错误显示原因 | `Conversation/HermesAudioSupport.swift`、`Conversation/HermesMessageViews.swift`、`Conversation/HermesConversationView.swift` |
+| 应用内通知 | 处理 `notification.show/clear`、审批/追问、`error`、后台完成事件；顶部横幅 + 铃声按钮未读数 + 通知中心（查看/标已读/全部已读/单条清除/全部清除） | `State/HermesNotificationRouting.swift`、`Notifications/HermesNotificationCenter.swift`、`HermesWorkspaceView.swift`、`Sessions/HermesSessionsView.swift` |
+| 本地系统通知 | `UNUserNotificationCenter` 首次事件/按钮请求授权；审批/追问/错误/后台完成/`notification.show` 调度本地通知；前台由 in-app 横幅呈现，系统通知在后台/锁屏展示；点击默认打开 App | `Notifications/HermesNotificationCenter.swift` |
+| 权限文案 | `project.yml` 新增中文 `NSCameraUsageDescription`、`NSPhotoLibraryUsageDescription`、`NSMicrophoneUsageDescription`；未使用 Apple Speech，故不声明 `NSSpeechRecognitionUsageDescription`；通知权限由 `UNUserNotificationCenter` 请求（无需 Info.plist 用途说明） | `ios/project.yml` |
+
+- 未新增 Tab/导航壳；入口仍在 `HermesWorkspaceView`（composer、消息行、会话列表 header、通知 sheet）。
+- 回滚：仍由 `NEXUS_HERMES_UI_LEGACY` 恢复旧 `HermesChatView`；P2 附件/语音/通知均不改变 P0/P1 旧路径。
+
+### 9.2 调用的真实 API / 协议
+
+- 附件：`HermesAttachmentService.uploadChatImage(data:filename:)`、`uploadChatFile(data:fileName:mimeType:)`、`uploadChatMedia(data:filename:)`；`HermesClient.send(sessionID:text:attachments:[JSONValue],queued:)`（existing）；`AttachmentLimits` 上限；`AttachmentDataURL.decode` 用于语音播放。
+- 语音：`HermesVoiceService.transcribe(audio:mimeType:"audio/mp4")`、`speak(text:)`；AVAudioRecorder/AVAudioPlayer（UI 层，不新增 core 依赖）。
+- 通知：`GatewayEvent.kind`（`.notificationShow/.notificationClear/.backgroundComplete/.btwComplete/.error`）+ `approval.request`/`clarify.request` 事件；`UNUserNotificationCenter` 本地通知；未使用 APNs/私有 relay。
+- 未改 core 服务/协议；`HermesClient.events()` 已透传通知事件（P1/P0 既有能力）。
+
+### 9.3 限制/未实现（真实原因）
+
+- **APNs / 私有中继未实现**：应用被 iOS 挂起后无法收到审批/完成通知；本地通知只在 App 运行/刚进入后台时有效。通知中心明确显示 `notifications.remoteUnsupported`。需要官方 mobile connector 的 relay/APNs 证书与设备 token 注册（M3 服务线 B 只提供 pair/设备队列，未实现 push relay）。远程推送、通知内审批、通知动作/深链属于 P3。
+- **前景系统通知**：为避免与 in-app 横幅重复，`UNUserNotificationCenterDelegate.willPresent` 返回空；前台只显示 in-app 横幅/通知中心，后台/锁屏显示本地系统通知。点击通知默认打开 App，未实现按 session 定位（无深链/路由注入）。
+- **语音**：听写使用服务端 `/api/audio/transcribe`，不接 Apple Speech，故无 `NSSpeechRecognitionUsageDescription`；朗读依赖服务端 `/api/audio/speak` 返回 data URL，TTS 依赖服务端配置/额度；不支持实时语音/流式录音；录音权限在 iOS 用 AVAudioSession、macOS 用 AVCaptureDevice。
+- **相机**：新增了相机用途说明，但本批 UI 只提供 PhotosPicker / fileImporter，未做相机拍摄入口（避免未验证的相机流程）。
+- **附件**：上传为“发送前逐项上传”；无上传百分比/断点续传/后台继续；仅会话内本地预览（`localAttachmentPreviews` 不持久化）；大文件仅本地校验，网络超时/服务端 413 显示真实错误；不支持直接粘贴图片/相机。
+- **通知去重**：按 router key（gateway key/id、approval prompt_id、background task_id、error message）去重；若服务端同一提示不断换 key 会重复；`notification.clear` 只清除同 key，`scope=all` 清除全部。
+- **通知权限**：首次通知/首次打开通知中心时请求；用户拒绝后仅 in-app 通知；不提供跳转系统设置深链（仅提示）。
+- **未做**：Live Activity、Share Extension、App Intents、Device Access、独立通知设置页（P0/P1 已有 settings 入口，但通知/语音设置未做成完整设置子页；当前入口是通知中心 sheet + composer 按钮）。按 brief 列为后续。
+- **真机未验**：本批仅 macOS CI 编译 + Linux 纯逻辑测试；麦克风/播放、PhotosPicker、fileImporter、通知授权/本地通知、后台/锁屏行为需 M5 真机验收。
+
+### 9.4 本地化
+
+- `Localizable.xcstrings` 扩展为 **886 keys**（新增 P2 附件/语音/通知/权限状态/错误文案）；`sourceLanguage=zh-Hans`，886/886 `translated`；动态文件名/模型/通知正文/服务端错误不翻译。
+- 检查器（临时根仅 UI target）：`OK localization check (source=zh-Hans, target=zh-Hans)`；`coverage 886/886`；`missing=0`；`hardcoded=0`；`english=0`；`cjk=0`。
+- 术语：服务商、审批/允许/拒绝、智能体、会话；通知/本地通知/后台/锁屏；无未解释英文；配置/通知正文动态值不翻译。
+
+### 9.5 测试与本地验证
+
+- 本机 Linux Swift 6.1.2：`swift test` **174 tests, 7 skipped, 0 failures**（基线 170 + 新增 4 个 P2 纯逻辑测试；7 skipped 为既有 macOS 条件测试）。未改 core 测试，现有 170 项保持通过。
+- 新增 `Tests/NexusHermesKitUITests/P2LogicTests.swift`：附件类型/上限/空文件；语音状态机；通知路由（show/clear/approval/background/error）与 feed 去重/清除/已读。
+- `swiftc -parse` 全部 UI Swift 文件通过。
+- 本地化检查器见 §9.4。
+- 未在 Linux 编译 SwiftUI/AVFoundation/UserNotifications；macOS CI 是真实编译门禁。
+
+### 9.6 CI
+
+- 触发：`GH_TOKEN` 环境变量注入，`workflow_dispatch` ref=`feat/hermeskit-ui-p2`，version=`0.7.0`，force=`true`。
+- Run：**https://github.com/lacang/nexus/actions/runs/51666937961**；headSha `9c206f26c7a8ddb90fd1f5339c95feefab19949b`；**attempt 1，completed / success**（build 156s；`NexusSelfTest 138/138`；`NEXUSHERMESKIT_TEST_EXIT=0`；IPA 5,365,472 bytes；SHA-256 `3eaebdbfc50345301e4a9a1ae77a73755490eecf3635e82fc23fbaba96b4795a`）。
+- `toolchain.txt` 的测试行仍只显示最后一个 XCTest suite（UI suite 7 tests），因为脚本 `grep tail -1`；CI 退出码 0 表示全部 `swift test` 通过；完整 174 tests 见本机运行。
+- 未改 workflow；若后续 core `swift test` 再出瞬时失败，仍受 `xcodebuild | tail -60` 日志截断限制，建议有 workflow 权限者上传 `build.log`。
+
+### 9.7 手工验收点（真机/隔离网关）
+
+- 附件：PhotosPicker 单/多图、fileImporter 文件、权限拒绝、超限（25/16/64 MiB）、空文件、上传失败重试、移除后发送、纯附件无文本发送、消息流本地缩略图/服务端引用、重启后本地预览消失但服务端引用仍在。
+- 语音：麦克风首次授权/拒绝、录音 3–5 秒转写、空录音/服务端 401/403/5xx 错误、转写文本进 composer 可编辑；朗读按钮播放/停止、TTS 未配置/服务不可用错误、切后台音频会话。
+- 通知：gateway `notification.show/clear`、审批/追问/错误/后台完成；in-app 横幅/未读数/通知中心标已读/清除；首次授权/拒绝/允许；后台/锁屏本地通知；点击通知打开 App；确认无 APNs 时不伪造远程推送。
+- 回归：P0 对话/审批/追问、P1 设置/多服务器/能力页不受影响；`NEXUS_HERMES_UI_LEGACY` 可回滚。
+
+### 9.8 后续（P3 建议）
+
+1. 通知：官方 APNs/私有 relay 与 connector pair/install_key 接入、Notification Service Extension、通知动作（审批/追问）、点击深链到会话、静音时段/仅离开时模式、通知设置页。
+2. 语音：实时语音/流式转写 WS、Apple Speech 兜底（按需）、TTS/STT lease 与音频会话完善、朗读自动停止/语速/音色。
+3. 附件：相机拍摄、粘贴图片、上传进度/重试队列/后台上传、附件下载/分享/预览、持久化本地缩略图。
+4. Live Activity/Widget、Share Extension、App Intents、Device Access（按 P0/P1 约定）。
