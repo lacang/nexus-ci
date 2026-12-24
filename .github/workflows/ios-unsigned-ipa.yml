@@ -16,7 +16,7 @@ on:
       - "v*"
 concurrency:
   group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
-  cancel-in-progress: github.ref == 'refs/heads/codex/nexus-chat-dsh-041'
+  cancel-in-progress: ${{ github.ref == 'refs/heads/codex/nexus-chat-dsh-041' }}
 permissions:
   contents: read
   actions: read
