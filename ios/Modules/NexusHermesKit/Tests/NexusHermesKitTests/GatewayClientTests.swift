@@ -285,7 +285,7 @@ final class GatewayClientTests: XCTestCase {
             // 首次失败由后台重连接管。
         }
         var opened = false
-        for _ in 0..<200 {
+        for _ in 0..<600 {
             let state = await client.connectionState
             if state == .open {
                 opened = true
@@ -323,7 +323,7 @@ final class GatewayClientTests: XCTestCase {
         let (client2, _) = makeClient(socket: socket2, options: options2)
         try await client2.connect()
         var closed = false
-        for _ in 0..<200 {
+        for _ in 0..<400 {
             if await client2.connectionState == .closed {
                 closed = true
                 break

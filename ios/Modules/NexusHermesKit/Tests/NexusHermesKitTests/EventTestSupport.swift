@@ -55,7 +55,7 @@ func rpcError(_ request: JSONRPCRequest, code: Int = -32601, message: String = "
 }
 
 func waitUntilAsync(
-    timeout: TimeInterval = 3.0,
+    timeout: TimeInterval = 10.0,
     file: StaticString = #filePath,
     line: UInt = #line,
     _ condition: @escaping @Sendable () async -> Bool

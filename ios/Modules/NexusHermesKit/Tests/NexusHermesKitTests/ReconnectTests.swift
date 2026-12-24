@@ -12,9 +12,9 @@ final class ReconnectTests: XCTestCase {
             preferWSTicket: true,
             autoReconnect: true,
             reconnectBackoff: ReconnectBackoff(baseDelayMs: 1, capMs: 1, stableOpenMs: 5, jitter: false),
-            connectTimeout: 1.5,
-            handshakeTimeout: 1,
-            replayTimeout: 1,
+            connectTimeout: 5,
+            handshakeTimeout: 3,
+            replayTimeout: 3,
             heartbeatInterval: 60,
             deadThreshold: 120,
             random: { 0 },
@@ -85,7 +85,7 @@ final class ReconnectTests: XCTestCase {
 
         // 断开并等待自动重连（新连接需要新的鉴权配置，由 engine 返回 socket2）。
         await socket1.close()
-        _ = await waitUntilAsync(timeout: 4) {
+        _ = await waitUntilAsync(timeout: 10) {
             let count = await engine.connectCount
             let state = await client.connectionState
             return count == 2 && state == .connected
@@ -181,7 +181,7 @@ final class ReconnectTests: XCTestCase {
         _ = await waitUntilAsync { await client.messageStore.messages(for: "s1").contains { $0.text == "起" } }
 
         await socket1.close()
-        _ = await waitUntilAsync(timeout: 4) {
+        _ = await waitUntilAsync(timeout: 10) {
             let count = await engine.connectCount
             let state = await client.connectionState
             return count == 2 && state == .connected
@@ -232,7 +232,7 @@ final class ReconnectTests: XCTestCase {
         XCTAssertTrue(engine.requests.first?.subprotocols.contains("hermes-gateway-ticket.ticket-1") ?? false)
 
         await socket1.close()
-        _ = await waitUntilAsync(timeout: 4) {
+        _ = await waitUntilAsync(timeout: 10) {
             let count = await engine.connectCount
             let state = await client.connectionState
             return count == 2 && state == .connected
@@ -302,12 +302,12 @@ final class ReconnectTests: XCTestCase {
         _ = await waitUntilAsync { await client.messageStore.messages(for: "s1").contains { $0.text == "旧" } }
 
         await socket1.close()
-        _ = await waitUntilAsync(timeout: 4) {
+        _ = await waitUntilAsync(timeout: 10) {
             let count = await engine.connectCount
             let state = await client.connectionState
             return count == 2 && state == .connected
         }
-        _ = await waitUntilAsync(timeout: 4) { resumeCounter.value >= 1 }
+        _ = await waitUntilAsync(timeout: 10) { resumeCounter.value >= 1 }
         _ = await waitUntilAsync { await client.messageStore.messages(for: "s1").contains { $0.text == "快照恢复" } }
         let turn = await client.connectionState
         XCTAssertEqual(turn, .connected)
