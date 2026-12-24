@@ -93,6 +93,7 @@ public struct HermesDiagnosticsView: View {
             HermesSectionTitle(L10n.string("diagnostics.title"))
             row(L10n.string("diagnostics.route"), text: diagnostics.routeMode == .canonical ? L10n.string("diagnostics.route.canonical") : L10n.string("diagnostics.route.legacy"), tone: .info)
             row(L10n.string("diagnostics.ready"), text: diagnostics.readyPayload == nil ? L10n.string("diagnostics.unknown") : L10n.string("common.done"), tone: diagnostics.readyPayload == nil ? .neutral : .success)
+            row(L10n.string("diagnostics.capabilities"), text: capabilitiesSummary(diagnostics.capabilities), tone: diagnostics.capabilities == nil ? .neutral : .info)
             row(L10n.string("diagnostics.replayEpoch"), text: diagnostics.replayEpoch ?? L10n.string("diagnostics.unknown"), tone: .neutral)
             row(L10n.string("diagnostics.watermarks"), text: String(diagnostics.watermarks.count), tone: .neutral)
             row(L10n.string("diagnostics.pendingInteractions"), text: String(diagnostics.pendingInteractions.count), tone: diagnostics.pendingInteractions.isEmpty ? .neutral : .warning)
@@ -114,6 +115,16 @@ public struct HermesDiagnosticsView: View {
         }
     }
 
+    private func capabilitiesSummary(_ value: JSONValue?) -> String {
+        guard let value else { return L10n.string("diagnostics.unknown") }
+        if let object = value.objectValue, !object.isEmpty {
+            let keys = object.keys.sorted().prefix(8).joined(separator: ", ")
+            let suffix = object.count > 8 ? " +" + String(object.count - 8) : ""
+            return keys + suffix
+        }
+        return String(value.displayText.prefix(120))
+    }
+
     private func copyText(_ diagnostics: HermesDiagnostics) -> String {
         var lines: [String] = []
         func add(_ key: String, _ value: String) { lines.append("\(L10n.string(key)): \(value)") }
@@ -127,6 +138,7 @@ public struct HermesDiagnosticsView: View {
         add("diagnostics.background", backgroundText(status.backgroundTasks))
         add("diagnostics.route", diagnostics.routeMode == .canonical ? L10n.string("diagnostics.route.canonical") : L10n.string("diagnostics.route.legacy"))
         add("diagnostics.ready", diagnostics.readyPayload == nil ? L10n.string("diagnostics.unknown") : L10n.string("common.done"))
+        add("diagnostics.capabilities", capabilitiesSummary(diagnostics.capabilities))
         add("diagnostics.replayEpoch", diagnostics.replayEpoch ?? L10n.string("diagnostics.unknown"))
         add("diagnostics.watermarks", String(diagnostics.watermarks.count))
         add("diagnostics.pendingInteractions", String(diagnostics.pendingInteractions.count))
