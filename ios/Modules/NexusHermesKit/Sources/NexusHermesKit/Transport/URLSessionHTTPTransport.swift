@@ -1,0 +1,144 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// URLSession 实现：普通请求用 `data(for:)`，SSE 流用 `URLSessionDataDelegate` 增量读取
+/// （Swift 6.1.2 Linux 的 FoundationNetworking 没有 `URLSession.bytes/AsyncBytes`）。
+public final class URLSessionHTTPTransport: HTTPTransport, HTTPStreamingTransport, @unchecked Sendable {
+    public let session: URLSession
+
+    public init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        if Task.isCancelled { throw NexusHermesError.cancelled }
+        var urlRequest = URLRequest(url: request.url)
+        urlRequest.httpMethod = request.method
+        for (name, value) in request.headers {
+            urlRequest.setValue(value, forHTTPHeaderField: name)
+        }
+        urlRequest.httpBody = request.body
+        if let timeout = request.timeout {
+            urlRequest.timeoutInterval = timeout
+        }
+        do {
+            let (data, response) = try await session.data(for: urlRequest)
+            guard let http = response as? HTTPURLResponse else {
+                throw NexusHermesError.protocolViolation("Non-HTTP response")
+            }
+            var headers: [String: String] = [:]
+            for (key, value) in http.allHeaderFields {
+                headers[String(describing: key)] = String(describing: value)
+            }
+            return HTTPResponse(statusCode: http.statusCode, headers: headers, body: data)
+        } catch let error as NexusHermesError {
+            throw error
+        } catch {
+            throw HTTPClient.mapTransportError(error)
+        }
+    }
+
+    public func streamLines(_ request: HTTPRequest) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let delegate = SSEStreamDelegate(continuation: continuation)
+            let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+            var urlRequest = URLRequest(url: request.url)
+            urlRequest.httpMethod = request.method
+            for (name, value) in request.headers {
+                urlRequest.setValue(value, forHTTPHeaderField: name)
+            }
+            urlRequest.httpBody = request.body
+            if let timeout = request.timeout {
+                urlRequest.timeoutInterval = timeout
+            }
+            let task = session.dataTask(with: urlRequest)
+            delegate.session = session
+            delegate.task = task
+            continuation.onTermination = { _ in
+                task.cancel()
+                session.invalidateAndCancel()
+            }
+            task.resume()
+        }
+    }
+}
+
+private final class SSEStreamDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    let continuation: AsyncThrowingStream<String, Error>.Continuation
+    var session: URLSession?
+    var task: URLSessionDataTask?
+    private var statusCode = 0
+    private var headers: [String: String] = [:]
+    private var errorBody = Data()
+    private var buffer = Data()
+    private var finished = false
+
+    init(continuation: AsyncThrowingStream<String, Error>.Continuation) {
+        self.continuation = continuation
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        if let http = response as? HTTPURLResponse {
+            statusCode = http.statusCode
+            var normalized: [String: String] = [:]
+            for (key, value) in http.allHeaderFields {
+                normalized[String(describing: key)] = String(describing: value)
+            }
+            headers = normalized
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        if statusCode >= 400 {
+            errorBody.append(data)
+            return
+        }
+        buffer.append(data)
+        emitCompleteLines()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard !finished else { return }
+        finished = true
+        if let error {
+            if (error as? URLError)?.code == .cancelled {
+                continuation.finish(throwing: NexusHermesError.cancelled)
+            } else {
+                continuation.finish(throwing: HTTPClient.mapTransportError(error))
+            }
+            session.invalidateAndCancel()
+            return
+        }
+        if statusCode >= 400 {
+            let response = HTTPResponse(statusCode: statusCode, headers: headers, body: errorBody)
+            continuation.finish(throwing: HTTPClient.error(for: response) ?? NexusHermesError.server(status: statusCode, message: HTTPClient.errorMessage(from: errorBody)))
+            session.invalidateAndCancel()
+            return
+        }
+        if !buffer.isEmpty, let remaining = String(data: buffer, encoding: .utf8), !remaining.isEmpty {
+            continuation.yield(remaining)
+            buffer.removeAll()
+        }
+        continuation.finish()
+        session.invalidateAndCancel()
+    }
+
+    private func emitCompleteLines() {
+        while let newlineIndex = buffer.firstIndex(of: 0x0A) {
+            var lineData = buffer.subdata(in: buffer.startIndex..<newlineIndex)
+            if lineData.last == 0x0D { lineData.removeLast() }
+            buffer.removeSubrange(buffer.startIndex...newlineIndex)
+            if let line = String(data: lineData, encoding: .utf8) {
+                continuation.yield(line)
+            }
+        }
+    }
+}
