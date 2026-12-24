@@ -24,6 +24,7 @@ public final class AppModel: ObservableObject {
     // MARK: 导航 / 全局弹层
     @Published public var selectedTab: NexusTab = .dot
     @Published var drawerOpen = false
+    @Published var showFeatureHub = false
     @Published var showEngines = false
     @Published var showMobile = false
     @Published var showChatHistory = false
@@ -155,7 +156,7 @@ public final class AppModel: ObservableObject {
     @Published public var biometricAvailable = false
     @Published public var elevatedRemaining = 0
 
-    public nonisolated static let appVersion = "0.4.1"
+    public nonisolated static let appVersion = "0.5.0"
     private var eventTask: Task<Void, Never>?
     private var lastEventRefresh: Date = .distantPast
     private var eventRefreshScheduled = false
@@ -257,17 +258,21 @@ public final class AppModel: ObservableObject {
     public func logout() async {
         eventTask?.cancel(); eventTask = nil
         await client.logout()
+        #if os(iOS)
+        mobileBrowser.reset()
+        #endif
         clearCredentials()
     }
 
     public func clearCredentials() {
         drawerOpen = false
+        showFeatureHub = false
         showEngines = false
         showMobile = false
         showChatHistory = false
         selectedTab = .dot
         #if os(iOS)
-        mobileBrowser.reset()
+        mobileBrowser.reset(clearData: false)
         #endif
         cookie = nil; csrf = nil; authenticated = false; locked = false
         KeychainStore.delete(key: "session_cookie")
@@ -469,6 +474,7 @@ public final class AppModel: ObservableObject {
     }
 
     public func openTarget(_ target: NexusTarget) {
+        showFeatureHub = false
         switch target.type {
         case "message", "notification":
             highlightedNotificationId = target.id
@@ -601,6 +607,7 @@ public final class AppModel: ObservableObject {
 
     // MARK: 深链
     public func handleDeepLink(_ url: URL) {
+        showFeatureHub = false
         guard let link = parseNexusDeepLink(url) else { return }
         drawerOpen = false
         showMobile = false

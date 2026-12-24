@@ -58,7 +58,7 @@ final class DSHBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         view.load(URLRequest(url: url))
     }
 
-    func reset() {
+    func reset(clearData: Bool = true) {
         view?.stopLoading()
         view?.navigationDelegate = nil
         view?.uiDelegate = nil
@@ -73,7 +73,7 @@ final class DSHBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         exported = nil
         canGoBack = false
         loading = false
-        guard !clearing else { return }
+        guard clearData, !clearing else { return }
         clearing = true
         WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
                                                 modifiedSince: .distantPast) { [weak self] in
@@ -154,7 +154,8 @@ final class DSHBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         loading = false
-        failure = "系统已释放网页。请重新打开 DSH，未发送的文字可能需要重新输入。"
+        failure = "系统已释放网页，正在重新连接。未发送的文字可能需要重新输入。"
+        load(DSHMobileSite.home)
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -243,6 +244,9 @@ struct DSHMobileView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var confirmReset = false
+    @State private var showPairLink = false
+    @State private var pairLink = ""
+    @State private var pairError: String?
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -255,6 +259,7 @@ struct DSHMobileView: View {
                     Button("后退") { browser.view?.goBack() }.disabled(!browser.canGoBack)
                     Button("回到 DSH 首页") { browser.load(DSHMobileSite.home) }
                     Button("刷新") { browser.view?.reload() }
+                    Button("粘贴 Mac 配对链接") { showPairLink = true }
                     Button("重新配对") { browser.load(DSHMobileSite.pairing) }
                     Button("清除此设备的配对数据", role: .destructive) { confirmReset = true }
                 } label: {
@@ -274,6 +279,7 @@ struct DSHMobileView: View {
                     VStack(spacing: 18) {
                         Text(error).multilineTextAlignment(.center)
                         Button("重新打开") { browser.load(DSHMobileSite.home) }.buttonStyle(.borderedProminent)
+                        Button("粘贴 Mac 配对链接") { showPairLink = true }
                         Button("重新配对") { browser.load(DSHMobileSite.pairing) }
                         Button("返回网页") { browser.failure = nil }.disabled(browser.view?.url == nil)
                     }
@@ -284,6 +290,22 @@ struct DSHMobileView: View {
         }
         .background(Color.chatPaper)
         .onAppear { browser.start() }
+        .sheet(isPresented: $showPairLink, onDismiss: { pairLink = ""; pairError = nil }) {
+            NavigationStack {
+                Form {
+                    Text("在 Mac 的 DSH Mobile Access 中复制新的完整配对链接。仅接受已配置的 DSH HTTPS 域名，不记录链接或口令。")
+                    SecureField("完整配对链接", text: $pairLink).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("从剪贴板粘贴") { pairLink = UIPasteboard.general.string ?? "" }
+                    if let pairError { Text(pairError).foregroundStyle(.red) }
+                    Button("连接") {
+                        guard let url = URL(string: pairLink.trimmingCharacters(in: .whitespacesAndNewlines)), DSHMobileSite.accepts(url) else {
+                            pairError = "链接必须属于你的 DSH HTTPS 地址。"; return
+                        }
+                        browser.load(url); pairLink = ""; showPairLink = false
+                    }
+                }.navigationTitle("DSH 配对").toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { showPairLink = false } } }
+            }
+        }
         .onChange(of: browser.clearing) { clearing in if !clearing { browser.start() } }
         .confirmationDialog("清除本机 DSH 网页数据？下次需要重新配对。", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("清除", role: .destructive) { browser.reset() }

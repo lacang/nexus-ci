@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 public struct RootView: View {
     @StateObject private var model = AppModel()
@@ -30,11 +33,15 @@ public struct RootView: View {
 
 public struct MainTabs: View {
     @ObservedObject var model: AppModel
+    @State private var keyboardVisible = false
     public init(model: AppModel) { self.model = model }
 
     public var body: some View {
         ZStack(alignment: .leading) {
             pages
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if !keyboardVisible { dock }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityHidden(model.drawerOpen)
             if model.drawerOpen {
@@ -45,7 +52,7 @@ public struct MainTabs: View {
                     ChatDrawer(model: model)
                         .frame(width: min(354, geo.size.width * 0.86))
                         .frame(maxHeight: .infinity)
-                        .background(Color.chatPaper.ignoresSafeArea())
+                        .background(.regularMaterial)
                         .gesture(DragGesture(minimumDistance: 24).onEnded { value in
                             if value.translation.width < -60 { model.drawerOpen = false }
                         })
@@ -55,6 +62,10 @@ public struct MainTabs: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.drawerOpen)
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardVisible = false }
+        #endif
         .sheet(isPresented: $model.showEngines) {
             EnginePickerView(model: model)
                 .presentationDetents([.medium, .large])
@@ -74,12 +85,42 @@ public struct MainTabs: View {
             TargetResolverView(model: model, target: target)
         }
     }
+    private var dock: some View {
+        HStack(spacing: 10) {
+            dockButton("首页", symbol: "house", active: !model.showFeatureHub && model.selectedTab == .dot) {
+                model.showFeatureHub = false; model.selectedTab = .dot
+            }
+            dockButton("智能体", symbol: "circle.hexagongrid", active: !model.showFeatureHub && model.selectedTab == .chat) {
+                model.showFeatureHub = false; model.selectedTab = .chat
+                Task { await model.onChatAppear() }
+            }
+            dockButton("工程", symbol: "hammer", active: !model.showFeatureHub && model.selectedTab == .projects) {
+                model.showFeatureHub = false; model.selectedTab = .projects
+            }
+            dockButton("功能中心", symbol: "square.grid.2x2", active: model.showFeatureHub || [.tasks, .devices].contains(model.selectedTab)) {
+                model.showFeatureHub = true
+            }
+        }
+        .padding(5).nexusGlass(radius: 23).padding(.horizontal, 20).padding(.vertical, 4)
+    }
+    private func dockButton(_ title: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 21, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? Color.nexusAccent : Color.secondary)
+                .frame(maxWidth: .infinity).frame(height: 42)
+                .background(active ? Color.nexusAccent.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
+        }.buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
+    }
     @ViewBuilder private var pages: some View {
-        switch model.selectedTab {
-        case .dot, .chat: ChatRootView(model: model)
-        case .tasks: TasksView(model: model)
-        case .projects: ProjectsView(model: model)
-        case .devices: DevicesView(model: model)
+        if model.showFeatureHub {
+            NexusFeatureHub(model: model)
+        } else {
+            switch model.selectedTab {
+            case .dot, .chat: ChatRootView(model: model)
+            case .tasks: TasksView(model: model)
+            case .projects: ProjectsView(model: model)
+            case .devices: DevicesView(model: model)
+            }
         }
     }
 }

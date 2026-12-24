@@ -1,0 +1,42 @@
+import Foundation
+
+// The server history, not transport status, is the authoritative answer.
+func decodeChatEvent(_ data: Data, event: String?) -> StreamEvent? {
+    if let decoded = try? JSONDecoder().decode(StreamEvent.self, from: data) { return decoded }
+    guard let event, ["delta", "done", "status", "error", "tool", "deliverable"].contains(event),
+          var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+    object["type"] = event
+    guard let normalized = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+    return try? JSONDecoder().decode(StreamEvent.self, from: normalized)
+}
+
+func recoveredHistory(_ rows: [MessageRow], sent: String, baseline: Int) -> [ChatMessage]? {
+    let messages = rows.compactMap { row -> ChatMessage? in
+        guard let role = row.role else { return nil }
+        let text = row.text ?? ""
+        guard !text.isEmpty || role == "user" else { return nil }
+        return ChatMessage(role: role, text: text, ts: row.ts ?? 0)
+    }
+    guard let index = messages.lastIndex(where: { $0.role == "user" }),
+          index >= baseline, messages[index].text.trimmingCharacters(in: .whitespacesAndNewlines) == sent.trimmingCharacters(in: .whitespacesAndNewlines),
+          messages.dropFirst(index + 1).contains(where: { $0.role == "assistant" && !$0.text.isEmpty }) else { return nil }
+    return messages
+}
+
+extension AppModel {
+    func recoverReply(agent: String, sid: String, sent: String, baseline: Int, stillCurrent: () -> Bool) async -> [ChatMessage]? {
+        let encoded = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
+        for attempt in 0..<60 {
+            guard !Task.isCancelled, stillCurrent() else { return nil }
+            if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt < 10 ? 2 : 5) * 1_000_000_000) }
+            guard !Task.isCancelled, stillCurrent() else { return nil }
+            do {
+                let result: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/\(agent)/sessions/\(encoded)/messages")
+                if stillCurrent(), let history = recoveredHistory(result.messages ?? [], sent: sent, baseline: baseline) { return history }
+            } catch let e as APIError {
+                if e.statusCode == 401 { handleUnauthorized(); return nil }
+            } catch {}
+        }
+        return nil
+    }
+}

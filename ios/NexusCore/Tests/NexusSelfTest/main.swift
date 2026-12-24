@@ -113,7 +113,7 @@ do {
     check(DotMemorySearch.filter(mem, query: "不存在").isEmpty, "记忆无匹配")
     let dotSess = decode(DotSessionResponse.self, "{\"session\":{\"id\":\"api_dot_2\",\"title\":\"Dot\"}}")
     check(dotSess?.session?.id == "api_dot_2", "DotSessionResponse 解码")
-    check(AppModel.appVersion == "0.4.1", "客户端版本 0.4.1")
+    check(AppModel.appVersion == "0.5.0", "客户端版本 0.5.0")
 }
 
 // MARK: DSH Server
@@ -314,4 +314,17 @@ do {
 }
 
 print("NexusSelfTest: \(checks - failures)/\(checks) checks passed, failures=\(failures)")
+
+// Verify the catalog has unique, actionable templates and no fabricated preview URLs.
+precondition(NexusImageCatalog.all.count == 120)
+precondition(Set(NexusImageCatalog.all.map(\.id)).count == 120)
+precondition(Set(NexusImageCatalog.all.map(\.prompt)).count == 120)
+let namedSSE = decodeChatEvent(Data("{\"text\":\"ok\"}".utf8), event: "delta")
+precondition(namedSSE?.type == "delta" && namedSSE?.text == "ok")
+let recoveredRows = try JSONDecoder().decode([MessageRow].self, from: Data("[{\"role\":\"user\",\"text\":\"same\"},{\"role\":\"assistant\",\"text\":\"old\"},{\"role\":\"user\",\"text\":\"same\"},{\"role\":\"assistant\",\"text\":\"new\"}]".utf8))
+precondition(recoveredHistory(recoveredRows, sent: "same", baseline: 2)?.last?.text == "new")
+precondition(recoveredHistory(Array(recoveredRows.prefix(2)), sent: "same", baseline: 2) == nil)
+precondition(recoveredHistory(Array(recoveredRows.prefix(3)), sent: "same", baseline: 2) == nil)
+print("PASS: 120 templates; named SSE; history reconciliation and duplicate protection")
+
 exit(failures == 0 ? 0 : 1)

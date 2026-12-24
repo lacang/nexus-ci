@@ -28,6 +28,7 @@ struct ChatDrawer: View {
                      action: @escaping () -> Void) -> some View {
         Button {
             model.drawerOpen = false
+            model.showFeatureHub = false
             action()
         } label: {
             HStack(spacing: 13) {
@@ -126,6 +127,23 @@ struct ChatRootView: View {
     @State private var creating = false
     @State private var showBriefing = false
     @State private var showProviders = false
+    @State private var findChat = false
+    @State private var findQuery = ""
+    @State private var showFiles = false
+    @State private var rename = false
+    @State private var renameValue = ""
+    @State private var archive = false
+    @State private var menuError: String?
+    private var currentMessages: [ChatMessage] {
+        if dot { return model.dotMessages }
+        if let id = model.selectedEngine.providerId { return model.providerMessages[id] ?? [] }
+        return model.messages["hermes"] ?? []
+    }
+    private var currentID: String? {
+        if dot { return model.dotSessionId }
+        if let id = model.selectedEngine.providerId { return model.providerCurrentSession[id] }
+        return model.currentSessionId["hermes"]
+    }
     private var dot: Bool { model.selectedTab == .dot }
     private var title: String {
         if dot { return "Dot" }
@@ -169,12 +187,44 @@ struct ChatRootView: View {
                         options
                     }
                 }
-                .buttonStyle(.plain).padding(.horizontal, 8).frame(minHeight: 50)
+                .buttonStyle(.plain).padding(.horizontal, 9).frame(minHeight: 54)
+                .nexusGlass(radius: 19).padding(.horizontal, 10).padding(.vertical, 4)
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Color.chatPaper.ignoresSafeArea())
             .navigationDestination(isPresented: $showBriefing) { DotView(model: model) }
             .navigationDestination(isPresented: $showProviders) { ProvidersView(model: model) }
+            .sheet(isPresented: $findChat) {
+                NavigationStack {
+                    List(currentMessages.filter { findQuery.isEmpty || $0.text.localizedCaseInsensitiveContains(findQuery) }) { message in
+                        VStack(alignment: .leading) { Text(message.role == "user" ? "我" : "回复").font(.caption).foregroundStyle(.secondary); Text(message.text).textSelection(.enabled) }
+                    }.navigationTitle("在会话中查找").searchable(text: $findQuery).toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { findChat = false } } }
+                }
+            }
+            .sheet(isPresented: $showFiles) {
+                NavigationStack { ConversationFiles(model: model, sid: currentID ?? "") }
+            }
+            .alert("重命名会话", isPresented: $rename) {
+                TextField("名称", text: $renameValue)
+                Button("取消", role: .cancel) {}
+                Button("保存") {
+                    guard let sid = currentID else { return }
+                    Task {
+                        if let id = model.selectedEngine.providerId, !dot { menuError = await model.renameProviderSession(id, sid: sid, title: renameValue) }
+                        else { menuError = await model.renameSession("hermes", sid, title: renameValue) }
+                    }
+                }
+            }
+            .confirmationDialog("归档当前会话？", isPresented: $archive) {
+                Button("归档", role: .destructive) {
+                    guard let sid = currentID else { return }
+                    Task {
+                        menuError = await model.archiveSession("hermes", sid)
+                        if menuError == nil { await model.loadSessions("hermes") }
+                    }
+                }
+            }
+            .alert("操作未完成", isPresented: Binding(get: { menuError != nil }, set: { if !$0 { menuError = nil } })) { Button("好") { menuError = nil } } message: { Text(menuError ?? "") }
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
             #endif
@@ -202,6 +252,19 @@ struct ChatRootView: View {
 
     private var options: some View {
         Menu {
+            Button { create() } label: { Label("新对话", systemImage: "square.and.pencil") }.disabled(busy)
+            if currentID != nil {
+                Button { renameValue = ""; rename = true } label: { Label("重命名", systemImage: "pencil") }.disabled(busy)
+                if !currentMessages.isEmpty {
+                    ShareLink(item: currentMessages.map { ($0.role == "user" ? "我：" : "回复：") + $0.text }.joined(separator: "\n\n")) { Label("分享会话", systemImage: "square.and.arrow.up") }
+                    Button { findQuery = ""; findChat = true } label: { Label("在会话中查找", systemImage: "magnifyingglass") }
+                }
+                if dot || model.selectedEngine == .hermes {
+                    Button { showFiles = true } label: { Label("已上传的文件", systemImage: "paperclip") }
+                    if !dot { Button { archive = true } label: { Label("归档", systemImage: "archivebox") }.disabled(busy) }
+                }
+            }
+            if model.checkBiometric() { Button { model.setBiometric(true) } label: { Label("锁定天枢", systemImage: "lock.shield") } }
             if dot {
                 Button { showBriefing = true } label: { Label("简报与记忆", systemImage: "book") }
             } else {
@@ -324,6 +387,8 @@ struct ChatInput: View {
     var hasFiles = false
     var image: (() -> Void)? = nil
     var file: (() -> Void)? = nil
+    var camera: (() -> Void)? = nil
+    var skills: (() -> Void)? = nil
     let submit: () -> Void
     private var ready: Bool {
         streaming || hasFiles || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -333,11 +398,13 @@ struct ChatInput: View {
         HStack(alignment: .bottom, spacing: 9) {
             if let image, let file {
                 Menu {
-                    Button(action: image) { Label("添加图片", systemImage: "photo") }
-                    Button(action: file) { Label("添加文件", systemImage: "paperclip") }
+                    if let camera { Button(action: camera) { Label("相机", systemImage: "camera") } }
+                    Button(action: image) { Label("照片", systemImage: "photo") }
+                    Button(action: file) { Label("文件", systemImage: "paperclip") }
+                    if let skills { Button(action: skills) { Label("技能", systemImage: "puzzlepiece.extension") } }
                 } label: {
                     Image(systemName: "plus").font(.title3.weight(.medium))
-                        .frame(width: 46, height: 46).background(Circle().fill(Color.chatFill))
+                        .frame(width: 46, height: 46).nexusGlass(radius: 16)
                 }.accessibilityLabel("附件")
             }
             HStack(alignment: .bottom, spacing: 6) {
@@ -347,11 +414,11 @@ struct ChatInput: View {
                     Image(systemName: streaming ? "stop.fill" : "arrow.up")
                         .font(.body.weight(.bold)).foregroundStyle(Color.chatPaper)
                         .frame(width: 34, height: 34)
-                        .background(Circle().fill(Color.primary.opacity(ready ? 1 : 0.24)))
+                        .background(Circle().fill(Color.nexusAccent.opacity(ready ? 1 : 0.24)))
                         .frame(width: 46, height: 46)
                 }.disabled(!ready).accessibilityLabel(streaming ? "停止生成" : "发送")
             }
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.chatFill))
+            .nexusGlass(radius: 22)
         }
         .buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 8)
     }
@@ -363,6 +430,8 @@ private struct DotInput: View {
     @State private var photo: PhotosPickerItem?
     @State private var showPhoto = false
     @State private var showFile = false
+    @State private var showCamera = false
+    @State private var showSkills = false
     @State private var loading = false
     @State private var error: String?
     #endif
@@ -403,8 +472,27 @@ private struct DotInput: View {
             ChatInput(text: $model.dotDraft, streaming: model.dotStreaming,
                       hasFiles: !model.dotFiles.isEmpty || !model.dotPhotos.isEmpty,
                       image: { error = nil; showPhoto = true }, file: { error = nil; showFile = true },
-                      submit: submit)
+                      camera: {
+                          if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true }
+                          else { error = "相机不可用" }
+                      }, skills: { showSkills = true }, submit: submit)
                 .disabled(loading)
+        }
+        .sheet(isPresented: $showCamera) {
+            NexusCameraPicker { image in
+                if model.dotPhotos.count < 4, let data = image.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) { model.dotPhotos.append(jpeg) }
+                else { error = "图片超限或无法读取" }
+            }
+        }
+        .sheet(isPresented: $showSkills) {
+            NavigationStack {
+                List {
+                    ForEach(NexusSkillStore.read()) { skill in
+                        Button(skill.name) { model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n\n") + skill.instruction; showSkills = false }
+                    }
+                    if NexusSkillStore.read().isEmpty { Text("尚无本机技能，请在功能中心创建。") }
+                }.navigationTitle("附加技能").toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { showSkills = false } } }
+            }
         }
         .photosPicker(isPresented: $showPhoto, selection: $photo, matching: .images)
         .onChange(of: photo) { item in

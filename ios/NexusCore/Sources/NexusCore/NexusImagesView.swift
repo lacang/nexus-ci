@@ -1,0 +1,181 @@
+import SwiftUI
+import Foundation
+
+#if os(iOS)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+private final class ImageNoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct NexusImagesView: View {
+    @AppStorage("nexus.image.endpoint") private var endpoint = ""
+    @AppStorage("nexus.image.model") private var imageModel = ""
+    @AppStorage("nexus.image.favorites") private var favoriteString = ""
+    @State private var apiKey = ""
+    @State private var query = ""
+    @State private var category = "全部"
+    @State private var selected: NexusImageTemplate?
+    @State private var showConfig = false
+    @State private var onlyFavorites = false
+    private var favorites: Set<String> { Set(favoriteString.split(separator: ",").map(String.init)) }
+    private var templates: [NexusImageTemplate] {
+        NexusImageCatalog.all.filter {
+            (category == "全部" || $0.category == category) && (!onlyFavorites || favorites.contains($0.id)) &&
+            (query.isEmpty || ($0.name + $0.category + $0.prompt).localizedCaseInsensitiveContains(query))
+        }
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(["全部"] + Array(Set(NexusImageCatalog.all.map(\.category))).sorted(), id: \.self) { value in
+                            Button { category = value } label: {
+                                Text(value).font(.subheadline).padding(.horizontal, 14).padding(.vertical, 8)
+                                    .background(category == value ? Color.nexusAccent.opacity(0.19) : Color.chatFill, in: Capsule())
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                Toggle("只看收藏", isOn: $onlyFavorites).font(.subheadline)
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    ForEach(templates) { item in
+                        Button { selected = item } label: { card(item) }.buttonStyle(.plain)
+                    }
+                }
+            }.padding(16)
+        }
+        .navigationTitle("图像工坊")
+        .searchable(text: $query, prompt: "搜索创作方案")
+        .toolbar { ToolbarItem(placement: .primaryAction) { Button { apiKey = KeychainStore.load(key: "nexus_image_key") ?? ""; showConfig = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("配置图像服务") } }
+        .sheet(item: $selected) { item in
+            NexusImageEditor(template: item, endpoint: endpoint, modelName: imageModel)
+        }
+        .sheet(isPresented: $showConfig, onDismiss: { apiKey = "" }) {
+            NavigationStack {
+                Form {
+                    Section("自有图像服务") {
+                        TextField("HTTPS 完整 images/generations 地址", text: $endpoint).autocorrectionDisabled()
+                        TextField("模型 ID", text: $imageModel)
+                        SecureField("API Key", text: $apiKey)
+                        Button("保存密钥") {
+                            if apiKey.isEmpty { KeychainStore.delete(key: "nexus_image_key") }
+                            else { KeychainStore.save(apiKey, key: "nexus_image_key") }
+                            showConfig = false
+                        }
+                        Text("仅在你按下生成时，将提示词发送至指定 HTTPS 服务。可能产生费用。预览为本机真实生成成果，未生成的模板不伪造示例图。").font(.caption)
+                    }
+                }.navigationTitle("图像服务").toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { showConfig = false } } }
+            }
+        }
+    }
+    private func card(_ item: NexusImageTemplate) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            if let data = try? Data(contentsOf: NexusImageEditor.imageFile(item.id)), let image = nexusImageFromData(data) {
+                image.resizable().scaledToFill().frame(height: 130).frame(maxWidth: .infinity).clipped()
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors: [Color.nexusAccent.opacity(0.13), Color.nexusAccent.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Image(systemName: item.symbol).font(.system(size: 38, weight: .light)).foregroundStyle(Color.nexusAccent)
+                }.frame(height: 104)
+            }
+            Text(item.name).font(.headline).lineLimit(1)
+            HStack {
+                Text(item.category).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    var next = favorites
+                    if next.contains(item.id) { next.remove(item.id) } else { next.insert(item.id) }
+                    favoriteString = next.sorted().joined(separator: ",")
+                } label: { Image(systemName: favorites.contains(item.id) ? "heart.fill" : "heart").padding(5) }.buttonStyle(.borderless).accessibilityLabel("收藏")
+            }
+        }.padding(10).nexusGlass(radius: 19)
+    }
+}
+
+struct NexusImageEditor: View {
+    let template: NexusImageTemplate
+    let endpoint: String
+    let modelName: String
+    @State private var subject = ""
+    @State private var prompt = ""
+    @State private var busy = false
+    @State private var imageData: Data?
+    @State private var error: String?
+    @Environment(\.dismiss) private var dismiss
+    static func imageFile(_ id: String) -> URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("NexusGeneratedImages", isDirectory: true)
+        return dir.appendingPathComponent(id + ".png")
+    }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    TextField("描述你的主体", text: $subject, axis: .vertical).textFieldStyle(.roundedBorder)
+                    Text("方案提示词").font(.headline)
+                    TextEditor(text: $prompt).frame(height: 170).padding(8).nexusGlass(radius: 14)
+                    if let data = imageData, let image = nexusImageFromData(data) {
+                        image.resizable().scaledToFit()
+                        ShareLink(item: Self.imageFile(template.id)) { Label("保存或分享", systemImage: "square.and.arrow.up") }
+                    }
+                    if let error { Text(error).foregroundStyle(.red).font(.footnote) }
+                    Button {
+                        Task { await generate() }
+                    } label: {
+                        HStack { if busy { ProgressView() }; Text(busy ? "生成中" : "生成图像") }.frame(maxWidth: .infinity)
+                    }.buttonStyle(.borderedProminent).disabled(busy || subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.padding(18)
+            }.navigationTitle(template.name)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+                .task { prompt = template.prompt; imageData = try? Data(contentsOf: Self.imageFile(template.id)) }
+        }
+    }
+    @MainActor private func generate() async {
+        guard let url = URL(string: endpoint), url.scheme?.lowercased() == "https", url.host != nil, url.user == nil, url.password == nil,
+              !modelName.isEmpty, let key = KeychainStore.load(key: "nexus_image_key"), !key.isEmpty else {
+            error = "请先在图像工坊配置 HTTPS 服务、模型和 API Key。"; return
+        }
+        busy = true; error = nil
+        defer { busy = false }
+        let session = URLSession(configuration: .ephemeral, delegate: ImageNoRedirect(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        do {
+            var request = URLRequest(url: url, timeoutInterval: 180)
+            request.httpMethod = "POST"
+            request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["model": modelName, "prompt": subject + "\n" + prompt, "n": 1])
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                error = "图像服务请求失败（HTTP " + String((response as? HTTPURLResponse)?.statusCode ?? 0) + "）。"; return
+            }
+            let decoded = try JSONDecoder().decode(ImageResponse.self, from: data)
+            guard let item = decoded.data.first else { error = "服务未返回图像。"; return }
+            var result: Data?
+            if let b64 = item.b64_json { result = Data(base64Encoded: b64) }
+            else if let address = item.url, let remote = URL(string: address), remote.scheme == "https", remote.user == nil, remote.password == nil {
+                let (download, response) = try await session.data(from: remote)
+                if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) { result = download }
+            }
+            guard let result, result.count <= 24 * 1024 * 1024, nexusImageFromData(result) != nil else { error = "未取得可读图像（上限 24 MB）。"; return }
+            let file = Self.imageFile(template.id)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // Normalize to PNG so the exported extension matches actual image bytes.
+            #if os(iOS)
+            guard let normalized = UIImage(data: result)?.pngData() else { error = "无法转换图像。"; return }
+            #elseif canImport(AppKit)
+            guard let image = NSImage(data: result), let tiff = image.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data: tiff), let normalized = bitmap.representation(using: .png, properties: [:]) else { error = "无法转换图像。"; return }
+            #endif
+            try normalized.write(to: file, options: .atomic)
+            imageData = normalized
+        } catch { error = "图像服务未完成，请检查网络、模型与接口配置。" }
+    }
+    private struct ImageResponse: Decodable { let data: [Item]; struct Item: Decodable { let b64_json: String?; let url: String? } }
+}

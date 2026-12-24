@@ -46,10 +46,13 @@ extension AppModel {
             if Task.isCancelled { break }
             guard let frame = parser.feed(line: line) else { continue }
             guard let data = frame.data.data(using: .utf8) else { continue }
-            if let ev = try? JSONDecoder().decode(StreamEvent.self, from: data) {
+            if let ev = decodeChatEvent(data, event: frame.event) {
                 onEvent(ev)
+                if ev.type == "done" || ev.type == "error" { return }
             }
         }
+        if let frame = parser.feed(line: ""), let data = frame.data.data(using: .utf8),
+           let ev = decodeChatEvent(data, event: frame.event) { onEvent(ev) }
     }
 
     // MARK: 旧版智能体会话（Hermes / DSH）
@@ -250,6 +253,7 @@ extension AppModel {
         var sendText = trimmed
         if !refs.isEmpty { sendText = trimmed.isEmpty ? refs : trimmed + "\n\n" + refs }
         let localText = trimmed.isEmpty ? (files.isEmpty ? "［图片］" : "［附件］") : trimmed
+        let baseline = messages[agent]?.count ?? 0
         messages[agent, default: []].append(ChatMessage(role: "user", text: localText, attachments: uploaded, localImages: images))
         setDraft("", for: agent)
         streaming[agent] = true
@@ -281,13 +285,12 @@ extension AppModel {
                         dshDeliverables[sid, default: []].append(d)
                     }
                 case "done":
-                    finished = true
                     var final = pendingText[agent] ?? ""
                     if final.isEmpty { final = ev.text ?? ev.messageText ?? "" }
-                    if final.isEmpty { final = "（本轮未产生文本）" }
-                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: final, model: ev.messageModel))
-                    pendingText[agent] = ""; pendingStatus[agent] = ""
-                    streaming[agent] = false
+                    if !final.isEmpty {
+                        finished = true
+                        messages[agent, default: []].append(ChatMessage(role: "assistant", text: final, model: ev.messageModel))
+                    }
                 case "error":
                     streamError = ev.messageText ?? ev.text ?? "运行失败"
                     pendingStatus[agent] = "错误：\(streamError ?? "运行失败")"
@@ -295,35 +298,28 @@ extension AppModel {
                     break
                 }
             }
-            if !finished && streaming[agent] == true {
-                let partial = pendingText[agent] ?? ""
-                if let err = streamError {
-                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: "⚠️ \(err)"))
-                    chatError = err
-                } else if !partial.isEmpty {
-                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: partial, interrupted: true))
-                } else if let st = pendingStatus[agent], !st.isEmpty {
-                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: "⚠️ \(st)"))
-                } else {
-                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: "（连接已结束，未收到回复）"))
-                }
-            }
         } catch {
-            if streaming[agent] == true {
-                let partial = pendingText[agent] ?? ""
-                let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                if !partial.isEmpty {
-                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: partial, interrupted: true))
-                }
-                messages[agent, default: []].append(ChatMessage(role: "assistant", text: "⚠️ \(msg)"))
-                chatError = msg
-            }
+            streamError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
         }
+        guard authenticated, currentSessionId[agent] == sid else { return }
+        if !finished {
+            pendingStatus[agent] = "连接中断，正在恢复回复…"
+            if let recovered = await recoverReply(agent: agent, sid: sid, sent: sendText, baseline: baseline,
+                                                   stillCurrent: { self.authenticated && self.currentSessionId[agent] == sid && self.streaming[agent] == true }) {
+                messages[agent] = recovered
+                finished = true
+            } else {
+                if let partial = pendingText[agent], !partial.isEmpty {
+                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: partial, interrupted: true))
+                }
+                chatError = streamError ?? "尚未确认回复，请刷新会话。未重复发送。"
+            }
+        }
+        guard authenticated, currentSessionId[agent] == sid else { return }
         pendingText[agent] = ""; pendingStatus[agent] = ""
         streaming[agent] = false
-        Haptics.success()
-        await loadSessions(agent)
+        if finished { Haptics.success() }
     }
 
     public func stop(_ agent: String) async {

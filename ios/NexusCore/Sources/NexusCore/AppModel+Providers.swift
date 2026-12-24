@@ -220,12 +220,11 @@ extension AppModel {
             if !finished && providerStreaming[providerId] == true {
                 let partial = providerPendingText[providerId] ?? ""
                 if let err = streamError {
-                    providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: "⚠️ \(err)"))
                     providerError = err
                 } else if !partial.isEmpty {
                     providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: partial, interrupted: true))
-                } else if let st = providerPendingStatus[providerId], !st.isEmpty {
-                    providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: "⚠️ \(st)"))
+                } else {
+                    providerError = "连接已结束，请刷新会话核实回复。未重复发送。"
                 }
             }
         } catch {
@@ -235,7 +234,6 @@ extension AppModel {
                 if !partial.isEmpty {
                     providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: partial, interrupted: true))
                 }
-                providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: "⚠️ \(msg)"))
                 providerError = msg
             }
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
@@ -243,10 +241,8 @@ extension AppModel {
         providerPendingText[providerId] = ""
         providerPendingStatus[providerId] = ""
         providerStreaming[providerId] = false
-        Haptics.success()
-        if finished && streamError == nil {
-            await loadProviderSessions(providerId)
-        }
+        if finished && streamError == nil { Haptics.success() }
+        await loadProviderSessions(providerId)
     }
 
     public func stopProvider(_ providerId: String) async {

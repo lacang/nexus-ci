@@ -52,8 +52,8 @@ private func nexusNSColor(_ hex: UInt32) -> NSColor {
 #endif
 
 public extension Color {
-    static let chatPaper = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x141414)
-    static let chatFill = Color.nexusDynamic(light: 0xF3F3F3, dark: 0x2C2C2C)
+    static let chatPaper = Color.nexusDynamic(light: 0xF5F8F9, dark: 0x131C20)
+    static let chatFill = Color.nexusDynamic(light: 0xE2EFEF, dark: 0x24363A)
     static let nexusBackground = Color.nexusDynamic(light: 0xF2F2F7, dark: 0x000000)
     static let nexusSurface = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
     static let nexusSurfaceElevated = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x2C2C2E)
@@ -62,7 +62,7 @@ public extension Color {
     static let nexusTextPrimary = Color.nexusDynamic(light: 0x000000, dark: 0xFFFFFF)
     static let nexusTextSecondary = Color.nexusDynamic(light: 0x6C6C70, dark: 0x98989F)
     static let nexusTextTertiary = Color.nexusDynamic(light: 0x8E8E93, dark: 0x636366)
-    static let nexusAccent = Color.nexusDynamic(light: 0x007AFF, dark: 0x0A84FF)
+    static let nexusAccent = Color.nexusDynamic(light: 0x087D82, dark: 0x5DDBD1)
     static let nexusSuccess = Color.nexusDynamic(light: 0x248A3D, dark: 0x30D158)
     static let nexusWarning = Color.nexusDynamic(light: 0xB2500E, dark: 0xFFD60A)
     static let nexusDanger = Color.nexusDynamic(light: 0xC9271E, dark: 0xFF453A)

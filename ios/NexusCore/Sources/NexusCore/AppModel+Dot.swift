@@ -128,6 +128,7 @@ extension AppModel {
         guard authenticated, dotSessionId == sid else { return }
         let refs = uploaded.compactMap { $0.ref }
         let content = ([trimmed] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let baseline = dotMessages.count
         dotMessages.append(ChatMessage(role: "user", text: trimmed, attachments: uploaded, localImages: photos))
         dotFiles = []
         dotPhotos = []
@@ -152,12 +153,11 @@ extension AppModel {
                 case "tool":
                     dotPendingStatus = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
                 case "done":
-                    finished = true
                     let final = dotPendingText.isEmpty ? (ev.text ?? ev.messageText ?? "") : dotPendingText
-                    dotMessages.append(ChatMessage(role: "assistant", text: final.isEmpty ? "（本轮未产生文本）" : final, model: ev.messageModel))
-                    dotPendingText = ""
-                    dotPendingStatus = ""
-                    dotStreaming = false
+                    if !final.isEmpty {
+                        finished = true
+                        dotMessages.append(ChatMessage(role: "assistant", text: final, model: ev.messageModel))
+                    }
                 case "error":
                     streamError = ev.messageText ?? ev.text ?? "运行失败"
                     dotPendingStatus = "错误：\(streamError ?? "运行失败")"
@@ -165,29 +165,28 @@ extension AppModel {
                     break
                 }
             }
-            if !finished && dotStreaming {
-                if let err = streamError {
-                    dotError = err
-                    dotMessages.append(ChatMessage(role: "assistant", text: "⚠️ \(err)"))
-                } else if !dotPendingText.isEmpty {
-                    dotMessages.append(ChatMessage(role: "assistant", text: dotPendingText, interrupted: true))
-                } else if !dotPendingStatus.isEmpty {
-                    dotMessages.append(ChatMessage(role: "assistant", text: "⚠️ \(dotPendingStatus)"))
-                }
-            }
         } catch {
-            let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            dotError = msg
-            if !dotPendingText.isEmpty {
-                dotMessages.append(ChatMessage(role: "assistant", text: dotPendingText, interrupted: true))
-            }
-            dotMessages.append(ChatMessage(role: "assistant", text: "⚠️ \(msg)"))
+            streamError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
         }
+        guard authenticated, dotSessionId == sid else { return }
+        if !finished {
+            dotPendingStatus = "连接中断，正在从服务器恢复回复…"
+            if let recovered = await recoverReply(agent: "hermes", sid: sid, sent: content, baseline: baseline,
+                                                   stillCurrent: { self.authenticated && self.dotSessionId == sid && self.dotStreaming }) {
+                dotMessages = recovered
+                finished = true
+                streamError = nil
+            } else if authenticated && dotSessionId == sid {
+                if !dotPendingText.isEmpty { dotMessages.append(ChatMessage(role: "assistant", text: dotPendingText, interrupted: true)) }
+                dotError = streamError ?? "尚未确认服务器回复。请刷新会话；不会自动重复发送。"
+            }
+        }
+        guard authenticated, dotSessionId == sid else { return }
         dotPendingText = ""
         dotPendingStatus = ""
         dotStreaming = false
-        Haptics.success()
+        if finished { Haptics.success() }
         if finished && streamError == nil {
             if dotSessionId == sid { await refreshDotBriefingOnly() }
         }
