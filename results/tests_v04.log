@@ -1,0 +1,15 @@
+/opt/data/nexus/prototype/tests/test_contract.py:25: ResourceWarning: unclosed file <_io.TextIOWrapper name='/opt/data/.nexus_pass' mode='r' encoding='UTF-8'>
+  pw = open(PASS_FILE).read().strip()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+../opt/data/nexus/prototype/tests/test_contract.py:48: ResourceWarning: unclosed file <_io.TextIOWrapper name='/opt/data/.nexus_pass' mode='r' encoding='UTF-8'>
+  pw = open(PASS_FILE).read().strip()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+............................................................notifications_provider failed: RuntimeError
+............................s.....................
+[real] tasks=21 source_events=104 normalized_inserted=123 cursor=104 seq_range=1..123 stats={'states': {'cancelled': 2, 'done': 19}, 'max_event_seq': 104}
+.....s.....
+----------------------------------------------------------------------
+Ran 123 tests in 16.517s
+
+OK (skipped=2)
+<sys>:0: ResourceWarning: unclosed file <_io.TextIOWrapper name=3 encoding='UTF-8'>

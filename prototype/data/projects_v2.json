@@ -1,6 +1,6 @@
 {
   "version": "v0.4",
-  "generated_at": "2026-12-24T07:30:50+08:00",
+  "generated_at": "2026-12-24T08:19:16+08:00",
   "source": "scripts/build_projects_v2.py · 文件/git/DB/PROJECT_INDEX 实测",
   "projects": [
     {
@@ -10,7 +10,7 @@
         "PROJ-2026-123"
       ],
       "status": "进行中",
-      "stage": "v0.3.2 已发布（原生 iOS 源码 + SideStore 私有分发 + 生产 HTTPS）；真机安装待验收；v0.4 API 契约已定文档待集成",
+      "stage": "v0.4.0 已发布（Dot/多模型与智能体对话/DSH Mac与Server 独立接入/Codex/任务 v2/工程 v2/设备面板/太医六问/统一快照 + 原生 iOS 0.4.0 + PWA v0.4）；真机安装待本人验收",
       "priority": "P0",
       "updated": "2026-12-24",
       "goal": "个人 AI 生态的移动控制中心：把 Hermes、DSH、工程任务、服务器与设备统一接入一个手机 App/PWA；不重复部署智能体、不建第二套记忆。",
@@ -41,8 +41,58 @@
           "evidence": "/opt/data/nexus/docs/12-v0.2发布与验收报告.md"
         },
         {
+          "name": "Dot 个人大总管（复用 Hermes）",
+          "detail": "/api/dot/status|memory|briefing|sessions；复用 Hermes 会话/人格/记忆/工具，不建第二记忆库",
+          "evidence": "/opt/data/nexus/prototype/dot_api.py"
+        },
+        {
+          "name": "普通聊天多模型",
+          "detail": "供应商 DeepSeek/混元/豆包/OpenAI/Grok/自定义；Base URL/Key/模型/测试/同步；独立 SQLite 会话；真实 SSE（混元/豆包实测通过，DeepSeek 余额 402）",
+          "evidence": "/opt/data/nexus/prototype/providers_api.py"
+        },
+        {
+          "name": "DSH Server 完整能力",
+          "detail": "工作区/目录/文件/模型目录/session-config/定时/用量 代理与密钥路径拒绝；新建会话 cwd/provider/model",
+          "evidence": "/opt/data/nexus/prototype/dsh_server_api.py"
+        },
+        {
+          "name": "DSH Mac 独立接入",
+          "detail": "Mac 桥 v0.4（/v2/* 状态/工作区/文件/会话/异步任务/取消/定时/模型）+ Nexus /api/dsh-mac/*；真实任务 NEXUS_MAC_OK 完成入任务中心",
+          "evidence": "/opt/data/nexus/docs/29-DSH-Mac桥扩展.md"
+        },
+        {
+          "name": "Codex 独立入口",
+          "detail": "SSH app-server JSON-RPC 会话/SSE/中断/transcript；真实轮次 NEXUS_CODEX_OK 与生产验收任务完成",
+          "evidence": "/opt/data/nexus/prototype/codex_api.py"
+        },
+        {
+          "name": "全局任务中心 v2",
+          "detail": "聚合 Hermes/DSH/DSH Mac/Codex/Zero 真实任务；字段含目标/动作/交付物/阻塞/消耗；不伪造百分比",
+          "evidence": "/opt/data/nexus/prototype/projects_tasks_api.py"
+        },
+        {
+          "name": "工程中心 v2",
+          "detail": "14 个工程，5 个重点工程按 7 维度证据化；Git/文档/会话二级追溯",
+          "evidence": "/opt/data/nexus/prototype/data/projects_v2.json"
+        },
+        {
+          "name": "设备中心独立面板",
+          "detail": "云服务器/Mac/Zero/MiTV/C152/P4X 按真实能力呈现；白名单动作+确认+解锁+审计；容器日志/文件浏览",
+          "evidence": "/opt/data/nexus/prototype/device_ops_api.py"
+        },
+        {
+          "name": "太医运维与消息",
+          "detail": "incidents 六问映射 + attention 合并通知 + 解决需确认/备注/解锁/审计",
+          "evidence": "/opt/data/nexus/prototype/device_ops_api.py"
+        },
+        {
+          "name": "统一快照",
+          "detail": "/api/core/snapshot 供 PWA/iOS/其他终端共享同一份任务/工程/设备/消息/模型数据",
+          "evidence": "/opt/data/nexus/prototype/server.py"
+        },
+        {
           "name": "v0.4 API 契约",
-          "detail": "docs/28 定义任务中心/工程中心/设备/运维/快照等 v0.4 契约，供各终端共用",
+          "detail": "docs/28 定义 v0.4 全部契约",
           "evidence": "/opt/data/nexus/docs/28-v0.4-API契约.md"
         }
       ],
@@ -86,6 +136,26 @@
       ],
       "outcomes": [
         {
+          "name": "v0.4.0 IPA 发布：2,800,204 字节，Bundle ID com.tianshu.nexus / 0.4.0 (5)，SideStore 源校验 errors=0 warnings=0",
+          "evidence": "/opt/data/nexus/results/source_check_v04.txt"
+        },
+        {
+          "name": "v0.4 生产验收 58/58 通过（真实混元/豆包流式、Dot、DSH Server/Mac、Codex、任务/工程/设备/运维/快照）",
+          "evidence": "/opt/data/nexus/results/acceptance_v04.json"
+        },
+        {
+          "name": "v0.4 离线测试 123 项通过（新增 81 项）",
+          "evidence": "/opt/data/nexus/results/projects_tasks_v04.json"
+        },
+        {
+          "name": "v0.4 交付报告（含真实缺口与回滚路径）",
+          "evidence": "/opt/data/nexus/docs/32-v0.4-交付报告.md"
+        },
+        {
+          "name": "PWA v0.4 重构 + 无头浏览器 27 张截图（0 控制台错误/0 横向溢出）",
+          "evidence": "/opt/data/nexus/results/pwa_v04_visual.json"
+        },
+        {
           "name": "v0.3.2 IPA 发布：1,454,113 字节，Bundle ID com.tianshu.nexus / 0.3.2 (4)，SideStore 源校验 errors=0 warnings=0",
           "evidence": "/opt/data/nexus/results/source_check_v032.txt"
         },
@@ -108,33 +178,48 @@
       ],
       "issues": [
         {
-          "title": "v0.4 契约尚未集成进生产服务",
-          "detail": "docs/28 已定义 v0.4 API；本模块等由 lead 集成，当前 3095 未重启",
-          "evidence": "/opt/data/nexus/docs/28-v0.4-API契约.md"
+          "title": "iPhone 真机安装/验收仍待本人完成",
+          "detail": "v0.4.0 (5) 已发布 SideStore 源；需本人 iPhone+Apple ID 安装并验证 Face ID/Keychain/SSE 续接/深链/7 天续签",
+          "evidence": "/opt/data/nexus/docs/30-v0.4-iOS重构说明.md"
         },
         {
-          "title": "iPhone 真机验收仍待完成",
-          "detail": "v0.3.2 修复后需在 SideStore 刷新源并安装，在真机确认并回填清单",
-          "evidence": "/opt/data/nexus/docs/25-iPhone真机验收清单-v031.md"
+          "title": "DeepSeek 官方 API 余额不足",
+          "detail": "/models 可用，真实聊天返回 HTTP 402 Insufficient Balance；混元/豆包可用",
+          "evidence": "/opt/data/nexus/results/providers_v04.json"
         },
         {
-          "title": "部分 v0.3 能力未实现",
-          "detail": "实时语音会话、DSH 原生逐 token 流、Zero 任务入事件总线、小组件/Live Activities/APNs 等为真实缺口",
-          "evidence": "/opt/data/nexus/docs/17-v0.3-发布说明与真实缺口.md"
+          "title": "OpenAI / Grok 无 API key",
+          "detail": "供应商入口与自定义配置已实现，configured=false，需用户提供 key",
+          "evidence": "/opt/data/nexus/docs/32-v0.4-交付报告.md"
+        },
+        {
+          "title": "设备写操作未真实执行",
+          "detail": "容器重启/Mac bridge_restart/太医结案仅验证拒绝、未确认、解锁与审计路径",
+          "evidence": "/opt/data/nexus/prototype/device_ops_api.py"
+        },
+        {
+          "title": "MiTV 离线、P4X 未接入、Zero 只读",
+          "detail": "能力面板显示真实不可用原因；不会伪造在线或执行不支持的操作",
+          "evidence": "/opt/data/nexus/prototype/device_ops_api.py"
+        },
+        {
+          "title": "实时语音仍为编排层",
+          "detail": "未接真实流式 ASR/TTS/AEC（沿用 v0.3 缺口）",
+          "evidence": "/opt/data/nexus/docs/32-v0.4-交付报告.md"
         }
       ],
       "next_actions": [
         {
-          "action": "在 SideStore 下拉刷新“天枢个人源”并安装 0.3.2 (4)，回填真机验收结果",
-          "evidence": "/opt/data/nexus/docs/27-v0.3.2-兼容修复.md"
+          "action": "本人 iPhone 在 SideStore 刷新“天枢个人源”安装 0.4.0 (5)，按 docs/30 与 docs/25 完成真机验收并回填",
+          "evidence": "/opt/data/nexus/docs/32-v0.4-交付报告.md"
         },
         {
-          "action": "按 docs/28 契约集成 v0.4 各后端模块与 iOS 0.4.0 客户端",
-          "evidence": "/opt/data/nexus/docs/28-v0.4-API契约.md"
+          "action": "补充 OpenAI/Grok API key 或 DeepSeek 充值后复测官方模型聊天",
+          "evidence": "/opt/data/nexus/results/providers_v04.json"
         },
         {
-          "action": "继续补齐 docs/17 列出的 v0.3 未实现能力",
-          "evidence": "/opt/data/nexus/docs/17-v0.3-发布说明与真实缺口.md"
+          "action": "按需执行设备白名单动作与太医结案（需本人确认），继续语音真实 ASR/TTS 与 Zero 写能力",
+          "evidence": "/opt/data/nexus/docs/32-v0.4-交付报告.md"
         }
       ],
       "evidence": [
@@ -143,12 +228,36 @@
           "path": "/opt/data/workspace/01_Projects/Active/PROJ-2026-123-天枢Nexus/PROJECT.md"
         },
         {
-          "label": "v0.3.2 兼容修复记录",
-          "path": "/opt/data/nexus/docs/27-v0.3.2-兼容修复.md"
+          "label": "v0.4 交付报告",
+          "path": "/opt/data/nexus/docs/32-v0.4-交付报告.md"
+        },
+        {
+          "label": "v0.4 生产验收",
+          "path": "/opt/data/nexus/results/acceptance_v04.json"
+        },
+        {
+          "label": "v0.4 构建记录",
+          "path": "/opt/data/nexus/results/build_v04.json"
+        },
+        {
+          "label": "v0.4 源校验",
+          "path": "/opt/data/nexus/results/source_check_v04.txt"
         },
         {
           "label": "v0.4 API 契约",
           "path": "/opt/data/nexus/docs/28-v0.4-API契约.md"
+        },
+        {
+          "label": "v0.4 iOS 重构说明",
+          "path": "/opt/data/nexus/docs/30-v0.4-iOS重构说明.md"
+        },
+        {
+          "label": "v0.4 产品信息架构调研",
+          "path": "/opt/data/nexus/docs/31-产品信息架构调研-v0.4.md"
+        },
+        {
+          "label": "v0.3.2 兼容修复记录",
+          "path": "/opt/data/nexus/docs/27-v0.3.2-兼容修复.md"
         },
         {
           "label": "v0.3 实时任务事件协议",
@@ -183,6 +292,22 @@
       "secondary": {
         "docs": [
           {
+            "title": "v0.4 交付报告",
+            "path": "/opt/data/nexus/docs/32-v0.4-交付报告.md"
+          },
+          {
+            "title": "v0.4 iOS 重构说明",
+            "path": "/opt/data/nexus/docs/30-v0.4-iOS重构说明.md"
+          },
+          {
+            "title": "v0.4 产品信息架构调研",
+            "path": "/opt/data/nexus/docs/31-产品信息架构调研-v0.4.md"
+          },
+          {
+            "title": "DSH Mac 桥扩展",
+            "path": "/opt/data/nexus/docs/29-DSH-Mac桥扩展.md"
+          },
+          {
             "title": "v0.3.2 真机安装兼容修复",
             "path": "/opt/data/nexus/docs/27-v0.3.2-兼容修复.md"
           },
@@ -214,24 +339,34 @@
         "sessions": [
           {
             "agent": "dsh",
+            "id": "50914014-1350-409c-b05a-b3bf37a71e2a",
+            "title": "天枢 Nexus｜全面产品重构与交",
+            "source": "events.db task_events"
+          },
+          {
+            "agent": "dsh",
+            "id": "2cc871b2-86a7-4dc3-9b4c-144f8b7c5080",
+            "title": "你是天枢 Nexus v0.4 原生 iOS",
+            "source": "events.db task_events"
+          },
+          {
+            "agent": "dsh",
             "id": "9237da74-e514-4249-98cd-9c98e4a81487",
             "title": "你是天枢 Nexus v0.4 的 PWA（Web",
-            "source": "events.db task_events"
-          },
-          {
-            "agent": "dsh",
-            "id": "dcdeaa7e-848d-432d-83f8-f830e8352a28",
-            "title": "你是天枢 Nexus v0.4 的「工程中",
-            "source": "events.db task_events"
-          },
-          {
-            "agent": "dsh",
-            "id": "549291ef-7b93-473d-9b60-10f2429f412e",
-            "title": "你是天枢 Nexus v0.4 的「Codex 独",
             "source": "events.db task_events"
           }
         ],
         "git": [
+          {
+            "hash": "328c328",
+            "at": "2026-12-24T08:13:24+08:00",
+            "subject": "修复 iOS AppModel.refreshAll 编译错误（移除不存在的 fetchOpsCenter、拆分复杂表达式）"
+          },
+          {
+            "hash": "db1ebd8",
+            "at": "2026-12-24T08:11:43+08:00",
+            "subject": "v0.4.0：产品重构（Dot/多模型聊天/DSH Mac与Server独立接入/Codex/任务v2/工程v2/设备面板/太医六问/统一快照）+ iOS/PWA 原生设计重构"
+          },
           {
             "hash": "64f610f",
             "at": "2026-12-24T06:53:21+08:00",
@@ -246,19 +381,9 @@
             "hash": "342f221",
             "at": "2026-12-24T03:05:41+08:00",
             "subject": "记录同版本去重 guard 实测：run 51414349649 build skipped（0 macOS 分钟）"
-          },
-          {
-            "hash": "b09f65a",
-            "at": "2026-12-24T03:05:06+08:00",
-            "subject": "v0.3.1 最终发布记录：build 3 IPA/SHA、验证与部署证据、交付报告、Linux guard 工作流"
-          },
-          {
-            "hash": "3c8a656",
-            "at": "2026-12-24T03:00:53+08:00",
-            "subject": "v0.3.1：GitHub Actions 真机构建流水线、SideStore 私有分发、DSH RPC 增量流、Zero 事件总线、附件/预览/会话管理、语音编排与隔离验证"
           }
         ],
-        "updated_at": "2026-12-24T06:53:21+08:00"
+        "updated_at": "2026-12-24T08:13:24+08:00"
       },
       "source": "真实调研：/opt/data/nexus 文件/git/DB + 工作区 PROJECT.md（2026-12-24）"
     },
@@ -682,7 +807,7 @@
         "Taiyi"
       ],
       "status": "运行中",
-      "stage": "v1.2.3 运行中；DB 心跳 2026-12-24T07:30:10+08:00 status=degraded（open_incidents=1）；工作流 7 active / 2 blocked",
+      "stage": "v1.2.3 运行中；DB 心跳 2026-12-24T08:19:10+08:00 status=degraded（open_incidents=2）；工作流 7 active / 2 blocked",
       "priority": null,
       "updated": "2026-12-24",
       "goal": "独立的个人数字基础设施监控、审计、自查、自纠、自愈与持续治理系统（AIOps）；核心以独立 systemd service/timer 运行在宿主机，不依赖 Hermes/DSH 进程存活。",
@@ -699,7 +824,7 @@
         },
         {
           "name": "事故与证据管理",
-          "detail": "incidents 表 26 条（open 1 / resolved 25；high 17 / medium 9）；actions 6 条",
+          "detail": "incidents 表 28 条（open 2 / resolved 26；high 17 / medium 11）；actions 6 条",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {
@@ -709,7 +834,7 @@
         },
         {
           "name": "成本与 Token 台账",
-          "detail": "model_cost_ledger 874 条、token_daily 28 条、job_runs 2526 条",
+          "detail": "model_cost_ledger 879 条、token_daily 28 条、job_runs 2780 条",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {
@@ -758,7 +883,7 @@
       ],
       "outcomes": [
         {
-          "name": "DB 事故统计：incidents 26 条（open 1 / resolved 25；high 17 / medium 9）",
+          "name": "DB 事故统计：incidents 28 条（open 2 / resolved 26；high 17 / medium 11）",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {
@@ -766,7 +891,7 @@
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {
-          "name": "DB 运行统计：job_runs 2526 条；token_daily 28 条；model_cost_ledger 874 条",
+          "name": "DB 运行统计：job_runs 2780 条；token_daily 28 条；model_cost_ledger 879 条",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {
@@ -780,7 +905,7 @@
       ],
       "issues": [
         {
-          "title": "当前有 1 个 open incident（心跳 status=degraded）",
+          "title": "当前有 2 个 open incident（心跳 status=degraded）",
           "detail": "DB incidents status=open；需按 runbook 处理并复验",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
@@ -797,7 +922,7 @@
       ],
       "next_actions": [
         {
-          "action": "处理当前 1 个 open incident 并按 runbook 复验",
+          "action": "处理当前 2 个 open incident 并按 runbook 复验",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {
@@ -987,7 +1112,7 @@
       ],
       "outcomes": [
         {
-          "name": "当前运行库 archive.db 只读统计：source_record 237405、event 39220、event_version 39220、assertion 46580、entity 15、object_blob 237386、ingest_run 453、publication 16、audit 196",
+          "name": "当前运行库 archive.db 只读统计：source_record 237548、event 39238、event_version 39238、assertion 46669、entity 15、object_blob 237529、ingest_run 460、publication 16、audit 198",
           "evidence": "/opt/data/work/life-archive/app/data/archive.db"
         },
         {

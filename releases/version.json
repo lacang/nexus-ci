@@ -1,16 +1,23 @@
 {
-  "latest": "0.3.2",
-  "current": "0.3.2",
-  "build": "4",
+  "latest": "0.4.0",
+  "current": "0.4.0",
+  "build": "5",
   "available": true,
   "min_ios": "16.0",
-  "published_at": "2026-12-23T22:51:54Z",
-  "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.3.2-unsigned.ipa",
-  "sha256": "3bfb69665ab720d7c8f9ec7b84e8f082f6d21b22db5515ffcdd08bd387c349f9",
+  "published_at": "2026-12-24T00:15:50Z",
+  "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.4.0-unsigned.ipa",
+  "sha256": "de00f498980e5d7bf428144ef2a157e2f5fe78536e014c801f377ae248690eca",
   "notes": [
-    "v0.3.2 兼容修复：CFBundleName / CFBundleDisplayName 改为纯英文 Tianshu Nexus（修复 SideSign.DeveloperPortalError 10），Bundle ID 保持 com.tianshu.nexus 可覆盖升级；应用界面与源名称保持中文。"
+    "天枢 Nexus v0.4：Dot 个人总管、多模型与智能体对话、DSH Mac/Server 独立接入、Codex、任务/工程/设备/运维新中心与统一快照"
   ],
   "history": [
+    {
+      "version": "0.4.0",
+      "buildVersion": "5",
+      "date": "2026-12-24T00:15:50Z",
+      "sha256": "de00f498980e5d7bf428144ef2a157e2f5fe78536e014c801f377ae248690eca",
+      "downloadURL": "https://120.53.91.20:8082/nexus/releases/Nexus-0.4.0-unsigned.ipa"
+    },
     {
       "version": "0.3.2",
       "buildVersion": "4",

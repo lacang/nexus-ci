@@ -21,6 +21,16 @@
       "tintColor": "#5eead4",
       "versions": [
         {
+          "version": "0.4.0",
+          "buildVersion": "5",
+          "date": "2026-12-24T00:15:50Z",
+          "localizedDescription": "天枢 Nexus v0.4：Dot 个人总管、多模型与智能体对话、DSH Mac/Server 独立接入、Codex、任务/工程/设备/运维新中心与统一快照",
+          "downloadURL": "https://120.53.91.20:8082/nexus/releases/Nexus-0.4.0-unsigned.ipa",
+          "size": 2800204,
+          "minOSVersion": "16.0",
+          "sha256": "de00f498980e5d7bf428144ef2a157e2f5fe78536e014c801f377ae248690eca"
+        },
+        {
           "version": "0.3.2",
           "buildVersion": "4",
           "date": "2026-12-23T22:51:54Z",
@@ -44,6 +54,14 @@
     }
   ],
   "news": [
+    {
+      "title": "天枢 Nexus 0.4.0",
+      "identifier": "nexus-0.4.0-5-1798071350",
+      "caption": "天枢 Nexus v0.4：Dot 个人总管、多模型与智能体对话、DSH Mac/Server 独立接入、Codex、任务/工程/设备/运维新中心与统一快照",
+      "date": "2026-12-24T00:15:50Z",
+      "tintColor": "#5eead4",
+      "appID": "com.tianshu.nexus"
+    },
     {
       "title": "天枢 Nexus 0.3.2",
       "identifier": "nexus-0.3.2-4-1798066314",
