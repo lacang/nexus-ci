@@ -23,6 +23,14 @@ public final class AppModel: ObservableObject {
 
     // MARK: 导航 / 全局弹层
     @Published public var selectedTab: NexusTab = .dot
+    @Published var drawerOpen = false
+    @Published var showEngines = false
+    @Published var showMobile = false
+    @Published var showChatHistory = false
+    #if os(iOS)
+    let mobileBrowser = DSHBrowser()
+    #endif
+
     @Published public var showOpsCenter = false
     @Published public var showSettings = false
     @Published public var pendingTarget: NexusTarget?
@@ -144,7 +152,7 @@ public final class AppModel: ObservableObject {
     @Published public var biometricAvailable = false
     @Published public var elevatedRemaining = 0
 
-    public static let appVersion = "0.4.0"
+    public static let appVersion = "0.4.1"
     private var eventTask: Task<Void, Never>?
     private var lastEventRefresh: Date = .distantPast
     private var eventRefreshScheduled = false
@@ -207,7 +215,7 @@ public final class AppModel: ObservableObject {
                 }
                 startEventStream()
                 await refreshAll()
-                await onChatAppear()
+                if selectedTab == .chat && !locked { await onChatAppear() }
             } else {
                 clearCredentials()
             }
@@ -236,7 +244,7 @@ public final class AppModel: ObservableObject {
             if biometricEnabled { locked = true }
             startEventStream()
             await refreshAll()
-            await onChatAppear()
+            if selectedTab == .chat && !locked { await onChatAppear() }
         } catch {
             loginError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -249,6 +257,14 @@ public final class AppModel: ObservableObject {
     }
 
     public func clearCredentials() {
+        drawerOpen = false
+        showEngines = false
+        showMobile = false
+        showChatHistory = false
+        selectedTab = .dot
+        #if os(iOS)
+        mobileBrowser.reset()
+        #endif
         cookie = nil; csrf = nil; authenticated = false; locked = false
         KeychainStore.delete(key: "session_cookie")
         KeychainStore.delete(key: "csrf")
@@ -575,12 +591,14 @@ public final class AppModel: ObservableObject {
         guard authenticated, !locked else { return }
         if !eventConnected { startEventStream() }
         await refreshAll()
-        await onChatAppear()
+        if selectedTab == .chat && !locked { await onChatAppear() }
     }
 
     // MARK: 深链
     public func handleDeepLink(_ url: URL) {
         guard let link = parseNexusDeepLink(url) else { return }
+        drawerOpen = false
+        showMobile = false
         if let tab = link.tab { selectedTab = tab }
         if let engine = link.engine { Task { await selectEngine(engine) } }
         if let target = link.target { openTarget(target) }

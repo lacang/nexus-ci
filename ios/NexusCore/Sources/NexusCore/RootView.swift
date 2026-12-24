@@ -33,24 +33,37 @@ public struct MainTabs: View {
     public init(model: AppModel) { self.model = model }
 
     public var body: some View {
-        TabView(selection: $model.selectedTab) {
-            DotView(model: model)
-                .tabItem { Label("Dot", systemImage: "sparkles") }
-                .tag(NexusTab.dot)
-            ChatRootView(model: model)
-                .tabItem { Label("对话", systemImage: "bubble.left.and.bubble.right") }
-                .tag(NexusTab.chat)
-            TasksView(model: model)
-                .tabItem { Label("任务", systemImage: "checklist") }
-                .tag(NexusTab.tasks)
-            ProjectsView(model: model)
-                .tabItem { Label("工程", systemImage: "square.stack.3d.up") }
-                .tag(NexusTab.projects)
-            DevicesView(model: model)
-                .tabItem { Label("设备", systemImage: "desktopcomputer") }
-                .tag(NexusTab.devices)
+        ZStack(alignment: .leading) {
+            pages
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityHidden(model.drawerOpen)
+            if model.drawerOpen {
+                Color.black.opacity(0.32).ignoresSafeArea()
+                    .onTapGesture { model.drawerOpen = false }
+                    .transition(.opacity)
+                GeometryReader { geo in
+                    ChatDrawer(model: model)
+                        .frame(width: min(354, geo.size.width * 0.86))
+                        .frame(maxHeight: .infinity)
+                        .background(Color.chatPaper.ignoresSafeArea())
+                        .gesture(DragGesture(minimumDistance: 24).onEnded { value in
+                            if value.translation.width < -60 { model.drawerOpen = false }
+                        })
+                }
+                .transition(.move(edge: .leading))
+                .zIndex(2)
+            }
         }
-        .tint(Color.nexusAccent)
+        .animation(.easeOut(duration: 0.2), value: model.drawerOpen)
+        .sheet(isPresented: $model.showEngines) {
+            EnginePickerView(model: model)
+                .presentationDetents([.medium, .large])
+        }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $model.showMobile) {
+            DSHMobileView(browser: model.mobileBrowser)
+        }
+        #endif
         .sheet(isPresented: $model.showOpsCenter) {
             OpsCenterView(model: model)
         }
@@ -59,6 +72,14 @@ public struct MainTabs: View {
         }
         .sheet(item: $model.pendingTarget) { target in
             TargetResolverView(model: model, target: target)
+        }
+    }
+    @ViewBuilder private var pages: some View {
+        switch model.selectedTab {
+        case .dot, .chat: ChatRootView(model: model)
+        case .tasks: TasksView(model: model)
+        case .projects: ProjectsView(model: model)
+        case .devices: DevicesView(model: model)
         }
     }
 }
@@ -186,6 +207,9 @@ struct GlobalToolbarModifier: ViewModifier {
     @ObservedObject var model: AppModel
     func body(content: Content) -> some View {
         content.toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                DrawerButton(model: model)
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     model.presentOps(.attention)

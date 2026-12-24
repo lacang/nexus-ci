@@ -52,6 +52,8 @@ private func nexusNSColor(_ hex: UInt32) -> NSColor {
 #endif
 
 public extension Color {
+    static let chatPaper = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x141414)
+    static let chatFill = Color.nexusDynamic(light: 0xF3F3F3, dark: 0x2C2C2C)
     static let nexusBackground = Color.nexusDynamic(light: 0xF2F2F7, dark: 0x000000)
     static let nexusSurface = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
     static let nexusSurfaceElevated = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x2C2C2E)
@@ -337,8 +339,9 @@ public struct MarkdownText: View {
                 case .prose(let s):
                     let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty {
-                        let attr = (try? AttributedString(markdown: trimmed)) ?? AttributedString(trimmed)
+                        let attr = (try? AttributedString(markdown: trimmed, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(trimmed)
                         Text(attr)
+                            .lineSpacing(5)
                             .font(NexusFont.body)
                             .foregroundStyle(Color.nexusTextPrimary)
                             .textSelection(.enabled)
@@ -397,7 +400,7 @@ public struct ChatMessageBubble: View {
                             .foregroundStyle(Color.nexusTextPrimary)
                             .padding(.horizontal, NexusSpace.md)
                             .padding(.vertical, NexusSpace.sm)
-                            .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusAccent.opacity(0.14)))
+                            .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.chatFill))
                             .textSelection(.enabled)
                     }
                     ForEach(message.attachments) { a in
@@ -408,7 +411,6 @@ public struct ChatMessageBubble: View {
                                 .background(RoundedRectangle(cornerRadius: NexusRadius.sm, style: .continuous).fill(Color.nexusGroupedFill))
                         }.buttonStyle(.plain)
                     }
-                    Text(nexusClock(message.ts)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
                 }
             }
         } else if message.role == "system" {
@@ -417,19 +419,28 @@ public struct ChatMessageBubble: View {
         } else {
             VStack(alignment: .leading, spacing: NexusSpace.xs) {
                 MarkdownText(message.text)
-                HStack(spacing: NexusSpace.md) {
-                    Text(nexusClock(message.ts)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
-                    if let model = message.model, !model.isEmpty {
-                        Text(model).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
-                    }
+                HStack(spacing: 2) {
                     if message.interrupted {
                         Text("已中断").font(NexusFont.caption2).foregroundStyle(Color.nexusWarning)
                     }
                     if !message.text.isEmpty {
-                        Button("复制") { NexusPlatform.copy(message.text) }
-                            .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).buttonStyle(.borderless)
+                        Button { NexusPlatform.copy(message.text) } label: {
+                            Image(systemName: "doc.on.doc").frame(width: 36, height: 36)
+                        }.accessibilityLabel("复制回复")
+                        ShareLink(item: message.text) {
+                            Image(systemName: "square.and.arrow.up").frame(width: 36, height: 36)
+                        }.accessibilityLabel("分享回复")
+                        Menu {
+                            Text(nexusClock(message.ts))
+                            if let name = message.model { Text(name) }
+                        } label: {
+                            Image(systemName: "ellipsis").frame(width: 36, height: 36)
+                        }.accessibilityLabel("回复信息")
                     }
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .font(.subheadline)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, NexusSpace.xxs)

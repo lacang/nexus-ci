@@ -8,189 +8,79 @@ struct PendingImage: Identifiable, Equatable {
     let data: Data
 }
 
-// MARK: - 对话首页（引擎切换）
-struct ChatRootView: View {
-    @ObservedObject var model: AppModel
-    @State private var showEnginePicker = false
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                engineBar
-                Divider()
-                Group {
-                    switch model.selectedEngine {
-                    case .provider(let id):
-                        ModelChatView(model: model, providerId: id)
-                    case .hermes:
-                        HermesChatView(model: model)
-                    case .dsh:
-                        DSHServerView(model: model)
-                    case .dshmac:
-                        DSHMacView(model: model)
-                    case .codex:
-                        CodexView(model: model)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .background(Color.nexusBackground)
-            .navigationTitle("对话")
-            .nexusGlobalToolbar(model)
-            .sheet(isPresented: $showEnginePicker) {
-                EnginePickerView(model: model)
-            }
-            .task { await model.onChatAppear() }
-        }
-    }
-
-    private var engineBar: some View {
-        HStack(spacing: NexusSpace.sm) {
-            Button {
-                showEnginePicker = true
-            } label: {
-                HStack(spacing: NexusSpace.sm) {
-                    Image(systemName: engineIcon)
-                        .foregroundStyle(Color.nexusAccent)
-                    Text(engineTitle).font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
-                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(Color.nexusTextTertiary)
-                }
-                .padding(.horizontal, NexusSpace.md)
-                .padding(.vertical, NexusSpace.xs)
-                .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusSurface))
-                .overlay(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).stroke(Color.nexusSeparator.opacity(0.5), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            Spacer()
-            Text(engineKindLabel)
-                .font(NexusFont.caption2)
-                .foregroundStyle(Color.nexusTextTertiary)
-        }
-        .padding(.horizontal, NexusSpace.md)
-        .padding(.vertical, NexusSpace.sm)
-        .background(Color.nexusBackground)
-    }
-
-    private var engineTitle: String {
-        switch model.selectedEngine {
-        case .provider(let id): return model.providerName(id)
-        case .hermes: return "Hermes"
-        case .dsh: return "DSH Server"
-        case .dshmac: return "DSH Mac"
-        case .codex: return "Codex"
-        }
-    }
-    private var engineIcon: String {
-        switch model.selectedEngine {
-        case .provider: return "cpu"
-        case .hermes: return "sparkles"
-        case .dsh: return "server.rack"
-        case .dshmac: return "laptopcomputer"
-        case .codex: return "terminal"
-        }
-    }
-    private var engineKindLabel: String {
-        switch model.selectedEngine {
-        case .provider: return "模型 API"
-        case .hermes, .dsh, .dshmac, .codex: return "智能体 · 可执行工具"
-        }
-    }
-}
-
-// MARK: - 引擎选择
 struct EnginePickerView: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
-
-    private let agents: [(ChatEngine, String, String, String)] = [
-        (.hermes, "Hermes", "sparkles", "个人大总管（Dot 复用同一会话与记忆）"),
-        (.dsh, "DSH Server", "server.rack", "本机 DSH，工具执行、工作目录、定时与用量"),
-        (.dshmac, "DSH Mac", "laptopcomputer", "Mac 桌面 DSH，任务流、文件、定时与模型"),
-        (.codex, "Codex", "terminal", "SSH Codex Agent，独立入口与记录"),
-    ]
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    if let err = model.providersError {
-                        ErrorBanner(err) { Task { await model.refreshProviders() } }
-                    }
-                    if model.providers.isEmpty {
-                        if model.providersError == nil {
-                            LoadingRow("正在读取供应商…")
-                        }
-                    } else {
-                        ForEach(model.providers) { p in
-                            Button {
-                                select(.provider(p.id))
-                            } label: {
-                                HStack(spacing: NexusSpace.sm) {
-                                    Image(systemName: "cpu").foregroundStyle(Color.nexusAccent)
-                                    VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                                        HStack(spacing: NexusSpace.xs) {
-                                            Text(p.name).font(NexusFont.body.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
-                                            if p.isCustom { StatusPill("自定义", tone: .info) }
-                                            if p.isConfigured { StatusPill("已配置", tone: .success) } else { StatusPill("未配置 Key", tone: .warning) }
-                                        }
-                                        Text(p.configured == true ? (p.selected_model ?? p.models?.first ?? p.base_url ?? "") : (p.base_url ?? "模型 API"))
-                                            .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
-                                    }
-                                    Spacer()
-                                    if model.selectedEngine == .provider(p.id) {
-                                        Image(systemName: "checkmark").foregroundStyle(Color.nexusAccent)
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    NavigationLink {
-                        ProvidersView(model: model)
-                    } label: {
-                        Label("管理供应商", systemImage: "slider.horizontal.3")
-                    }
-                } header: {
-                    Text("模型 API")
-                } footer: {
-                    Text("模型只负责对话与图片理解，不执行本机工具；API Key 只保存在服务端。")
-                }
-
-                Section {
-                    ForEach(Array(agents.enumerated()), id: \.offset) { _, item in
-                        Button {
-                            select(item.0)
-                        } label: {
-                            HStack(spacing: NexusSpace.sm) {
-                                Image(systemName: item.2).foregroundStyle(Color.nexusAgent(item.0.agentId ?? "hermes"))
-                                VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                                    Text(item.1).font(NexusFont.body.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
-                                    Text(item.3).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
-                                }
-                                Spacer()
-                                if model.selectedEngine == item.0 {
-                                    Image(systemName: "checkmark").foregroundStyle(Color.nexusAccent)
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                } header: {
-                    Text("智能体")
-                } footer: {
-                    Text("智能体具备工具执行能力；Codex 官方应用跳转见 Codex 页面。")
-                }
-            }
-            .navigationTitle("选择引擎")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+    private func choose(_ engine: ChatEngine) {
+        dismiss()
+        model.selectedTab = .chat
+        Task { await model.selectEngine(engine) }
+    }
+    private func option(_ title: String, _ icon: String, _ engine: ChatEngine) -> some View {
+        Button { choose(engine) } label: {
+            HStack {
+                Label(title, systemImage: icon)
+                Spacer()
+                if model.selectedTab == .chat && model.selectedEngine == engine { Image(systemName: "checkmark") }
             }
         }
     }
-
-    private func select(_ engine: ChatEngine) {
-        dismiss()
-        Task { await model.selectEngine(engine) }
+    var body: some View {
+        NavigationStack {
+            List {
+                Button { dismiss(); model.selectedTab = .dot } label: {
+                    Label("Dot", systemImage: "sparkles")
+                }
+                ForEach(model.providers) { p in
+                    if p.isConfigured {
+                        option(p.name, "bubble.left", .provider(p.id))
+                    }
+                }
+                if let id = model.selectedEngine.providerId, model.selectedTab == .chat,
+                   let provider = model.provider(id), let models = provider.models, !models.isEmpty {
+                    Section("当前对话的模型") {
+                        ForEach(models, id: \.self) { name in
+                            Button {
+                                dismiss()
+                                Task {
+                                    if let sid = model.providerCurrentSession[id] {
+                                        model.providerError = await model.setProviderSessionModel(id, sid: sid, model: name)
+                                    } else {
+                                        _ = await model.newProviderSession(id, model: name)
+                                    }
+                                }
+                            } label: {
+                                HStack {
+                                    Text(name)
+                                    Spacer()
+                                    if name == (model.providerCurrentSessionInfo(id)?.model ?? provider.selected_model) {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }.disabled(model.providerStreaming[id] == true)
+                        }
+                    }
+                }
+                Section {
+                    option("Hermes", "sparkles", .hermes)
+                    option("Codex", "terminal", .codex)
+                    option("DSH Server", "server.rack", .dsh)
+                    option("DSH Mac", "laptopcomputer", .dshmac)
+                }
+                if let err = model.providersError {
+                    ErrorBanner(err) { Task { await model.refreshProviders() } }
+                }
+                NavigationLink { ProvidersView(model: model) } label: {
+                    Label("管理模型与 API", systemImage: "slider.horizontal.3")
+                }
+            }
+            .tint(.primary)
+            .navigationTitle("切换对话")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+            }
+            .task { if model.providers.isEmpty { await model.refreshProviders() } }
+        }
     }
 }
 
@@ -198,7 +88,6 @@ struct EnginePickerView: View {
 struct ModelChatView: View {
     @ObservedObject var model: AppModel
     let providerId: String
-    @State private var showSessions = false
     @State private var showImagePicker = false
     @State private var showFilePicker = false
     @State private var pendingImages: [PendingImage] = []
@@ -215,7 +104,6 @@ struct ModelChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
             if let err = model.providerError {
                 ErrorBanner(err) { Task { await model.loadProviderSessions(providerId) } }
                     .padding(.horizontal, NexusSpace.md)
@@ -234,14 +122,12 @@ struct ModelChatView: View {
                 .padding(.vertical, NexusSpace.sm)
                 .background(Color.nexusWarning.opacity(0.08))
             }
-            messagesView
+            ConversationFeed(messages: messages, pending: model.providerPendingText[providerId] ?? "",
+                             status: model.providerPendingStatus[providerId] ?? "", streaming: streaming)
+                .id(model.providerCurrentSession[providerId])
             composer
         }
-        .task(id: providerId) {
-            if model.providers.isEmpty { await model.refreshProviders() }
-            if model.providerSessions[providerId] == nil { await model.loadProviderSessions(providerId) }
-        }
-        .sheet(isPresented: $showSessions) {
+        .sheet(isPresented: $model.showChatHistory) {
             ProviderSessionsView(model: model, providerId: providerId)
         }
         .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
@@ -249,115 +135,6 @@ struct ModelChatView: View {
         }
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item]) { result in
             handleFilePick(result)
-        }
-    }
-
-    private var header: some View {
-        VStack(spacing: NexusSpace.xs) {
-            HStack(spacing: NexusSpace.sm) {
-                Button {
-                    showSessions = true
-                } label: {
-                    HStack(spacing: NexusSpace.xs) {
-                        Image(systemName: "list.bullet")
-                        Text(session?.title ?? "新对话")
-                            .font(NexusFont.footnote.weight(.medium))
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down").font(.caption2)
-                    }
-                    .foregroundStyle(Color.nexusTextPrimary)
-                }
-                .buttonStyle(.plain)
-
-                Spacer(minLength: NexusSpace.xs)
-
-                modelMenu
-
-                Button {
-                    Task { _ = await model.newProviderSession(providerId) }
-                } label: {
-                    Image(systemName: "plus").font(.footnote.weight(.semibold))
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("新建对话")
-
-                NavigationLink {
-                    ProvidersView(model: model)
-                } label: {
-                    Image(systemName: "slider.horizontal.3").font(.footnote)
-                }
-                .accessibilityLabel("供应商设置")
-            }
-            HStack(spacing: NexusSpace.sm) {
-                if let u = model.providerUsage[providerId] {
-                    Text("输入 \(nexusTokens(u.input.map { Double($0) })) · 输出 \(nexusTokens(u.output.map { Double($0) })) · 合计 \(nexusTokens(u.total.map { Double($0) }))")
-                        .font(NexusFont.caption2)
-                        .foregroundStyle(Color.nexusTextSecondary)
-                } else if let p = provider {
-                    Text("\(p.name) · \(p.base_url ?? "未获取到 Base URL") · Key：\(p.keySourceLabel)\(p.key_hint.map { " \($0)" } ?? "")")
-                        .font(NexusFont.caption2)
-                        .foregroundStyle(Color.nexusTextSecondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-            }
-        }
-        .padding(.horizontal, NexusSpace.md)
-        .padding(.bottom, NexusSpace.sm)
-    }
-
-    private var modelMenu: some View {
-        let models = provider?.models ?? []
-        let current = session?.model ?? provider?.selected_model ?? models.first
-        return Menu {
-            if models.isEmpty {
-                Text("未获取到模型列表")
-            } else {
-                ForEach(models, id: \.self) { m in
-                    Button {
-                        guard let sid = model.providerCurrentSession[providerId] else { return }
-                        Task {
-                            let err = await model.setProviderSessionModel(providerId, sid: sid, model: m)
-                            if let err { model.providerError = err }
-                        }
-                    } label: {
-                        if m == current { Label(m, systemImage: "checkmark") } else { Text(m) }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: NexusSpace.xs) {
-                Image(systemName: "cpu").font(.caption)
-                Text(current ?? "选择模型").font(NexusFont.caption).lineLimit(1)
-            }
-            .foregroundStyle(Color.nexusTextPrimary)
-            .padding(.horizontal, NexusSpace.sm)
-            .padding(.vertical, NexusSpace.xs)
-            .background(RoundedRectangle(cornerRadius: NexusRadius.sm, style: .continuous).fill(Color.nexusSurface))
-        }
-    }
-
-    private var messagesView: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: NexusSpace.md) {
-                    if messages.isEmpty && !streaming {
-                        EmptyStateView("开始对话", systemImage: "bubble.left.and.bubble.right", description: "由 \(provider?.name ?? providerId) 提供模型回复；支持切换模型、图片与文本文件。")
-                            .padding(.top, 60)
-                    }
-                    ForEach(messages) { msg in
-                        ChatMessageBubble(message: msg)
-                    }
-                    if streaming || !(model.providerPendingText[providerId] ?? "").isEmpty || !(model.providerPendingStatus[providerId] ?? "").isEmpty {
-                        StreamingBubble(text: model.providerPendingText[providerId] ?? "", status: model.providerPendingStatus[providerId] ?? "")
-                    }
-                    Color.clear.frame(height: 1).id("provider-bottom")
-                }
-                .padding(.horizontal, NexusSpace.md)
-                .padding(.vertical, NexusSpace.md)
-            }
-            .onChange(of: messages.count) { _ in withAnimation { proxy.scrollTo("provider-bottom", anchor: .bottom) } }
-            .onChange(of: model.providerPendingText[providerId] ?? "") { _ in proxy.scrollTo("provider-bottom", anchor: .bottom) }
         }
     }
 
@@ -405,53 +182,22 @@ struct ModelChatView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, NexusSpace.md)
             }
-            HStack(alignment: .bottom, spacing: NexusSpace.xs) {
-                Button { showImagePicker = true } label: {
-                    Image(systemName: "photo").font(NexusFont.body)
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(Color.nexusTextSecondary)
-                .accessibilityLabel("添加图片")
-                Button { showFilePicker = true } label: {
-                    Image(systemName: "paperclip").font(NexusFont.body)
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(Color.nexusTextSecondary)
-                .accessibilityLabel("添加文件")
-                TextField("给 \(provider?.name ?? providerId) 发消息…", text: draft, axis: .vertical)
-                    .lineLimit(1...5)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, NexusSpace.md)
-                    .padding(.vertical, NexusSpace.sm)
-                    .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-                    .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator.opacity(0.6), lineWidth: 1))
-                Button {
-                    if streaming {
-                        Task { await model.stopProvider(providerId) }
-                    } else {
-                        let text = model.providerDraft(for: providerId)
-                        let imgs = pendingImages.map { ChatImagePayload(media_type: $0.mime, data: $0.data.base64EncodedString()) }
-                        let files = pendingFiles
-                        Task {
-                            await model.sendProvider(providerId, text: text, images: imgs, files: files)
-                            pendingImages = []
-                            pendingFiles = []
-                        }
+            ChatInput(text: draft, streaming: streaming, hasFiles: !pendingImages.isEmpty || !pendingFiles.isEmpty,
+                      image: { showImagePicker = true }, file: { showFilePicker = true }) {
+                if streaming {
+                    Task { await model.stopProvider(providerId) }
+                } else {
+                    let text = model.providerDraft(for: providerId)
+                    let imgs = pendingImages.map { ChatImagePayload(media_type: $0.mime, data: $0.data.base64EncodedString()) }
+                    let files = pendingFiles
+                    Task {
+                        await model.sendProvider(providerId, text: text, images: imgs, files: files)
+                        pendingImages = []
+                        pendingFiles = []
                     }
-                } label: {
-                    Image(systemName: streaming ? "stop.fill" : "arrow.up")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(streaming ? Color.nexusDanger : Color.nexusAccent))
                 }
-                .buttonStyle(.plain)
-                .disabled(!streaming && draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingImages.isEmpty && pendingFiles.isEmpty)
             }
-            .padding(.horizontal, NexusSpace.md)
-            .padding(.vertical, NexusSpace.sm)
         }
-        .background(.ultraThinMaterial)
     }
 
     private func handleImagePick(_ result: Result<URL, Error>) {
@@ -595,7 +341,6 @@ struct ProviderSessionsView: View {
 // MARK: - Hermes 对话（保留附件/覆盖层/搜索/排序）
 struct HermesChatView: View {
     @ObservedObject var model: AppModel
-    @State private var showSessions = false
     @State private var sessionSearch = ""
     @State private var pickerImages: [Data] = []
     @State private var pickerFiles: [PendingAttachment] = []
@@ -619,16 +364,19 @@ struct HermesChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
             if let err = model.chatError {
                 ErrorBanner(err) { Task { await model.loadSessions(agent) } }
                     .padding(.horizontal, NexusSpace.md)
                     .padding(.bottom, NexusSpace.sm)
             }
-            messagesView
+            ConversationFeed(messages: messages, pending: model.pendingText[agent] ?? "",
+                             status: model.pendingStatus[agent] ?? "", streaming: streaming) { item in
+                let sid = item.session_id ?? model.currentSessionId[agent] ?? ""
+                selectedAttachment = SelectedAttachment(item: item, agent: item.agent ?? agent, sid: sid)
+            }.id(model.currentSessionId[agent])
             composer
         }
-        .sheet(isPresented: $showSessions) { sessionsSheet }
+        .sheet(isPresented: $model.showChatHistory) { sessionsSheet }
         .sheet(item: $selectedAttachment) { sel in
             AttachmentPreviewSheet(model: model, selection: sel)
         }
@@ -637,62 +385,6 @@ struct HermesChatView: View {
         }
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item]) { result in
             handlePick(result, imageOnly: false)
-        }
-    }
-
-    private var header: some View {
-        HStack(spacing: NexusSpace.sm) {
-            Button { showSessions = true } label: {
-                HStack(spacing: NexusSpace.xs) {
-                    Image(systemName: "list.bullet")
-                    Text(session.map { model.sessionTitle(agent, $0) } ?? "新会话")
-                        .font(NexusFont.footnote.weight(.medium)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.caption2)
-                }
-                .foregroundStyle(Color.nexusTextPrimary)
-            }
-            .buttonStyle(.plain)
-            Spacer()
-            if let a = model.agent("hermes") {
-                StatusPill(a.isOnline ? "在线" : "离线", tone: a.isOnline ? .success : .neutral)
-            }
-            Button {
-                Task { _ = await model.newSession(agent) }
-            } label: {
-                Image(systemName: "plus").font(.footnote.weight(.semibold))
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("新建会话")
-        }
-        .padding(.horizontal, NexusSpace.md)
-        .padding(.bottom, NexusSpace.sm)
-    }
-
-    private var messagesView: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: NexusSpace.md) {
-                    if messages.isEmpty && !streaming {
-                        EmptyStateView("还没有消息", systemImage: "sparkles", description: "输入消息开始与 Hermes 对话；任务在服务端持续执行。")
-                            .padding(.top, 50)
-                    }
-                    ForEach(messages) { msg in
-                        ChatMessageBubble(message: msg) { item in
-                            let a = item.agent ?? agent
-                            let sid = item.session_id ?? model.currentSessionId[agent] ?? ""
-                            selectedAttachment = SelectedAttachment(item: item, agent: a, sid: sid)
-                        }
-                    }
-                    if streaming || !(model.pendingText[agent] ?? "").isEmpty || !(model.pendingStatus[agent] ?? "").isEmpty {
-                        StreamingBubble(text: model.pendingText[agent] ?? "", status: model.pendingStatus[agent] ?? "")
-                    }
-                    Color.clear.frame(height: 1).id("hermes-bottom")
-                }
-                .padding(.horizontal, NexusSpace.md)
-                .padding(.vertical, NexusSpace.md)
-            }
-            .onChange(of: messages.count) { _ in withAnimation { proxy.scrollTo("hermes-bottom", anchor: .bottom) } }
-            .onChange(of: model.pendingText[agent] ?? "") { _ in proxy.scrollTo("hermes-bottom", anchor: .bottom) }
         }
     }
 
@@ -730,47 +422,22 @@ struct HermesChatView: View {
                 Text(err).font(NexusFont.caption).foregroundStyle(Color.nexusDanger)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, NexusSpace.md)
             }
-            HStack(alignment: .bottom, spacing: NexusSpace.xs) {
-                Button { showImagePicker = true } label: { Image(systemName: "photo").font(NexusFont.body) }
-                    .buttonStyle(.borderless).foregroundStyle(Color.nexusTextSecondary)
-                    .accessibilityLabel("添加图片")
-                Button { showFilePicker = true } label: { Image(systemName: "paperclip").font(NexusFont.body) }
-                    .buttonStyle(.borderless).foregroundStyle(Color.nexusTextSecondary)
-                    .accessibilityLabel("添加文件")
-                TextField("给 Hermes 发消息…", text: draft, axis: .vertical)
-                    .lineLimit(1...5)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, NexusSpace.md)
-                    .padding(.vertical, NexusSpace.sm)
-                    .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-                    .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator.opacity(0.6), lineWidth: 1))
-                Button {
-                    if streaming {
-                        Task { await model.stop(agent) }
-                    } else {
-                        let text = model.draft(for: agent)
-                        let imgs = pickerImages
-                        let files = pickerFiles
-                        Task {
-                            await model.send(agent, text: text, images: imgs, files: files)
-                            pickerImages = []
-                            pickerFiles = []
-                        }
+            ChatInput(text: draft, streaming: streaming, hasFiles: !pickerImages.isEmpty || !pickerFiles.isEmpty,
+                      image: { showImagePicker = true }, file: { showFilePicker = true }) {
+                if streaming {
+                    Task { await model.stop(agent) }
+                } else {
+                    let text = model.draft(for: agent)
+                    let imgs = pickerImages
+                    let files = pickerFiles
+                    Task {
+                        await model.send(agent, text: text, images: imgs, files: files)
+                        pickerImages = []
+                        pickerFiles = []
                     }
-                } label: {
-                    Image(systemName: streaming ? "stop.fill" : "arrow.up")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(streaming ? Color.nexusDanger : Color.nexusAccent))
                 }
-                .buttonStyle(.plain)
-                .disabled(!streaming && draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pickerImages.isEmpty && pickerFiles.isEmpty)
             }
-            .padding(.horizontal, NexusSpace.md)
-            .padding(.vertical, NexusSpace.sm)
         }
-        .background(.ultraThinMaterial)
     }
 
     private var sessionsSheet: some View {
@@ -808,7 +475,7 @@ struct HermesChatView: View {
                             HStack(spacing: NexusSpace.sm) {
                                 Button {
                                     Task { await model.selectSession(agent, s.id) }
-                                    showSessions = false
+                                    model.showChatHistory = false
                                 } label: {
                                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                                         HStack(spacing: NexusSpace.xs) {
@@ -854,11 +521,11 @@ struct HermesChatView: View {
                             _ = await model.newSession(agent)
                             pickerImages = []
                             pickerFiles = []
-                            showSessions = false
+                            model.showChatHistory = false
                         }
                     } label: { Label("新建", systemImage: "plus") }
                 }
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { showSessions = false } }
+                ToolbarItem(placement: .cancellationAction) { Button("关闭") { model.showChatHistory = false } }
             }
             .refreshable { await model.loadSessions(agent) }
             .alert("重命名会话", isPresented: $showRename) {

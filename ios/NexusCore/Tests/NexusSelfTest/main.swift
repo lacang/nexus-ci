@@ -12,6 +12,19 @@ func decode<T: Decodable>(_ type: T.Type, _ json: String) -> T? {
     try? JSONDecoder().decode(T.self, from: Data(json.utf8))
 }
 
+// DSH mobile origin policy
+do {
+    check(DSHMobileSite.accepts(DSHMobileSite.home), "DSH home")
+    check(DSHMobileSite.accepts(DSHMobileSite.pairing), "DSH pairing")
+    let host = DSHMobileSite.home.host!
+    for url in ["http://"+host, "https://"+host+".invalid", "https://"+host+":8443",
+                "https://user@"+host, "https://"+host+"@invalid.example", "file:///tmp/x"] {
+        check(!DSHMobileSite.accepts(URL(string: url)!), "DSH reject foreign origin")
+    }
+    check(DSHMobileSite.localBlob(URL(string: "blob:https://"+host+"/x")!), "DSH local file")
+    check(!DSHMobileSite.localBlob(URL(string: "blob:https://invalid.example/x")!), "DSH foreign file")
+}
+
 // MARK: SSE 解析
 do {
     var p = SSEParser()
@@ -100,7 +113,7 @@ do {
     check(DotMemorySearch.filter(mem, query: "不存在").isEmpty, "记忆无匹配")
     let dotSess = decode(DotSessionResponse.self, "{\"session\":{\"id\":\"api_dot_2\",\"title\":\"Dot\"}}")
     check(dotSess?.session?.id == "api_dot_2", "DotSessionResponse 解码")
-    check(AppModel.appVersion == "0.4.0", "客户端版本 0.4.0")
+    check(AppModel.appVersion == "0.4.1", "客户端版本 0.4.1")
 }
 
 // MARK: DSH Server
@@ -262,7 +275,7 @@ do {
     check(CodexOpenTarget.url(chatGPTInstalled: false).absoluteString == "https://chatgpt.com/codex", "ChatGPT 未安装走网页")
     let eng = ChatEngine(storageKey: "provider:doubao")
     check(eng == .provider("doubao") && eng?.storageKey == "provider:doubao", "引擎存储键往返")
-    check(NexusTab.allCases.map { $0.title } == ["Dot", "对话", "任务", "工程", "设备"], "5 个主 Tab")
+    check(NexusTab.allCases.map { $0.title } == ["Dot", "对话", "任务", "工程", "设备"], "保留五个导航目标")
 }
 
 // MARK: 附件 / Markdown / 请求头 / 设计系统
