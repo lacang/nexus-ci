@@ -31,6 +31,28 @@ public struct LineFramer: Sendable {
         return lines
     }
 
+    /// WebSocket 帧入口：实测 Hermes WS 服务端每个 text frame 是完整 JSON 但不一定带换行；
+    /// 同时兼容 newline-delimited 多行/跨帧。若缓冲区是完整 JSON 则立即产出。
+    public mutating func appendFrame(_ text: String) -> [String] {
+        appendFrame(data: Data(text.utf8))
+    }
+
+    public mutating func appendFrame(data: Data) -> [String] {
+        var lines = append(data: data)
+        if let complete = flushIfCompleteJSON() {
+            lines.append(complete)
+        }
+        return lines
+    }
+
+    private mutating func flushIfCompleteJSON() -> String? {
+        guard !buffer.isEmpty, let text = String(data: buffer, encoding: .utf8) else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, JSONValue(jsonString: trimmed) != nil else { return nil }
+        buffer.removeAll(keepingCapacity: false)
+        return trimmed
+    }
+
     /// 连接结束/流结束时提取剩余未换行的尾行。若缓冲区为空或仅空白返回 nil。
     public mutating func finish() -> String? {
         defer { buffer.removeAll(keepingCapacity: false) }

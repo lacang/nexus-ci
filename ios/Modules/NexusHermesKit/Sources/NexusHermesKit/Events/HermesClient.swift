@@ -7,6 +7,9 @@ public struct HermesClientConfiguration: Sendable {
     /// 每次连接/重连调用以获取最新 WS 鉴权（一次性 ticket 不缓存）。为 nil 时使用 authSession。
     public var gatewayAuthProvider: (@Sendable () async throws -> GatewayAuth)?
     public var preferWSTicket: Bool
+    /// true 时 `gateway.ready.resumed_handshake` 优先走 client.hello 折叠；false 强制 legacy
+    /// client.capabilities + 每会话 session.events.since（用于真实环境回退/联调验证）。
+    public var useHelloHandshake: Bool
     public var autoReconnect: Bool
     public var reconnectBackoff: ReconnectBackoff
     public var requestTimeout: TimeInterval
@@ -28,6 +31,7 @@ public struct HermesClientConfiguration: Sendable {
         clientIdentity: ClientIdentity = ClientIdentity(name: "nexus-ios", version: "0.7.0", kind: "mobile"),
         gatewayAuthProvider: (@Sendable () async throws -> GatewayAuth)? = nil,
         preferWSTicket: Bool = true,
+        useHelloHandshake: Bool = true,
         autoReconnect: Bool = true,
         reconnectBackoff: ReconnectBackoff = ReconnectBackoff(),
         requestTimeout: TimeInterval = 120,
@@ -51,6 +55,7 @@ public struct HermesClientConfiguration: Sendable {
         self.clientIdentity = clientIdentity
         self.gatewayAuthProvider = gatewayAuthProvider
         self.preferWSTicket = preferWSTicket
+        self.useHelloHandshake = useHelloHandshake
         self.autoReconnect = autoReconnect
         self.reconnectBackoff = reconnectBackoff
         self.requestTimeout = requestTimeout
@@ -723,7 +728,7 @@ public actor HermesClient {
         do {
             var runResult = ReplayRunResult()
             let watermarks = await eventGate.allWatermarks().filter { $0.lastSequence > 0 }
-            if payload.resumedHandshake == true {
+            if payload.resumedHandshake == true, configuration.useHelloHandshake {
                 do {
                     let helloResult = try await performHello(client: client, watermarks: watermarks)
                     runResult = await applyHelloResult(helloResult)

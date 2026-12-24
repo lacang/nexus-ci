@@ -344,11 +344,11 @@ public actor GatewayClient {
                 lastInboundAt = Date()
                 switch frame {
                 case .text(let text):
-                    for line in framer.append(text) {
+                    for line in framer.appendFrame(text) {
                         handleLine(line, generation: generation)
                     }
                 case .binary(let data):
-                    for line in framer.append(data: data) {
+                    for line in framer.appendFrame(data: data) {
                         handleLine(line, generation: generation)
                     }
                 case .close(let code, let reason):

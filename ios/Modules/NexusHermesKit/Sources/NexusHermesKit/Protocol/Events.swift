@@ -71,7 +71,7 @@ public struct GatewayReadyPayload: Codable, Sendable, Equatable {
     public var heartbeat: JSONValue?
     public var resumedHandshake: Bool?
     public var sessionAuthority: JSONValue?
-    public var replySurface: String?
+    public var replySurface: JSONValue?
     public enum CodingKeys: String, CodingKey {
         case skin, heartbeat
         case changeEvents = "change_events"

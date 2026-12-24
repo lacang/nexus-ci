@@ -71,6 +71,16 @@ final class URLSessionWebSocketAdapter: GatewaySocket, @unchecked Sendable {
     }
 
     func close() async {
+        #if os(Linux)
+        // Linux corelibs 在 receive 回调活跃时立刻 cancel 可能触发 libcurl multi 递归调用；
+        // 延后一小段时间再 cancel，避免崩溃同时仍释放连接。
+        let task = self.task
+        Task.detached {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            task.cancel()
+        }
+        #else
         task.cancel(with: .normalClosure, reason: nil)
+        #endif
     }
 }

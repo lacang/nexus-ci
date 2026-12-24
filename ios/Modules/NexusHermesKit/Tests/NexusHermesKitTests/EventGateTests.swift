@@ -152,4 +152,36 @@ final class EventGateTests: XCTestCase {
         let last = await reloaded.lastSequence(for: "s1")
         XCTAssertEqual(last, 9)
     }
+    func testLineFramerAppendFrameHandlesNoTrailingNewline() {
+        var framer = LineFramer()
+        // 实测 Hermes WS text frame 是完整 JSON 但无换行。
+        XCTAssertEqual(framer.appendFrame("{\"a\":1}"), ["{\"a\":1}"])
+        XCTAssertEqual(framer.bufferedByteCount, 0)
+        // 仍兼容 cross-frame 拼接。
+        XCTAssertEqual(framer.appendFrame("{\"a\":"), [])
+        XCTAssertEqual(framer.appendFrame("1}"), ["{\"a\":1}"])
+        // 多行帧与无换行尾帧混合。
+        let multi = "{\"a\":1}\n{\"b\":2}\n{\"c\":3}"
+        XCTAssertEqual(framer.appendFrame(multi), ["{\"a\":1}", "{\"b\":2}", "{\"c\":3}"])
+    }
+
+    func testGatewayReadyDecodesRealPayloadShape() throws {
+        let payload = JSONValue.object([
+            "reply_surface": .bool(true),
+            "heartbeat": .bool(true),
+            "resumed_handshake": .bool(true),
+            "session_authority": .bool(true),
+            "replay_epoch": .string("proc-1"),
+            "skin_profile": .string("default"),
+            "skin_etag": .string("etag-1"),
+            "change_events": .bool(true),
+            "profile_skins": .array([]),
+        ])
+        let ready = try payload.decoded(GatewayReadyPayload.self)
+        XCTAssertEqual(ready.resumedHandshake, true)
+        XCTAssertEqual(ready.sessionAuthority?.boolValue, true)
+        XCTAssertEqual(ready.replayEpoch?.stringValue, "proc-1")
+        XCTAssertEqual(ready.replySurface?.boolValue, true)
+    }
+
 }
