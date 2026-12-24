@@ -1,0 +1,10 @@
+PWA v0.4 真实后端无头浏览器冒烟（2026-12-24 07:58 CST，base=http://127.0.0.1:3095/，生产 Nexus 进程）
+- 登录：成功（login visible -> app visible）
+- Dot：active=true，在线；显示当前会话/任务3/定时23/关注9/记忆2文件32条；无横向溢出
+- 对话：active=true，Hermes 真实会话与回复渲染；无横向溢出
+- 任务：active=true，运行中3/定时23/历史34；真实 Hermes 任务渲染；无横向溢出
+- 工程：active=true，14 工程，7 维度卡片；无横向溢出
+- 设备：active=true，进入面板加载；无横向溢出
+- 运维消息：active=true，attention 6 项，六问字段渲染
+- 控制台错误：0；Runtime exceptions：0；HTTP >=400：0
+- 结论：PASS（真实生产后端，非 mock）
