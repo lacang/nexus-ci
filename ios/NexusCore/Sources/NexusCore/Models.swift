@@ -18,7 +18,7 @@ public enum JSONValue: Codable, Equatable {
         if let s = try? c.decode(String.self) { self = .string(s); return }
         if let a = try? c.decode([JSONValue].self) { self = .array(a); return }
         if let o = try? c.decode([String: JSONValue].self) { self = .object(o); return }
-        throw DecodingError.dataCorruptedError(in: c, debugDescription: "不支持的 JSON 值")
+        throw DecodingError.dataCorruptedError(in: c, debugDescription: CoreL10n.string("不支持的 JSON 值"))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -42,7 +42,7 @@ public enum JSONValue: Codable, Equatable {
         switch self {
         case .string(let s): return s
         case .number(let n): return n == n.rounded() ? String(Int(n)) : String(format: "%.2f", n)
-        case .bool(let b): return b ? "是" : "否"
+        case .bool(let b): return b ? CoreL10n.string("是") : CoreL10n.string("否")
         default: return nil
         }
     }
@@ -99,10 +99,10 @@ public enum NexusTab: Int, CaseIterable, Hashable {
     public var title: String {
         switch self {
         case .dot: return "Dot"
-        case .chat: return "对话"
-        case .tasks: return "任务"
-        case .projects: return "工程"
-        case .devices: return "设备"
+        case .chat: return CoreL10n.string("对话")
+        case .tasks: return CoreL10n.string("任务")
+        case .projects: return CoreL10n.string("工程")
+        case .devices: return CoreL10n.string("设备")
         }
     }
 }
@@ -216,7 +216,7 @@ public struct Agent: Codable, Identifiable, Equatable {
     public var displayRole: String { role ?? "" }
     public var isOnline: Bool { status == "online" || online == true }
     public var statusText: String {
-        switch status { case "online": return "在线"; case "offline": return "离线"; default: return online == true ? "在线" : "未接入" }
+        switch status { case "online": return CoreL10n.string("在线"); case "offline": return CoreL10n.string("离线"); default: return online == true ? CoreL10n.string("在线") : CoreL10n.string("未接入") }
     }
 }
 
@@ -420,11 +420,11 @@ public struct Provider: Codable, Identifiable, Equatable {
     public var isEnabled: Bool { enabled != false }
     public var keySourceLabel: String {
         switch key_source {
-        case "env": return "环境变量"
-        case "file": return "本机密钥文件"
-        case "stored": return "用户填写"
-        case "none": return "未配置"
-        default: return key_source ?? "未配置"
+        case "env": return CoreL10n.string("环境变量")
+        case "file": return CoreL10n.string("本机密钥文件")
+        case "stored": return CoreL10n.string("用户填写")
+        case "none": return CoreL10n.string("未配置")
+        default: return key_source ?? CoreL10n.string("未配置")
         }
     }
 }
@@ -477,7 +477,7 @@ public struct DotMemoryFile: Codable, Equatable {
     public var path: String?
     public var updated_at: Int?
     public var facts: [String]?
-    public var displayName: String { name ?? path.map { ($0 as NSString).lastPathComponent } ?? "记忆文件" }
+    public var displayName: String { name ?? path.map { ($0 as NSString).lastPathComponent } ?? CoreL10n.string("记忆文件") }
 }
 public struct DotMemory: Codable, Equatable {
     public var files: [DotMemoryFile]?
@@ -1078,7 +1078,7 @@ public struct DeviceItem: Codable, Identifiable, Equatable {
     public var displayName: String { name ?? id }
     public var statusText: String {
         switch status ?? (online == true ? "online" : "offline") {
-        case "online": return "在线"; case "offline": return "离线"; case "fault": return "故障"; case "unconfigured": return "未配置"; case "unavailable": return "未接入"; default: return "离线"
+        case "online": return CoreL10n.string("在线"); case "offline": return CoreL10n.string("离线"); case "fault": return CoreL10n.string("故障"); case "unconfigured": return CoreL10n.string("未配置"); case "unavailable": return CoreL10n.string("未接入"); default: return CoreL10n.string("离线")
         }
     }
 }
@@ -1172,18 +1172,18 @@ public struct StreamEvent: Codable, Equatable {
 // MARK: - 纯逻辑辅助（自测覆盖）
 public func nexusOrMissing(_ value: String?) -> String {
     let t = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    return t.isEmpty ? "未获取到" : t
+    return t.isEmpty ? CoreL10n.string("未获取到") : t
 }
 
 public func nexusTimeAgo(_ ms: Int?) -> String {
-    guard let ms, ms > 0 else { return "未获取到" }
+    guard let ms, ms > 0 else { return CoreL10n.string("未获取到") }
     let date = Date(timeIntervalSince1970: Double(ms) / (ms > 10_000_000_000 ? 1000.0 : 1.0))
     let diff = Date().timeIntervalSince(date)
-    if diff < 0 { return "刚刚" }
-    if diff < 60 { return "刚刚" }
-    if diff < 3600 { return "\(Int(diff / 60)) 分钟前" }
-    if diff < 86400 { return "\(Int(diff / 3600)) 小时前" }
-    if diff < 172800 { return "昨天" }
+    if diff < 0 { return CoreL10n.string("刚刚") }
+    if diff < 60 { return CoreL10n.string("刚刚") }
+    if diff < 3600 { return CoreL10n.format("%@ 分钟前", String(describing: Int(diff / 60))) }
+    if diff < 86400 { return CoreL10n.format("%@ 小时前", String(describing: Int(diff / 3600))) }
+    if diff < 172800 { return CoreL10n.string("昨天") }
     let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "MM-dd HH:mm"
     return f.string(from: date)
 }
@@ -1194,11 +1194,11 @@ public func nexusTimeAgoValue(_ v: JSONValue?) -> String {
         if let i = Int(s) { return nexusTimeAgo(i > 10_000_000_000 ? i : i * 1000) }
         return s
     }
-    return "未获取到"
+    return CoreL10n.string("未获取到")
 }
 
 public func nexusClock(_ ts: Int?) -> String {
-    guard let ts, ts > 0 else { return "未获取到" }
+    guard let ts, ts > 0 else { return CoreL10n.string("未获取到") }
     let date = Date(timeIntervalSince1970: Double(ts) / (ts > 10_000_000_000 ? 1000.0 : 1.0))
     let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "MM-dd HH:mm:ss"
     return f.string(from: date)
@@ -1208,28 +1208,28 @@ public func nexusClockValue(_ v: JSONValue?) -> String {
     if let i = v?.intValue { return nexusClock(i > 10_000_000_000 ? i : i * 1000) }
     if let s = v?.stringValue {
         if let i = Int(s) { return nexusClock(i > 10_000_000_000 ? i : i * 1000) }
-        return s.isEmpty ? "未获取到" : s
+        return s.isEmpty ? CoreL10n.string("未获取到") : s
     }
-    return "未获取到"
+    return CoreL10n.string("未获取到")
 }
 
 public func nexusTokens(_ value: Double?) -> String {
-    guard let v = value, v.isFinite else { return "未获取到" }
-    if v >= 100_000_000 { return String(format: "%.2f 亿", v / 100_000_000) }
-    if v >= 10_000 { return String(format: "%.1f 万", v / 10_000) }
+    guard let v = value, v.isFinite else { return CoreL10n.string("未获取到") }
+    if v >= 100_000_000 { return String(format: CoreL10n.string("%.2f 亿"), v / 100_000_000) }
+    if v >= 10_000 { return String(format: CoreL10n.string("%.1f 万"), v / 10_000) }
     return String(Int(v))
 }
 
 public func nexusDuration(_ seconds: Int?) -> String {
-    guard let s = seconds, s >= 0 else { return "未获取到" }
-    if s < 60 { return "\(s) 秒" }
-    if s < 3600 { return "\(s / 60) 分 \(s % 60) 秒" }
-    if s < 86400 { return "\(s / 3600) 小时 \(s % 3600 / 60) 分" }
-    return "\(s / 86400) 天 \(s % 86400 / 3600) 小时"
+    guard let s = seconds, s >= 0 else { return CoreL10n.string("未获取到") }
+    if s < 60 { return CoreL10n.format("%@ 秒", String(describing: s)) }
+    if s < 3600 { return CoreL10n.format("%@ 分 %@ 秒", String(describing: s / 60), String(describing: s % 60)) }
+    if s < 86400 { return CoreL10n.format("%@ 小时 %@ 分", String(describing: s / 3600), String(describing: s % 3600 / 60)) }
+    return CoreL10n.format("%@ 天 %@ 小时", String(describing: s / 86400), String(describing: s % 86400 / 3600))
 }
 
 public func nexusBytes(_ bytes: Double?) -> String {
-    guard let b = bytes, b.isFinite, b >= 0 else { return "未获取到" }
+    guard let b = bytes, b.isFinite, b >= 0 else { return CoreL10n.string("未获取到") }
     if b < 1024 { return "\(Int(b)) B" }
     if b < 1024 * 1024 { return String(format: "%.1f KB", b / 1024) }
     if b < 1024 * 1024 * 1024 { return String(format: "%.1f MB", b / 1024 / 1024) }
@@ -1273,12 +1273,12 @@ public func nexusFilePromptPayload(name: String, mimeType: String, data: Data, m
     let textExts: Set<String> = ["txt", "md", "markdown", "json", "csv", "yml", "yaml", "xml", "html", "htm", "log", "swift", "py", "js", "ts", "tsx", "jsx", "sh", "sql", "toml", "ini", "conf", "css"]
     let isText = textExts.contains(ext) || mimeType.hasPrefix("text/") || mimeType == "application/json"
     guard isText, let text = String(data: data, encoding: .utf8) else {
-        return "【附件：\(name)】（\(mimeType)，\(data.count) 字节；未内联文本，仅供参考）"
+        return CoreL10n.format("【附件：%@】（%@，%@ 字节；未内联文本，仅供参考）", String(describing: name), String(describing: mimeType), String(describing: data.count))
     }
     let truncated = text.count > maxCharacters
     let snippet = String(text.prefix(maxCharacters))
-    let suffix = truncated ? "\n…（已截断，原文件共 \(text.count) 字符）" : ""
-    return "【附件：\(name)】\n```\(ext)\n\(snippet)\n```\(suffix)"
+    let suffix = truncated ? CoreL10n.format("\n…（已截断，原文件共 %@ 字符）", String(describing: text.count)) : ""
+    return CoreL10n.format("【附件：%@】\n```%@\n%@\n```%@", String(describing: name), String(describing: ext), String(describing: snippet), String(describing: suffix))
 }
 
 // MARK: - Markdown 分块
@@ -1358,48 +1358,48 @@ public func nexusIncidentAnswers(_ incident: Incident) -> [QAPair] {
     if incident.resolved == true {
         let atText = nexusClockValue(incident.resolved_at)
         let res = incident.resolution?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        resolvedText = res.isEmpty ? "已解决" + (atText == "未获取到" ? "" : "（\(atText)）") : "已解决：\(res)"
+        resolvedText = res.isEmpty ? CoreL10n.string("已解决") + (atText == CoreL10n.string("未获取到") ? "" : "（\(atText)）") : CoreL10n.format("已解决：%@", String(describing: res))
     } else {
-        resolvedText = "未解决"
+        resolvedText = CoreL10n.string("未解决")
     }
     let actionText: String
     if let actions = incident.actions, !actions.isEmpty {
         actionText = actions.map { a in
             let parts = [a.action_id, a.status, a.detail].compactMap { $0 }.filter { !$0.isEmpty }
-            return parts.isEmpty ? "操作记录" : parts.joined(separator: " · ")
+            return parts.isEmpty ? CoreL10n.string("操作记录") : parts.joined(separator: " · ")
         }.joined(separator: "\n")
     } else {
-        actionText = "暂无操作记录"
+        actionText = CoreL10n.string("暂无操作记录")
     }
     let needText: String
     if incident.need_user == true {
         let reason = incident.need_user_reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        needText = reason.isEmpty ? "是" : "是：\(reason)"
+        needText = reason.isEmpty ? CoreL10n.string("是") : CoreL10n.format("是：%@", String(describing: reason))
     } else {
-        needText = "否"
+        needText = CoreL10n.string("否")
     }
     return [
-        QAPair(label: "发生了什么", value: nexusOrMissing(incident.what_happened)),
-        QAPair(label: "影响", value: nexusOrMissing(incident.impact)),
-        QAPair(label: "是否解决", value: resolvedText),
-        QAPair(label: "太医操作", value: actionText),
-        QAPair(label: "是否需用户", value: needText),
-        QAPair(label: "如何处理", value: nexusOrMissing(incident.how_to_handle)),
+        QAPair(label: CoreL10n.string("发生了什么"), value: nexusOrMissing(incident.what_happened)),
+        QAPair(label: CoreL10n.string("影响"), value: nexusOrMissing(incident.impact)),
+        QAPair(label: CoreL10n.string("是否解决"), value: resolvedText),
+        QAPair(label: CoreL10n.string("太医操作"), value: actionText),
+        QAPair(label: CoreL10n.string("是否需用户"), value: needText),
+        QAPair(label: CoreL10n.string("如何处理"), value: nexusOrMissing(incident.how_to_handle)),
     ]
 }
 
 public func nexusAttentionAnswers(_ item: AttentionItem) -> [QAPair] {
-    let resolvedText = item.resolved == true ? "已解决" : "未解决"
+    let resolvedText = item.resolved == true ? CoreL10n.string("已解决") : CoreL10n.string("未解决")
     let actionText: String
     if let actions = item.taiyi_actions, !actions.isEmpty { actionText = actions.joined(separator: "\n") }
-    else { actionText = "暂无操作记录" }
+    else { actionText = CoreL10n.string("暂无操作记录") }
     return [
-        QAPair(label: "发生了什么", value: nexusOrMissing(item.what)),
-        QAPair(label: "影响", value: nexusOrMissing(item.impact)),
-        QAPair(label: "是否解决", value: resolvedText),
-        QAPair(label: "太医操作", value: actionText),
-        QAPair(label: "是否需用户", value: item.need_user == true ? "是" : "否"),
-        QAPair(label: "如何处理", value: nexusOrMissing(item.how_to_handle)),
+        QAPair(label: CoreL10n.string("发生了什么"), value: nexusOrMissing(item.what)),
+        QAPair(label: CoreL10n.string("影响"), value: nexusOrMissing(item.impact)),
+        QAPair(label: CoreL10n.string("是否解决"), value: resolvedText),
+        QAPair(label: CoreL10n.string("太医操作"), value: actionText),
+        QAPair(label: CoreL10n.string("是否需用户"), value: item.need_user == true ? CoreL10n.string("是") : CoreL10n.string("否")),
+        QAPair(label: CoreL10n.string("如何处理"), value: nexusOrMissing(item.how_to_handle)),
     ]
 }
 

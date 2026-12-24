@@ -44,15 +44,15 @@ struct UnlockSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    SecureField("访问口令", text: $password)
+                    SecureField(CoreL10n.string("访问口令"), text: $password)
                         .onSubmit { submit() }
                     if let error {
                         Text(error).font(NexusFont.footnote).foregroundStyle(Color.nexusDanger)
                     }
                 } header: {
-                    Text("敏感操作解锁")
+                    Text(CoreL10n.string("敏感操作解锁"))
                 } footer: {
-                    Text("高风险设备/运维操作需要口令二次确认，解锁 10 分钟内有效，操作写入审计。口令不会保存在客户端。")
+                    Text(CoreL10n.string("高风险设备/运维操作需要口令二次确认，解锁 10 分钟内有效，操作写入审计。口令不会保存在客户端。"))
                 }
                 Section {
                     Button {
@@ -60,16 +60,16 @@ struct UnlockSheet: View {
                     } label: {
                         HStack {
                             if busy { ProgressView().controlSize(.small) }
-                            Text("确认解锁")
+                            Text(CoreL10n.string("确认解锁"))
                         }
                         .frame(maxWidth: .infinity)
                     }
                     .disabled(busy || password.isEmpty)
                 }
             }
-            .navigationTitle("口令确认")
+            .navigationTitle(CoreL10n.string("口令确认"))
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(CoreL10n.string("取消")) { dismiss() } }
             }
         }
     }
@@ -106,42 +106,42 @@ struct AttachmentPreviewSheet: View {
         NavigationStack {
             List {
                 if loading {
-                    LoadingRow("正在加载附件…")
+                    LoadingRow(CoreL10n.string("正在加载附件…"))
                 }
                 if let error { ErrorBanner(error) }
                 if let pv = preview {
                     Section {
-                        KeyValueRow("类型", pv.media_type ?? "未获取到")
-                        KeyValueRow("大小", nexusBytes(pv.size.map { Double($0) }))
+                        KeyValueRow(CoreL10n.string("类型"), pv.media_type ?? CoreL10n.string("未获取到"))
+                        KeyValueRow(CoreL10n.string("大小"), nexusBytes(pv.size.map { Double($0) }))
                         if pv.truncated == true {
-                            Text("内容较大，仅预览前 256KB").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                            Text(CoreL10n.string("内容较大，仅预览前 256KB")).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                         }
                     }
-                    Section("预览") {
+                    Section(CoreL10n.string("预览")) {
                         previewBody(pv)
                     }
                     Section {
                         if let text = pv.text, !text.isEmpty {
-                            Button("复制文本") { NexusPlatform.copy(text) }
+                            Button(CoreL10n.string("复制文本")) { NexusPlatform.copy(text) }
                         }
-                        Button("删除附件", role: .destructive) { deleting = true }
+                        Button(CoreL10n.string("删除附件"), role: .destructive) { deleting = true }
                     }
                 }
             }
-            .navigationTitle(preview?.name ?? selection.item.name ?? "附件预览")
+            .navigationTitle(preview?.name ?? selection.item.name ?? CoreL10n.string("附件预览"))
             .toolbar {
-                ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { Button(CoreL10n.string("关闭")) { dismiss() } }
             }
             .task { await load() }
-            .alert("删除这个附件？", isPresented: $deleting) {
-                Button("取消", role: .cancel) {}
-                Button("删除", role: .destructive) {
+            .alert(CoreL10n.string("删除这个附件？"), isPresented: $deleting) {
+                Button(CoreL10n.string("取消"), role: .cancel) {}
+                Button(CoreL10n.string("删除"), role: .destructive) {
                     Task {
                         let err = await model.deleteAttachment(agent: selection.agent, sid: selection.sid, id: selection.item.id)
                         if let err { self.error = err } else { dismiss() }
                     }
                 }
-            } message: { Text("删除后不可恢复") }
+            } message: { Text(CoreL10n.string("删除后不可恢复")) }
         }
     }
 
@@ -152,7 +152,7 @@ struct AttachmentPreviewSheet: View {
             if let data = imageData, let img = nexusImageFromData(data) {
                 img.resizable().scaledToFit().frame(maxWidth: .infinity)
             } else {
-                Text("图片预览加载失败").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                Text(CoreL10n.string("图片预览加载失败")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             }
         case "markdown":
             MarkdownText(pv.text ?? "")
@@ -175,7 +175,7 @@ struct AttachmentPreviewSheet: View {
             .background(Color.nexusCodeBackground)
             .clipShape(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous))
         default:
-            Text(pv.note ?? "此类型不支持在线预览，请下载查看")
+            Text(pv.note ?? CoreL10n.string("此类型不支持在线预览，请下载查看"))
                 .font(NexusFont.footnote)
                 .foregroundStyle(Color.nexusTextSecondary)
         }
@@ -206,19 +206,19 @@ struct DeliverablePreviewSheet: View {
         NavigationStack {
             List {
                 Section {
-                    KeyValueRow("类型", selection.type.isEmpty ? "未获取到" : selection.type, missingIfEmpty: false)
+                    KeyValueRow(CoreL10n.string("类型"), selection.type.isEmpty ? CoreL10n.string("未获取到") : selection.type, missingIfEmpty: false)
                     if let url = selection.url, !url.isEmpty {
                         Button {
                             if let u = URL(string: url) { NexusPlatform.openExternal(u) }
                         } label: {
-                            Label("打开链接", systemImage: "arrow.up.right.square")
+                            Label(CoreL10n.string("打开链接"), systemImage: "arrow.up.right.square")
                         }
-                        CopyablePathRow(label: "链接", path: url)
+                        CopyablePathRow(label: CoreL10n.string("链接"), path: url)
                     }
                 }
-                Section("内容") {
+                Section(CoreL10n.string("内容")) {
                     if selection.text.isEmpty {
-                        Text("未获取到文本内容").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                        Text(CoreL10n.string("未获取到文本内容")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                     } else if lowerType == "json" || lowerName.hasSuffix(".json") {
                         ScrollView(.horizontal, showsIndicators: false) {
                             Text(prettyJSON(selection.text))
@@ -243,12 +243,12 @@ struct DeliverablePreviewSheet: View {
                 }
                 if !selection.text.isEmpty {
                     Section {
-                        Button("复制文本") { NexusPlatform.copy(selection.text) }
+                        Button(CoreL10n.string("复制文本")) { NexusPlatform.copy(selection.text) }
                     }
                 }
             }
-            .navigationTitle(selection.name.isEmpty ? "交付物预览" : selection.name)
-            .toolbar { ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } } }
+            .navigationTitle(selection.name.isEmpty ? CoreL10n.string("交付物预览") : selection.name)
+            .toolbar { ToolbarItem(placement: .primaryAction) { Button(CoreL10n.string("关闭")) { dismiss() } } }
         }
     }
 }
@@ -269,10 +269,10 @@ struct TargetResolverView: View {
     private var title: String {
         switch target.type {
         case "device": return deviceTitle(target.id)
-        case "project": return "工程详情"
-        case "task": return "任务详情"
-        case "message", "notification": return "消息"
-        default: return "目标"
+        case "project": return CoreL10n.string("工程详情")
+        case "task": return CoreL10n.string("任务详情")
+        case "message", "notification": return CoreL10n.string("消息")
+        default: return CoreL10n.string("目标")
         }
     }
 
@@ -295,8 +295,8 @@ struct TargetResolverView: View {
                     NotificationDetailView(model: model, notificationId: target.id)
                 case "session", "chat":
                     VStack(spacing: NexusSpace.lg) {
-                        EmptyStateView("会话目标", systemImage: "bubble.left", description: "点击下方按钮切换到对话页并打开该会话。")
-                        Button("在对话中打开") {
+                        EmptyStateView(CoreL10n.string("会话目标"), systemImage: "bubble.left", description: CoreL10n.string("点击下方按钮切换到对话页并打开该会话。"))
+                        Button(CoreL10n.string("在对话中打开")) {
                             dismiss()
                             Task { await model.openSessionTarget(target) }
                         }
@@ -305,14 +305,14 @@ struct TargetResolverView: View {
                     .padding(NexusSpace.lg)
                 default:
                     List {
-                        KeyValueRow("类型", target.type)
-                        KeyValueRow("标识", target.id)
+                        KeyValueRow(CoreL10n.string("类型"), target.type)
+                        KeyValueRow(CoreL10n.string("标识"), target.id)
                     }
                 }
             }
             .navigationTitle(title)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { Button(CoreL10n.string("关闭")) { dismiss() } }
             }
         }
     }
@@ -320,9 +320,9 @@ struct TargetResolverView: View {
 
 private func deviceTitle(_ id: String) -> String {
     switch id {
-    case "server": return "云服务器"
+    case "server": return CoreL10n.string("云服务器")
     case "mac": return "Mac"
-    case "zero": return "天枢 Zero"
+    case "zero": return CoreL10n.string("天枢 Zero")
     case "mitv": return "MiTV"
     case "c152": return "C152"
     case "p4x": return "P4X"
@@ -340,32 +340,32 @@ struct NotificationDetailView: View {
     var body: some View {
         List {
             if let n = item {
-                Section("消息") {
-                    KeyValueRow("标题", n.title)
-                    KeyValueRow("内容", n.detail)
-                    KeyValueRow("来源", model.agentName(n.agent ?? ""))
-                    KeyValueRow("类型", n.kind)
-                    KeyValueRow("时间", nexusTimeAgo(n.time))
-                    KeyValueRow("状态", n.unread == true ? "未读" : "已读", missingIfEmpty: false)
+                Section(CoreL10n.string("消息")) {
+                    KeyValueRow(CoreL10n.string("标题"), n.title)
+                    KeyValueRow(CoreL10n.string("内容"), n.detail)
+                    KeyValueRow(CoreL10n.string("来源"), model.agentName(n.agent ?? ""))
+                    KeyValueRow(CoreL10n.string("类型"), n.kind)
+                    KeyValueRow(CoreL10n.string("时间"), nexusTimeAgo(n.time))
+                    KeyValueRow(CoreL10n.string("状态"), n.unread == true ? CoreL10n.string("未读") : CoreL10n.string("已读"), missingIfEmpty: false)
                 }
                 Section {
                     if n.unread == true {
-                        Button("标记已读") { Task { await model.markRead(n.id) } }
+                        Button(CoreL10n.string("标记已读")) { Task { await model.markRead(n.id) } }
                     }
                     if let target = nexusTargetForNotification(n), target.type != "message" {
-                        Button("打开关联目标") {
+                        Button(CoreL10n.string("打开关联目标")) {
                             dismiss()
                             model.openTarget(target)
                         }
                     } else {
-                        Text("此消息没有可跳转目标").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                        Text(CoreL10n.string("此消息没有可跳转目标")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                     }
                 }
             } else {
-                EmptyStateView("未找到消息", systemImage: "bell.slash", description: "消息可能已被清理或尚未刷新。")
+                EmptyStateView(CoreL10n.string("未找到消息"), systemImage: "bell.slash", description: CoreL10n.string("消息可能已被清理或尚未刷新。"))
             }
         }
-        .navigationTitle("消息")
+        .navigationTitle(CoreL10n.string("消息"))
         .task {
             if item == nil { await model.refreshNotifications() }
         }
@@ -380,9 +380,9 @@ enum FileBrowserMode {
 
     var title: String {
         switch self {
-        case .dshServer: return "DSH Server 文件"
-        case .macAgent: return "DSH Mac 文件"
-        case .macDevice: return "Mac 文件"
+        case .dshServer: return CoreL10n.string("DSH Server 文件")
+        case .macAgent: return CoreL10n.string("DSH Mac 文件")
+        case .macDevice: return CoreL10n.string("Mac 文件")
         }
     }
     func dirPath(_ encoded: String) -> String {
@@ -440,18 +440,18 @@ struct FileBrowserView: View {
         List {
             Section {
                 HStack {
-                    TextField("路径", text: $pathInput)
+                    TextField(CoreL10n.string("路径"), text: $pathInput)
                         .font(NexusFont.monoSmall)
                         .autocorrectionDisabled()
                         .onSubmit { navigate(pathInput) }
-                    Button("前往") { navigate(pathInput) }
+                    Button(CoreL10n.string("前往")) { navigate(pathInput) }
                         .font(NexusFont.caption)
                 }
                 if let parent = listing?.parent, !parent.isEmpty {
                     Button {
                         navigate(parent)
                     } label: {
-                        Label("上一级", systemImage: "arrow.up")
+                        Label(CoreL10n.string("上一级"), systemImage: "arrow.up")
                     }
                 }
                 if let error { ErrorBanner(error) { Task { await load() } } }
@@ -460,30 +460,30 @@ struct FileBrowserView: View {
                 }
                 if let uploadError { ErrorBanner(uploadError) }
             } header: {
-                Text("当前目录")
+                Text(CoreL10n.string("当前目录"))
             } footer: {
                 Text(path).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
             }
             if loading && listing == nil {
-                Section { LoadingRow("正在读取目录…") }
+                Section { LoadingRow(CoreL10n.string("正在读取目录…")) }
             }
             if let listing {
                 let dirs = listing.dirs ?? []
                 let files = listing.files ?? []
                 if dirs.isEmpty && files.isEmpty {
                     Section {
-                        EmptyStateView("空目录", systemImage: "folder", description: "当前目录没有可展示的文件。")
+                        EmptyStateView(CoreL10n.string("空目录"), systemImage: "folder", description: CoreL10n.string("当前目录没有可展示的文件。"))
                     }
                 }
                 if !dirs.isEmpty {
-                    Section("目录") {
+                    Section(CoreL10n.string("目录")) {
                         ForEach(dirs) { d in
                             Button {
                                 if let p = d.path { navigate(p) }
                             } label: {
                                 HStack {
                                     Image(systemName: "folder.fill").foregroundStyle(Color.nexusAccent)
-                                    Text(d.name ?? d.path ?? "目录").font(NexusFont.body).foregroundStyle(Color.nexusTextPrimary)
+                                    Text(d.name ?? d.path ?? CoreL10n.string("目录")).font(NexusFont.body).foregroundStyle(Color.nexusTextPrimary)
                                     Spacer()
                                     RowChevron()
                                 }
@@ -492,7 +492,7 @@ struct FileBrowserView: View {
                     }
                 }
                 if !files.isEmpty {
-                    Section("文件") {
+                    Section(CoreL10n.string("文件")) {
                         ForEach(files) { f in
                             HStack(spacing: NexusSpace.sm) {
                                 Button {
@@ -501,8 +501,8 @@ struct FileBrowserView: View {
                                     HStack {
                                         Image(systemName: "doc.text").foregroundStyle(Color.nexusTextSecondary)
                                         VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                                            Text(f.name ?? f.path ?? "文件").font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
-                                            Text("\(nexusBytes(f.size.map { Double($0) })) · \(nexusTimeAgo(f.mtime_ms))").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                                            Text(f.name ?? f.path ?? CoreL10n.string("文件")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
+                                            Text(CoreL10n.format("%@ · %@", String(describing: nexusBytes(f.size.map { Double($0) })), String(describing: nexusTimeAgo(f.mtime_ms)))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                                         }
                                         Spacer()
                                     }
@@ -514,7 +514,7 @@ struct FileBrowserView: View {
                                         Image(systemName: "arrow.down.circle")
                                     }
                                     .buttonStyle(.borderless)
-                                    .accessibilityLabel("下载")
+                                    .accessibilityLabel(CoreL10n.string("下载"))
                                 }
                             }
                         }
@@ -526,7 +526,7 @@ struct FileBrowserView: View {
         .toolbar {
             if mode.uploadPath != nil {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showUploadPicker = true } label: { Label("上传", systemImage: "square.and.arrow.up") }
+                    Button { showUploadPicker = true } label: { Label(CoreL10n.string("上传"), systemImage: "square.and.arrow.up") }
                 }
             }
             ToolbarItem(placement: .primaryAction) {
@@ -541,22 +541,22 @@ struct FileBrowserView: View {
         .sheet(item: $selectedFile) { wrapper in
             NavigationStack {
                 FileContentView(content: wrapper.content)
-                    .toolbar { ToolbarItem(placement: .primaryAction) { Button("关闭") { selectedFile = nil } } }
+                    .toolbar { ToolbarItem(placement: .primaryAction) { Button(CoreL10n.string("关闭")) { selectedFile = nil } } }
             }
         }
         .sheet(item: $downloaded) { file in
             NavigationStack {
                 List {
-                    Section("已下载到本机临时目录") {
-                        KeyValueRow("文件名", file.name)
-                        CopyablePathRow(label: "本机路径", path: file.url.path)
+                    Section(CoreL10n.string("已下载到本机临时目录")) {
+                        KeyValueRow(CoreL10n.string("文件名"), file.name)
+                        CopyablePathRow(label: CoreL10n.string("本机路径"), path: file.url.path)
                     }
                     Section {
                         ShareLink(item: file.url)
                     }
                 }
-                .navigationTitle("下载完成")
-                .toolbar { ToolbarItem(placement: .primaryAction) { Button("关闭") { downloaded = nil } } }
+                .navigationTitle(CoreL10n.string("下载完成"))
+                .toolbar { ToolbarItem(placement: .primaryAction) { Button(CoreL10n.string("关闭")) { downloaded = nil } } }
             }
         }
         .onAppear { pathInput = path }
@@ -617,13 +617,13 @@ struct FileBrowserView: View {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { uploadError = "文件读取失败"; return }
+            guard let data = try? Data(contentsOf: url) else { uploadError = CoreL10n.string("文件读取失败"); return }
             let payload: [String: Any] = ["name": url.lastPathComponent, "content_base64": data.base64EncodedString()]
             do {
-                guard let body = model.jsonBody(payload) else { uploadError = "请求构造失败"; return }
+                guard let body = model.jsonBody(payload) else { uploadError = CoreL10n.string("请求构造失败"); return }
                 let (respData, _) = try await model.client.raw(endpoint, method: "POST", body: body)
                 let r = try JSONDecoder().decode(UploadResponse.self, from: respData)
-                uploadMessage = "已上传：\(r.path ?? url.lastPathComponent)（\(nexusBytes(Double(r.size ?? data.count)))）"
+                uploadMessage = CoreL10n.format("已上传：%@（%@）", String(describing: r.path ?? url.lastPathComponent), String(describing: nexusBytes(Double(r.size ?? data.count))))
             } catch {
                 uploadError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
@@ -640,14 +640,14 @@ struct FileContentView: View {
     var body: some View {
         List {
             Section {
-                KeyValueRow("路径", content.path)
-                KeyValueRow("大小", nexusBytes(content.size.map { Double($0) }))
-                KeyValueRow("类型", content.mime)
+                KeyValueRow(CoreL10n.string("路径"), content.path)
+                KeyValueRow(CoreL10n.string("大小"), nexusBytes(content.size.map { Double($0) }))
+                KeyValueRow(CoreL10n.string("类型"), content.mime)
                 if content.truncated == true {
-                    Text("文件较大，仅展示截断内容").font(NexusFont.caption2).foregroundStyle(Color.nexusWarning)
+                    Text(CoreL10n.string("文件较大，仅展示截断内容")).font(NexusFont.caption2).foregroundStyle(Color.nexusWarning)
                 }
             }
-            Section("内容") {
+            Section(CoreL10n.string("内容")) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     Text(content.content ?? "")
                         .font(NexusFont.monoSmall)
@@ -658,9 +658,9 @@ struct FileContentView: View {
                 .clipShape(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous))
             }
             Section {
-                Button("复制全文") { NexusPlatform.copy(content.content ?? "") }
+                Button(CoreL10n.string("复制全文")) { NexusPlatform.copy(content.content ?? "") }
             }
         }
-        .navigationTitle(content.name ?? "文件")
+        .navigationTitle(content.name ?? CoreL10n.string("文件"))
     }
 }

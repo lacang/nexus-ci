@@ -173,9 +173,9 @@ public final class AppModel: ObservableObject {
 
     public func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
     public func agentName(_ id: String) -> String {
-        let known: [String: String] = ["hermes": "Hermes", "dsh": "DSH Server", "dsh-mac": "DSH Mac", "codex": "Codex", "zero": "Zero", "ops": "运维"]
+        let known: [String: String] = ["hermes": "Hermes", "dsh": "DSH Server", "dsh-mac": "DSH Mac", "codex": "Codex", "zero": "Zero", "ops": CoreL10n.string("运维")]
         if let n = agent(id)?.displayName, !n.isEmpty { return n }
-        return known[id] ?? (id.isEmpty ? "未获取到" : id)
+        return known[id] ?? (id.isEmpty ? CoreL10n.string("未获取到") : id)
     }
 
     public func provider(_ id: String) -> Provider? { providers.first { $0.id == id } }
@@ -222,7 +222,7 @@ public final class AppModel: ObservableObject {
         defer { loginBusy = false }
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), scheme == "https" else {
-            loginError = "必须使用 HTTPS 入口（例如 https://120.53.91.20:8082/nexus）"
+            loginError = CoreL10n.string("必须使用 HTTPS 入口（例如 https://120.53.91.20:8082/nexus）")
             return
         }
         do {
@@ -276,7 +276,7 @@ public final class AppModel: ObservableObject {
         if authenticated {
             eventTask?.cancel(); eventTask = nil
             clearCredentials()
-            loginError = "登录已失效，请重新登录"
+            loginError = CoreL10n.string("登录已失效，请重新登录")
         }
     }
 
@@ -313,7 +313,7 @@ public final class AppModel: ObservableObject {
             return .success(msg)
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            return .failure(e.errorDescription ?? "操作失败", needsUnlock: e.isElevationRequired)
+            return .failure(e.errorDescription ?? CoreL10n.string("操作失败"), needsUnlock: e.isElevationRequired)
         } catch {
             return .failure((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
@@ -417,8 +417,8 @@ public final class AppModel: ObservableObject {
             if let list = r.incidents, !list.isEmpty { opsQuiet = false }
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            else { errs.append("太医事件：\(e.errorDescription ?? "读取失败")") }
-        } catch { errs.append("太医事件：读取失败") }
+            else { errs.append(CoreL10n.format("太医事件：%@", String(describing: e.errorDescription ?? CoreL10n.string("读取失败")))) }
+        } catch { errs.append(CoreL10n.string("太医事件：读取失败")) }
         do {
             let r: AttentionResponse = try await client.decode(AttentionResponse.self, path: "api/attention")
             attention = r.items ?? []
@@ -426,15 +426,15 @@ public final class AppModel: ObservableObject {
             if !attention.isEmpty { attentionQuiet = false }
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            else { errs.append("关注项：\(e.errorDescription ?? "读取失败")") }
-        } catch { errs.append("关注项：读取失败") }
+            else { errs.append(CoreL10n.format("关注项：%@", String(describing: e.errorDescription ?? CoreL10n.string("读取失败")))) }
+        } catch { errs.append(CoreL10n.string("关注项：读取失败")) }
         opsError = errs.isEmpty ? nil : errs.joined(separator: "；")
         return opsError
     }
 
     public func resolveIncident(id: String, note: String) async -> ActionResult {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .failure("请填写处理备注") }
+        guard !trimmed.isEmpty else { return .failure(CoreL10n.string("请填写处理备注")) }
         let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         let r = await performAction(path: "api/ops/incidents/\(enc)/resolve", payload: ["note": trimmed, "confirm": true])
         if r.ok { await refreshOpsCenter() }
@@ -532,7 +532,7 @@ public final class AppModel: ObservableObject {
                 let (bytes, resp) = try await APIClient.streamSession.bytes(for: req)
                 if let http = resp as? HTTPURLResponse {
                     if http.statusCode == 401 { handleUnauthorized(); return }
-                    if http.statusCode >= 400 { throw APIError.http(http.statusCode, "事件流失败") }
+                    if http.statusCode >= 400 { throw APIError.http(http.statusCode, CoreL10n.string("事件流失败")) }
                 }
                 eventConnected = true
                 backoff = 1_000_000_000
@@ -603,7 +603,7 @@ public final class AppModel: ObservableObject {
     public func unlockWithBiometrics() async -> Bool {
         let ctx = LAContext()
         let ok = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-            ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "解锁天枢 Nexus") { success, _ in cont.resume(returning: success) }
+            ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: CoreL10n.string("解锁天枢 Nexus")) { success, _ in cont.resume(returning: success) }
         }
         if ok { locked = false }
         return ok

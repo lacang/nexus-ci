@@ -231,6 +231,36 @@ class CheckLocalizationTests(unittest.TestCase):
         self.assertTrue(any("missing.key" in e for e in out["errors"]))
         self.assertEqual(out["coverage"]["localized_literals"], 1)
 
+    def test_core_l10n_helper_keys_and_escaped_literal(self) -> None:
+        self.write_catalog(catalog("zh-Hans", {
+            "nav.chat": {"localizations": loc("对话")},
+            "已选 %@ 张": {"localizations": loc("已选 %@ 张")},
+            "第一行\n第二行": {"localizations": loc("第一行\n第二行")},
+        }))
+        self.write_swift(r'''
+        import Foundation
+        let a = CoreL10n.string("nav.chat")
+        let b = CoreL10n.format("已选 %@ 张", String(describing: 2))
+        let c = CoreL10n.string("第一行\n第二行")
+        ''')
+        rc, out = self.run_checker("--format", "json")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out["coverage"]["localized_literals"], 3)
+        self.assertEqual(out["coverage"]["hardcoded"], 0)
+
+    def test_core_l10n_missing_key_fails(self) -> None:
+        self.write_catalog(catalog("zh-Hans", {}))
+        self.write_swift(r'''
+        import Foundation
+        let a = CoreL10n.string("missing.key")
+        let b = CoreL10n.format("缺少 %@", String(describing: 1))
+        ''')
+        rc, out = self.run_checker("--format", "json")
+        self.assertEqual(rc, 1)
+        self.assertEqual(out["coverage"]["localized_literals"], 0)
+        self.assertTrue(any("missing.key" in e for e in out["errors"]))
+        self.assertTrue(any("缺少 %@" in e for e in out["errors"]))
+
     # ---- placeholders / plural -------------------------------------------
     def test_placeholder_mismatch_fails(self) -> None:
         self.write_catalog(catalog("en", {

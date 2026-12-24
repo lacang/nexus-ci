@@ -18,7 +18,10 @@ let package = Package(
             dependencies: [
                 .product(name: "NexusHermesKitUI", package: "NexusHermesKit"),
             ],
-            path: "Sources/NexusCore"
+            path: "Sources/NexusCore",
+            resources: [
+                .process("Resources"),
+            ]
         ),
         .executableTarget(name: "NexusSelfTest", dependencies: ["NexusCore"], path: "Tests/NexusSelfTest"),
     ],

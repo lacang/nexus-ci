@@ -23,18 +23,18 @@ extension AppModel {
             if dotMemory == nil { dotMemory = s.memory }
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            errors.append("Dot 状态：\(e.errorDescription ?? "读取失败")")
+            errors.append(CoreL10n.format("Dot 状态：%@", String(describing: e.errorDescription ?? CoreL10n.string("读取失败"))))
         } catch {
-            errors.append("Dot 状态：读取失败")
+            errors.append(CoreL10n.string("Dot 状态：读取失败"))
         }
         do {
             let b: DotBriefing = try await client.decode(DotBriefing.self, path: "api/dot/briefing")
             dotBriefing = b
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            errors.append("Briefing：\(e.errorDescription ?? "读取失败")")
+            errors.append(CoreL10n.format("Briefing：%@", String(describing: e.errorDescription ?? CoreL10n.string("读取失败"))))
         } catch {
-            errors.append("Briefing：读取失败")
+            errors.append(CoreL10n.string("Briefing：读取失败"))
         }
         do {
             let m: DotMemory = try await client.decode(DotMemory.self, path: "api/dot/memory")
@@ -83,7 +83,7 @@ extension AppModel {
         if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payload["title"] = title }
         do {
             let r: DotSessionResponse = try await decode(DotSessionResponse.self, path: "api/dot/sessions", method: "POST", payload: payload)
-            guard let s = r.session, let sid = s.id, !sid.isEmpty else { return "服务端未返回 Dot 会话" }
+            guard let s = r.session, let sid = s.id, !sid.isEmpty else { return CoreL10n.string("服务端未返回 Dot 会话") }
             dotSessionId = sid
             dotMessages = []
             dotError = nil
@@ -103,14 +103,14 @@ extension AppModel {
             if let err = await newDotSession() { dotError = err; return }
         }
         guard let sid = dotSessionId, !sid.isEmpty else {
-            dotError = "Dot 会话尚未就绪"
+            dotError = CoreL10n.string("Dot 会话尚未就绪")
             return
         }
         dotMessages.append(ChatMessage(role: "user", text: trimmed))
         dotDraft = ""
         dotStreaming = true
         dotPendingText = ""
-        dotPendingStatus = "正在连接 Hermes…"
+        dotPendingStatus = CoreL10n.string("正在连接 Hermes…")
         dotError = nil
         Haptics.impact()
         var finished = false
@@ -124,17 +124,17 @@ extension AppModel {
                 case "status":
                     dotPendingStatus = ev.stage ?? ""
                 case "tool":
-                    dotPendingStatus = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
+                    dotPendingStatus = ev.phase == "started" ? CoreL10n.format("正在调用 %@", String(describing: ev.name ?? CoreL10n.string("工具"))) : CoreL10n.format("工具完成 · %@", String(describing: ev.name ?? ""))
                 case "done":
                     finished = true
                     let final = dotPendingText.isEmpty ? (ev.text ?? ev.messageText ?? "") : dotPendingText
-                    dotMessages.append(ChatMessage(role: "assistant", text: final.isEmpty ? "（本轮未产生文本）" : final, model: ev.messageModel))
+                    dotMessages.append(ChatMessage(role: "assistant", text: final.isEmpty ? CoreL10n.string("（本轮未产生文本）") : final, model: ev.messageModel))
                     dotPendingText = ""
                     dotPendingStatus = ""
                     dotStreaming = false
                 case "error":
-                    streamError = ev.messageText ?? ev.text ?? "运行失败"
-                    dotPendingStatus = "错误：\(streamError ?? "运行失败")"
+                    streamError = ev.messageText ?? ev.text ?? CoreL10n.string("运行失败")
+                    dotPendingStatus = CoreL10n.format("错误：%@", String(describing: streamError ?? CoreL10n.string("运行失败")))
                 default:
                     break
                 }
@@ -170,7 +170,7 @@ extension AppModel {
 
     public func stopDot() async {
         guard let sid = dotSessionId, dotStreaming else { return }
-        dotPendingStatus = "正在请求停止…"
+        dotPendingStatus = CoreL10n.string("正在请求停止…")
         _ = try? await client.raw("api/agents/hermes/sessions/\(enc(sid))/stop", method: "POST", body: Data("{}".utf8))
     }
 }

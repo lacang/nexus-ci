@@ -35,7 +35,7 @@ struct DotView: View {
                     } label: {
                         Image(systemName: "plus.bubble")
                     }
-                    .accessibilityLabel("新建 Dot 会话")
+                    .accessibilityLabel(CoreL10n.string("新建 Dot 会话"))
                     .disabled(creating)
                 }
             }
@@ -61,10 +61,10 @@ struct DotView: View {
                         .fill(s.online == true ? Color.nexusSuccess : Color.nexusTextTertiary)
                         .frame(width: 8, height: 8)
                     Text("Hermes").font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
-                    StatusPill(s.online == true ? "在线" : "离线", tone: s.online == true ? .success : .neutral)
+                    StatusPill(s.online == true ? CoreL10n.string("在线") : CoreL10n.string("离线"), tone: s.online == true ? .success : .neutral)
                     Spacer()
                     if let c = counts {
-                        Text("任务 \(c.active_tasks ?? 0) · 定时 \(c.scheduled_tasks ?? 0) · 关注 \(c.attention ?? 0)")
+                        Text(CoreL10n.format("任务 %@ · 定时 %@ · 关注 %@", String(describing: c.active_tasks ?? 0), String(describing: c.scheduled_tasks ?? 0), String(describing: c.attention ?? 0)))
                             .font(NexusFont.caption2)
                             .foregroundStyle(Color.nexusTextSecondary)
                     }
@@ -72,14 +72,14 @@ struct DotView: View {
                 if let err = s.error, !err.isEmpty, s.online != true {
                     Text(err).font(NexusFont.caption).foregroundStyle(Color.nexusWarning)
                 }
-                KeyValueRow("当前会话", s.session_title)
+                KeyValueRow(CoreL10n.string("当前会话"), s.session_title)
                 if let sid = s.session_id, !sid.isEmpty {
-                    CopyablePathRow(label: "会话 ID", path: sid)
+                    CopyablePathRow(label: CoreL10n.string("会话 ID"), path: sid)
                 }
                 HStack {
-                    Text("新建会话").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                    Text(CoreL10n.string("新建会话")).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                     Spacer()
-                    Button("新建 Dot 会话") {
+                    Button(CoreL10n.string("新建 Dot 会话")) {
                         guard !creating else { return }
                         creating = true
                         Task {
@@ -91,14 +91,14 @@ struct DotView: View {
                     .disabled(creating)
                 }
                 if s.online != true {
-                    Text("Hermes 离线时状态与记忆仍可查看，对话暂不可用。")
+                    Text(CoreL10n.string("Hermes 离线时状态与记忆仍可查看，对话暂不可用。"))
                         .font(NexusFont.caption2)
                         .foregroundStyle(Color.nexusTextSecondary)
                 }
             } else if model.dotRefreshing || !model.dotLoaded {
-                LoadingRow("正在读取 Dot 状态…")
+                LoadingRow(CoreL10n.string("正在读取 Dot 状态…"))
             } else {
-                EmptyStateView("Dot 状态不可用", systemImage: "sparkles", description: "服务端未返回状态，请下拉刷新重试。")
+                EmptyStateView(CoreL10n.string("Dot 状态不可用"), systemImage: "sparkles", description: CoreL10n.string("服务端未返回状态，请下拉刷新重试。"))
             }
         } header: {
             Text("Hermes")
@@ -118,7 +118,7 @@ struct DotView: View {
         let items = model.dotBriefing?.items ?? []
         return Section {
             if items.isEmpty {
-                EmptyStateView("当前安静", systemImage: "checkmark.circle", description: "没有需要关注的运行任务、异常或提醒。")
+                EmptyStateView(CoreL10n.string("当前安静"), systemImage: "checkmark.circle", description: CoreL10n.string("没有需要关注的运行任务、异常或提醒。"))
             } else {
                 ForEach(items) { item in
                     if let target = item.target {
@@ -135,7 +135,7 @@ struct DotView: View {
             }
         } header: {
             HStack {
-                Text("需要关注")
+                Text(CoreL10n.string("需要关注"))
                 Spacer()
                 if let g = model.dotBriefing?.generated_at {
                     Text(nexusTimeAgo(g)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
@@ -149,7 +149,7 @@ struct DotView: View {
             HStack(alignment: .firstTextBaseline, spacing: NexusSpace.xs) {
                 Text(nexusOrMissing(item.title)).font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
                 Spacer(minLength: 0)
-                StatusPill(item.need_user == true ? "需处理" : "关注", tone: item.need_user == true ? .warning : .info)
+                StatusPill(item.need_user == true ? CoreL10n.string("需处理") : CoreL10n.string("关注"), tone: item.need_user == true ? .warning : .info)
             }
             if let what = item.what, !what.isEmpty {
                 Text(what).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).lineLimit(3)
@@ -158,7 +158,7 @@ struct DotView: View {
                 Text(how).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary).lineLimit(2)
             }
             if item.target != nil {
-                Text("查看详情").font(NexusFont.caption2).foregroundStyle(Color.nexusAccent)
+                Text(CoreL10n.string("查看详情")).font(NexusFont.caption2).foregroundStyle(Color.nexusAccent)
             }
         }
         .padding(.vertical, NexusSpace.xxs)
@@ -172,7 +172,7 @@ struct DotView: View {
         return Section {
             HStack(spacing: NexusSpace.sm) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Color.nexusTextTertiary)
-                TextField("搜索记忆内容", text: $memoryQuery)
+                TextField(CoreL10n.string("搜索记忆内容"), text: $memoryQuery)
                     .autocorrectionDisabled()
                 if !memoryQuery.isEmpty {
                     Button {
@@ -185,11 +185,11 @@ struct DotView: View {
             }
             if files.isEmpty {
                 if memory == nil {
-                    Text("未获取到记忆").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                    Text(CoreL10n.string("未获取到记忆")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                 } else if memoryQuery.isEmpty {
-                    Text("未获取到记忆条目").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                    Text(CoreL10n.string("未获取到记忆条目")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                 } else {
-                    Text("没有匹配的记忆").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                    Text(CoreL10n.string("没有匹配的记忆")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                 }
             } else {
                 ForEach(Array(files.enumerated()), id: \.offset) { _, file in
@@ -201,10 +201,10 @@ struct DotView: View {
                         }
                         let facts = file.facts ?? []
                         if facts.isEmpty {
-                            Text("未获取到条目").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                            Text(CoreL10n.string("未获取到条目")).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                         } else {
                             ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
-                                Text("• \(fact)")
+                                Text(CoreL10n.format("• %@", String(describing: fact)))
                                     .font(NexusFont.caption)
                                     .foregroundStyle(Color.nexusTextSecondary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -215,9 +215,9 @@ struct DotView: View {
                 }
             }
         } header: {
-            Text("记忆（只读）")
+            Text(CoreL10n.string("记忆（只读）"))
         } footer: {
-            Text("来自 Hermes USER.md / MEMORY.md，仅登录后在本机展示，不写入日志。")
+            Text(CoreL10n.string("来自 Hermes USER.md / MEMORY.md，仅登录后在本机展示，不写入日志。"))
         }
     }
 
@@ -225,7 +225,7 @@ struct DotView: View {
     private var chatSection: some View {
         Section {
             if model.dotMessages.isEmpty && !model.dotStreaming {
-                Text("还没有对话，直接在下方输入消息与 Dot 对话。")
+                Text(CoreL10n.string("还没有对话，直接在下方输入消息与 Dot 对话。"))
                     .font(NexusFont.footnote)
                     .foregroundStyle(Color.nexusTextSecondary)
                     .padding(.vertical, NexusSpace.sm)
@@ -238,9 +238,9 @@ struct DotView: View {
             }
         } header: {
             HStack {
-                Text("与 Dot 对话")
+                Text(CoreL10n.string("与 Dot 对话"))
                 Spacer()
-                Text("Hermes 本人 · 个人会话")
+                Text(CoreL10n.string("Hermes 本人 · 个人会话"))
                     .font(NexusFont.caption2)
                     .foregroundStyle(Color.nexusTextTertiary)
             }
@@ -249,7 +249,7 @@ struct DotView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: NexusSpace.sm) {
-            TextField("给 Dot 发消息…", text: $model.dotDraft, axis: .vertical)
+            TextField(CoreL10n.string("给 Dot 发消息…"), text: $model.dotDraft, axis: .vertical)
                 .lineLimit(1...5)
                 .textFieldStyle(.plain)
                 .padding(.horizontal, NexusSpace.md)

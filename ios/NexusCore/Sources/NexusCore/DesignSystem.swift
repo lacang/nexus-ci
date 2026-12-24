@@ -199,7 +199,7 @@ public struct ErrorBanner: View {
             Text(message).font(NexusFont.footnote).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
             if let retry {
-                Button("重试", action: retry).font(NexusFont.footnote.weight(.medium))
+                Button(CoreL10n.string("重试"), action: retry).font(NexusFont.footnote.weight(.medium))
             }
         }
         .foregroundStyle(Color.nexusDanger)
@@ -210,7 +210,7 @@ public struct ErrorBanner: View {
 
 public struct LoadingRow: View {
     public let text: String
-    public init(_ text: String = "加载中…") { self.text = text }
+    public init(_ text: String = CoreL10n.string("加载中…")) { self.text = text }
     public var body: some View {
         HStack(spacing: NexusSpace.sm) {
             ProgressView().controlSize(.small)
@@ -251,7 +251,7 @@ public struct KeyValueRow: View {
     public init(_ label: String, _ value: String?, missingIfEmpty: Bool = true) {
         self.label = label
         let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        self.value = (missingIfEmpty && trimmed.isEmpty) ? "未获取到" : trimmed
+        self.value = (missingIfEmpty && trimmed.isEmpty) ? CoreL10n.string("未获取到") : trimmed
         self.missingIfEmpty = missingIfEmpty
     }
     public var body: some View {
@@ -268,8 +268,8 @@ public struct KeyValueRow: View {
 
 public struct CopyButton: View {
     public let text: String
-    public var label: String = "复制"
-    public init(_ text: String, label: String = "复制") { self.text = text; self.label = label }
+    public var label: String = CoreL10n.string("复制")
+    public init(_ text: String, label: String = CoreL10n.string("复制")) { self.text = text; self.label = label }
     public var body: some View {
         Button {
             NexusPlatform.copy(text)
@@ -347,9 +347,9 @@ public struct MarkdownText: View {
                 case .code(let lang, let code):
                     VStack(alignment: .leading, spacing: 0) {
                         HStack {
-                            Text(lang.isEmpty ? "代码" : lang).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                            Text(lang.isEmpty ? CoreL10n.string("代码") : lang).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                             Spacer()
-                            Button("复制") { NexusPlatform.copy(code) }.font(NexusFont.caption2).buttonStyle(.borderless)
+                            Button(CoreL10n.string("复制")) { NexusPlatform.copy(code) }.font(NexusFont.caption2).buttonStyle(.borderless)
                         }
                         .padding(.horizontal, NexusSpace.md)
                         .padding(.vertical, NexusSpace.xs)
@@ -402,7 +402,7 @@ public struct ChatMessageBubble: View {
                     }
                     ForEach(message.attachments) { a in
                         Button { onAttachment?(a) } label: {
-                            Label(a.name ?? "附件", systemImage: "paperclip")
+                            Label(a.name ?? CoreL10n.string("附件"), systemImage: "paperclip")
                                 .font(NexusFont.caption2).foregroundStyle(Color.nexusAccent).lineLimit(1)
                                 .padding(.horizontal, NexusSpace.sm).padding(.vertical, NexusSpace.xs)
                                 .background(RoundedRectangle(cornerRadius: NexusRadius.sm, style: .continuous).fill(Color.nexusGroupedFill))
@@ -423,10 +423,10 @@ public struct ChatMessageBubble: View {
                         Text(model).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
                     }
                     if message.interrupted {
-                        Text("已中断").font(NexusFont.caption2).foregroundStyle(Color.nexusWarning)
+                        Text(CoreL10n.string("已中断")).font(NexusFont.caption2).foregroundStyle(Color.nexusWarning)
                     }
                     if !message.text.isEmpty {
-                        Button("复制") { NexusPlatform.copy(message.text) }
+                        Button(CoreL10n.string("复制")) { NexusPlatform.copy(message.text) }
                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).buttonStyle(.borderless)
                     }
                 }
