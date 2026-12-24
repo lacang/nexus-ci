@@ -1,6 +1,17 @@
 import Foundation
 
 public extension HermesClient {
+    // MARK: - 连接/能力
+
+    /// `runtime.describe`：实例身份、authority_epoch、capabilities、session_create 参数。
+    func runtimeDescribe() async throws -> RuntimeDescribeResult {
+        guard let gateway else { throw NexusHermesError.notConnected }
+        let value = try await withInFlight {
+            try await gateway.request(method: GatewayMethod.runtimeDescribe, params: RuntimeDescribeParams(), timeout: self.configuration.requestTimeout)
+        }
+        return try value.decoded(RuntimeDescribeResult.self)
+    }
+
     // MARK: - Sessions（目录/创建/恢复/切换/transcript/mutate）
 
     /// session.list（live/stored、分页 cursor）；WS 不支持 -32601 时回退 REST `/api/sessions`。
