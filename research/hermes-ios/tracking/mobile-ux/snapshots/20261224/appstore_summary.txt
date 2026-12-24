@@ -1,0 +1,5 @@
+us: count=1 name=Hermes Agent by Nous Research version=1.0 released=2026-12-16T14:17:41Z minOS=26.0 langs=EN shots=6 rating=4.70149 ratings=201 price=Free notes=None
+cn: count=0
+hk: count=1 name=Hermes Agent by Nous Research version=1.0 released=2026-12-16T14:17:41Z minOS=26.0 langs=EN shots=6 rating=4.75 ratings=8 price=免費 notes=None
+tw: count=1 name=Hermes Agent by Nous Research version=1.0 released=2026-12-16T14:17:41Z minOS=26.0 langs=EN shots=6 rating=4.66667 ratings=3 price=免費 notes=None
+sg: count=1 name=Hermes Agent by Nous Research version=1.0 released=2026-12-16T14:17:41Z minOS=26.0 langs=EN shots=6 rating=4.57143 ratings=7 price=Free notes=None

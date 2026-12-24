@@ -1,0 +1,998 @@
+{
+  "schema": 1,
+  "checked_at": "2026-12-24T19:26:36Z",
+  "status": "baseline",
+  "priority": "none",
+  "changes": [],
+  "impact": [
+    "无实质变化。"
+  ],
+  "candidate_tasks": [],
+  "requests": {
+    "total": 17,
+    "api": 11,
+    "raw": 6,
+    "retries": 0,
+    "budget": 20,
+    "by_source": {
+      "NousResearch/hermes-agent:head": 1,
+      "hermes-agent:releases": 1,
+      "NousResearch/hermes-agent:file:gateway/session_contract.py": 1,
+      "NousResearch/hermes-agent:file:gateway/session_controls.py": 1,
+      "NousResearch/hermes-agent:file:tui_gateway/contracts/canonical_sessions.py": 1,
+      "NousResearch/hermes-agent:file:tui_gateway/contracts/events.py": 1,
+      "NousResearch/hermes-agent:file:hermes_cli/web_server_chat.py": 1,
+      "NousResearch/hermes-agent:file:hermes_cli/dashboard_auth/routes.py": 1,
+      "hermes-agent:catalog": 1,
+      "NousResearch/hermes-official-plugins:head": 1,
+      "plugins:connector/plugin.yaml": 1,
+      "plugins:connector/openapi.yaml": 1,
+      "org:repos": 1,
+      "hermes-agent:advisories": 1,
+      "appstore:us": 1,
+      "docs:mobile": 1,
+      "docs:webapp_auth": 1
+    }
+  },
+  "data": {
+    "hermes_agent": {
+      "head": {
+        "sha": "51458a05ba5b718a8704bea98757e154d6624827",
+        "date": "2026-12-24T19:02:54Z",
+        "message": "test: restore signal handlers after the Kanban daemon test"
+      },
+      "releases": {
+        "stable": {
+          "tag": "v1.1.0",
+          "name": "Hermes Agent v1.1.0 — The Marquee Release",
+          "published_at": "2026-12-23T20:36:48Z",
+          "mobile_lines": [
+            "- **Copy your agents to Hermes Cloud, side by side** — Transfer now adds your agents next to the ones already on the cloud machine, with their chats and files, instead of replacing it. They stay available when your computer is off and are r",
+            "- **Plugins get Hermes services without reaching into its internals** — A plugin can read chat history, post progress, schedule its own jobs, call models and tools, store data, use declared secrets and sign in with OAuth. Each of these stay",
+            "- **Give each agent its own apps** — Turning a connected app off now affects only that agent, not every agent on your account. Use Desktop or `hermes -p AGENT connectors disable gmail`. ([#169703](https://github.com/NousResearch/hermes-agen",
+            "- **Connected apps in scripts** — `hermes connectors call APP TOOL` prints one read-only result as JSON with no model involved. ([#174753](https://github.com/NousResearch/hermes-agent/pull/174753))",
+            "- **Skill changes** — Google Workspace is now an optional install for new users, since hosted Google connectors cover it; existing copies stay. The optional `parallel-cli` skill builds one row per company or product and offers to retry unre",
+            "- **Notifications tray** — Redesigned, with read and unread items. It now includes a QR code for the Hermes Mobile app, and paid Nous Portal users also get a link to copy their agents to Hermes Cloud. ([#172822](https://github.com/NousResea",
+            "- **Alerts when you're elsewhere** — Desktop sends a system notification when a chat finishes while the app is in the background, if notifications are on. The completion sound has a volume slider. ([#166212](https://github.com/NousResearch/",
+            "- Push notifications stay connected with Team Gateway ([#171223](https://github.com/NousResearch/hermes-agent/pull/171223) — @unsupportedpastels)"
+          ]
+        },
+        "canary": {
+          "tag": "canary.20261224T064601Z-v1.1.0",
+          "name": "Hermes Agent canary canary.20261224T064601Z-v1.1.0",
+          "published_at": "2026-12-24T07:22:15Z",
+          "mobile_lines": [
+            "- Connectors): a download can go to the Hermes home's workspace folder (#175418) ([#175418](https://github.com/NousResearch/hermes-agent/pull/175418)) — @rewbs"
+          ]
+        }
+      },
+      "protocol_files": {
+        "gateway/session_contract.py": {
+          "sha": "f05b342d15516941d9394f2e2dc713356129ae02",
+          "date": "2026-12-18T20:42:20Z",
+          "message": "fix(gateway): expose detached holds and recheck them without replay"
+        },
+        "gateway/session_controls.py": {
+          "sha": "b5163344783849c58fdada8d0b4942a325acc459",
+          "date": "2026-12-23T18:21:27Z",
+          "message": "fix(gateway): send Desktop's resume the history page's display fields"
+        },
+        "tui_gateway/contracts/canonical_sessions.py": {
+          "sha": "23cac18d0b600323d34b9482c60c426027fb7fe2",
+          "date": "2026-12-23T19:17:57Z",
+          "message": "fix(desktop): show a message sent mid-turn once"
+        },
+        "tui_gateway/contracts/events.py": {
+          "sha": "bd68ffc1989b31cecf74be63f4372e126fa03fbc",
+          "date": "2026-12-24T15:25:27Z",
+          "message": "feat: explain the last prompt-cache miss locally"
+        },
+        "hermes_cli/web_server_chat.py": {
+          "sha": "6c749cb6b5b6e26da3dbedae60a2718282d0ed09",
+          "date": "2026-12-21T17:04:53Z",
+          "message": "fix(webapp): end one native login across renewals and close its sockets"
+        },
+        "hermes_cli/dashboard_auth/routes.py": {
+          "sha": "f6e8f6bb82437516f68237e6d17013040f258ea8",
+          "date": "2026-12-21T17:04:54Z",
+          "message": "fix(webapp): bind native revocation to the named login in one store"
+        }
+      }
+    },
+    "catalog_mobile": {
+      "name": "hermes-mobile-app-connector",
+      "sha": "104633dfa7e0f3a8e9fe20462ddc7dd3f16c0060",
+      "subdir": "hermes-mobile-app-connector",
+      "tier": "official",
+      "default": true,
+      "version": "2.0.4",
+      "requires_hermes": ">=0.23.6",
+      "raw_sha256": "4a22ac6572a8e2e12307fafd6122e1c548d57353e7da4fc2cb42eaabbca539d7"
+    },
+    "official_plugins": {
+      "head": {
+        "sha": "4ee5f2e99f354acd93753763439c268fa40af808",
+        "date": "2026-12-22T18:36:59Z",
+        "message": "fix(claude-subscription-directsdk): an inferred model's 200K row carries no 1M label; current docstrings"
+      },
+      "connector": {
+        "name": "hermes-mobile-app-connector",
+        "version": "2.0.4",
+        "manifest_version": "2",
+        "requires_hermes": ">=0.23.6",
+        "plugin_yaml_sha256": "b09d8f3e3580fc771122c1fee697a0f2be0078ddbb74a52611da3ba5ec01e381",
+        "openapi_version": "2",
+        "openapi_sha256": "132b85ad85200f81b4242ec68546aacb75f273df8a44b916aaf1f7e2295f02b1"
+      }
+    },
+    "org": {
+      "repos": [
+        {
+          "name": "hermes-slop-sans",
+          "description": "Hermes Desktop plugin that shows chats in Slop Sans, the font that underlines AI clichés",
+          "html_url": "https://github.com/NousResearch/hermes-slop-sans",
+          "archived": true,
+          "created_at": "2026-12-24T02:21:13Z",
+          "language": "Python"
+        },
+        {
+          "name": "slop-sans-extension",
+          "description": "Chrome extension that shows every web page in Slop Sans, the font that underlines AI clichés",
+          "html_url": "https://github.com/NousResearch/slop-sans-extension",
+          "archived": false,
+          "created_at": "2026-12-23T09:19:28Z",
+          "language": "JavaScript"
+        },
+        {
+          "name": "cloudflare-prometheus-exporter",
+          "description": "Export Cloudflare metrics to Prometheus. Built on Cloudflare Workers with Durable Objects for stateful metric accumulation.",
+          "html_url": "https://github.com/NousResearch/cloudflare-prometheus-exporter",
+          "archived": false,
+          "created_at": "2026-12-21T11:13:45Z",
+          "language": "TypeScript"
+        },
+        {
+          "name": "hermes-language-packs",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/hermes-language-packs",
+          "archived": false,
+          "created_at": "2026-12-17T07:21:04Z",
+          "language": "Python"
+        },
+        {
+          "name": "qmbl-nqs-submissions",
+          "description": "Reproducible variational Neural Quantum State checkpoints and evaluation scripts for QMBL benchmarks",
+          "html_url": "https://github.com/NousResearch/qmbl-nqs-submissions",
+          "archived": false,
+          "created_at": "2026-12-07T20:39:53Z",
+          "language": "Python"
+        },
+        {
+          "name": "proof-finder",
+          "description": "Autonomous Lean 4 theorem proving, counterexample disproof, and multi-kernel verification plugin for Hermes Agent",
+          "html_url": "https://github.com/NousResearch/proof-finder",
+          "archived": false,
+          "created_at": "2026-12-02T23:21:42Z",
+          "language": "Python"
+        },
+        {
+          "name": "math-and-science",
+          "description": "Math and science results from Nous Research",
+          "html_url": "https://github.com/NousResearch/math-and-science",
+          "archived": false,
+          "created_at": "2026-12-01T02:44:13Z",
+          "language": "Lean"
+        },
+        {
+          "name": "hermes-labs-plugins",
+          "description": "⚗ Experimental Hermes Agent plugins built by Nous Research but not supported: community tier in the plugin catalog, up for adoption.",
+          "html_url": "https://github.com/NousResearch/hermes-labs-plugins",
+          "archived": false,
+          "created_at": "2026-10-21T11:26:28Z",
+          "language": "JavaScript"
+        },
+        {
+          "name": "hermes-plugin-solstice",
+          "description": "Solstice model provider plugin for Hermes Agent — your own per-user Gemini quota via OAuth (incl. Gemini 4 Argon)",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-solstice",
+          "archived": false,
+          "created_at": "2026-10-16T02:14:53Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-official-plugins",
+          "description": "☤ The official plugins for Hermes Agent, built and maintained by Nous Research: Home Assistant, Spotify, Claude Subscription DirectSDK and more, one install away from the Hermes plugin catalog.",
+          "html_url": "https://github.com/NousResearch/hermes-official-plugins",
+          "archived": false,
+          "created_at": "2026-10-10T20:51:25Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-spotify",
+          "description": "Moved to NousResearch/hermes-official-plugins/spotify, the home of Nous Research's official Hermes Agent plugins.",
+          "html_url": "https://github.com/NousResearch/hermes-spotify",
+          "archived": true,
+          "created_at": "2026-10-09T00:28:55Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-tirith",
+          "description": "Archived prototype, not maintained. Hermes does not ship a tirith plugin.",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-tirith",
+          "archived": true,
+          "created_at": "2026-10-06T11:59:12Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-homeassistant",
+          "description": "Moved to NousResearch/hermes-official-plugins/homeassistant, the home of Nous Research's official Hermes Agent plugins.",
+          "html_url": "https://github.com/NousResearch/hermes-homeassistant",
+          "archived": true,
+          "created_at": "2026-10-03T20:51:16Z",
+          "language": "Python"
+        },
+        {
+          "name": "misaki",
+          "description": "G2P",
+          "html_url": "https://github.com/NousResearch/misaki",
+          "archived": false,
+          "created_at": "2026-09-24T18:26:01Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-blender",
+          "description": "Moved to NousResearch/hermes-official-plugins/blender",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-blender",
+          "archived": true,
+          "created_at": "2026-09-22T17:48:40Z",
+          "language": ""
+        },
+        {
+          "name": "hermes-nvidia",
+          "description": "Hermes plugin: NVIDIA App and NVIDIA Broadcast MCP servers and skills (Windows). Portable Agent Plugin; gating under extensions[\"com.nousresearch.hermes\"].",
+          "html_url": "https://github.com/NousResearch/hermes-nvidia",
+          "archived": false,
+          "created_at": "2026-09-22T11:46:17Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-claude-subscription-directsdk",
+          "description": "Moved to NousResearch/hermes-official-plugins/claude-subscription-directsdk, the home of Nous Research's official Hermes Agent plugins.",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-claude-subscription-directsdk",
+          "archived": true,
+          "created_at": "2026-09-20T19:26:20Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-supermemory",
+          "description": "Handoff: standalone Hermes memory provider plugin (supermemory). Supermemory semantic long-term memory with profile recall, semantic search, explicit memory tools, and per-tur",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-supermemory",
+          "archived": false,
+          "created_at": "2026-09-17T16:02:27Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-retaindb",
+          "description": "Unmaintained — looking for an owner (leaves Hermes core Oct 15, 2026). Standalone copy of the Hermes Agent retaindb memory provider (RetainDB cloud memory API). Not maintained by Nous Research.",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-retaindb",
+          "archived": false,
+          "created_at": "2026-09-17T16:02:22Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-openviking",
+          "description": "Handoff: standalone Hermes memory provider plugin (openviking). OpenViking context database — session-managed memory with automatic extraction, tiered retrieval, and filesyst",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-openviking",
+          "archived": false,
+          "created_at": "2026-09-17T16:02:17Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-mem0",
+          "description": "Handoff: standalone Hermes memory provider plugin (mem0). Mem0 — server-side LLM fact extraction with semantic search, automatic deduplication, and opt-in reranking (pl",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-mem0",
+          "archived": false,
+          "created_at": "2026-09-17T16:02:13Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-honcho",
+          "description": "Handoff: standalone Hermes memory provider plugin (honcho). Honcho AI-native memory — cross-session user modeling with dialectic Q&A, semantic search, and persistent conc",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-honcho",
+          "archived": false,
+          "created_at": "2026-09-17T16:02:08Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-holographic",
+          "description": "Archived — holographic is maintained at itpartypattaya/hermes-plugin-holographic (catalog: holographic)",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-holographic",
+          "archived": true,
+          "created_at": "2026-09-17T16:02:04Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-byterover",
+          "description": "Unmaintained — looking for an owner (leaves Hermes core Oct 15, 2026). Standalone copy of the Hermes Agent byterover memory provider (ByteRover knowledge tree via the brv CLI). Not maintained by Nous Research.",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-byterover",
+          "archived": false,
+          "created_at": "2026-09-17T16:01:52Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-memory-wiki",
+          "description": "Moved to NousResearch/hermes-official-plugins/memory-wiki",
+          "html_url": "https://github.com/NousResearch/hermes-memory-wiki",
+          "archived": true,
+          "created_at": "2026-09-15T02:02:30Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-snyk",
+          "description": "Moved to NousResearch/hermes-official-plugins/snyk",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-snyk",
+          "archived": true,
+          "created_at": "2026-09-12T12:53:48Z",
+          "language": ""
+        },
+        {
+          "name": "hermes-plugin-touchdesigner",
+          "description": "Moved to NousResearch/hermes-official-plugins/touchdesigner",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-touchdesigner",
+          "archived": true,
+          "created_at": "2026-09-12T07:06:48Z",
+          "language": "Shell"
+        },
+        {
+          "name": "hermes-collective-wisdom",
+          "description": "Plugin enabling the collective wisdom features ",
+          "html_url": "https://github.com/NousResearch/hermes-collective-wisdom",
+          "archived": false,
+          "created_at": "2026-09-11T21:14:27Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-desktop-accent-picker",
+          "description": "Moved to NousResearch/hermes-official-plugins/accent-picker",
+          "html_url": "https://github.com/NousResearch/hermes-desktop-accent-picker",
+          "archived": true,
+          "created_at": "2026-09-10T11:10:00Z",
+          "language": "TypeScript"
+        },
+        {
+          "name": "hermes-plugin-backsearch",
+          "description": "BackSearch plugin for Hermes Agent — point-in-time web search & fetch over a frozen news archive (General Reasoning)",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-backsearch",
+          "archived": false,
+          "created_at": "2026-08-29T10:20:54Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-plugin-sprites",
+          "description": "Sprites terminal backend plugin for Hermes Agent — stateful Fly.io cloud sandboxes with checkpoint & restore",
+          "html_url": "https://github.com/NousResearch/hermes-plugin-sprites",
+          "archived": false,
+          "created_at": "2026-08-25T03:06:21Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-foundry",
+          "description": "Hermes agent runtime hosted as Autopilot Agent on Microsoft Foundry with Microsoft 365 with its own Entra identity and own cloud access.",
+          "html_url": "https://github.com/NousResearch/hermes-foundry",
+          "archived": false,
+          "created_at": "2026-08-19T12:23:38Z",
+          "language": "Python"
+        },
+        {
+          "name": "Hermes-Bot-Mode",
+          "description": "Bot Mode for the Hermes desktop: a roster of named agents with their own chats, avatars, routines, and bot-to-bot messaging. Desktop plugin, no core patches.",
+          "html_url": "https://github.com/NousResearch/Hermes-Bot-Mode",
+          "archived": true,
+          "created_at": "2026-08-13T16:40:20Z",
+          "language": "JavaScript"
+        },
+        {
+          "name": "image-size",
+          "description": "Security-patched image-size fork; fixes zero-length ICNS, JXL and HEIF parser loops.",
+          "html_url": "https://github.com/NousResearch/image-size",
+          "archived": false,
+          "created_at": "2026-08-08T21:20:58Z",
+          "language": "TypeScript"
+        },
+        {
+          "name": "hermes-toolperf-evals",
+          "description": "Core-toolset A/B eval harness + benchmark cases behind the 15-PR tool-efficiency tracker (hermes-agent #77056). Built from session-DB mining, NeMo Relay traces, and prod error taxonomy.",
+          "html_url": "https://github.com/NousResearch/hermes-toolperf-evals",
+          "archived": false,
+          "created_at": "2026-08-06T16:14:08Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-e2e-evidence",
+          "description": "Ephemeral visual evidence published by hermes-agent CI.",
+          "html_url": "https://github.com/NousResearch/hermes-e2e-evidence",
+          "archived": false,
+          "created_at": "2026-07-23T00:05:13Z",
+          "language": ""
+        },
+        {
+          "name": "hermes-telegram-business",
+          "description": "Moved to NousResearch/hermes-labs-plugins/telegram-business (experimental, not supported by Nous Research).",
+          "html_url": "https://github.com/NousResearch/hermes-telegram-business",
+          "archived": true,
+          "created_at": "2026-07-05T21:41:56Z",
+          "language": "Python"
+        },
+        {
+          "name": "harbor-fork",
+          "description": "Framework for evaluating and improving agents ",
+          "html_url": "https://github.com/NousResearch/harbor-fork",
+          "archived": false,
+          "created_at": "2026-07-02T17:36:24Z",
+          "language": ""
+        },
+        {
+          "name": "speculators",
+          "description": "A unified library for building, evaluating, and storing speculative decoding algorithms for LLM inference in vLLM",
+          "html_url": "https://github.com/NousResearch/speculators",
+          "archived": false,
+          "created_at": "2026-06-29T16:53:44Z",
+          "language": "Python"
+        },
+        {
+          "name": "Automodel",
+          "description": "🚀 Pytorch Distributed native training library for LLMs/VLMs with OOTB Hugging Face support",
+          "html_url": "https://github.com/NousResearch/Automodel",
+          "archived": false,
+          "created_at": "2026-05-27T12:18:10Z",
+          "language": "Python"
+        },
+        {
+          "name": "Megatron-LM",
+          "description": "Ongoing research training transformer models at scale",
+          "html_url": "https://github.com/NousResearch/Megatron-LM",
+          "archived": false,
+          "created_at": "2026-05-27T12:17:29Z",
+          "language": ""
+        },
+        {
+          "name": "Megatron-Bridge",
+          "description": "Training library for Megatron-based models with bidirectional Hugging Face conversion capability",
+          "html_url": "https://github.com/NousResearch/Megatron-Bridge",
+          "archived": false,
+          "created_at": "2026-05-27T12:17:08Z",
+          "language": ""
+        },
+        {
+          "name": "hermes-compression-eval",
+          "description": "Offline probe-based evaluation harness for hermes-agent's ContextCompressor. Methodology adapted from Factory's Dec 2025 'Evaluating Compression'.",
+          "html_url": "https://github.com/NousResearch/hermes-compression-eval",
+          "archived": false,
+          "created_at": "2026-05-16T09:41:37Z",
+          "language": "Python"
+        },
+        {
+          "name": "agent-governance-toolkit",
+          "description": "AI Agent Governance Toolkit — Policy enforcement, zero-trust identity, execution sandboxing, and reliability engineering for autonomous AI agents. Covers 10/10 OWASP Agentic Top 10.",
+          "html_url": "https://github.com/NousResearch/agent-governance-toolkit",
+          "archived": false,
+          "created_at": "2026-05-10T22:34:18Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-example-plugins",
+          "description": "Example plugins for hermes-agent — reference implementations and documentation companions, not bundled with the core repo.",
+          "html_url": "https://github.com/NousResearch/hermes-example-plugins",
+          "archived": false,
+          "created_at": "2026-05-10T13:29:46Z",
+          "language": "Python"
+        },
+        {
+          "name": "kanban-video-pipeline",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/kanban-video-pipeline",
+          "archived": false,
+          "created_at": "2026-05-02T17:01:19Z",
+          "language": "Python"
+        },
+        {
+          "name": "Nemotron",
+          "description": "Developer Asset Hub for NVIDIA Nemotron — A one-stop resource for training recipes, usage cookbooks, datasets, and full end-to-end reference examples to build with Nemotron models",
+          "html_url": "https://github.com/NousResearch/Nemotron",
+          "archived": false,
+          "created_at": "2026-04-27T14:08:47Z",
+          "language": ""
+        },
+        {
+          "name": "NemoClaw",
+          "description": "Run OpenClaw more securely inside NVIDIA OpenShell with managed inference",
+          "html_url": "https://github.com/NousResearch/NemoClaw",
+          "archived": false,
+          "created_at": "2026-04-24T18:35:00Z",
+          "language": "TypeScript"
+        },
+        {
+          "name": "tinker-nemogym",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/tinker-nemogym",
+          "archived": false,
+          "created_at": "2026-04-21T15:20:07Z",
+          "language": "Python"
+        },
+        {
+          "name": "wterm",
+          "description": "A terminal emulator for the web",
+          "html_url": "https://github.com/NousResearch/wterm",
+          "archived": false,
+          "created_at": "2026-04-20T20:12:38Z",
+          "language": ""
+        },
+        {
+          "name": "OpenShell-Community",
+          "description": "OpenShell is the safe, private runtime for autonomous AI agents.",
+          "html_url": "https://github.com/NousResearch/OpenShell-Community",
+          "archived": false,
+          "created_at": "2026-04-20T15:45:42Z",
+          "language": ""
+        },
+        {
+          "name": "OpenShell",
+          "description": "OpenShell is the safe, private runtime for autonomous AI agents.",
+          "html_url": "https://github.com/NousResearch/OpenShell",
+          "archived": false,
+          "created_at": "2026-04-20T15:26:48Z",
+          "language": ""
+        },
+        {
+          "name": "ink",
+          "description": "🌈 React for interactive command-line apps",
+          "html_url": "https://github.com/NousResearch/ink",
+          "archived": false,
+          "created_at": "2026-04-09T18:10:36Z",
+          "language": "TypeScript"
+        },
+        {
+          "name": "RL",
+          "description": "Scalable toolkit for efficient model reinforcement",
+          "html_url": "https://github.com/NousResearch/RL",
+          "archived": false,
+          "created_at": "2026-04-03T14:35:01Z",
+          "language": ""
+        },
+        {
+          "name": "Gym",
+          "description": "Build RL environments for LLM training",
+          "html_url": "https://github.com/NousResearch/Gym",
+          "archived": false,
+          "created_at": "2026-03-31T01:31:07Z",
+          "language": "Python"
+        },
+        {
+          "name": "autoreason",
+          "description": "Autoresearch for subjective domains.",
+          "html_url": "https://github.com/NousResearch/autoreason",
+          "archived": false,
+          "created_at": "2026-03-28T19:34:36Z",
+          "language": "TeX"
+        },
+        {
+          "name": "yhack",
+          "description": "YHack 2026 - Nous Portal API Credit Distribution",
+          "html_url": "https://github.com/NousResearch/yhack",
+          "archived": false,
+          "created_at": "2026-03-28T19:03:58Z",
+          "language": "HTML"
+        },
+        {
+          "name": "autonovel",
+          "description": "An autonomous novel writing pipeline, by Hermes Agent",
+          "html_url": "https://github.com/NousResearch/autonovel",
+          "archived": false,
+          "created_at": "2026-03-14T04:51:20Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-paperclip-adapter",
+          "description": "Paperclip adapter for Hermes Agent — run Hermes as a managed employee in a Paperclip company",
+          "html_url": "https://github.com/NousResearch/hermes-paperclip-adapter",
+          "archived": false,
+          "created_at": "2026-03-11T00:16:55Z",
+          "language": "TypeScript"
+        },
+        {
+          "name": "hermes-agent-self-evolution",
+          "description": "A research toolkit for improving Hermes Agent. Evolve skills, tool descriptions and prompts, then test what changed against held-out tasks and regression checks.",
+          "html_url": "https://github.com/NousResearch/hermes-agent-self-evolution",
+          "archived": false,
+          "created_at": "2026-03-09T10:42:48Z",
+          "language": "Python"
+        },
+        {
+          "name": "torchtitan_tests",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/torchtitan_tests",
+          "archived": false,
+          "created_at": "2026-03-05T17:25:29Z",
+          "language": "Shell"
+        },
+        {
+          "name": "pokemon-agent",
+          "description": "AI-powered Pokemon gameplay agent with headless emulation, REST API, and live dashboard. Works with any LLM.",
+          "html_url": "https://github.com/NousResearch/pokemon-agent",
+          "archived": false,
+          "created_at": "2026-03-05T09:30:41Z",
+          "language": "Python"
+        },
+        {
+          "name": "pico",
+          "description": "PICO: Performance Insights for Collective Operations",
+          "html_url": "https://github.com/NousResearch/pico",
+          "archived": false,
+          "created_at": "2026-02-20T14:23:41Z",
+          "language": ""
+        },
+        {
+          "name": "neural-steering",
+          "description": "Implementation of Contrastive Neuron Attribution for behavioral detection and steering.",
+          "html_url": "https://github.com/NousResearch/neural-steering",
+          "archived": false,
+          "created_at": "2026-02-16T05:17:11Z",
+          "language": "Python"
+        },
+        {
+          "name": "LeastLoadedEP",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/LeastLoadedEP",
+          "archived": false,
+          "created_at": "2026-02-12T22:54:52Z",
+          "language": ""
+        },
+        {
+          "name": "nccl-tests",
+          "description": "NCCL Tests",
+          "html_url": "https://github.com/NousResearch/nccl-tests",
+          "archived": false,
+          "created_at": "2026-02-10T19:16:23Z",
+          "language": ""
+        },
+        {
+          "name": "lm-evaluation-harness-pretraining",
+          "description": "A framework for few-shot evaluation of language models.",
+          "html_url": "https://github.com/NousResearch/lm-evaluation-harness-pretraining",
+          "archived": false,
+          "created_at": "2026-01-08T21:22:06Z",
+          "language": ""
+        },
+        {
+          "name": "nomos",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/nomos",
+          "archived": false,
+          "created_at": "2025-12-09T20:14:55Z",
+          "language": "Python"
+        },
+        {
+          "name": "llm-abliteration",
+          "description": "Make abliterated models with transformers, easy and fast",
+          "html_url": "https://github.com/NousResearch/llm-abliteration",
+          "archived": false,
+          "created_at": "2025-11-29T09:00:09Z",
+          "language": ""
+        },
+        {
+          "name": "openai-evals",
+          "description": "Evals is a framework for evaluating LLMs and LLM systems, and an open-source registry of benchmarks.",
+          "html_url": "https://github.com/NousResearch/openai-evals",
+          "archived": false,
+          "created_at": "2025-11-29T07:53:50Z",
+          "language": ""
+        },
+        {
+          "name": "harbor",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/harbor",
+          "archived": false,
+          "created_at": "2025-11-25T04:16:59Z",
+          "language": ""
+        },
+        {
+          "name": "cline",
+          "description": "Autonomous coding agent right in your IDE, capable of creating/editing files, executing commands, using the browser, and more with your permission every step of the way.",
+          "html_url": "https://github.com/NousResearch/cline",
+          "archived": false,
+          "created_at": "2025-11-17T01:23:28Z",
+          "language": "TypeScript"
+        },
+        {
+          "name": "vllm",
+          "description": "A high-throughput and memory-efficient inference and serving engine for LLMs",
+          "html_url": "https://github.com/NousResearch/vllm",
+          "archived": false,
+          "created_at": "2025-11-06T13:28:08Z",
+          "language": "Python"
+        },
+        {
+          "name": "DeepEP",
+          "description": "DeepEP: an efficient expert-parallel communication library",
+          "html_url": "https://github.com/NousResearch/DeepEP",
+          "archived": false,
+          "created_at": "2025-11-04T12:57:33Z",
+          "language": "Cuda"
+        },
+        {
+          "name": "Liger-Kernel",
+          "description": "Efficient Triton Kernels for LLM Training",
+          "html_url": "https://github.com/NousResearch/Liger-Kernel",
+          "archived": false,
+          "created_at": "2025-10-15T15:54:49Z",
+          "language": ""
+        },
+        {
+          "name": "tinker-atropos",
+          "description": "Standalone repo for our Atropos integration with Thinking Machines Tinker API (https://thinkingmachines.ai/tinker/)",
+          "html_url": "https://github.com/NousResearch/tinker-atropos",
+          "archived": false,
+          "created_at": "2025-10-07T17:30:26Z",
+          "language": "Python"
+        },
+        {
+          "name": "iroh-fake-store",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/iroh-fake-store",
+          "archived": false,
+          "created_at": "2025-10-02T16:03:23Z",
+          "language": "Rust"
+        },
+        {
+          "name": "longform-writing-bench",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/longform-writing-bench",
+          "archived": false,
+          "created_at": "2025-08-11T10:41:28Z",
+          "language": ""
+        },
+        {
+          "name": "eqbench3",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/eqbench3",
+          "archived": false,
+          "created_at": "2025-08-11T06:51:26Z",
+          "language": ""
+        },
+        {
+          "name": "creative-writing-bench",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/creative-writing-bench",
+          "archived": false,
+          "created_at": "2025-08-06T18:01:51Z",
+          "language": "HTML"
+        },
+        {
+          "name": "huskyholdem-bench",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/huskyholdem-bench",
+          "archived": false,
+          "created_at": "2025-07-27T22:59:00Z",
+          "language": "Python"
+        },
+        {
+          "name": "hermes-agent",
+          "description": "The agent that grows with you",
+          "html_url": "https://github.com/NousResearch/hermes-agent",
+          "archived": false,
+          "created_at": "2025-07-22T22:22:28Z",
+          "language": "Python"
+        },
+        {
+          "name": "scaling-transformer",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/scaling-transformer",
+          "archived": false,
+          "created_at": "2025-07-14T12:15:17Z",
+          "language": "Python"
+        },
+        {
+          "name": "lighteval",
+          "description": "Lighteval is your all-in-one toolkit for evaluating LLMs across multiple backends",
+          "html_url": "https://github.com/NousResearch/lighteval",
+          "archived": false,
+          "created_at": "2025-06-27T21:43:44Z",
+          "language": "Python"
+        },
+        {
+          "name": "litellm",
+          "description": "Python SDK, Proxy Server (LLM Gateway) to call 100+ LLM APIs in OpenAI format - [Bedrock, Azure, OpenAI, VertexAI, Cohere, Anthropic, Sagemaker, HuggingFace, Replicate, Groq]",
+          "html_url": "https://github.com/NousResearch/litellm",
+          "archived": false,
+          "created_at": "2025-05-19T00:38:12Z",
+          "language": "Python"
+        },
+        {
+          "name": "smc-inference-server",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/smc-inference-server",
+          "archived": false,
+          "created_at": "2025-05-05T19:07:47Z",
+          "language": "Python"
+        },
+        {
+          "name": "TextArena",
+          "description": "A Collection of Competitive Text-Based Games for Language Model Evaluation and Reinforcement Learning",
+          "html_url": "https://github.com/NousResearch/TextArena",
+          "archived": false,
+          "created_at": "2025-05-02T06:25:47Z",
+          "language": ""
+        },
+        {
+          "name": "atropos",
+          "description": "Atropos is a Language Model Reinforcement Learning Environments framework for collecting and evaluating LLM trajectories through diverse environments",
+          "html_url": "https://github.com/NousResearch/atropos",
+          "archived": true,
+          "created_at": "2025-04-29T19:02:06Z",
+          "language": "Python"
+        },
+        {
+          "name": "yellowstone-grpc",
+          "description": "solana geyser grpc service",
+          "html_url": "https://github.com/NousResearch/yellowstone-grpc",
+          "archived": false,
+          "created_at": "2025-04-06T00:42:48Z",
+          "language": ""
+        },
+        {
+          "name": "logfire-rust",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/logfire-rust",
+          "archived": false,
+          "created_at": "2025-03-31T22:55:27Z",
+          "language": "Rust"
+        },
+        {
+          "name": "iroh-gossip",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/iroh-gossip",
+          "archived": false,
+          "created_at": "2025-03-28T20:51:49Z",
+          "language": ""
+        },
+        {
+          "name": "storywriter-frontend",
+          "description": "The frontend for Nous Research's experimental LLM story generator.",
+          "html_url": "https://github.com/NousResearch/storywriter-frontend",
+          "archived": false,
+          "created_at": "2025-03-19T21:16:46Z",
+          "language": "TypeScript"
+        },
+        {
+          "name": "storywriter",
+          "description": "Nous Research's experimental LLM story generator",
+          "html_url": "https://github.com/NousResearch/storywriter",
+          "archived": false,
+          "created_at": "2025-03-19T21:09:53Z",
+          "language": "Kotlin"
+        },
+        {
+          "name": "kaida-gencritique",
+          "description": "An example project for the Nous Research Kaida library.",
+          "html_url": "https://github.com/NousResearch/kaida-gencritique",
+          "archived": false,
+          "created_at": "2025-03-19T18:40:18Z",
+          "language": "Kotlin"
+        },
+        {
+          "name": "iroh",
+          "description": "peer-2-peer that just works",
+          "html_url": "https://github.com/NousResearch/iroh",
+          "archived": false,
+          "created_at": "2025-03-18T23:56:16Z",
+          "language": "Rust"
+        },
+        {
+          "name": "kaida",
+          "description": "A prototype Kotlin LLM library.",
+          "html_url": "https://github.com/NousResearch/kaida",
+          "archived": false,
+          "created_at": "2025-03-18T21:19:02Z",
+          "language": "Kotlin"
+        },
+        {
+          "name": "iroh-blobs",
+          "description": "Blobs layer for iroh",
+          "html_url": "https://github.com/NousResearch/iroh-blobs",
+          "archived": false,
+          "created_at": "2025-03-13T15:46:46Z",
+          "language": "Rust"
+        },
+        {
+          "name": "datatrove",
+          "description": "Freeing data processing from scripting madness by providing a set of platform-agnostic customizable pipeline processing blocks.",
+          "html_url": "https://github.com/NousResearch/datatrove",
+          "archived": false,
+          "created_at": "2025-01-13T20:59:53Z",
+          "language": ""
+        },
+        {
+          "name": "torchtitan",
+          "description": "A PyTorch native library for large model training",
+          "html_url": "https://github.com/NousResearch/torchtitan",
+          "archived": false,
+          "created_at": "2025-01-08T14:47:24Z",
+          "language": "Python"
+        },
+        {
+          "name": "lm-eval-harness",
+          "description": "",
+          "html_url": "https://github.com/NousResearch/lm-eval-harness",
+          "archived": false,
+          "created_at": "2024-12-20T01:13:30Z",
+          "language": "Python"
+        }
+      ],
+      "ios_candidates": []
+    },
+    "advisories": [
+      {
+        "ghsa_id": "GHSA-8hwc-9vw4-p6q9",
+        "severity": "high",
+        "published_at": "2026-12-02T18:30:16Z",
+        "summary": "Messaging gateway: any allowed chat user could run host shell commands through /goal gate add",
+        "cve_id": "CVE-2026-144411",
+        "vulnerable_version_range": [
+          ">= 0.20.1, < 0.21.1"
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-jhq9-2fj9-wjvq",
+        "severity": "high",
+        "published_at": "2026-12-16T19:22:09Z",
+        "summary": "Dashboard git review routes pass the `base`/`ref` query value to git as an option, allowing arbitrary file overwrite/truncation via `--output=` (cross-site GET in gated mode)",
+        "cve_id": "CVE-2026-153026",
+        "vulnerable_version_range": [
+          "<= 1.0.0"
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-p22p-9ph6-gmrh",
+        "severity": "high",
+        "published_at": "2026-11-19T15:18:44Z",
+        "summary": "Bot Desktop screen env file from the terminal backend sets arbitrary environment variables for agent-machine processes",
+        "cve_id": "CVE-2026-130164",
+        "vulnerable_version_range": [
+          ">= 0.21.6, < 0.23.2"
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-rfch-f32v-386j",
+        "severity": "medium",
+        "published_at": "2026-12-07T02:22:48Z",
+        "summary": "Plugin enable-gate bypass: a plugin installed with `--no-enable` executes by self-declaring an enabled plugin's name (incomplete fix of GHSA-mcfc-hp25-cjv7)",
+        "cve_id": "CVE-2026-153028",
+        "vulnerable_version_range": [
+          "<= 0.23.3"
+        ]
+      }
+    ],
+    "app_store": {
+      "result_count": 1,
+      "name": "Hermes Agent by Nous Research",
+      "bundle_id": "ai.nousresearch.hermes.mobile",
+      "version": "1.0",
+      "released": "2026-12-16T14:17:41Z",
+      "min_os": "26.0",
+      "languages": [
+        "EN"
+      ],
+      "price": "Free"
+    },
+    "docs": {
+      "mobile": {
+        "sha256": "2bc0065f95d02cecc355bfeabc8ebcdb0b9d2852f23237d51867e7192a54a631",
+        "lines": 220
+      },
+      "webapp_auth": {
+        "sha256": "e484f8e55a15b1f8f272617859c9d2d6c181e2c8a4092863fd6ed5d4ec7662ad",
+        "lines": 626
+      }
+    }
+  }
+}
