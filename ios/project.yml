@@ -7,6 +7,8 @@ options:
 packages:
   NexusCore:
     path: NexusCore
+  NexusHermesKit:
+    path: Modules/NexusHermesKit
 targets:
   Nexus:
     type: application
@@ -17,6 +19,8 @@ targets:
     dependencies:
       - package: NexusCore
         product: NexusCore
+      - package: NexusHermesKit
+        product: NexusHermesKit
     preBuildScripts:
       - name: "Run NexusCore self tests (CI)"
         script: |
