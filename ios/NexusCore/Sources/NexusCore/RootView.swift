@@ -38,12 +38,12 @@ public struct MainTabs: View {
 
     public var body: some View {
         ZStack(alignment: .leading) {
-            pages
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !keyboardVisible { dock }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityHidden(model.drawerOpen)
+            VStack(spacing: 0) {
+                pages.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if !keyboardVisible { dock }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityHidden(model.drawerOpen)
             if model.drawerOpen {
                 Color.black.opacity(0.32).ignoresSafeArea()
                     .onTapGesture { model.drawerOpen = false }
