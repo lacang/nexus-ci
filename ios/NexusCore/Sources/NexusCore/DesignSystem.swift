@@ -52,8 +52,8 @@ private func nexusNSColor(_ hex: UInt32) -> NSColor {
 #endif
 
 public extension Color {
-    static let chatPaper = Color.nexusDynamic(light: 0xF5F8F9, dark: 0x131C20)
-    static let chatFill = Color.nexusDynamic(light: 0xE2EFEF, dark: 0x24363A)
+    static let chatPaper = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x101012)
+    static let chatFill = Color.nexusDynamic(light: 0xF6EDF2, dark: 0x30272D)
     static let nexusBackground = Color.nexusDynamic(light: 0xF2F2F7, dark: 0x000000)
     static let nexusSurface = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
     static let nexusSurfaceElevated = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x2C2C2E)

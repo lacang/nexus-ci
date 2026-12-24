@@ -57,7 +57,7 @@ struct QuickThread: Identifiable {
         let photos = images
         let instructions = skills.map { $0.instruction }.joined(separator:"\n")
         do {
-            let r:ChatSessionResponse = try await app.decode(ChatSessionResponse.self,path:"api/chat/sessions",method:"POST",payload:["provider":route,"model":selection,"title":"短对话 · "+String(question.prefix(24))])
+            let r:ChatSessionResponse = try await app.decode(ChatSessionResponse.self,path:"api/chat/sessions",method:"POST",payload:["provider":route,"model":selection,"title":"短对话"])
             guard let id = r.session?.id else { throw URLError(.badServerResponse) }
             defer { Task { _ = try? await app.client.raw("api/chat/sessions/\(id)",method:"DELETE") } }
             guard token == run, app.authenticated else { return }
@@ -103,7 +103,7 @@ struct QuickChat: View {
     @State private var picker = false
     @State private var archive = false
     @State private var importing = false
-    @State private var config = false
+
     @State private var skills = false
     @State private var naming = false
     @State private var query = ""
@@ -114,7 +114,7 @@ struct QuickChat: View {
     @State private var dictating = false
     #endif
     init(model:AppModel) { self.model = model; self.q = model.quickStore }
-    var label:String { ["":"自动","low":"低","medium":"中","high":"高","xhigh":"极高","none":"关闭"][q.effort] ?? q.effort }
+    var label:String { ["":"自动","low":"低","medium":"中","high":"高","xhigh":"极高","none":"关闭","max":"最高","minimal":"极低","no_think":"关闭"][q.effort] ?? q.effort }
     var body: some View {
         ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy)
             .id(q.current.id)
@@ -123,7 +123,7 @@ struct QuickChat: View {
             .background(NexusBackdrop())
             .sheet(isPresented:$picker) { selection }
             .sheet(isPresented:$archive) { threads }
-            .sheet(isPresented:$config) { NavigationStack { ProvidersView(model:model) } }
+
             .sheet(isPresented:$skills) { NavigationStack {
                 List {
                     ForEach(NexusSkillStore.read()) { skill in
@@ -139,6 +139,7 @@ struct QuickChat: View {
                 do { q.current.draft += "\n" + (try readNexusText(result.get())) } catch { q.error = error.localizedDescription }
             }
             .task {
+                guard model.authenticated else { return }
                 await model.refreshProviders()
                 if q.model.isEmpty,let p = model.providers.first(where:{$0.isConfigured && $0.isEnabled && $0.models?.isEmpty == false}) {
                     q.provider = p.id; q.model = p.selected_model ?? p.models?.first ?? ""
@@ -155,6 +156,13 @@ struct QuickChat: View {
             HStack {
                 Button { q.change(QuickThread()) } label: { Image(systemName:"square.and.pencil").frame(width:40,height:44) }.disabled(q.busy).accessibilityLabel("新对话")
                 Menu {
+                    if q.current.rows.last?.role == "assistant" && q.current.rows.count >= 2 {
+                        Button("重新生成") {
+                            let question = q.current.rows[q.current.rows.count-2]
+                            q.current.rows.removeLast(2)
+                            q.current.draft = question.text; q.images = question.localImages; submit()
+                        }.disabled(q.busy || !q.current.draft.isEmpty || !q.images.isEmpty)
+                    }
                     Button("重命名") { naming = true }
                     Button(q.current.pinned ? "取消置顶" : "置顶") { q.current.pinned.toggle() }
                     ShareLink(item:q.current.rows.map{$0.text}.joined(separator:"\n\n")) { Label("分享",systemImage:"square.and.arrow.up") }
@@ -210,7 +218,7 @@ struct QuickChat: View {
                     Picker("强度",selection:$q.effort) {
                         Text("自动").tag("")
                         ForEach(q.caps[q.provider]?[q.model] ?? [],id:\.self) { value in
-                            Text(["low":"低","medium":"中","high":"高","xhigh":"极高","none":"关闭"][value] ?? value).tag(value)
+                            Text(["low":"低","medium":"中","high":"高","xhigh":"极高","none":"关闭","max":"最高","minimal":"极低","no_think":"关闭"][value] ?? value).tag(value)
                         }
                     }.pickerStyle(.segmented)
                     if q.caps[q.provider]?[q.model]?.isEmpty != false { Text("服务端尚未声明这个模型支持哪些档位").font(.caption).foregroundStyle(.secondary) }
@@ -226,8 +234,8 @@ struct QuickChat: View {
                     }
                 }
                 NavigationLink("配置供应商与同步模型") { ProvidersView(model:model) }
-                Text("切换供应商后，接下来的请求会携带最近几轮对话。短对话记录仅在本次登录期间保留。").font(.caption)
-            }.navigationTitle("模型与推理").toolbar { Button("完成") { picker = false } }
+                Text("切换供应商后，接下来的请求会携带最近几轮对话。本机记录保留至退出登录或 App 结束。每轮结束后请求删除服务端临时会话，意外中断可能留存。").font(.caption)
+            }.scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("模型与推理").toolbar { Button("完成") { picker = false } }
         }
     }
     var threads:some View {

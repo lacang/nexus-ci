@@ -1947,6 +1947,65 @@ async def logout(request: Request):
     return resp
 
 
+@app.get("/api/nexus/tools", dependencies=[Depends(require_auth)])
+async def live_toolsets():
+    tools, skills = await asyncio.gather(hermes_get("/v1/toolsets"), hermes_get("/v1/skills"))
+    def names(result, enabled):
+        data = result[0] or {}
+        return sorted({x["name"] for x in data.get("data",[]) if isinstance(x,dict)
+                       and isinstance(x.get("name"),str) and (not enabled or
+                       (x.get("configured") is True and x.get("enabled") is True))})
+    return {"tools":names(tools,True), "skills":names(skills,False),
+            "errors":[e for _,e in [tools,skills] if e]}
+
+
+@app.post("/api/nexus/schedules", dependencies=[Depends(require_auth)])
+async def schedule_action(request: Request):
+    if not _origin_ok(request):
+        return JSONResponse({"detail":"来源校验失败"},status_code=403)
+    guard = _require_elevated(request)
+    if guard is not None:
+        return guard
+    if not HERMES_KEY:
+        return JSONResponse({"detail":"Hermes 未配置"},status_code=503)
+    try:
+        body = await request.json()
+        action = body["action"]
+        key = body.get("id","")
+        if action not in ("create","edit","pause","resume","run","delete"):
+            raise ValueError()
+        if action != "create" and not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}",key):
+            raise ValueError()
+        payload = {}
+        if action in ("create","edit"):
+            for field,limit in (("name",120),("schedule",160),("prompt",12000)):
+                value = body.get(field,"").strip()
+                if not value and action == "edit":
+                    continue
+                if not value or len(value)>limit:
+                    raise ValueError()
+                payload[field]=value
+            if not payload:
+                raise ValueError()
+    except (KeyError,AttributeError,TypeError,ValueError):
+        return JSONResponse({"detail":"任务参数无效"},status_code=400)
+    target = "/api/jobs" if action == "create" else "/api/jobs/"+key
+    if action in ("pause","resume","run"):
+        target += "/"+action
+    method = {"edit":"PATCH","delete":"DELETE"}.get(action,"POST")
+    try:
+        r = await CLIENT.request(method,HERMES_BASE+target,headers=HERMES_HEADERS,json=payload,timeout=15)
+        _audit("schedule_action",f"action={action} id={key if action!='create' else 'new'} status={r.status_code}",request)
+        if not 200 <= r.status_code < 300 or (r.content and not isinstance(r.json(),dict)):
+            return JSONResponse({"detail":f"Hermes 未确认操作（HTTP {r.status_code}）"},status_code=502)
+        if r.content and (r.json().get("error") or r.json().get("ok") is False):
+            return JSONResponse({"detail":"Hermes 拒绝了操作"},status_code=502)
+    except Exception:
+        return JSONResponse({"detail":"未确认执行结果，请先查看任务状态，避免重复操作"},status_code=502)
+    _task_cache.clear()
+    return {"ok":True,"message":"Hermes 已接收操作"}
+
+
 @app.get("/api/me")
 async def me(request: Request):
     cookie = request.cookies.get(COOKIE)

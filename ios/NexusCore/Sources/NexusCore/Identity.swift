@@ -15,8 +15,8 @@ struct NexusBackdrop: View {
     var body: some View {
         ZStack {
             Color.chatPaper
-            RadialGradient(colors:[Self.tint(hue).opacity(0.11),.clear],center:drift ? .topTrailing : .topLeading,startRadius:0,endRadius:440)
-            RadialGradient(colors:[Color.indigo.opacity(0.075),.clear],center:drift ? .bottomLeading : .bottomTrailing,startRadius:0,endRadius:360)
+            RadialGradient(colors:[Self.tint(hue).opacity(0.065),.clear],center:drift ? .topTrailing : .topLeading,startRadius:0,endRadius:440)
+            RadialGradient(colors:[Color.indigo.opacity(0.045),.clear],center:drift ? .bottomLeading : .bottomTrailing,startRadius:0,endRadius:360)
         }.ignoresSafeArea().allowsHitTesting(false)
         .onAppear { if !reduced { withAnimation(.easeInOut(duration:14).repeatForever(autoreverses:true)) { drift = true } } }
     }

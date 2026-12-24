@@ -76,6 +76,7 @@ struct NexusFeatureHub: View {
 struct NexusSchedulesView: View {
     @ObservedObject var model: AppModel
     @State private var filter = "全部"
+    @State private var modifying:ScheduleChange?
     @State private var query = ""
     private let filters = ["全部", "已开启", "已暂停", "已完成", "未知"]
     private func category(_ status: String?) -> String {
@@ -110,12 +111,24 @@ struct NexusSchedulesView: View {
                         Text(category(task.status)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                .contextMenu {
+                    if task.agent == "hermes" {
+                        ForEach(["edit",category(task.status) == "已暂停" ? "resume" : "pause","run","delete"],id:\.self) { key in
+                            let change = ScheduleChange(action:key,job:task.id,title:task.title ?? task.id)
+                            Button(change.verb,role:key == "delete" ? .destructive : nil) { modifying = change }
+                        }
+                    }
+                }
             }
             Section("管理") {
+                Text("长按 Dot 任务可编辑、暂停、恢复、立即执行或删除。").font(.caption)
                 Button { model.showFeatureHub = false; model.selectedTab = .tasks } label: { Label("完整任务中心", systemImage: "list.bullet.rectangle") }
                 Text("仅展示服务端返回的真实状态；未接入的来源不生成任务。").font(.caption).foregroundStyle(.secondary)
             }
         }
+        .toolbar { Button { modifying = ScheduleChange(action:"create",job:"",title:"Dot") } label: { Image(systemName:"plus") }.accessibilityLabel("新增定时任务") }
+        .sheet(item:$modifying) { change in ScheduleAction(model:model,change:change) }
+        .scrollContentBackground(.hidden).background(NexusBackdrop())
         .navigationTitle("定时任务").searchable(text: $query, prompt: "搜索任务")
         .refreshable { await model.refreshTasksV2() }.task { await model.refreshTasksV2() }
     }
@@ -152,6 +165,7 @@ struct NexusSkillsView: View {
     var body: some View {
         List {
             Section("连接") {
+                NavigationLink("浏览服务器工具和技能") { ToolDirectory(model:model) }
                 NavigationLink("模型/API 供应商") { ProvidersView(model: model) }
                 #if os(iOS)
                 Button("DSH 工作区") { model.openNode(.dsh) }

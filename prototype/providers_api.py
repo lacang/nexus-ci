@@ -1069,11 +1069,26 @@ def levels(pid: str, model: str) -> list[str]:
         overrides = json.loads(os.getenv("NEXUS_REASONING_LEVELS", "{}"))
         raw = overrides.get(pid, {}).get(model)
         if isinstance(raw, list):
-            return [v for v in ("none", "low", "medium", "high", "xhigh") if v in raw]
+            return [v for v in ("none", "no_think", "minimal", "low", "medium", "high", "xhigh","max") if v in raw]
     except (ValueError, AttributeError):
         pass
     if pid == "openai" and re.fullmatch(r"(?:o3|o3-mini|o4-mini|gpt-5|gpt-5-mini|gpt-5-nano)(?:-\d{4}-\d{2}-\d{2})?", model):
         return ["low", "medium", "high"]
+    if pid == "hunyuan":
+        if model in ("hy4-flash","hy4","hy4-preview"):
+            return ["no_think","high"]
+        if model == "hy3":
+            return ["no_think","low","high"]
+        if model == "deepseek-v4-pro":
+            return ["none","low","high","max"]
+        if model in ("glm-5.3","glm-5.3-flash","glm-5.3-flashx","glm-5.4"):
+            return ["low","high","max"]
+        if model == "glm-5.2":
+            return ["none","minimal","low","medium","high","xhigh","max"]
+    if pid == "deepseek" and model in ("deepseek-v4-flash","deepseek-v4-pro","deepseek-flash"):
+        return ["none","low","high","max"]
+    if pid == "doubao" and re.fullmatch(r"doubao-seed-2-[01]-(?:lite|pro|mini)-[0-9]{6}",model):
+        return ["minimal","low","medium","high"]
     if pid == "grok" and model == "grok-3-mini":
         return ["low", "high"]
     return []
@@ -1303,7 +1318,9 @@ def build_router(
             "messages": upstream_messages,
             "stream": True,
         }
-        if effort is not None:
+        if provider_id == "deepseek" and effort == "none":
+            request_body["thinking"] = {"type":"disabled"}
+        elif effort is not None:
             request_body["reasoning_effort"] = effort
         if max_tokens is not None:
             request_body["max_tokens"] = max_tokens

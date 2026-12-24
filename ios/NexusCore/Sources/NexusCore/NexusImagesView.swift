@@ -25,6 +25,8 @@ struct NexusImagesView: View {
     @State private var selected: NexusImageTemplate?
     @State private var showConfig = false
     @State private var onlyFavorites = false
+    @State private var descriptionText = ""
+    @State private var dictating = false
     private var favorites: Set<String> { Set(favoriteString.split(separator: ",").map(String.init)) }
     private var templates: [NexusImageTemplate] {
         NexusImageCatalog.all.filter {
@@ -53,11 +55,25 @@ struct NexusImagesView: View {
                 }
             }.padding(16)
         }
+        .safeAreaInset(edge:.bottom) {
+            HStack {
+                TextField("描述一幅图像",text:$descriptionText,axis:.vertical).lineLimit(1...4).textFieldStyle(.plain)
+                #if os(iOS)
+                Button { dictating = true } label: { Image(systemName:"mic").frame(width:35,height:44) }
+                    .sheet(isPresented:$dictating) { NexusDictationSheet { descriptionText += $0 } }
+                #endif
+                Button { selected = NexusImageTemplate(id:"free",category:"创作",name:"自由创作",symbol:"photo",prompt:"") } label: { Image(systemName:"arrow.up.circle.fill").font(.title) }.disabled(descriptionText.isEmpty)
+            }.padding(.horizontal,16).padding(.vertical,3).nexusGlass(radius:26).padding(.horizontal,15)
+        }
         .navigationTitle("图像工坊")
-        .searchable(text: $query, prompt: "搜索创作方案")
+        #if os(iOS)
+        .searchable(text:$query,placement:.navigationBarDrawer(displayMode:.automatic),prompt:"搜索创作方案")
+        #else
+        .searchable(text:$query,prompt:"搜索创作方案")
+        #endif
         .toolbar { ToolbarItem(placement: .primaryAction) { Button { draftEndpoint = endpoint; draftModel = imageModel; apiKey = KeychainStore.load(key: "nexus_image_key") ?? ""; configError = nil; showConfig = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("配置图像服务") } }
         .sheet(item: $selected) { item in
-            NexusImageEditor(template: item, endpoint: endpoint, modelName: imageModel)
+            NexusImageEditor(template: item, endpoint: endpoint, modelName: imageModel,initial:descriptionText)
         }
         .sheet(isPresented: $showConfig, onDismiss: { apiKey = "" }) {
             NavigationStack {
@@ -113,6 +129,7 @@ struct NexusImageEditor: View {
     let template: NexusImageTemplate
     let endpoint: String
     let modelName: String
+    var initial = ""
     @State private var subject = ""
     @State private var prompt = ""
     @State private var busy = false
@@ -144,7 +161,7 @@ struct NexusImageEditor: View {
                 }.padding(18)
             }.navigationTitle(template.name)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
-                .task { prompt = template.prompt; imageData = try? Data(contentsOf: Self.imageFile(template.id)) }
+                .task { subject = initial; prompt = template.prompt; imageData = try? Data(contentsOf: Self.imageFile(template.id)) }
         }
     }
     @MainActor private func generate() async {

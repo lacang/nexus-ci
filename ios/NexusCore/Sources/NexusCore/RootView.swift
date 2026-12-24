@@ -42,9 +42,10 @@ public struct MainTabs: View {
 
     public var body: some View {
         ZStack(alignment: .leading) {
-            pages.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .bottom, spacing: 0) { if !keyboardVisible { dock } }
-                .background(NexusBackdrop())
+            VStack(spacing:0) {
+                pages.frame(maxWidth: .infinity,maxHeight:.infinity)
+                if !keyboardVisible { dock }
+            }.background(NexusBackdrop())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityHidden(model.drawerOpen)
             if model.drawerOpen {
@@ -103,9 +104,9 @@ public struct MainTabs: View {
     private func dockButton(_ title: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 21, weight: active ? .semibold : .regular))
-                .foregroundStyle(active ? Color.nexusAccent : Color.secondary)
+                .foregroundStyle(active ? Color.primary : Color.secondary)
                 .frame(maxWidth: .infinity).frame(height: 44)
-                .background(active ? Color.nexusAccent.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
+                .background(active ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
         }.buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
     }
     @ViewBuilder private var pages: some View {

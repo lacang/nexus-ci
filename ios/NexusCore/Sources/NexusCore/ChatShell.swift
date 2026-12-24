@@ -199,7 +199,7 @@ struct ChatRootView: View {
                     }
                 }
                 .buttonStyle(.plain).padding(.horizontal, 9).frame(minHeight: 54)
-                .nexusGlass(radius: 19).padding(.horizontal, 10).padding(.vertical, 4)
+                .nexusGlass(radius: 29).padding(.horizontal, 14).padding(.vertical, 4)
                 if !dot && (model.selectedEngine == .dsh || model.selectedEngine == .dshmac) {
                     Picker("工作区", selection: Binding(get: { model.selectedEngine }, set: { model.openNode($0) })) {
                         Text("服务器").tag(ChatEngine.dsh)
@@ -346,7 +346,7 @@ struct DotChat: View {
             while !Task.isCancelled && model.authenticated {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 if Task.isCancelled { break }
-                if !model.eventConnected || model.dotError != nil, !model.dotStreaming, !model.dotPreparing, !model.dotRefreshing, let sid = model.dotSessionId {
+                if !model.dotStreaming, !model.dotPreparing, !model.dotRefreshing, let sid = model.dotSessionId {
                     await model.loadDotMessages(sid)
                 }
             }
@@ -531,6 +531,7 @@ private struct DotInput: View {
                         Button(skill.name) { model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n\n") + skill.instruction; showSkills = false }
                     }
                     if NexusSkillStore.read().isEmpty { Text("可从文件导入 SKILL.md") }
+                    NavigationLink("服务器工具与技能") { ToolDirectory(model:model) }
                     NavigationLink("导入与管理") { NexusSkillsView(model:model) }
                 }.navigationTitle("附加技能").toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { showSkills = false } } }
             }
