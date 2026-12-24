@@ -1,0 +1,169 @@
+== trigger grep 2026-12-24T19:17:22Z ==
+-- docs_mobile.md
+7:If you don't want to self-host, configure a tunnel, or keep a computer awake as a background service, **[Hermes Cloud](https://portal.nousresearch.com/cloud)** in Nous Portal gives you a turnkey one-click managed Hermes instance you can connect to directly from the **Hermes Mobile** app, the **Hermes Desktop** app, and browsers.
+17:On default installs, updating to the latest Hermes automatically installs and enables the official **Hermes Mobile** connector plugin (`hermes-mobile-app-connector`), which handles device pairing and end-to-end encrypted push notification previews. Automatic installs are skipped if `security.allow_lazy_installs` is disabled, if you previously disabled or removed the plugin, or if the catalog download failed — you can check or install it manually before pairing notifications in Step 6:
+65:   - If **Serve** or **HTTPS Certificates** are not yet enabled on your tailnet, `tailscale serve` prints a one-click browser approval link — open it once to approve, then re-run the command.
+131:## 6. Set up push notifications
+133:Once connected, pair your phone with the `hermes-mobile-app-connector` plugin for push notifications:
+135:1. In Hermes Mobile, open **Settings → Notifications**, scroll to **Instances**, tap your server, allow notifications if prompted by your phone, and tap **Set up notifications**.
+139:   - **Approvals & Questions**
+142:3. Under **Message Sources**, set **Desktop Messages** to **Always**, **Only when I’m away**, or **Never**. Choosing **Only when I’m away** skips routine alerts while you are active at your computer (approvals and questions still notify).
+145:**End-to-end encrypted previews:** Notification previews are encrypted end to end with **AES-256-GCM** on your agent and decrypted on your phone — the push relay and OS push providers cannot read them. If encrypted previews are unavailable, Hermes sends a content-free alert rather than plaintext.
+155:- **Notification pairing fails or connector plugin is missing:** Run `hermes plugins list` on your host to confirm `hermes-mobile-app-connector` is installed and enabled. If it was skipped (`security.allow_lazy_installs: false`, previously disabled/removed, or an earlier download failure), run `hermes plugins install hermes-mobile-app-connector && hermes plugins enable hermes-mobile-app-connector && hermes gateway restart --detach`, then retry **Set up notifications** in the mobile app.
+163:Install the app published by **Nous Research**:
+165:- **iOS / iPadOS (Hermes Agent by Nous Research):** [App Store](https://apps.apple.com/us/app/hermes-agent-by-nous-research/id6807440627)
+166:- **Android (Hermes Agent by Nous Research):** [Google Play](https://play.google.com/store/apps/details?id=ai.nousresearch.hermes.mobile)
+169:Only sign in or enter API keys in apps published by **Nous Research**. If you entered credentials in an unofficial app, revoke those keys at [portal.nousresearch.com](https://portal.nousresearch.com) and update any reused passwords.
+171:### Which phones, OS versions, and regions are supported?
+173:- **iPhone:** iOS 26.0 and newer
+175:- **Regions:** Available everywhere the Apple App Store and Google Play support, except restricted jurisdictions and Mainland China on iOS.
+177:If your phone runs an older OS version, use the web app at [portal.nousresearch.com](https://portal.nousresearch.com).
+181:No. You do not need a Nous Cloud subscription to connect Hermes Mobile to your own self-hosted gateway. Choose **Connect to a Self-Hosted Server** on the welcome screen and follow Steps 1–6 above. In-app subscriptions and credit packs are only for [Hermes Cloud](https://portal.nousresearch.com/cloud) instances and Portal credits.
+183:### Are Device Access integrations (Calendar, Health, etc.) available?
+185:Device Access integrations (Calendar, Health, and similar on-device access) are not currently enabled. Updates will be announced in our release notes.
+187:### Do lock-screen push notifications show message content?
+189:No. Previews are end-to-end encrypted on your agent and decrypted only on your phone (see [Set up push notifications](#6-set-up-push-notifications)):
+191:- **Android:** Notification channels use private lock-screen visibility with a generic locked preview while your phone is locked.
+192:- **iOS:** When your phone is locked or the decryption key is unavailable, notifications fall back to a generic alert with no message content or actions.
+203:- **Missing plan or credits:** You may have signed into a second Nous account (for example via a different login provider or Apple's Hide My Email). Check the email shown in the bottom-left of [portal.nousresearch.com](https://portal.nousresearch.com), then log out in Hermes Mobile, tap **Switch account**, and sign in with that exact email.
+204:- **Mobile shop hidden:** The in-app shop is intentionally hidden when your account already has an active web subscription or an open web invoice, to prevent duplicate billing. Manage web plans and billing at [portal.nousresearch.com](https://portal.nousresearch.com).
+208:- **Refunds:** Under our [Terms of Service](https://portal.nousresearch.com/terms), fees are non-refundable for unused or partial billing periods. For Apple App Store or Google Play purchases, submit refund requests directly through [Apple](https://reportaproblem.apple.com/) or [Google Play](https://support.google.com/googleplay/workflow/9813244). For suspected web billing errors, email `<EMAIL_REDACTED>`.
+209:- **Sharing:** Under our [Terms of Service](https://portal.nousresearch.com/terms), personal accounts are for one person. Teams should assign each member their own seat on a team account.
+210:- **Privacy & Privacy Mode:** See our [Privacy Policy](https://portal.nousresearch.com/privacy). Enable **Privacy Mode** in Portal Account Settings to opt out of inference payload storage and training. Email `<EMAIL_REDACTED>` for data exports or privacy requests.
+-- docs_webapp_auth.md
+9:- **[Nous Research (OAuth)](#nous-research) *(recommended)*** — the default choice for all remote access: **Tailscale Serve**, **Cloudflare Tunnel**, TLS reverse proxies, the **[Hermes Mobile](https://hermesagent.com/docs/user-guide/mobile)** app, and the **Hermes Desktop** app. Every sign-in is verified against your Nous account.
+16:If you don't want to configure tunnels, TLS reverse proxies, OAuth registration, or keep a host machine running in the background, **[Hermes Cloud](https://portal.nousresearch.com/cloud)** in Nous Portal gives you a turnkey managed Hermes instance out of the box — ready to connect from the **Hermes Desktop** app, the **Hermes Mobile** app, and browsers with zero networking setup.
+26:**Tailscale Serve** (private tailnet HTTPS) and **Cloudflare Tunnel** (outbound tunnel to your own domain, no open router ports) are the safest ways to reach your gateway Webapp remotely. Both keep `webapp.host` on loopback `127.0.0.1:9120`, preserve full HTTPS browser features (Agent Screen, microphone, clipboard, notifications), and work with browsers, the **Hermes Desktop** app, and the **[Hermes Mobile](https://hermesagent.com/docs/user-guide/mobile)** app (Caddy, nginx, and Traefik with TLS work the same way):
+88:Browsers disable secure-context APIs on plain `http://` origins other than `localhost` / `127.0.0.1`: the Agent Screen viewer, microphone (dictation, live voice, remote wake word), clipboard reads (terminal paste, pasting images), and system notifications will not work over `http://<lan-ip>:9120`. To keep all features and protect traffic in transit, serve the Webapp over HTTPS using [Tailscale Serve](#example-tailscale-serve), [Cloudflare Tunnel](#example-cloudflare-tunnel), or a TLS reverse proxy (`webapp.public_url`), or reach `127.0.0.1` over an SSH tunnel.
+97:- **Instance**, when people must not reach each other's data: a separate OS user, container, VM, or machine running its own Hermes with its own sign-in. This is the boundary [SECURITY.md](https://github.com/NousResearch/hermes-agent/blob/main/SECURITY.md) §2.2 names for keeping people's data apart.
+131:## Nous Research
+169:Open [`/local-dashboards`](https://portal.nousresearch.com/local-dashboards) in Nous Portal to view, rename, or revoke registered Webapp OAuth clients from your browser. You can also create a client ID (`agent:{instance_id}`) there manually for hosted or container deployments.
+194:**Basic username/password auth is discouraged.** It protects a single shared credential with no external identity provider or MFA. Prefer **[Nous Research (OAuth)](#nous-research)** (recommended) or **[Self-hosted OIDC](#self-hosted-oidc)** — including on Tailscale Serve and Cloudflare Tunnel. Use `basic` only as a last resort on an isolated or offline LAN where OAuth/OIDC is unavailable, and **never expose a password-only Webapp directly to the public internet**.
+261:The provisioned token grants full access to whoever holds it. Provision it from a secret manager (never a Nix store path) and rotate by redeploying the secret. There is no per-user identity behind it — for browser access or internet-facing hosts, prefer [Nous Research](#nous-research) or [Self-hosted OIDC](#self-hosted-oidc).
+445:Tailscale Serve terminates tailnet-only HTTPS on `https://<machine>.<tailnet>.ts.net` while forwarding to loopback `127.0.0.1:9120`. **MagicDNS** is enabled by default on new tailnets; if **Serve** or **HTTPS Certificates** are not yet enabled on your tailnet, `tailscale serve` prints a one-click browser approval link.
+493:For pairing and end-to-end encrypted push notifications with the **Hermes Mobile** app over either Tailscale Serve or Cloudflare Tunnel, see [Hermes Mobile](https://hermesagent.com/docs/user-guide/mobile).
+497:The Nous provider implements the [Nous Portal OAuth contract v1](https://github.com/NousResearch/nous-account-service/blob/main/docs/agent-dashboard-oauth-contract.md) — authorization-code grant with PKCE (`S256`):
+500:2. Login page renders **Continue with Nous Research** → `/auth/login?provider=nous`.
+501:3. Server stashes PKCE state in a short-lived cookie and redirects to `https://portal.nousresearch.com/oauth/authorize?...`.
+578:  - `agents:control` includes messaging in any session plus run approvals, clarify/steer/resolve-unknown, session listing/fork/messages/model/rename/delete, scheduled jobs (which keep running after the pass expires), models/skills/toolsets, and chat completions/responses. Only `agents:control` may set or receive `X-Hermes-Session-Key`.
+-- docs_tools_ref.md
+5:**What's in the registry:** the exact number of tools depends on the platform, your configuration and the plugins you have installed, so this page groups tools by toolset instead of giving one total. Built-in groups include 4 browser tools (`browser_exec`, `browser_cdp`, `browser_dialog`, `browser_vault`), 4 file tools, 2 terminal tools (`terminal`, `process_manage`), 11 desktop-GUI tools (`read_terminal`, `close_terminal`, `desktop_preview`, `drive_preview`, `annotate_preview`, `read_window_below`, `focus_pane`, `react_to_message`, `gui_tour`, `show_tip`, `set_theme` — desktop-app sessions only), 2 web tools, 15 kanban tools (registered when the kanban dispatcher spawns the agent or the `kanban` toolset is enabled), 1 project tool (`desktop_project`; desktop/GUI sessions), 2 connection and catalog tools (`manage_connections`, `manage_catalog`), 2 Discord tools, 3 video tools (`video_generate`, `xai_video_edit`, `xai_video_extend`), and standalone tools (`memory`, `clarify`, `delegate_task`, `execute_code`, `cronjob_manage`, `session_search`, `skill_view`/`skill_manage`/`skills_list`, `text_to_speech`, `image_generate`, `vision_analyze`, `video_analyze`, `todo_list`, `computer_use`, `x_search`). The Hermes Mobile plugin, installed by default, adds the 16 [`mobile_device` tools](#mobile_device-toolset-hermes-mobile-plugin).
+53:| `manage_connections` | Managed actions: `display` (desktop app only: a card of every hosted connector, most used apps first, where clicking an app starts its sign-in; any `connectors` slugs are pinned at the top as Suggested; it waits until the user presses Continue or 300 seconds pass and returns `connected`, `newly_connected` and `suggested` slugs, and adds `timed_out: true` when the deadline ended it; on other surfaces it returns the `status` list and tells the user to connect from the desktop app or the portal), `status` (each connector lists its `accounts`: alias, label, status, active), `connect`, `reconnect` (repairs only what is not connected; `force: true` restarts a working one), `rename`. A connect or reconnect target may carry an account name (`{"name": "gmail", "alias": "work"}`): connect with a new name adds another account, and reconnect with a name repairs only that account and deletes nothing. `rename` takes one target, `{"name": "gmail", "alias": "work", "to": "office"}`; `alias` may be the app label of an unnamed account. Plain MCP actions, for `mcp: true` targets: `install` adds a server or updates one (`url` for a remote HTTP/OAuth server, or `command` with `args`/`cwd` for a local stdio server, plus optional `headers`, `env`, `env_keys` and `auth`; secrets are named in `env_keys` and referenced as `${VAR}`, never passed as raw values), `enable`, `disable`, `remove` (also clears its stored OAuth tokens) and `authorize` (OAuth). `status` lists both hosted connectors and plain MCP servers, each server with its `transport`, `state` (`connected`, `disabled`, `needs_auth`, `error`, `not_connected`), `tool_count` and a suggested `next_action`; it can be filtered by `kind`, `state` and `query`. Every change asks the user first. Cron jobs and other runs with nobody to approve can only call `status`, and a server that needs API keys cannot be installed where no card can collect them, because keys are never typed into the chat. In the desktop app, the terminal UI and the classic CLI every action shows a card and blocks until each target is connected, skipped, or the 300-second deadline passes; the result lists targets as `connected`, `skipped` or `not_connected` and carries no link. A connected MCP target carries `tools` (the registered names) and `tools_listing`, and those tools are callable through `tool_describe`/`tool_call` in the same turn. A target with `discovery_error` is authorized but its tools could not be listed; call `enable` or `authorize` for it again to retry discovery without new consent. On surfaces with no card (messaging, scripted dispatch) hosted targets return a `connect_url` per app for the user to open; an MCP change asks for approval through that surface's approval prompt, then runs: `authorize` returns the authorization URL and the other actions report the outcome. It cannot disconnect or revoke a hosted connector account; the user does that from the desktop app or the Nous Portal. | — |
+84:| `search_files` | Search file contents or find files by name. Use this instead of grep/rg/find/ls in terminal. Ripgrep-backed, faster than shell equivalents. Content search (target='content'): Regex search inside files. Output modes: full matches with line… | — |
+85:| `write_file` | Write content to a file, completely replacing existing content. Use this instead of echo/cat heredoc in terminal. Creates parent directories automatically. OVERWRITES the entire file — use 'patch' for targeted edits. For an existing file, call read_file first: write_file refuses (file untouched) when the task has no current full read/write of the file or the file changed on disk since — on refusal, read_file, merge, retry. Auto-runs syntax checks on .py/.json/.yaml/.toml and other linted languages; only NEW errors introduced by the write are surfaced. | — |
+87:For local files, a full unredacted read (including all pages of the same file version), a successful `write_file`, or your own `patch` of a file you had read in full supplies a whole-file baseline. Reading a smaller region afterward does not discard that baseline while the bytes remain unchanged. A file changed by another writer, an unread file, a file patched without a full read, or a view with hidden/redacted or clamped content still needs a full current read before replacement; `patch` remains available for targeted edits. Writes made through terminal commands or `execute_code` do not establish a `write_file` baseline.
+98:**Honcho tools** (`honcho_profile`, `honcho_search`, `honcho_context`, `honcho_reasoning`, `honcho_conclude`) are no longer built-in. They are available via the Honcho memory provider plugin from the plugin catalog (`hermes plugins install honcho`). See [Memory Providers](https://hermesagent.com/docs/user-guide/features/memory-providers) for installation and usage.
+102:**Spotify tools** (`spotify_playback`, `spotify_devices`, `spotify_queue`, `spotify_search`, `spotify_playlists`, `spotify_albums`, `spotify_library`, toolset `spotify`) are no longer built-in. They come from the `spotify` catalog plugin (`hermes plugins install spotify`, then `hermes spotify login`). See [Spotify](https://hermesagent.com/docs/user-guide/features/spotify).
+104:**Yuanbao tools** (`yb_query_group_info`, `yb_query_group_members`, `yb_send_dm`, `yb_search_sticker`, `yb_send_sticker`, toolset `yuanbao`) are no longer built-in. They come from the `yuanbao` Hermes Labs plugin (`hermes plugins install yuanbao`). See [Yuanbao](https://hermesagent.com/docs/user-guide/messaging/yuanbao).
+136:## `mobile_device` toolset (Hermes Mobile plugin)
+138:These tools come from the official **Hermes Mobile** plugin (`hermes-mobile-app-connector`), which is installed by default on Hermes 0.23.6 and newer. They reach a phone paired with the Hermes Agent mobile app. The tools are registered whether or not a phone is paired, but every agent starts with no device access: the user grants each capability (Calendar, Reminders, Health, Contacts, location, alarms) per agent on the phone, and can narrow or revoke it there at any time. See [Phone access through Hermes Mobile](https://hermesagent.com/docs/user-guide/features/tools#phone-access-through-hermes-mobile) for pairing and privacy.
+142:| `mobile_devices` | — | Paired devices for the current profile, their grants, selected calendars and shared Health categories |
+153:| `mobile_contacts_search` | Contacts read | Up to 10 people matching a query |
+187:| `manage_catalog` | Desktop sessions only, deferred behind `tool_search` by default. `search` lists catalog plugins and hub skills matching `query` (optionally one `kind`) with `id`, `kind`, `display`, `tier`, `platforms` and `installed` (present in this chat's agent); it changes nothing. `install` takes `items: [{kind, id}]` and shows one approval card with a row per item (Install, Advanced, Skip); an id the catalog does not know, or a plugin this OS cannot run, is drawn failed with the reason. An approved row installs into this chat's agent (or the agent chosen under Advanced) at the catalog's reviewed commit, with the same kill list, security scan and live activation as the Plugins tab, so the plugin's MCP tools and skills are usable in that agent's open chats at once. The result lists each row as `connected` (with `tools` and `skill`), `skipped`, `failed` (with `detail`) or `not_connected`; a failed row ends the wait like an installed or skipped one, and an install turns on a catalog plugin that is on disk but not enabled. The model cannot pass a source, commit, agent or setting. Anywhere else the call returns the `hermes plugins install` / `hermes skills install` command to run instead. | — |
+189:## `session_search` toolset
+193:| `session_search` | Search past sessions stored in the local session DB, or scroll inside one. FTS5-backed retrieval; returns actual messages from the DB (no LLM calls). Four shapes: discovery (pass `query`), scroll (pass `session_id` + `around_message_id`), read (pass `session_id` only), browse (no args). Discovery supports time bounds (`after`/`before` — ISO dates or relative durations like `7d`, `24h`, `2w`) and `exclude_session_ids` for iterative re-finding. | — |
+208:| `terminal` | Execute shell commands on a Linux environment. Filesystem persists between calls. Set `background=true` for long-running servers. Set `notify_on_complete=true` (with `background=true`) to get an automatic notification when the process finishes — no polling needed. Add `heartbeat=N` (seconds, min 60) to also receive a periodic notification carrying the output produced since the previous one — for long bounded jobs such as a merge train or a full test suite, so a failure is seen within N seconds instead of at exit; a tick with no new output is skipped, and the wake is hidden from the transcript on Desktop/TUI (only the agent's reply shows). Do NOT use cat/head/tail — use read_file. Do NOT use grep/rg/find — use search_files. | — |
+249:| `page-tabs` | the filter tabs on any `PageSearchShell` page (artifacts, skills, …) |
+290:order, paced like a game's loading-screen tips rather than a notification: a few
+355:| `web_search` | Search the web for information. Returns up to 5 results by default with titles, URLs, and descriptions. Accepts an optional `limit` (1-100, default 5). The query is passed through to the configured backend, so operators such as `site:domain`, `filetype:pdf`, `intitle:word`, `-term`, and `"exact phrase"` may work when the backend supports them. | EXA_API_KEY or PARALLEL_API_KEY or FIRECRAWL_API_KEY or TAVILY_API_KEY or PERPLEXITY_API_KEY or KEENABLE_API_KEY |
+358:## `x_search` toolset
+362:| `x_search` | Search X (Twitter) posts, profiles, and threads using xAI's built-in `x_search` Responses tool. Read-only public X discovery for current discussion, reactions, or claims on public X (not general web pages). Does not post, reply, like, DM, upload media, delete, or inspect the authenticated X account — those need a separate authenticated X API surface (e.g. the `xurl` skill). Off by default — opt in via `hermes tools` → 🐦 X (Twitter) Search. Schema is only registered when xAI credentials are configured (check_fn-gated). | XAI_API_KEY **or** xAI Grok OAuth (SuperGrok / Premium+) login |
+376:| `discord` | Read and participate in a Discord server. Actions include `search_members`, `fetch_messages`, `send_message`, `react`, `fetch_channel`, `list_channels`, and more. | `DISCORD_BOT_TOKEN` |
+-- docs_langpacks.md
+1:# Language Packs
+3:Hermes ships 17 UI languages (`display.language`). The list is **pluggable**: a language pack is a
+4:plugin (or a folder in your Hermes home) that adds a new language or overrides the wording of an
+5:existing one — for the Python side (CLI approval prompts, gateway replies, tool verbs, tips), the
+9:*names* stay as they are; to make the agent itself answer in another language, say so in your prompt.
+11:## Where languages come from
+15:1. **Plugin language packs** — every installed plugin that declares `provides_locales` (the last one
+24:`hermes config set display.language <id>` accepts any id one of these layers supplies. Unknown ids
+25:are refused with the list of available languages:
+28:$ hermes config set display.language pl
+29:✗ Unknown language 'pl' for display.language. Available: en, af, ar, de, es, ...
+30:  Install a language pack plugin (hermes plugins install <pack>) or drop <HERMES_HOME>/locales/<id>.yaml to add one.
+37:hermes config set display.language pl
+40:Restart running gateways/TUIs so they pick up the pack. The TUI and Desktop language switchers list
+41:bundled languages, your overlay languages and every installed pack by their native name (endonym).
+42:The `HERMES_LANGUAGE` entry in `.env` still overrides `display.language`.
+52:    pl.yaml            # core: Python-side strings (approval.*, gateway.*, cli.*, display.*, slash.*, tips.*, ...)
+62:description: Polish language pack for Hermes
+65:    endonym: Polski   # shown in language switchers
+76:  dotted keys (`approval.denied`, `gateway.goal_cleared`). Copy `en.yaml`, translate the values, delete
+118:    ctx.register_locale("pl", {"approval": {"denied": "      ✗ Odrzucono"}})          # dict, nested or flat
+125:never changes `display.language`.
+133:approval:
+138:Overlay files for a language Hermes does not bundle make that language selectable too. Edits are read
+139:on the next start or the next `display.language` change.
+143:- **`Unknown language ... for display.language`** — the pack is not installed or not enabled
+148:- **Language listed but the TUI/Desktop is still English** — the pack has no `.tui.yaml` /
+150:  languages the TUI ships its own `locales/<lang>.tui.yaml` in the Hermes tree (the Desktop bundles
+153:Source: https://hermesagent.com/docs/user-guide/features/language-packs
+-- appstore_summary.txt
+us: count=1 name=Hermes Agent by Nous Research version=1.0 released=2026-12-16T14:17:41Z minOS=26.0 langs=EN shots=6 rating=4.70149 ratings=201 price=Free notes=None
+cn: count=0
+hk: count=1 name=Hermes Agent by Nous Research version=1.0 released=2026-12-16T14:17:41Z minOS=26.0 langs=EN shots=6 rating=4.75 ratings=8 price=免費 notes=None
+tw: count=1 name=Hermes Agent by Nous Research version=1.0 released=2026-12-16T14:17:41Z minOS=26.0 langs=EN shots=6 rating=4.66667 ratings=3 price=免費 notes=None
+sg: count=1 name=Hermes Agent by Nous Research version=1.0 released=2026-12-16T14:17:41Z minOS=26.0 langs=EN shots=6 rating=4.57143 ratings=7 price=Free notes=None
+-- releases_mobile.txt
+## v1.1.0 2026-12-23T20:36:48Z
+- **Copy your agents to Hermes Cloud, side by side** — Transfer now adds your agents next to the ones already on the cloud machine, with their chats and files, instead of replacing it. They stay available when your computer is off and are ready from the Hermes Mobile app. ([#172699](https://github.com/NousResearch/hermes-agent/pull/172699), [#173095](https://github.com/NousResearch/hermes-agent/pull/173095), [#173007](https://github.com/NousResearch/hermes-agent/pull/173007))
+- **Notifications tray** — Redesigned, with read and unread items. It now includes a QR code for the Hermes Mobile app, and paid Nous Portal users also get a link to copy their agents to Hermes Cloud. ([#172822](https://github.com/NousResearch/hermes-agent/pull/172822), [#173007](https://github.com/NousResearch/hermes-agent/pull/173007), [#173368](https://github.com/NousResearch/hermes-agent/pull/173368) — @ghgoodreau)
+- Push notifications stay connected with Team Gateway ([#171223](https://github.com/NousResearch/hermes-agent/pull/171223) — @unsupportedpastels)
+- Pasted iPhone HEIC photos are accepted ([#167137](https://github.com/NousResearch/hermes-agent/pull/167137) — @unsupportedpastels, @dlshumway)
+## canary.20261223T203905Z-v1.1.0 2026-12-23T21:26:28Z
+- Plugin-catalog: hermes-mobile-voice (#172472) ([#172472](https://github.com/NousResearch/hermes-agent/pull/172472)) — @sergo565456
+## canary.20261222T064612Z-v1.0.8 2026-12-22T07:29:09Z
+- Desktop): stand the mobile app QR card's code alone and quiet its action (#174257) ([#174257](https://github.com/NousResearch/hermes-agent/pull/174257)) — @ghgoodreau
+## canary.20261221T065238Z-v1.0.8 2026-12-21T07:32:23Z
+- Make official mobile downloads easy to find in every README ([`99bc158e`](https://github.com/NousResearch/hermes-agent/commit/99bc158efe7b6da1b36cba02ec01bf67067817ea))
+## canary.20261220T064359Z-v1.0.7 2026-12-20T07:23:31Z
+- Plugin-catalog): add Mobilerun ([`88f07b12`](https://github.com/NousResearch/hermes-agent/commit/88f07b12d362278de7fe997b0c43d62be551281a)) — @Cyro292
+- Catalog): review disclosure for mobilerun ([`96a3a5e5`](https://github.com/NousResearch/hermes-agent/commit/96a3a5e5ac458672b9a883a2c1e24ad3df2bfd3c))
+- Re-pin hermes-guild to v0.8.1 (c181de6): redirect/https hardening, secret-scope passphrase, state.json 0600, dashboard registry resolution, i18n error strings ([`605871fe`](https://github.com/NousResearch/hermes-agent/commit/605871fe4df231d516a26808a64917695ae6e7e6)) — @Blackleets
+## canary.20261217T064500Z-v1.0.6 2026-12-17T07:22:00Z
+- Mobile): add Nous Research Discord link to FAQ Need help section ([`1a06f922`](https://github.com/NousResearch/hermes-agent/commit/1a06f9228669670ea909e70ed3f2fd692f834e78)) — @pah0315
+## v1.0.6 2026-12-16T23:03:13Z
+## Mobile push notifications on Hermes Cloud
+Pairing could succeed while Team Gateway left push notifications disconnected. Restarting the gateway didn’t help. Hermes now keeps outgoing push notifications available in relay mode and remembers the result of a restart even when a new gateway process takes over.
+**If mobile setup stopped partway through, retry setup after your gateway updates.**
+- **Hermes Cloud:** Retry mobile setup once your cloud gateway is on v1.0.6.
+## canary.20261216T232433Z-v1.0.6 2026-12-17T00:03:51Z
+- Mobile): add public FAQ section to Hermes Mobile guide ([`18b2d145`](https://github.com/NousResearch/hermes-agent/commit/18b2d1458aac56defa2c05100a26da9e72159198)) — @pah0315
+- Mobile): qualify connector auto-install and add manual recovery steps ([`1db9d345`](https://github.com/NousResearch/hermes-agent/commit/1db9d345cc8540b68fd57f3eee1e7a5c403a8753)) — @unsupportedpastels
+- Mobile,webapp,desktop): restart gateway after webapp register --public-url ([`d1e62be5`](https://github.com/NousResearch/hermes-agent/commit/d1e62be5f97c46d37a3e7abb307b04dc2015c184)) — @unsupportedpastels
+- Webapp,desktop,mobile): add Hermes Mobile guide and update remote-access docs for gateway Webapp (9120) ([`42867294`](https://github.com/NousResearch/hermes-agent/commit/42867294d8dba2f9a6f8d77bd8fa6b7a7ca2b5ad)) — @unsupportedpastels
+- Desktop): regenerate the desktop i18n key manifest for crash notice copy ([`c92f9a00`](https://github.com/NousResearch/hermes-agent/commit/c92f9a00e348b08bcbc704ef050ccf6b75a87e7a))
+-- new issues (first 30 lines, newest first)
+total=387 fetched=100
+#175740 open 2026-12-24 [Feature][Mobile] Show the self-hosted instance connection status on the Home screen
+#175714 open 2026-12-24 [Bug][Mobile iOS]: Composer flashes and sends the unfinished draft while typing
+#175595 closed 2026-12-24 [Bug]: Hermes Mobile GPT-Live voice never delegates to Hermes (works on Desktop v1.1.0); 'Invalid value' error for input_audio mute
+#175488 open 2026-12-23 [Bug][Mobile Android] Android ignores declared reasoning_efforts and shows unsupported effort levels
+#175481 open 2026-12-23 [Feature]: Pause and resume a voice message while recording in Hermes Mobile
+#175428 open 2026-12-23 [Feature]: Hermes Mobile — show a masked card to answer sudo password prompts in chat
+#175420 open 2026-12-23 [Feature]: Hermes Mobile source code
+#175402 open 2026-12-23 [Bug][Mobile iOS]: "Hide Bot" does nothing for a bot whose profile runs its own standalone gateway
+#175398 open 2026-12-23 [Feature][Mobile iOS]: Per-message "Listen" (read aloud) in typed chat
+#175343 open 2026-12-23 [Bug]: Mobile push: `kind=system` notifications are filtered by the relay although "Gateway Status" is enabled
+#175329 open 2026-12-23 [Feature]: Hermes Mobile (Android) — connect to a self-hosted gateway over SSH, like Desktop's SSH machines
+#175262 open 2026-12-23 [Bug][Mobile iOS]: Live Activity shows a generic person icon instead of the agent's avatar
+#175255 open 2026-12-23 [Bug][Mobile iOS]: @session: references and workstream links in replies are not tappable; linked hidden sessions are unreachable
+#175253 open 2026-12-23 [Bug][Mobile]: Native OIDC authorize request leaves `redirect_uri` unencoded, causing 403 behind HTTP filtering/WAF
+#175213 open 2026-12-23 [Mobile]: Suppress push notification only when the notified session matches the active foreground chat
+#175205 open 2026-12-23 [Feature]: Mobile iOS — persist session-list filters across launches and allow saved defaults
+#175200 open 2026-12-23 [Bug][Mobile Android] Behind Caddy forward_auth + Authelia: Browser sign-in completes in the sheet, but Continue fails with "Connection timed out"
+#175141 open 2026-12-23 [Feature]: Mobile: let the agent call me, and speak results that arrive during a call
+#175110 open 2026-12-23 [Feature]: Mobile app — promote Kanban to top-level navigation (same level as Chat)
+#175048 open 2026-12-23 [Bug][Mobile iOS]: failed send stays pinned with "Not delivered · Retry" for the rest of the session — retry never clears the flag
+#175042 open 2026-12-23 [Bug]: Mobile chat: unable to refresh a connected stdio MCP server after an in-place upgrade with /reload mcp now
+#175031 open 2026-12-23 [Feature]: [Mobile Android] Keep Live Voice running when the screen is locked or the app is in the background
+#174985 open 2026-12-23 [Bug][Mobile iOS]: App shows working connector accounts as "Inactive" when an app has two accounts
+#174962 open 2026-12-23 [Bug]: Android Mobile shows opaque “posted a card” reference instead of plain ctx.post_card text
+#174926 open 2026-12-23 [Bug][Mobile iOS]: App shows signed-out state after resume although the session is still valid; relaunch restores it
+#174900 open 2026-12-22 [Bug][Mobile iOS] Self-hosted server behind Caddy + Authelia: "HTTP 308" + "HTTP 302" during Connect Self Hosted Server flow (UA Hermes/54, iOS 18.x)
+#174886 open 2026-12-22 [Bug]: Hermes Mobile (iOS) shows “Not delivered · Retry” twice for /reload mcp without explaining command status
+#174811 open 2026-12-22 [Bug][Mobile][Android] A 42 MB MEDIA: video fails with "The video couldn't be downloaded"; a 2.9 MB one plays
+#174730 closed 2026-12-22 Hermes Mobile v1.0 (Android) cannot complete Nous sign-in against current main — login_id field in native token response breaks the app JSON parser
+#174729 open 2026-12-22 [Bug][Mobile iOS] Tapping a reply notification opens the correct chat but the new reply is missing until catch-up or refresh
+-- fetch.log

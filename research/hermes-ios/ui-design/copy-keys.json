@@ -1,0 +1,7535 @@
+{
+  "locale": "zh-Hans",
+  "base": "en",
+  "source": "Nexus-HermesKit M4 pre-ui design",
+  "notes": "zh-Hans 术语对齐 mobile-ux/03-glossary-zh-hans.md；动态值用 Apple 占位符；产品名/模型名/工具名/路径/消息正文不翻译。",
+  "count": 739,
+  "duplicateDefinitionsRemoved": 13,
+  "keys": [
+    {
+      "key": "nav.about",
+      "en": "About",
+      "zh-Hans": "关于",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.account",
+      "en": "Account",
+      "zh-Hans": "账户",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.agents",
+      "en": "Agents",
+      "zh-Hans": "智能体",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.apiKeys",
+      "en": "API Keys",
+      "zh-Hans": "API 密钥",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.appearance",
+      "en": "Appearance",
+      "zh-Hans": "外观",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.attachments",
+      "en": "Attachments & Sharing",
+      "zh-Hans": "附件与分享",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.automations",
+      "en": "Automations",
+      "zh-Hans": "定时任务",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.configFile",
+      "en": "Config File",
+      "zh-Hans": "配置文件",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.deviceAccess",
+      "en": "Device Access",
+      "zh-Hans": "设备访问",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.diagnostics",
+      "en": "Connection Diagnostics",
+      "zh-Hans": "连接诊断",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.liveActivity",
+      "en": "Live Activity",
+      "zh-Hans": "实时活动",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.mcp",
+      "en": "MCP servers",
+      "zh-Hans": "MCP 服务器",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.memory",
+      "en": "Memory",
+      "zh-Hans": "记忆",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.models",
+      "en": "Models",
+      "zh-Hans": "模型",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.newSession",
+      "en": "New session",
+      "zh-Hans": "新会话",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.notifications",
+      "en": "Notifications",
+      "zh-Hans": "通知",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.plugins",
+      "en": "Plugins",
+      "zh-Hans": "插件",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.privacy",
+      "en": "Privacy & Security",
+      "zh-Hans": "隐私与安全",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.providers",
+      "en": "Providers",
+      "zh-Hans": "服务商",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.search",
+      "en": "Search",
+      "zh-Hans": "搜索",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.servers",
+      "en": "Servers",
+      "zh-Hans": "服务器",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.sessions",
+      "en": "Sessions",
+      "zh-Hans": "会话",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.settings",
+      "en": "Settings",
+      "zh-Hans": "设置",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.skills",
+      "en": "Skills",
+      "zh-Hans": "技能",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "nav.voice",
+      "en": "Voice",
+      "zh-Hans": "语音",
+      "category": "导航",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "app.title",
+      "en": "Hermes",
+      "zh-Hans": "Hermes",
+      "category": "标题",
+      "notes": "产品名，不翻译",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.title",
+      "en": "Approval needed",
+      "zh-Hans": "需要审批",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.title.named",
+      "en": "Approval needed — %@",
+      "zh-Hans": "需要审批 — %@",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "chat.busyMode.title",
+      "en": "Sending while busy",
+      "zh-Hans": "忙碌时发送",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.editResend.title",
+      "en": "Edit and resend",
+      "zh-Hans": "编辑并重发",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.queue.title",
+      "en": "Message queue",
+      "zh-Hans": "消息队列",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.title",
+      "en": "Chat",
+      "zh-Hans": "对话",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.title",
+      "en": "Your answer is needed",
+      "zh-Hans": "需要你的回答",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.delete.title",
+      "en": "Delete session?",
+      "zh-Hans": "删除会话？",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.new.title",
+      "en": "New session",
+      "zh-Hans": "新会话",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.rename.title",
+      "en": "Rename session",
+      "zh-Hans": "重命名会话",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.section.archived",
+      "en": "Archived",
+      "zh-Hans": "已归档",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.section.pinned",
+      "en": "Pinned",
+      "zh-Hans": "已固定",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.section.recent",
+      "en": "Recent",
+      "zh-Hans": "最近",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.title",
+      "en": "Sessions",
+      "zh-Hans": "会话",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.timeline.title",
+      "en": "Tool calls",
+      "zh-Hans": "工具调用",
+      "category": "标题",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.allowOnce",
+      "en": "Allow once",
+      "zh-Hans": "允许一次",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.allowSession",
+      "en": "Allow for this session",
+      "zh-Hans": "允许本会话",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.alwaysAllow",
+      "en": "Always allow",
+      "zh-Hans": "始终允许",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.cancel",
+      "en": "Cancel approval",
+      "zh-Hans": "取消审批",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.deny",
+      "en": "Deny",
+      "zh-Hans": "拒绝",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.hideDetails",
+      "en": "Hide details",
+      "zh-Hans": "收起",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.reject",
+      "en": "Reject",
+      "zh-Hans": "拒绝",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.showDetails",
+      "en": "Show details",
+      "zh-Hans": "查看详情",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.busyMode.queue",
+      "en": "Queue",
+      "zh-Hans": "排队",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.busyMode.redirect",
+      "en": "Interrupt and redirect",
+      "zh-Hans": "打断并重定向",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.busyMode.steer",
+      "en": "Steer",
+      "zh-Hans": "引导",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.copy",
+      "en": "Copy",
+      "zh-Hans": "复制",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.edit",
+      "en": "Edit",
+      "zh-Hans": "编辑",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.editResend.confirm",
+      "en": "Withdraw and resend",
+      "zh-Hans": "撤回并重发",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.failed.dismiss",
+      "en": "Dismiss",
+      "zh-Hans": "关闭",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.failed.retry",
+      "en": "Retry",
+      "zh-Hans": "重试",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.loadOlder",
+      "en": "Load earlier messages",
+      "zh-Hans": "加载更早的消息",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.queue.cancel",
+      "en": "Cancel queued message",
+      "zh-Hans": "取消",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.queue.edit",
+      "en": "Edit queued message",
+      "zh-Hans": "编辑",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.queue.resume",
+      "en": "Resume queue",
+      "zh-Hans": "继续发送",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.queue.steer",
+      "en": "Steer current reply",
+      "zh-Hans": "引导当前回复",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.reasoning.hide",
+      "en": "Hide reasoning",
+      "zh-Hans": "隐藏思考过程",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.reasoning.show",
+      "en": "Show reasoning",
+      "zh-Hans": "显示思考过程",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.redirect",
+      "en": "Interrupt and redirect",
+      "zh-Hans": "打断并重定向",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.resend",
+      "en": "Resend",
+      "zh-Hans": "重新发送",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.retrySend",
+      "en": "Retry send",
+      "zh-Hans": "重试发送",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.scrollToBottom",
+      "en": "Scroll to bottom",
+      "zh-Hans": "回到底部",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.send",
+      "en": "Send",
+      "zh-Hans": "发送",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.steer",
+      "en": "Steer",
+      "zh-Hans": "引导",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.stop",
+      "en": "Stop",
+      "zh-Hans": "停止",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.stop.retry",
+      "en": "Retry stop",
+      "zh-Hans": "重试停止",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.tool.hide",
+      "en": "Hide tool calls",
+      "zh-Hans": "隐藏工具调用",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.tool.show",
+      "en": "Show tool calls",
+      "zh-Hans": "显示工具调用",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.cancel",
+      "en": "Cancel",
+      "zh-Hans": "取消",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.other",
+      "en": "Other",
+      "zh-Hans": "其他",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.skip",
+      "en": "Skip",
+      "zh-Hans": "跳过",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.submit",
+      "en": "Submit",
+      "zh-Hans": "提交",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.back",
+      "en": "Back",
+      "zh-Hans": "返回",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.cancel",
+      "en": "Cancel",
+      "zh-Hans": "取消",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.close",
+      "en": "Close",
+      "zh-Hans": "关闭",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.collapse",
+      "en": "Collapse",
+      "zh-Hans": "收起",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.confirm",
+      "en": "Confirm",
+      "zh-Hans": "确认",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.continue",
+      "en": "Continue",
+      "zh-Hans": "继续",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.copy",
+      "en": "Copy",
+      "zh-Hans": "复制",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.copyError",
+      "en": "Copy Error",
+      "zh-Hans": "复制错误",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.delete",
+      "en": "Delete",
+      "zh-Hans": "删除",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.dismiss",
+      "en": "Dismiss",
+      "zh-Hans": "关闭",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.done",
+      "en": "Done",
+      "zh-Hans": "完成",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.edit",
+      "en": "Edit",
+      "zh-Hans": "编辑",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.expand",
+      "en": "Expand",
+      "zh-Hans": "展开",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.more",
+      "en": "More",
+      "zh-Hans": "更多",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.openSettings",
+      "en": "Open System Settings",
+      "zh-Hans": "打开系统设置",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.refresh",
+      "en": "Refresh",
+      "zh-Hans": "刷新",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.remove",
+      "en": "Remove",
+      "zh-Hans": "移除",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.resume",
+      "en": "Resume",
+      "zh-Hans": "继续",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.retry",
+      "en": "Retry",
+      "zh-Hans": "重试",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.save",
+      "en": "Save",
+      "zh-Hans": "保存",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.search",
+      "en": "Search",
+      "zh-Hans": "搜索",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.send",
+      "en": "Send",
+      "zh-Hans": "发送",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.share",
+      "en": "Share",
+      "zh-Hans": "分享",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.skip",
+      "en": "Skip",
+      "zh-Hans": "跳过",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.stop",
+      "en": "Stop",
+      "zh-Hans": "停止",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.chooseAgent",
+      "en": "Choose an agent",
+      "zh-Hans": "选择智能体",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.chooseServer",
+      "en": "Choose a server",
+      "zh-Hans": "选择服务器",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.delete.confirm",
+      "en": "Delete",
+      "zh-Hans": "删除",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.filter.all",
+      "en": "All",
+      "zh-Hans": "全部",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.filter.archived",
+      "en": "Archived",
+      "zh-Hans": "已归档",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.filter.pinned",
+      "en": "Pinned",
+      "zh-Hans": "已固定",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.menu.archive",
+      "en": "Archive",
+      "zh-Hans": "归档",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.menu.delete",
+      "en": "Delete",
+      "zh-Hans": "删除",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.menu.pin",
+      "en": "Pin",
+      "zh-Hans": "固定",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.menu.rename",
+      "en": "Rename",
+      "zh-Hans": "重命名",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.menu.unarchive",
+      "en": "Unarchive",
+      "zh-Hans": "取消归档",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.menu.unpin",
+      "en": "Unpin",
+      "zh-Hans": "取消固定",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.refresh",
+      "en": "Refresh",
+      "zh-Hans": "刷新",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.rename.save",
+      "en": "Save",
+      "zh-Hans": "保存",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.search.remote",
+      "en": "Search server",
+      "zh-Hans": "搜索服务器",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.searchClear",
+      "en": "Clear search",
+      "zh-Hans": "清除搜索",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.copyArgs",
+      "en": "Copy arguments",
+      "zh-Hans": "复制参数",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.copyError",
+      "en": "Copy error",
+      "zh-Hans": "复制错误",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.copyResult",
+      "en": "Copy result",
+      "zh-Hans": "复制结果",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.hideDetails",
+      "en": "Hide details",
+      "zh-Hans": "收起",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.result.collapse",
+      "en": "Collapse",
+      "zh-Hans": "收起",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.result.expand",
+      "en": "Show all",
+      "zh-Hans": "展开全部",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.retry",
+      "en": "Ask agent to retry",
+      "zh-Hans": "让智能体重试",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.showDetails",
+      "en": "Show details",
+      "zh-Hans": "查看详情",
+      "category": "按钮",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "about.build",
+      "en": "Build",
+      "zh-Hans": "构建",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "about.core",
+      "en": "Core",
+      "zh-Hans": "核心",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "about.disclaimer",
+      "en": "This is a third-party client and is not affiliated with Nous Research.",
+      "zh-Hans": "本应用是第三方客户端，与 Nous Research 无隶属关系。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "about.licenses",
+      "en": "Open Source Licenses",
+      "zh-Hans": "开源许可",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "about.privacy",
+      "en": "Privacy",
+      "zh-Hans": "隐私",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "about.privacy.description",
+      "en": "Messages, tokens, and attachments are not written to logs.",
+      "zh-Hans": "消息、令牌和附件不会写入日志。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "about.support",
+      "en": "Support",
+      "zh-Hans": "支持",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "about.terms",
+      "en": "Terms of Service",
+      "zh-Hans": "服务条款",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "about.title",
+      "en": "About",
+      "zh-Hans": "关于",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "about.version",
+      "en": "Version",
+      "zh-Hans": "版本",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "about.website",
+      "en": "Website",
+      "zh-Hans": "官网",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.credits",
+      "en": "Credits",
+      "zh-Hans": "额度",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.delete",
+      "en": "Delete account",
+      "zh-Hans": "删除账户",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.delete.confirm",
+      "en": "This takes effect after 7 days.",
+      "zh-Hans": "7 天后生效。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.payAsYouGo",
+      "en": "Pay-as-you-go",
+      "zh-Hans": "按量付费",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.plan",
+      "en": "Plan",
+      "zh-Hans": "套餐",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.privacyMode",
+      "en": "Privacy Mode",
+      "zh-Hans": "隐私模式",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.restorePurchases",
+      "en": "Restore Purchases",
+      "zh-Hans": "恢复购买",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.signIn",
+      "en": "Sign in",
+      "zh-Hans": "登录",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.signOut",
+      "en": "Sign out",
+      "zh-Hans": "退出登录",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.subscription",
+      "en": "Subscription",
+      "zh-Hans": "订阅",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.switch",
+      "en": "Switch account",
+      "zh-Hans": "切换账户",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "account.title",
+      "en": "Account",
+      "zh-Hans": "账户",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.access.read",
+      "en": "Read folder",
+      "zh-Hans": "读取文件夹",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.access.readWrite",
+      "en": "Read and write folder",
+      "zh-Hans": "读写文件夹",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.command",
+      "en": "Command",
+      "zh-Hans": "命令",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.description",
+      "en": "Description",
+      "zh-Hans": "说明",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.jobs",
+      "en": "Jobs",
+      "zh-Hans": "任务",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.network",
+      "en": "Network access",
+      "zh-Hans": "网络访问",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.risk",
+      "en": "Risk",
+      "zh-Hans": "风险",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.add",
+      "en": "Add attachment",
+      "zh-Hans": "添加附件",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.count",
+      "en": "%lld attachments",
+      "zh-Hans": "%lld 个附件",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "attachments.download",
+      "en": "Download",
+      "zh-Hans": "下载",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.empty",
+      "en": "No attachments",
+      "zh-Hans": "还没有附件",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.note",
+      "en": "Attachments are sent to the current agent with the message.",
+      "zh-Hans": "附件会随消息发送到当前智能体。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.open",
+      "en": "Open",
+      "zh-Hans": "打开",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.permission.camera",
+      "en": "Camera permission is needed.",
+      "zh-Hans": "需要相机权限。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.permission.photo",
+      "en": "Photo permission is needed.",
+      "zh-Hans": "需要照片权限。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.picker.camera",
+      "en": "Camera",
+      "zh-Hans": "相机",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.picker.cancel",
+      "en": "Cancel",
+      "zh-Hans": "取消",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.picker.files",
+      "en": "Files",
+      "zh-Hans": "文件",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.picker.paste",
+      "en": "Paste",
+      "zh-Hans": "粘贴",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.picker.photoLibrary",
+      "en": "Photo Library",
+      "zh-Hans": "照片图库",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.picker.title",
+      "en": "Add attachment",
+      "zh-Hans": "添加附件",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.preview",
+      "en": "Preview",
+      "zh-Hans": "预览",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.remove",
+      "en": "Remove",
+      "zh-Hans": "移除",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.save",
+      "en": "Save",
+      "zh-Hans": "保存",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.share",
+      "en": "Share",
+      "zh-Hans": "分享",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.title",
+      "en": "Attachments & Sharing",
+      "zh-Hans": "附件与分享",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.unavailable",
+      "en": "Attachment unavailable",
+      "zh-Hans": "附件不可用",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.unsupported",
+      "en": "Unsupported file type",
+      "zh-Hans": "不支持的文件类型",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.uploading",
+      "en": "Uploading…",
+      "zh-Hans": "正在上传…",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.delete",
+      "en": "Delete",
+      "zh-Hans": "删除",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.deleteConfirm",
+      "en": "Delete this automation?",
+      "zh-Hans": "删除这个定时任务？",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.empty",
+      "en": "No automations",
+      "zh-Hans": "没有定时任务",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.enabled",
+      "en": "Enabled",
+      "zh-Hans": "已启用",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.lastRun",
+      "en": "Last run: %@",
+      "zh-Hans": "上次运行：%@",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "automations.loadFailed",
+      "en": "Could not load automations",
+      "zh-Hans": "加载定时任务失败",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.name",
+      "en": "Name",
+      "zh-Hans": "名称",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.new",
+      "en": "New automation",
+      "zh-Hans": "新建定时任务",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.nextRun",
+      "en": "Next run: %@",
+      "zh-Hans": "下次运行：%@",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "automations.note",
+      "en": "Automations run on the server even when the app is closed.",
+      "zh-Hans": "定时任务由服务器执行，关闭应用后仍会运行。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.pause",
+      "en": "Pause",
+      "zh-Hans": "暂停",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.paused",
+      "en": "Paused",
+      "zh-Hans": "已暂停",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.prompt",
+      "en": "Prompt",
+      "zh-Hans": "提示词",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.resume",
+      "en": "Resume",
+      "zh-Hans": "恢复",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.runNow",
+      "en": "Run now",
+      "zh-Hans": "立即运行",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.schedule",
+      "en": "Schedule",
+      "zh-Hans": "计划",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "automations.title",
+      "en": "Automations",
+      "zh-Hans": "定时任务",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.attachments",
+      "en": "Attachments",
+      "zh-Hans": "附件",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.background",
+      "en": "Background task",
+      "zh-Hans": "后台任务",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.error.detail",
+      "en": "Error details",
+      "zh-Hans": "错误详情",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.interim",
+      "en": "Interim reply",
+      "zh-Hans": "中间回复",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.model",
+      "en": "Model",
+      "zh-Hans": "模型",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.reasoning",
+      "en": "Reasoning",
+      "zh-Hans": "思考过程",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.usage",
+      "en": "%lld input · %lld output",
+      "zh-Hans": "%lld 输入 · %lld 输出",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%lld",
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "clarify.answer",
+      "en": "Answer",
+      "zh-Hans": "回答",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.answerCount",
+      "en": "%lld questions",
+      "zh-Hans": "%lld 个问题",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "clarify.kind",
+      "en": "Question",
+      "zh-Hans": "追问",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.optional",
+      "en": "Optional",
+      "zh-Hans": "可选",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.question",
+      "en": "Question",
+      "zh-Hans": "问题",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.details",
+      "en": "Details",
+      "zh-Hans": "详情",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.unknown",
+      "en": "Unknown",
+      "zh-Hans": "未知",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.activeSession",
+      "en": "Active session",
+      "zh-Hans": "当前会话",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.attachedSessions",
+      "en": "Attached sessions",
+      "zh-Hans": "已附加会话",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.background",
+      "en": "Background tasks",
+      "zh-Hans": "后台任务",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.capabilities",
+      "en": "Capabilities",
+      "zh-Hans": "能力",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.connectionState",
+      "en": "Connection",
+      "zh-Hans": "连接",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.copied",
+      "en": "Diagnostics copied",
+      "zh-Hans": "诊断信息已复制",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.copy",
+      "en": "Copy diagnostics",
+      "zh-Hans": "复制诊断信息",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.generation",
+      "en": "Generation",
+      "zh-Hans": "模型生成",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.inFlight",
+      "en": "In-flight requests",
+      "zh-Hans": "进行中的请求",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.lastError",
+      "en": "Last error",
+      "zh-Hans": "最近错误",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.network",
+      "en": "Network",
+      "zh-Hans": "网络",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.noData",
+      "en": "No diagnostics yet",
+      "zh-Hans": "暂无诊断数据",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.pendingInteractions",
+      "en": "Pending interactions",
+      "zh-Hans": "待处理交互",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.ready",
+      "en": "Handshake",
+      "zh-Hans": "握手信息",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.reconnect",
+      "en": "Reconnect",
+      "zh-Hans": "重新连接",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.refresh",
+      "en": "Refresh diagnostics",
+      "zh-Hans": "刷新诊断",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.replayEpoch",
+      "en": "Replay epoch",
+      "zh-Hans": "重放纪元",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.route",
+      "en": "Protocol route",
+      "zh-Hans": "协议线路",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.route.canonical",
+      "en": "Standard mode",
+      "zh-Hans": "标准模式",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.route.legacy",
+      "en": "Compatibility mode",
+      "zh-Hans": "兼容模式",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.runningSessions",
+      "en": "Running sessions",
+      "zh-Hans": "运行中的会话",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.sensitiveNote",
+      "en": "Diagnostics never include tokens, tickets, or message content.",
+      "zh-Hans": "诊断信息不包含令牌、ticket 或消息正文。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.server",
+      "en": "Server",
+      "zh-Hans": "服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.title",
+      "en": "Connection Diagnostics",
+      "zh-Hans": "连接诊断",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.tools",
+      "en": "Tools",
+      "zh-Hans": "工具执行",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.unknown",
+      "en": "Unknown",
+      "zh-Hans": "未知",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.unsupported",
+      "en": "This diagnostic item is unavailable in the current core version.",
+      "zh-Hans": "当前核心版本不提供该诊断项",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.watermarks",
+      "en": "Session watermarks",
+      "zh-Hans": "会话水位",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.add",
+      "en": "Add MCP server",
+      "zh-Hans": "添加 MCP 服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.args",
+      "en": "Arguments",
+      "zh-Hans": "参数",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.command",
+      "en": "Command",
+      "zh-Hans": "命令",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.delete",
+      "en": "Delete",
+      "zh-Hans": "删除",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.disabled",
+      "en": "Disabled",
+      "zh-Hans": "已禁用",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.empty",
+      "en": "No MCP servers",
+      "zh-Hans": "没有 MCP 服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.enabled",
+      "en": "Enabled",
+      "zh-Hans": "已启用",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.loadFailed",
+      "en": "Could not load MCP servers",
+      "zh-Hans": "加载 MCP 服务器失败",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.name",
+      "en": "Name",
+      "zh-Hans": "名称",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.note",
+      "en": "MCP servers are configured on the server.",
+      "zh-Hans": "MCP 服务器由服务器配置。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.save",
+      "en": "Save",
+      "zh-Hans": "保存",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.test",
+      "en": "Test connection",
+      "zh-Hans": "测试连接",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.testSuccess",
+      "en": "Connection succeeded",
+      "zh-Hans": "连接成功",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.testing",
+      "en": "Testing…",
+      "zh-Hans": "正在测试…",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.title",
+      "en": "MCP servers",
+      "zh-Hans": "MCP 服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.tools",
+      "en": "Tools",
+      "zh-Hans": "工具",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.toolsCount",
+      "en": "%lld tools",
+      "zh-Hans": "%lld 个工具",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "mcp.url",
+      "en": "URL",
+      "zh-Hans": "URL",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "models.current",
+      "en": "Current model",
+      "zh-Hans": "当前模型",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "models.empty",
+      "en": "No models available",
+      "zh-Hans": "没有可用模型",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "models.loadFailed",
+      "en": "Could not load models",
+      "zh-Hans": "加载模型失败",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "models.noProvider",
+      "en": "No model provider configured",
+      "zh-Hans": "未配置模型服务商",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "models.note",
+      "en": "Models are provided by the server.",
+      "zh-Hans": "模型列表由服务器提供。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "models.provider",
+      "en": "Provider",
+      "zh-Hans": "服务商",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "models.reasoning",
+      "en": "Reasoning effort",
+      "zh-Hans": "推理强度",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "models.retry",
+      "en": "Retry",
+      "zh-Hans": "重试",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "models.search",
+      "en": "Search models",
+      "zh-Hans": "搜索模型",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "models.title",
+      "en": "Models",
+      "zh-Hans": "模型",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.disabled",
+      "en": "Disabled",
+      "zh-Hans": "已禁用",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.empty",
+      "en": "No plugins",
+      "zh-Hans": "没有插件",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.enabled",
+      "en": "Enabled",
+      "zh-Hans": "已启用",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.install",
+      "en": "Install",
+      "zh-Hans": "安装",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.loadFailed",
+      "en": "Could not load plugins",
+      "zh-Hans": "加载插件失败",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.note",
+      "en": "Plugins are managed by the server.",
+      "zh-Hans": "插件由服务器管理。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.remove",
+      "en": "Remove",
+      "zh-Hans": "移除",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.source",
+      "en": "Source",
+      "zh-Hans": "来源",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.title",
+      "en": "Plugins",
+      "zh-Hans": "插件",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.update",
+      "en": "Update",
+      "zh-Hans": "更新",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.updateAvailable",
+      "en": "Update available",
+      "zh-Hans": "有可用更新",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "plugins.version",
+      "en": "Version",
+      "zh-Hans": "版本",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.add",
+      "en": "Add server",
+      "zh-Hans": "添加服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.agent.current",
+      "en": "Current agent",
+      "zh-Hans": "当前智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.agent.default",
+      "en": "Default",
+      "zh-Hans": "默认",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.agent.empty",
+      "en": "No agents available",
+      "zh-Hans": "没有可用智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.agent.note",
+      "en": "Sessions, memory, and skills belong to each agent.",
+      "zh-Hans": "会话、记忆和技能都属于各自的智能体。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.agent.select",
+      "en": "Choose agent",
+      "zh-Hans": "选择智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.agent.switch",
+      "en": "Switch agent",
+      "zh-Hans": "切换智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.agent.unknown",
+      "en": "Unknown agent",
+      "zh-Hans": "未知智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.cancel",
+      "en": "Cancel",
+      "zh-Hans": "取消",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.connect",
+      "en": "Connect",
+      "zh-Hans": "连接",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.connected",
+      "en": "Connected",
+      "zh-Hans": "已连接",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.connecting",
+      "en": "Connecting…",
+      "zh-Hans": "正在连接…",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.current",
+      "en": "Current",
+      "zh-Hans": "当前",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.delete",
+      "en": "Delete server",
+      "zh-Hans": "删除服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.delete.confirm",
+      "en": "You will need to add it again.",
+      "zh-Hans": "删除后需要重新添加。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.disconnect",
+      "en": "Disconnect",
+      "zh-Hans": "断开",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.edit",
+      "en": "Edit server",
+      "zh-Hans": "编辑服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.empty",
+      "en": "No servers yet",
+      "zh-Hans": "还没有服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.empty.description",
+      "en": "Add a Hermes server to get started.",
+      "zh-Hans": "添加一个 Hermes 服务器以开始。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.name",
+      "en": "Name",
+      "zh-Hans": "名称",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.name.placeholder",
+      "en": "e.g. Home server",
+      "zh-Hans": "例如：家里的服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.profile",
+      "en": "Profile",
+      "zh-Hans": "配置档案",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.profile.default",
+      "en": "Default",
+      "zh-Hans": "默认",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.save",
+      "en": "Save",
+      "zh-Hans": "保存",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.section.agents",
+      "en": "Agents",
+      "zh-Hans": "智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.section.servers",
+      "en": "Servers",
+      "zh-Hans": "服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.title",
+      "en": "Servers & Agents",
+      "zh-Hans": "服务器与智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.url",
+      "en": "Server URL",
+      "zh-Hans": "服务器地址",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.url.invalid",
+      "en": "Enter a valid HTTPS address.",
+      "zh-Hans": "请输入有效的 HTTPS 地址。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "servers.url.placeholder",
+      "en": "https://example.com",
+      "zh-Hans": "https://example.com",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.current",
+      "en": "Current",
+      "zh-Hans": "当前",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.row.archived",
+      "en": "Archived",
+      "zh-Hans": "已归档",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.row.messageCount",
+      "en": "%lld messages",
+      "zh-Hans": "%lld 条消息",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "sessions.row.model",
+      "en": "Model: %@",
+      "zh-Hans": "模型：%@",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "sessions.row.pinned",
+      "en": "Pinned",
+      "zh-Hans": "已固定",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.row.updatedAt",
+      "en": "Updated %@",
+      "zh-Hans": "更新于 %@",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "sessions.untitled",
+      "en": "Untitled session",
+      "zh-Hans": "未命名会话",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.about",
+      "en": "About",
+      "zh-Hans": "关于",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.about.build",
+      "en": "Build",
+      "zh-Hans": "构建",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.about.coreVersion",
+      "en": "Core version",
+      "zh-Hans": "核心版本",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.about.disclaimer",
+      "en": "This is a third-party client and is not affiliated with Nous Research.",
+      "zh-Hans": "本应用是第三方客户端，与 Nous Research 无隶属关系。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.about.licenses",
+      "en": "Open Source Licenses",
+      "zh-Hans": "开源许可",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.about.privacy",
+      "en": "Privacy & Security",
+      "zh-Hans": "隐私与安全",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.about.privacyDescription",
+      "en": "Messages, tokens, and attachments are not written to logs.",
+      "zh-Hans": "消息、令牌和附件不会写入日志。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.about.support",
+      "en": "Support",
+      "zh-Hans": "支持",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.about.terms",
+      "en": "Terms of Service",
+      "zh-Hans": "服务条款",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.about.version",
+      "en": "Version",
+      "zh-Hans": "版本",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.about.website",
+      "en": "Website",
+      "zh-Hans": "官网",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.agent",
+      "en": "Agent",
+      "zh-Hans": "智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.agent.current",
+      "en": "Current agent",
+      "zh-Hans": "当前智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.agent.default",
+      "en": "Default agent",
+      "zh-Hans": "默认智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.agent.switch",
+      "en": "Switch agent",
+      "zh-Hans": "切换智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.apiKeys",
+      "en": "API Keys",
+      "zh-Hans": "API 密钥",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.attachments",
+      "en": "Attachments & Sharing",
+      "zh-Hans": "附件与分享",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.automations",
+      "en": "Automations",
+      "zh-Hans": "定时任务",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.configFile",
+      "en": "Config File",
+      "zh-Hans": "配置文件",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.connectionStatus",
+      "en": "Connection status",
+      "zh-Hans": "连接状态",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.deviceAccess",
+      "en": "Device Access",
+      "zh-Hans": "设备访问",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.diagnostics",
+      "en": "Connection diagnostics",
+      "zh-Hans": "连接诊断",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.mcp",
+      "en": "MCP servers",
+      "zh-Hans": "MCP 服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.memory",
+      "en": "Memory",
+      "zh-Hans": "记忆",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model",
+      "en": "Model",
+      "zh-Hans": "模型",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model.current",
+      "en": "Current model",
+      "zh-Hans": "当前模型",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model.fast",
+      "en": "Fast mode",
+      "zh-Hans": "快速模式",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model.fast.description",
+      "en": "Prioritizes response speed.",
+      "zh-Hans": "优先响应速度。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model.reasoning",
+      "en": "Reasoning effort",
+      "zh-Hans": "推理强度",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model.reasoning.high",
+      "en": "High",
+      "zh-Hans": "高",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model.reasoning.low",
+      "en": "Low",
+      "zh-Hans": "低",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model.reasoning.medium",
+      "en": "Medium",
+      "zh-Hans": "中",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model.reasoning.persistent",
+      "en": "Persistent",
+      "zh-Hans": "持续",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model.select",
+      "en": "Choose model",
+      "zh-Hans": "选择模型",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model.unavailable",
+      "en": "Model catalog is unavailable.",
+      "zh-Hans": "模型目录不可用。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.notifications",
+      "en": "Notifications",
+      "zh-Hans": "通知",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.plugins",
+      "en": "Plugins",
+      "zh-Hans": "插件",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.providers",
+      "en": "Providers",
+      "zh-Hans": "服务商",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.section.about",
+      "en": "About",
+      "zh-Hans": "关于",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.section.assistant",
+      "en": "Agent",
+      "zh-Hans": "智能体",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.section.capabilities",
+      "en": "Capabilities",
+      "zh-Hans": "能力",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.section.connection",
+      "en": "Connection",
+      "zh-Hans": "连接",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.server",
+      "en": "Server",
+      "zh-Hans": "服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.server.add",
+      "en": "Add server",
+      "zh-Hans": "添加服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.server.current",
+      "en": "Current server",
+      "zh-Hans": "当前服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.server.lastConnected",
+      "en": "Last connected: %@",
+      "zh-Hans": "上次连接：%@",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "settings.server.remove",
+      "en": "Remove server",
+      "zh-Hans": "移除服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.server.switch",
+      "en": "Switch server",
+      "zh-Hans": "切换服务器",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.server.unreachable",
+      "en": "Unreachable",
+      "zh-Hans": "无法连接",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.server.url",
+      "en": "Server URL",
+      "zh-Hans": "服务器地址",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.skills",
+      "en": "Skills",
+      "zh-Hans": "技能",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.title",
+      "en": "Settings",
+      "zh-Hans": "设置",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.voice",
+      "en": "Voice",
+      "zh-Hans": "语音",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.detail",
+      "en": "Details",
+      "zh-Hans": "详情",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.disable",
+      "en": "Disable",
+      "zh-Hans": "禁用",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.disabled",
+      "en": "Disabled",
+      "zh-Hans": "已禁用",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.empty",
+      "en": "No skills",
+      "zh-Hans": "没有技能",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.enable",
+      "en": "Enable",
+      "zh-Hans": "启用",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.enabled",
+      "en": "Enabled",
+      "zh-Hans": "已启用",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.install",
+      "en": "Install",
+      "zh-Hans": "安装",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.loadFailed",
+      "en": "Could not load skills",
+      "zh-Hans": "加载技能失败",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.note",
+      "en": "Skills are managed by the server.",
+      "zh-Hans": "技能由服务器管理。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.search",
+      "en": "Search skills",
+      "zh-Hans": "搜索技能",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.source",
+      "en": "Source",
+      "zh-Hans": "来源",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.title",
+      "en": "Skills",
+      "zh-Hans": "技能",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.uninstall",
+      "en": "Uninstall",
+      "zh-Hans": "卸载",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "skills.version",
+      "en": "Version",
+      "zh-Hans": "版本",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.args",
+      "en": "Arguments",
+      "zh-Hans": "参数",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.count",
+      "en": "%lld tool calls",
+      "zh-Hans": "%lld 个工具调用",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "tool.duration",
+      "en": "Duration",
+      "zh-Hans": "耗时",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.duration.seconds",
+      "en": "%.1fs",
+      "zh-Hans": "%.1f 秒",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%.1f"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "tool.error",
+      "en": "Error",
+      "zh-Hans": "错误",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.name",
+      "en": "Tool",
+      "zh-Hans": "工具",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.progress",
+      "en": "Progress",
+      "zh-Hans": "进度",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.progress.percent",
+      "en": "%lld%%",
+      "zh-Hans": "%lld%%",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "tool.result",
+      "en": "Result",
+      "zh-Hans": "结果",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.dictation.listening",
+      "en": "Dictating…",
+      "zh-Hans": "正在听写…",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.dictation.start",
+      "en": "Start dictation",
+      "zh-Hans": "开始听写",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.dictation.stop",
+      "en": "Stop dictation",
+      "zh-Hans": "停止听写",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.live",
+      "en": "Live voice",
+      "zh-Hans": "实时语音",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.live.connecting",
+      "en": "Connecting live voice…",
+      "zh-Hans": "正在连接实时语音…",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.live.end",
+      "en": "End live voice",
+      "zh-Hans": "结束实时语音",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.live.listening",
+      "en": "Listening…",
+      "zh-Hans": "正在聆听…",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.live.mute",
+      "en": "Mute",
+      "zh-Hans": "静音",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.live.muted",
+      "en": "Muted",
+      "zh-Hans": "已静音",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.live.speaking",
+      "en": "Speaking…",
+      "zh-Hans": "正在播放…",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.live.start",
+      "en": "Start live voice",
+      "zh-Hans": "开始实时语音",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.live.thinking",
+      "en": "Thinking…",
+      "zh-Hans": "正在思考…",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.live.unavailable",
+      "en": "Live voice is unavailable.",
+      "zh-Hans": "实时语音不可用。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.live.unmute",
+      "en": "Unmute",
+      "zh-Hans": "取消静音",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.message.cancel",
+      "en": "Cancel",
+      "zh-Hans": "取消",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.message.duration",
+      "en": "%@",
+      "zh-Hans": "%@",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "voice.message.pause",
+      "en": "Pause",
+      "zh-Hans": "暂停",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.message.play",
+      "en": "Play",
+      "zh-Hans": "播放",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.message.record",
+      "en": "Record voice message",
+      "zh-Hans": "录制语音消息",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.message.recording",
+      "en": "Recording…",
+      "zh-Hans": "正在录音…",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.message.send",
+      "en": "Send",
+      "zh-Hans": "发送",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.message.stop",
+      "en": "Stop recording",
+      "zh-Hans": "停止录音",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.message.transcribing",
+      "en": "Transcribing…",
+      "zh-Hans": "正在转写…",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.message.transcriptionFailed",
+      "en": "Transcription failed",
+      "zh-Hans": "转写失败",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.permission.denied",
+      "en": "Microphone permission was denied.",
+      "zh-Hans": "麦克风权限被拒绝。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.settings.autoTTS",
+      "en": "Read replies automatically",
+      "zh-Hans": "自动朗读",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.settings.engine",
+      "en": "Engine",
+      "zh-Hans": "引擎",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.settings.engine.auto",
+      "en": "Auto",
+      "zh-Hans": "自动",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.settings.language",
+      "en": "Voice language",
+      "zh-Hans": "语音语言",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.settings.language.system",
+      "en": "Follow system",
+      "zh-Hans": "跟随系统",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.settings.note",
+      "en": "Voice runs through the server or device. Provider keys are not stored on the device.",
+      "zh-Hans": "语音由服务器或设备提供；不会在设备上保存服务商密钥。",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.settings.readAloud",
+      "en": "Read replies aloud",
+      "zh-Hans": "朗读回复",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.settings.stt",
+      "en": "Speech to text",
+      "zh-Hans": "语音转文字",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.settings.title",
+      "en": "Voice settings",
+      "zh-Hans": "语音设置",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.settings.tts",
+      "en": "Text to speech",
+      "zh-Hans": "文字转语音",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.settings.unavailable",
+      "en": "Voice is not available in the current core version.",
+      "zh-Hans": "当前核心版本尚未提供语音能力",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "voice.title",
+      "en": "Voice",
+      "zh-Hans": "语音",
+      "category": "标签",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.alreadyResolved",
+      "en": "This approval was handled on another device.",
+      "zh-Hans": "该审批已在其他设备处理",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.cancelled",
+      "en": "Approval cancelled",
+      "zh-Hans": "审批已取消",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.expired",
+      "en": "Expired",
+      "zh-Hans": "已超时",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.expiresIn",
+      "en": "%llds until timeout",
+      "zh-Hans": "%lld 秒后超时",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "approval.more",
+      "en": "%lld more approvals",
+      "zh-Hans": "还有 %lld 个待审批",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "approval.pendingCount",
+      "en": "%lld pending approvals",
+      "zh-Hans": "%lld 个待审批",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "approval.submitting",
+      "en": "Submitting…",
+      "zh-Hans": "正在提交…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.waiting",
+      "en": "Waiting for your approval",
+      "zh-Hans": "等待你的审批",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "capability.comingSoon",
+      "en": "Coming soon",
+      "zh-Hans": "即将推出",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "capability.retry",
+      "en": "Retry",
+      "zh-Hans": "重试",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.background.running",
+      "en": "Background task running",
+      "zh-Hans": "后台任务运行中",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.copied",
+      "en": "Copied",
+      "zh-Hans": "已复制",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.delivered",
+      "en": "Delivered",
+      "zh-Hans": "已送达",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.draft.restored",
+      "en": "Unsent draft restored",
+      "zh-Hans": "已恢复未发送的草稿",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.empty.message",
+      "en": "No content",
+      "zh-Hans": "（无文本内容）",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.failed.partial",
+      "en": "Partial content kept",
+      "zh-Hans": "部分内容已保留",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.interrupted",
+      "en": "Interrupted",
+      "zh-Hans": "已中断",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.loading",
+      "en": "Loading messages…",
+      "zh-Hans": "正在加载消息…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.loadingOlder",
+      "en": "Loading earlier messages…",
+      "zh-Hans": "正在加载更早的消息…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.newMessages",
+      "en": "New messages",
+      "zh-Hans": "有新消息",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.notDelivered",
+      "en": "Not delivered",
+      "zh-Hans": "未送达",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.queued",
+      "en": "Queued",
+      "zh-Hans": "排队中",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.queued.count",
+      "en": "%lld queued",
+      "zh-Hans": "%lld 条排队",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "chat.queued.paused",
+      "en": "%lld queued · Paused",
+      "zh-Hans": "%lld 条排队 · 已暂停",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "chat.reconnected",
+      "en": "Connection restored",
+      "zh-Hans": "连接已恢复",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.reconnected.reconciled",
+      "en": "Connection restored and conversation synced.",
+      "zh-Hans": "连接已恢复，会话已同步。",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.sending",
+      "en": "Sending…",
+      "zh-Hans": "发送中…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.sent",
+      "en": "Sent",
+      "zh-Hans": "已发送",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.steer.queued",
+      "en": "Queued for the next tool boundary",
+      "zh-Hans": "已排队，等待当前工具结束",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.steer.redirected",
+      "en": "Steered the current reply",
+      "zh-Hans": "已引导当前回复",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.stop.stopping",
+      "en": "Stopping…",
+      "zh-Hans": "正在停止…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.stopped",
+      "en": "Stopped",
+      "zh-Hans": "已停止",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.syncing",
+      "en": "Syncing conversation…",
+      "zh-Hans": "正在同步会话…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.alreadyResolved",
+      "en": "This question was answered on another device.",
+      "zh-Hans": "该问题已在其他设备回答",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.pendingCount",
+      "en": "%lld pending questions",
+      "zh-Hans": "%lld 个待回答",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "clarify.submitting",
+      "en": "Submitting…",
+      "zh-Hans": "正在提交…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.comingSoon",
+      "en": "Coming soon",
+      "zh-Hans": "即将推出",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.copied",
+      "en": "Copied",
+      "zh-Hans": "已复制",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.loading",
+      "en": "Loading…",
+      "zh-Hans": "加载中…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.notAvailable",
+      "en": "Not available",
+      "zh-Hans": "不可用",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "common.unsupported",
+      "en": "Unsupported",
+      "zh-Hans": "不支持",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.attachments",
+      "en": "Loading attachments…",
+      "zh-Hans": "正在加载附件…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.automations",
+      "en": "Loading automations…",
+      "zh-Hans": "正在加载定时任务…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.diagnostics",
+      "en": "Loading diagnostics…",
+      "zh-Hans": "正在读取诊断…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.generic",
+      "en": "Loading…",
+      "zh-Hans": "加载中…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.mcp",
+      "en": "Loading MCP servers…",
+      "zh-Hans": "正在加载 MCP 服务器…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.messages",
+      "en": "Loading messages…",
+      "zh-Hans": "正在加载消息…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.models",
+      "en": "Loading models…",
+      "zh-Hans": "正在加载模型…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.notifications",
+      "en": "Loading notification settings…",
+      "zh-Hans": "正在加载通知设置…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.plugins",
+      "en": "Loading plugins…",
+      "zh-Hans": "正在加载插件…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.sessions",
+      "en": "Loading sessions…",
+      "zh-Hans": "正在加载会话…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.settings",
+      "en": "Loading settings…",
+      "zh-Hans": "正在加载设置…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.skills",
+      "en": "Loading skills…",
+      "zh-Hans": "正在加载技能…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "loading.voice",
+      "en": "Loading voice…",
+      "zh-Hans": "正在加载语音…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.loading",
+      "en": "Loading sessions…",
+      "zh-Hans": "正在加载会话…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.noServer",
+      "en": "No server connected",
+      "zh-Hans": "未连接服务器",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.pendingApprovals",
+      "en": "%lld pending approvals",
+      "zh-Hans": "%lld 个待审批",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "sessions.pendingQuestions",
+      "en": "%lld pending questions",
+      "zh-Hans": "%lld 个待回答",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "sessions.row.needsYou",
+      "en": "Needs you",
+      "zh-Hans": "需要你处理",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.row.running",
+      "en": "Running",
+      "zh-Hans": "运行中",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.search.searching",
+      "en": "Searching…",
+      "zh-Hans": "正在搜索…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.auth.expired",
+      "en": "Session expired",
+      "zh-Hans": "登录已过期",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.background.idle",
+      "en": "No background tasks",
+      "zh-Hans": "无后台任务",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.background.running",
+      "en": "Background tasks running",
+      "zh-Hans": "后台任务运行中",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.connection.connected",
+      "en": "Connected",
+      "zh-Hans": "已连接",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.connection.connecting",
+      "en": "Connecting…",
+      "zh-Hans": "正在连接…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.connection.disconnected",
+      "en": "Disconnected",
+      "zh-Hans": "已断开",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.connection.failed",
+      "en": "Connection failed",
+      "zh-Hans": "连接失败",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.connection.reconnecting",
+      "en": "Reconnecting…",
+      "zh-Hans": "正在重新连接…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.connection.reconnectingAttempt",
+      "en": "Reconnecting (attempt %lld, in %llds)",
+      "zh-Hans": "正在重新连接（第 %lld 次，%lld 秒后）",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [
+        "%lld",
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "status.generation.failed",
+      "en": "Generation failed",
+      "zh-Hans": "生成失败",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.generation.generating",
+      "en": "Generating",
+      "zh-Hans": "生成中",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.generation.idle",
+      "en": "Idle",
+      "zh-Hans": "空闲",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.generation.waitingForInput",
+      "en": "Waiting for your input",
+      "zh-Hans": "等待你的输入",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.inFlight.count",
+      "en": "%lld requests in flight",
+      "zh-Hans": "%lld 个请求进行中",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "status.network.offline",
+      "en": "Offline",
+      "zh-Hans": "网络不可用",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.network.online",
+      "en": "Online",
+      "zh-Hans": "网络正常",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.network.unknown",
+      "en": "Network status unknown",
+      "zh-Hans": "网络状态未知",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.route.canonical",
+      "en": "Standard mode",
+      "zh-Hans": "标准模式",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.route.legacy",
+      "en": "Compatibility mode",
+      "zh-Hans": "兼容模式",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.runningSessions",
+      "en": "%lld sessions running",
+      "zh-Hans": "%lld 个会话运行中",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [
+        "%lld"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "status.server.available",
+      "en": "Available",
+      "zh-Hans": "服务器可用",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.server.degraded",
+      "en": "Partially available",
+      "zh-Hans": "服务器部分可用",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.server.unavailable",
+      "en": "Unavailable",
+      "zh-Hans": "服务器不可用",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.server.unknown",
+      "en": "Server status unknown",
+      "zh-Hans": "服务器状态未知",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.tools.idle",
+      "en": "No tools running",
+      "zh-Hans": "无工具运行",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "status.tools.running",
+      "en": "Tools running",
+      "zh-Hans": "工具运行中",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.awaitingApproval",
+      "en": "Waiting for your approval",
+      "zh-Hans": "等待你的审批",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.cancelled",
+      "en": "Cancelled",
+      "zh-Hans": "已取消",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.completed",
+      "en": "Completed",
+      "zh-Hans": "已完成",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.failed",
+      "en": "Failed",
+      "zh-Hans": "失败",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.generating",
+      "en": "Preparing tool call…",
+      "zh-Hans": "正在准备工具调用…",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.result.truncated",
+      "en": "Output is long and collapsed",
+      "zh-Hans": "结果过长，已折叠",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.retry.sent",
+      "en": "Retry requested",
+      "zh-Hans": "已请求重试",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.running",
+      "en": "Running",
+      "zh-Hans": "运行中",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.sensitive",
+      "en": "Some content is hidden",
+      "zh-Hans": "部分内容已隐藏",
+      "category": "状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.failed",
+      "en": "Could not submit approval: %@",
+      "zh-Hans": "提交审批失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "approval.timeout",
+      "en": "Approval timed out",
+      "zh-Hans": "审批超时",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "attachments.imageLimit",
+      "en": "Images must be under %@",
+      "zh-Hans": "图片不能超过 %@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "attachments.limit",
+      "en": "Each attachment must be under %@",
+      "zh-Hans": "单个附件不能超过 %@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "attachments.uploadFailed",
+      "en": "Upload failed: %@",
+      "zh-Hans": "上传失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "automations.saveFailed",
+      "en": "Could not save automation: %@",
+      "zh-Hans": "保存定时任务失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "chat.editResend.failed",
+      "en": "Edit and resend failed: %@",
+      "zh-Hans": "编辑重发失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "chat.editResend.unsupported",
+      "en": "This server does not support edit and resend.",
+      "zh-Hans": "当前服务器不支持编辑重发。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.error",
+      "en": "Reply failed",
+      "zh-Hans": "回复失败",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.loadFailed",
+      "en": "Could not load messages",
+      "zh-Hans": "加载消息失败",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.queue.failed",
+      "en": "Queue action failed: %@",
+      "zh-Hans": "队列操作失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "chat.sendFailed",
+      "en": "Send failed: %@",
+      "zh-Hans": "发送失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "chat.sessionBusy",
+      "en": "Session is busy. Try again shortly.",
+      "zh-Hans": "会话正忙，请稍后重试。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.sessionNotOwned",
+      "en": "This session is open on another device.",
+      "zh-Hans": "会话已在其他设备打开。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.sessionUnavailable",
+      "en": "Session is no longer available.",
+      "zh-Hans": "会话不存在或已删除。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.stalePrompt",
+      "en": "This prompt is no longer valid. Refresh the conversation.",
+      "zh-Hans": "该审批/追问已过期，请刷新会话。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.steer.failed",
+      "en": "Steer failed: %@",
+      "zh-Hans": "引导失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "chat.stop.failed",
+      "en": "Could not stop: %@",
+      "zh-Hans": "停止失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "chat.syncFailed",
+      "en": "Could not sync conversation: %@",
+      "zh-Hans": "同步会话失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "clarify.failed",
+      "en": "Could not submit answer: %@",
+      "zh-Hans": "提交回答失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "clarify.notDelivered",
+      "en": "This question was not delivered to the app.",
+      "zh-Hans": "此问题未送达应用，无法在此回答。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.required",
+      "en": "Answer this question first.",
+      "zh-Hans": "请先回答这个问题。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.timeout",
+      "en": "Timed out",
+      "zh-Hans": "等待超时",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "diagnostics.loadFailed",
+      "en": "Could not load diagnostics: %@",
+      "zh-Hans": "读取诊断失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "error.auth.expired",
+      "en": "Your session expired. Sign in again.",
+      "zh-Hans": "登录已过期，请重新登录。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.auth.forbidden",
+      "en": "You do not have permission to do that.",
+      "zh-Hans": "没有权限执行此操作。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.cancelled",
+      "en": "The operation was cancelled.",
+      "zh-Hans": "操作已取消。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.conflict",
+      "en": "The action conflicts with a newer change. Refresh and try again.",
+      "zh-Hans": "操作冲突，请刷新后重试。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.copy",
+      "en": "Copy error",
+      "zh-Hans": "复制错误",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.details",
+      "en": "Details",
+      "zh-Hans": "详情",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.diagnostics",
+      "en": "Diagnostics failed: %@",
+      "zh-Hans": "读取诊断失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "error.generic",
+      "en": "Something went wrong. Try again.",
+      "zh-Hans": "发生错误，请重试。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.interrupted",
+      "en": "The operation was interrupted.",
+      "zh-Hans": "操作被中断。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.network.offline",
+      "en": "No network. Check your connection.",
+      "zh-Hans": "网络不可用，请检查网络连接。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.network.timeout",
+      "en": "Request timed out. Try again.",
+      "zh-Hans": "请求超时，请重试。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.noMessage",
+      "en": "No error details",
+      "zh-Hans": "没有错误信息",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.notConnected",
+      "en": "Not connected to a server.",
+      "zh-Hans": "尚未连接服务器。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.notFound",
+      "en": "The requested item was not found.",
+      "zh-Hans": "未找到请求的内容。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.protocol",
+      "en": "The server returned an unrecognized response.",
+      "zh-Hans": "服务器返回了无法识别的响应。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.rateLimited",
+      "en": "Too many requests. Try again later.",
+      "zh-Hans": "请求过于频繁，请稍后重试。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.retry",
+      "en": "Retry",
+      "zh-Hans": "重试",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.send",
+      "en": "Send failed: %@",
+      "zh-Hans": "发送失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "error.server.degraded",
+      "en": "Some server features are unavailable.",
+      "zh-Hans": "服务器部分功能不可用。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.server.unavailable",
+      "en": "The server is temporarily unavailable.",
+      "zh-Hans": "服务器暂时不可用，请稍后重试。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.server.unreachable",
+      "en": "Could not reach the server. Check the address and network.",
+      "zh-Hans": "无法连接服务器，请检查地址和网络。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.sessionBusy",
+      "en": "The session is busy. Try again shortly.",
+      "zh-Hans": "会话正忙，请稍后重试。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.sessionNotFound",
+      "en": "The session does not exist or was deleted.",
+      "zh-Hans": "会话不存在或已删除。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.sessionNotOwned",
+      "en": "The session is open on another device.",
+      "zh-Hans": "会话已在其他设备打开。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.sessionOwnerBusy",
+      "en": "The agent is handling another request. Try again shortly.",
+      "zh-Hans": "智能体正在处理其他请求，请稍后重试。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.stalePrompt",
+      "en": "The prompt is no longer valid. Refresh the conversation.",
+      "zh-Hans": "审批/追问已过期，请刷新会话。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.timeout",
+      "en": "The operation timed out.",
+      "zh-Hans": "操作超时。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.unknown",
+      "en": "Unknown error",
+      "zh-Hans": "未知错误",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "error.version.unsupported",
+      "en": "Client and server versions are incompatible. Update and try again.",
+      "zh-Hans": "客户端或服务器版本不兼容，请更新后重试。",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "mcp.saveFailed",
+      "en": "Could not save MCP server: %@",
+      "zh-Hans": "保存 MCP 服务器失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "mcp.testFailed",
+      "en": "Connection failed: %@",
+      "zh-Hans": "连接失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "models.setFailed",
+      "en": "Could not select model: %@",
+      "zh-Hans": "选择模型失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "notifications.pairFailed",
+      "en": "Could not pair notifications: %@",
+      "zh-Hans": "配对通知失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "plugins.toggleFailed",
+      "en": "Could not update plugin: %@",
+      "zh-Hans": "更新插件失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "servers.failed",
+      "en": "Connection failed: %@",
+      "zh-Hans": "连接失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "servers.switchFailed",
+      "en": "Could not switch: %@",
+      "zh-Hans": "切换失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "sessions.archive.failed",
+      "en": "Archive failed: %@",
+      "zh-Hans": "归档失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "sessions.delete.failed",
+      "en": "Delete failed: %@",
+      "zh-Hans": "删除失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "sessions.loadFailed",
+      "en": "Could not load sessions",
+      "zh-Hans": "加载会话失败",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.new.failed",
+      "en": "Could not create session: %@",
+      "zh-Hans": "新建会话失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "sessions.rename.failed",
+      "en": "Rename failed: %@",
+      "zh-Hans": "重命名失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "sessions.search.failed",
+      "en": "Search failed: %@",
+      "zh-Hans": "搜索失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "settings.memory.loadFailed",
+      "en": "Could not load memory",
+      "zh-Hans": "加载记忆失败",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.model.loadFailed",
+      "en": "Could not load models: %@",
+      "zh-Hans": "加载模型失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "settings.model.saveFailed",
+      "en": "Could not change model: %@",
+      "zh-Hans": "切换模型失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "skills.toggleFailed",
+      "en": "Could not update skill: %@",
+      "zh-Hans": "更新技能失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "voice.live.failed",
+      "en": "Live voice failed: %@",
+      "zh-Hans": "实时语音失败：%@",
+      "category": "错误",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "permission.calendar.title",
+      "en": "Calendar access needed",
+      "zh-Hans": "需要日历权限",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.camera.message",
+      "en": "Used to take and send photos.",
+      "zh-Hans": "用于拍摄并发送图片。",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.camera.title",
+      "en": "Camera access needed",
+      "zh-Hans": "需要相机权限",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.contacts.title",
+      "en": "Contacts access needed",
+      "zh-Hans": "需要通讯录权限",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.denied",
+      "en": "Permission denied",
+      "zh-Hans": "权限被拒绝",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.deviceAccess.message",
+      "en": "Device access is granted per agent and can be revoked at any time.",
+      "zh-Hans": "设备访问按智能体授权，可随时撤销。",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.faceID.message",
+      "en": "Used to protect your conversations.",
+      "zh-Hans": "用于保护会话内容。",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.faceID.title",
+      "en": "Face ID needed",
+      "zh-Hans": "需要 Face ID",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.health.title",
+      "en": "Health access needed",
+      "zh-Hans": "需要健康权限",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.location.title",
+      "en": "Location access needed",
+      "zh-Hans": "需要位置权限",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.microphone.message",
+      "en": "Used for voice input and live voice.",
+      "zh-Hans": "用于语音输入和实时语音。",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.microphone.title",
+      "en": "Microphone access needed",
+      "zh-Hans": "需要麦克风权限",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.notifications.message",
+      "en": "Used for task completion, approval, and question alerts.",
+      "zh-Hans": "用于接收任务完成、审批和追问提醒。",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.notifications.title",
+      "en": "Notification access needed",
+      "zh-Hans": "需要通知权限",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.openSettings",
+      "en": "Open System Settings",
+      "zh-Hans": "打开系统设置",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.photos.message",
+      "en": "Used to choose and send photos.",
+      "zh-Hans": "用于选择并发送照片。",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.photos.title",
+      "en": "Photo access needed",
+      "zh-Hans": "需要照片权限",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "permission.reminders.title",
+      "en": "Reminders access needed",
+      "zh-Hans": "需要提醒事项权限",
+      "category": "权限",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.categories",
+      "en": "Notify me about",
+      "zh-Hans": "通知内容",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.category.agentReplies",
+      "en": "Agent replies",
+      "zh-Hans": "智能体回复",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.category.approvalsQuestions",
+      "en": "Approvals & questions",
+      "zh-Hans": "审批与提问",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.category.automationsDeliveries",
+      "en": "Automations & deliveries",
+      "zh-Hans": "自动化与投递",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.category.gatewayStatus",
+      "en": "Gateway status",
+      "zh-Hans": "网关状态",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.category.subagentCompletions",
+      "en": "Sub-agent completions",
+      "zh-Hans": "子智能体完成",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.disabled",
+      "en": "Notifications are off",
+      "zh-Hans": "通知未开启",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.e2e",
+      "en": "End-to-end encrypted previews",
+      "zh-Hans": "通知预览端到端加密",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.e2e.description",
+      "en": "The server and push service cannot read notification content.",
+      "zh-Hans": "服务器和推送服务无法读取通知内容。",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.enable",
+      "en": "Enable notifications",
+      "zh-Hans": "启用通知",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.liveActivity.description",
+      "en": "Shows how many agents are working on the Lock Screen and in the Dynamic Island.",
+      "zh-Hans": "在锁定屏幕和灵动岛显示正在工作的智能体数量。",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.liveActivity.enable",
+      "en": "Enable Live Activity",
+      "zh-Hans": "启用实时活动",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.liveActivity.title",
+      "en": "Live Activity",
+      "zh-Hans": "实时活动",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.liveActivity.unsupported",
+      "en": "Live Activity is not supported on this device.",
+      "zh-Hans": "当前设备不支持实时活动。",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.lockScreen.noContent",
+      "en": "Message content is hidden while locked.",
+      "zh-Hans": "锁定时不显示消息内容。",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.pair",
+      "en": "Pair notifications",
+      "zh-Hans": "配对通知",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.paired",
+      "en": "Paired",
+      "zh-Hans": "已配对",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.permission.denied",
+      "en": "Notification permission was denied. Enable it in System Settings.",
+      "zh-Hans": "通知权限被拒绝，请在系统设置中开启。",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.permissionNeeded",
+      "en": "Notification permission is needed.",
+      "zh-Hans": "需要通知权限。",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.sendTest",
+      "en": "Send test notification",
+      "zh-Hans": "发送测试通知",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.settings.note",
+      "en": "Notification preferences are managed by the current server/instance.",
+      "zh-Hans": "通知偏好由当前服务器/实例管理。",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.sources",
+      "en": "Message sources",
+      "zh-Hans": "消息来源",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.sources.always",
+      "en": "Always",
+      "zh-Hans": "始终",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.sources.desktopMessages",
+      "en": "Desktop messages",
+      "zh-Hans": "桌面端消息",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.sources.never",
+      "en": "Never",
+      "zh-Hans": "从不",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.sources.onlyWhenAway",
+      "en": "Only when I'm away",
+      "zh-Hans": "仅在我离开时",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.test.body",
+      "en": "If you see this, notifications are configured.",
+      "zh-Hans": "如果你看到这条通知，说明通知已配置成功。",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.test.failed",
+      "en": "Could not send test notification",
+      "zh-Hans": "测试通知发送失败",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.test.sent",
+      "en": "Test notification sent",
+      "zh-Hans": "测试通知已发送",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.test.title",
+      "en": "Hermes test notification",
+      "zh-Hans": "Hermes 测试通知",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.title",
+      "en": "Notifications",
+      "zh-Hans": "通知",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "notifications.unpaired",
+      "en": "Not paired",
+      "zh-Hans": "未配对",
+      "category": "通知",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "capability.unavailable.description",
+      "en": "This capability is not available in the current core version.",
+      "zh-Hans": "当前核心版本尚未提供此能力。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "capability.unavailable.title",
+      "en": "Feature unavailable",
+      "zh-Hans": "功能不可用",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.empty.description",
+      "en": "Send a message to begin.",
+      "zh-Hans": "发送消息开始新的对话。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.empty.offline",
+      "en": "You can continue when the connection is restored.",
+      "zh-Hans": "连接恢复后即可继续对话。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.empty.title",
+      "en": "Start a conversation",
+      "zh-Hans": "开始对话",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.queue.empty",
+      "en": "No queued messages",
+      "zh-Hans": "没有排队消息",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.noQuestions",
+      "en": "No questions to answer",
+      "zh-Hans": "没有问题需要回答",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.attachments.description",
+      "en": "Attachments you send or receive appear here.",
+      "zh-Hans": "发送或接收的附件会显示在这里。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.attachments.title",
+      "en": "No attachments",
+      "zh-Hans": "没有附件",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.automations.description",
+      "en": "Create an automation to run prompts on a schedule.",
+      "zh-Hans": "创建定时任务，按计划运行提示词。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.automations.title",
+      "en": "No automations",
+      "zh-Hans": "没有定时任务",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.generic.description",
+      "en": "There is nothing to show.",
+      "zh-Hans": "没有可显示的内容。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.generic.title",
+      "en": "Nothing here yet",
+      "zh-Hans": "暂无内容",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.mcp.description",
+      "en": "No MCP servers are configured.",
+      "zh-Hans": "尚未配置 MCP 服务器。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.mcp.title",
+      "en": "No MCP servers",
+      "zh-Hans": "没有 MCP 服务器",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.models.description",
+      "en": "No models are available from this server.",
+      "zh-Hans": "此服务器没有可用模型。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.models.title",
+      "en": "No models",
+      "zh-Hans": "没有模型",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.notifications.description",
+      "en": "Enable notifications to get alerts when tasks finish or need you.",
+      "zh-Hans": "启用通知，在任务完成或需要你时收到提醒。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.notifications.title",
+      "en": "Notifications off",
+      "zh-Hans": "通知未开启",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.plugins.description",
+      "en": "No plugins are installed.",
+      "zh-Hans": "尚未安装插件。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.plugins.title",
+      "en": "No plugins",
+      "zh-Hans": "没有插件",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.search.description",
+      "en": "Try a different search.",
+      "zh-Hans": "换个关键词试试。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.search.title",
+      "en": "No results",
+      "zh-Hans": "没有结果",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.skills.description",
+      "en": "No skills are installed for this agent.",
+      "zh-Hans": "此智能体尚未安装技能。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.skills.title",
+      "en": "No skills",
+      "zh-Hans": "没有技能",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.voice.description",
+      "en": "Voice is not configured on this server.",
+      "zh-Hans": "此服务器未配置语音。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "empty.voice.title",
+      "en": "Voice unavailable",
+      "zh-Hans": "语音不可用",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.empty.description",
+      "en": "Start a new session, or check your server connection.",
+      "zh-Hans": "开始一个新会话，或检查服务器连接。",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.empty.title",
+      "en": "No sessions yet",
+      "zh-Hans": "还没有会话",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.search.noResults",
+      "en": "No matching sessions",
+      "zh-Hans": "没有匹配的会话",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.memory.empty",
+      "en": "No memory entries",
+      "zh-Hans": "没有记忆条目",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.noDetails",
+      "en": "No details",
+      "zh-Hans": "暂无详情",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.timeline.empty",
+      "en": "No tool calls",
+      "zh-Hans": "没有工具调用",
+      "category": "空状态",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.timeout.description",
+      "en": "The command was not run. Ask the agent to retry.",
+      "zh-Hans": "审批已超时，命令不会执行。请让智能体重试。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.busyMode.description",
+      "en": "How new messages are handled while the agent is replying.",
+      "zh-Hans": "智能体回复期间，新消息如何处理。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.editResend.message",
+      "en": "This will withdraw replies after this message and send again.",
+      "zh-Hans": "将撤回此消息之后的回复并重新发送。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.offlineBanner",
+      "en": "You are offline. Loaded messages remain available.",
+      "zh-Hans": "当前离线，已加载的消息仍可查看。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.stop.hint",
+      "en": "Stops the current reply only. Background tasks and sub-agents keep running.",
+      "zh-Hans": "只停止当前回复，后台任务和子智能体会继续运行。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.choose",
+      "en": "Choose",
+      "zh-Hans": "请选择",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.multiSelect",
+      "en": "Select all that apply",
+      "zh-Hans": "可多选",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.timeout.description",
+      "en": "No answer was received; the wait has ended.",
+      "zh-Hans": "未收到回答，已结束等待。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.approvalTimeout",
+      "en": "After a timeout the command is not run; ask the agent to retry.",
+      "zh-Hans": "审批超时后命令不会执行，需要让智能体重新发起。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.attachments",
+      "en": "Attachments are uploaded to the current server and sent with the message.",
+      "zh-Hans": "附件会上传到当前服务器并随消息发送。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.connection",
+      "en": "If connection fails, check the server URL, network, and sign-in.",
+      "zh-Hans": "连接失败时，请检查服务器地址、网络和登录状态。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.deviceAccess",
+      "en": "Device access is granted per agent and can be revoked at any time.",
+      "zh-Hans": "设备访问按智能体授权，可随时撤销。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.diagnostics",
+      "en": "Diagnostics never include tokens, tickets, or message content.",
+      "zh-Hans": "诊断信息不包含令牌、ticket 或消息正文。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.editResend",
+      "en": "Editing and resending withdraws replies after the edited message.",
+      "zh-Hans": "编辑重发会撤回此消息之后的回复。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.liveActivity",
+      "en": "Live Activity shows only working counts and elapsed time, not message content.",
+      "zh-Hans": "实时活动只显示工作数量和经过时间，不显示消息内容。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.model",
+      "en": "Model availability is controlled by the server and provider.",
+      "zh-Hans": "模型可用性由服务器和服务商控制。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.notifications",
+      "en": "Notification previews are encrypted on the server; locked screens do not show content.",
+      "zh-Hans": "通知预览在服务器端加密，锁定时不显示正文。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.offline",
+      "en": "Loaded sessions remain available offline; sending resumes after reconnecting.",
+      "zh-Hans": "离线时已加载的会话仍可查看，恢复连接后可继续发送。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.queue",
+      "en": "Queued messages are sent in order after the current reply finishes.",
+      "zh-Hans": "排队消息会在当前回复结束后依次发送。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.search",
+      "en": "Search titles locally; search the server for message content.",
+      "zh-Hans": "本地搜索标题；服务器搜索会检索消息内容。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.steer",
+      "en": "A steer is inserted after the next tool call in the current reply.",
+      "zh-Hans": "引导会在下一次工具调用后插入当前回复。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "help.stop",
+      "en": "Stopping ends the current reply only; background tasks and sub-agents keep running.",
+      "zh-Hans": "停止只结束当前回复，后台任务和子智能体会继续运行。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.delete.message",
+      "en": "This cannot be undone.",
+      "zh-Hans": "删除后无法恢复。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.search.scope",
+      "en": "Server search covers message content.",
+      "zh-Hans": "服务器搜索会检索消息内容。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "settings.memory.note",
+      "en": "Memory is managed by the server.",
+      "zh-Hans": "记忆由服务器管理。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.failed.note",
+      "en": "The tool failed. The agent may continue replying.",
+      "zh-Hans": "工具执行失败，智能体可能继续回复。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "tool.retry.hint",
+      "en": "Sends a new message asking for a retry; it does not re-run the original tool call.",
+      "zh-Hans": "将发送一条新消息请求重试，不会重复执行原工具调用。",
+      "category": "帮助",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.reason.placeholder",
+      "en": "Reason for denial (optional)",
+      "zh-Hans": "拒绝原因（可选）",
+      "category": "占位符",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.placeholder",
+      "en": "Message Hermes…",
+      "zh-Hans": "给 Hermes 发消息…",
+      "category": "占位符",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.freeText.placeholder",
+      "en": "Type your answer…",
+      "zh-Hans": "输入回答…",
+      "category": "占位符",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.other.placeholder",
+      "en": "Type something else…",
+      "zh-Hans": "输入其他内容…",
+      "category": "占位符",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.rename.placeholder",
+      "en": "Session title",
+      "zh-Hans": "会话标题",
+      "category": "占位符",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "sessions.search.placeholder",
+      "en": "Search sessions",
+      "zh-Hans": "搜索会话",
+      "category": "占位符",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.agentSwitcher",
+      "en": "Switch agent",
+      "zh-Hans": "切换智能体",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.approvalCard",
+      "en": "Approval: %@",
+      "zh-Hans": "审批：%@",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "a11y.attachment",
+      "en": "Attachment: %@",
+      "zh-Hans": "附件：%@",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "a11y.back",
+      "en": "Back",
+      "zh-Hans": "返回",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.clarifyCard",
+      "en": "Question: %@",
+      "zh-Hans": "问题：%@",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "a11y.close",
+      "en": "Close",
+      "zh-Hans": "关闭",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.connectionStatus",
+      "en": "Connection status: %@",
+      "zh-Hans": "连接状态：%@",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "a11y.copy",
+      "en": "Copy",
+      "zh-Hans": "复制",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.diagnostics",
+      "en": "Connection diagnostics",
+      "zh-Hans": "连接诊断",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.dismissKeyboard",
+      "en": "Dismiss keyboard",
+      "zh-Hans": "收起键盘",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.hideDetails",
+      "en": "Hide details",
+      "zh-Hans": "隐藏详情",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.liveVoice",
+      "en": "Live voice",
+      "zh-Hans": "实时语音",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.messageStatus",
+      "en": "Message status: %@",
+      "zh-Hans": "消息状态：%@",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "a11y.more",
+      "en": "More",
+      "zh-Hans": "更多",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.newSession",
+      "en": "New session",
+      "zh-Hans": "新建会话",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.retry",
+      "en": "Retry",
+      "zh-Hans": "重试",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.scrollToBottom",
+      "en": "Scroll to bottom",
+      "zh-Hans": "回到底部",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.search",
+      "en": "Search",
+      "zh-Hans": "搜索",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.serverSwitcher",
+      "en": "Switch server",
+      "zh-Hans": "切换服务器",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.sessionRow",
+      "en": "Session: %@",
+      "zh-Hans": "会话：%@",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "a11y.settings",
+      "en": "Settings",
+      "zh-Hans": "设置",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.showDetails",
+      "en": "Show details",
+      "zh-Hans": "显示详情",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "a11y.toolRow",
+      "en": "Tool: %@, %@",
+      "zh-Hans": "工具：%@，%@",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [
+        "%@",
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "a11y.voiceRecord",
+      "en": "Record voice message",
+      "zh-Hans": "录制语音消息",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "approval.a11y",
+      "en": "Approval: %@",
+      "zh-Hans": "审批：%@",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    },
+    {
+      "key": "chat.send.a11y",
+      "en": "Send message",
+      "zh-Hans": "发送消息",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "chat.stop.a11y",
+      "en": "Stop reply",
+      "zh-Hans": "停止回复",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [],
+      "plural": false,
+      "dynamic": false
+    },
+    {
+      "key": "clarify.a11y",
+      "en": "Question: %@",
+      "zh-Hans": "问题：%@",
+      "category": "无障碍",
+      "notes": "",
+      "placeholders": [
+        "%@"
+      ],
+      "plural": false,
+      "dynamic": true
+    }
+  ]
+}
