@@ -126,6 +126,7 @@ struct ChatRootView: View {
     @AppStorage("dot.face") private var face = Data()
     @State private var creating = false
     @State private var showBriefing = false
+    @State private var calling = false
     @State private var showProviders = false
     @State private var findChat = false
     @State private var findQuery = ""
@@ -174,11 +175,18 @@ struct ChatRootView: View {
                     }.accessibilityLabel("切换模型或智能体，当前为 " + title)
                     Spacer(minLength: 0)
                     #if os(iOS)
+                    if dot {
+                        Button { calling = true } label: { Image(systemName:"waveform").frame(width:42,height:44) }
+                            .disabled(busy || !model.dotDraft.isEmpty || !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty)
+                            .accessibilityLabel("与 Dot 语音通话")
+                            .fullScreenCover(isPresented:$calling) { LiveTalk(model:model) }
+                    } else if model.selectedEngine != .dsh && model.selectedEngine != .dshmac {
                     Button { model.openNode(.dsh) } label: {
                         Text("DSH").font(.subheadline.weight(.semibold)).padding(.horizontal, 11)
                             .frame(height: 32).background(Capsule().fill(Color.chatFill))
                             .frame(height: 44)
                     }.accessibilityLabel("打开 DSH 工作区")
+                    }
                     #endif
                     if dot {
                         Button { showBriefing = true } label: { DotFace(active: model.dotStreaming).frame(width: 39,height: 39) }.accessibilityLabel("Dot 简报与形象")

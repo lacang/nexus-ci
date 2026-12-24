@@ -73,11 +73,6 @@ public struct MainTabs: View {
             EnginePickerView(model: model)
                 .presentationDetents([.medium, .large])
         }
-        #if os(iOS)
-        .fullScreenCover(isPresented: $model.showMobile) {
-            DSHMobileView(browser: model.mobileBrowser)
-        }
-        #endif
         .sheet(isPresented: $model.showOpsCenter) {
             OpsCenterView(model: model)
         }

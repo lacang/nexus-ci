@@ -37,10 +37,8 @@ public final class AppModel: ObservableObject {
     @Published var drawerOpen = false
     @Published var showFeatureHub = false
     @Published var showEngines = false
-    @Published var showMobile = false
     @Published var showChatHistory = false
     #if os(iOS)
-    let mobileBrowser = DSHBrowser()
     #endif
 
     @Published public var showOpsCenter = false
@@ -270,7 +268,6 @@ public final class AppModel: ObservableObject {
         eventTask?.cancel(); eventTask = nil
         await client.logout()
         #if os(iOS)
-        mobileBrowser.reset()
         #endif
         clearCredentials()
     }
@@ -280,11 +277,9 @@ public final class AppModel: ObservableObject {
         drawerOpen = false
         showFeatureHub = false
         showEngines = false
-        showMobile = false
         showChatHistory = false
         selectedTab = .dot
         #if os(iOS)
-        mobileBrowser.reset(clearData: false)
         #endif
         cookie = nil; csrf = nil; authenticated = false; locked = false
         KeychainStore.delete(key: "session_cookie")
@@ -296,7 +291,7 @@ public final class AppModel: ObservableObject {
         dotStatus = nil; dotBriefing = nil; dotMemory = nil; dotLoaded = false; dotError = nil
         dotSessionId = nil; dotMessages = []; dotStreaming = false; dotPendingText = ""; dotPendingStatus = ""; dotDraft = ""
         providers = []; providerPresets = []; providersError = nil
-        quickStore.run = UUID(); quickStore = QuickStore()
+        quickStore.run = UUID(); quickStore = QuickStore(); quick = !UserDefaults.standard.bool(forKey:"startDot")
         providerSessions = [:]; providerCurrentSession = [:]; providerMessages = [:]; providerStreaming = [:]
         providerPendingText = [:]; providerPendingStatus = [:]; providerDrafts = [:]; providerError = nil; providerUsage = [:]
         chatSessions = [:]; currentSessionId = [:]; messages = ["hermes": [], "dsh": []]
@@ -627,7 +622,6 @@ public final class AppModel: ObservableObject {
         showFeatureHub = false
         guard let link = parseNexusDeepLink(url) else { return }
         drawerOpen = false
-        showMobile = false
         if let tab = link.tab { selectedTab = tab }
         if let engine = link.engine { Task { await selectEngine(engine) } }
         if let target = link.target { openTarget(target) }

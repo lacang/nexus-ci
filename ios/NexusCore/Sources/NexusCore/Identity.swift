@@ -34,7 +34,9 @@ private struct Petal: Shape {
             let t: Double = Double(i)*Double.pi/90
             let lobes = [0,7,4,3,10,5][variant]
             let r: Double = lobes == 0 ? 0.5 : 0.46 + 0.04*cos(Double(lobes)*(t+Double.pi/2.0))
-            let p = CGPoint(x:rect.midX+rect.width*r*cos(t),y:rect.midY+rect.height*r*sin(t))
+            let dx: Double = r*cos(t)
+            let dy: Double = r*sin(t)
+            let p = CGPoint(x:rect.midX+rect.width*CGFloat(dx),y:rect.midY+rect.height*CGFloat(dy))
             if i == 0 { path.move(to:p) } else { path.addLine(to:p) }
         }
         path.closeSubpath()
@@ -52,7 +54,7 @@ struct DotFace: View {
             let t = reduced ? 0 : clock.date.timeIntervalSinceReferenceDate
             portrait(preview ?? Persona.read(stored),t)
                 .rotationEffect(.degrees(bounce ? 12 : sin(t*2)*(active ? 6 : 1.6)))
-                .offset(y:sin(t*(active ? 4 : 2)) * (active ? 4 : 2))
+                .offset(y:CGFloat(sin(t*(active ? 4 : 2)) as Double) * (active ? 4 : 2))
         }.aspectRatio(1,contentMode:.fit)
     }
     private func portrait(_ p:Persona,_ t:Double) -> some View {
@@ -80,7 +82,7 @@ struct DotFace: View {
                         ZStack {
                             Capsule().fill(.black.opacity(0.88)).frame(width:size*(p.eyes == 1 ? 0.055 : 0.11),height:size*[0.185,0.08,0.11,0.16][p.eyes])
                             if p.eyes != 1 {
-                                Image(systemName:p.eyes == 3 ? "sparkle" : "circle.fill").font(.system(size:size*0.042)).foregroundStyle(.white).offset(x:size*0.009*sin(t),y:-size*0.026)
+                                Image(systemName:p.eyes == 3 ? "sparkle" : "circle.fill").font(.system(size:size*0.042)).foregroundStyle(.white).offset(x:size*0.009*CGFloat(sin(t) as Double),y:-size*0.026)
                             }
                         }.scaleEffect(x:1,y: !reduced && t.truncatingRemainder(dividingBy:4.1) < 0.13 ? 0.08 : 1)
                         .frame(width:size*0.155,height:size*0.23)

@@ -29,9 +29,9 @@ targets:
           - UIInterfaceOrientationPortrait
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        NSCameraUsageDescription: 在 DSH 网页选择拍照时添加照片
-        NSPhotoLibraryUsageDescription: 将你选择的照片上传到 DSH
-        NSMicrophoneUsageDescription: 经你允许，采集语音输入或 DSH 网页录制视频的声音
+        NSCameraUsageDescription: 拍照并将所选照片附加到对话
+        NSPhotoLibraryUsageDescription: 将你选择的照片附加到对话
+        NSMicrophoneUsageDescription: 经你允许，用于语音输入和实时通话
         NSSpeechRecognitionUsageDescription: 在设备上将你主动录入的中文语音识别为消息草稿
         NSFaceIDUsageDescription: 使用 Face ID 或本机密码解锁天枢 Nexus 控制中心
         ITSAppUsesNonExemptEncryption: false

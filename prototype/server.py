@@ -1139,7 +1139,7 @@ async def _probe_mac() -> dict[str, Any]:
 async def _probe_mitv() -> dict[str, Any]:
     script = "/opt/data/mitvcinema/tv_cloud.py"
     if not Path(script).exists():
-        return {"online": False, "error": "电视桥脚本不存在"}
+        return {"online": None, "error": "电视桥脚本不存在"}
     rc, out, err = await run_cmd(["python3", script, "status"], timeout=3.0)
     last = (out or "").strip().splitlines()[-1] if (out or "").strip() else ""
     try:
@@ -1147,8 +1147,11 @@ async def _probe_mitv() -> dict[str, Any]:
     except Exception:
         data = {}
     if not data.get("ok"):
-        return {"online": False, "error": data.get("error") or (err.strip()[:120] if err else "电视无响应")}
-    return {"online": True, "result": data.get("result")}
+        return {"online": None, "error": data.get("error") or (err.strip()[:120] if err else "电视无响应")}
+    result = data.get("result")
+    flag = result.get("online") if isinstance(result,dict) else None
+    if flag is None and isinstance(result,dict) and isinstance(result.get("volume"),(int,float)): flag = True
+    return {"online": flag if isinstance(flag,bool) else None, "bridge": True, "result": result}
 
 
 def _cache_fresh(cache: dict[str, Any], ttl: float) -> bool:
@@ -1240,9 +1243,9 @@ async def _build_devices(force: bool = False) -> dict[str, Any]:
         },
         {
             "id": "mitv", "name": "小米电视", "type": "客厅设备", "icon": "tv",
-            "subtitle": "MiTV A65 · 云桥接", "status": st(bool(mitv.get("online"))), "online": bool(mitv.get("online")),
-            "summary": ("电视在线，可读取音量与播放状态" if mitv.get("online") else f"离线/故障：{mitv.get('error','')}"),
-            "detail": mitv, "last_seen": now,
+            "subtitle": "MiTV A65 · 云桥接", "status": st(mitv["online"]) if mitv.get("online") is not None else "unknown", "online": mitv.get("online"),
+            "summary": ("电视在线，可读取音量与播放状态" if mitv.get("online") else ("设备报告离线" if mitv.get("online") is False else mitv.get("error") or "云桥可达，未提供电视在线状态")),
+            "detail": mitv, "last_seen": now if mitv.get("online") else None,
             "actions": ["status", "volume_up", "volume_down", "open_mitvhub"], "requires_unlock": True,
             "source": "既有 MiTV 云桥（tv_cloud.py）",
         },
@@ -2094,7 +2097,7 @@ async def _hermes_stream(sid: str, text: str, images: list[dict[str, Any]]) -> A
                 return
             event = ""
             final_text = ""
-            yield _sse({"type": "status", "stage": "已连接 Hermes"})
+            yield _sse({"type": "status", "stage": "正在思考…"})
             async for line in r.aiter_lines():
                 if line.startswith(":"):
                     continue
@@ -2113,8 +2116,8 @@ async def _hermes_stream(sid: str, text: str, images: list[dict[str, Any]]) -> A
                         _active_runs[sid] = rid
                     if f"hermes:{sid}" not in _last_task_snap:
                         await _emit_event("task.created", "hermes", sid, {"title": "Hermes 会话", "stage": "开始执行", "source": "chat/stream"})
-                    await _emit_event("task.stage", "hermes", sid, {"stage": "Hermes 正在思考", "source": "run.started"})
-                    yield _sse({"type": "status", "stage": "Hermes 正在思考"})
+                    await _emit_event("task.stage", "hermes", sid, {"stage": "正在思考…", "source": "run.started"})
+                    yield _sse({"type": "status", "stage": "正在思考…"})
                 elif event == "assistant.delta":
                     yield _sse({"type": "delta", "text": data.get("delta") or ""})
                 elif event == "assistant.commentary":

@@ -61,7 +61,7 @@ final class NexusDictation: ObservableObject {
     private var audio: AVAudioEngine?
     private var recognition: SFSpeechRecognitionTask?
     private var request: SFSpeechAudioBufferRecognitionRequest?
-    func start() async {
+    func start(duplex:Bool = false) async {
         guard !active, audio == nil else { return }
         problem = nil
         let authorized = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
@@ -77,13 +77,16 @@ final class NexusDictation: ObservableObject {
         }
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: [])
+            try Task.checkCancellation()
+            if duplex { try session.setCategory(.playAndRecord,mode:.voiceChat,options:[.defaultToSpeaker,.allowBluetooth]) }
+            else { try session.setCategory(.record, mode: .measurement, options: []) }
             try session.setActive(true)
             let engine = AVAudioEngine()
             let buffer = SFSpeechAudioBufferRecognitionRequest()
             buffer.requiresOnDeviceRecognition = true
             buffer.shouldReportPartialResults = true
             let input = engine.inputNode
+            if duplex { try input.setVoiceProcessingEnabled(true) }
             let format = input.outputFormat(forBus: 0)
             guard format.sampleRate > 0, format.channelCount > 0 else {
                 problem = "麦克风不可用"; try? session.setActive(false); return

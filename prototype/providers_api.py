@@ -1062,6 +1062,59 @@ def _parse_images(raw: Any) -> list[dict[str, str]]:
     return out
 
 
+
+def levels(pid: str, model: str) -> list[str]:
+    # Exact deployment overrides. An endpoint alias does not identify a model family.
+    try:
+        overrides = json.loads(os.getenv("NEXUS_REASONING_LEVELS", "{}"))
+        raw = overrides.get(pid, {}).get(model)
+        if isinstance(raw, list):
+            return [v for v in ("none", "low", "medium", "high", "xhigh") if v in raw]
+    except (ValueError, AttributeError):
+        pass
+    if pid == "openai" and re.fullmatch(r"(?:o3|o3-mini|o4-mini|gpt-5|gpt-5-mini|gpt-5-nano)(?:-\d{4}-\d{2}-\d{2})?", model):
+        return ["low", "medium", "high"]
+    if pid == "grok" and model == "grok-3-mini":
+        return ["low", "high"]
+    return []
+
+
+def short_history(raw):
+    if not isinstance(raw, list) or len(raw) > 20:
+        raise HTTPException(400, "上下文最多 20 条")
+    if any(not isinstance(m, dict) or m.get("role") not in ("user", "assistant") or
+           not isinstance(m.get("content"), str) or len(m["content"]) > MAX_MESSAGE_CHARS for m in raw):
+        raise HTTPException(400, "上下文格式错误")
+    return raw
+
+
+def catalog():
+    root = Path(os.environ.get("HERMES_HOME", "/opt/data"))
+    skills = {}
+    for folder in [root/"skills",root/".hermes"/"skills"]:
+        if not folder.is_dir():
+            continue
+        for path in folder.rglob("SKILL.md"):
+            if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(folder.resolve()) and path.stat().st_size <= 256000:
+                skills[str(path.parent.relative_to(folder))] = path
+    connections = set()
+    for config in [root/"config.yaml", root/".hermes"/"config.yaml", root/"mcp.json"]:
+        if config.is_file() and config.stat().st_size < 2000000:
+            try:
+                if config.suffix == ".json":
+                    obj = json.loads(config.read_text())
+                else:
+                    import yaml
+                    obj = yaml.safe_load(config.read_text())
+                for key in ["mcp_servers","mcpServers"]:
+                    for name, val in (obj.get(key) or {}).items():
+                        if isinstance(val, dict) and val.get("enabled") is not False and not val.get("disabled"):
+                            connections.add(str(name))
+            except (OSError, ImportError, ValueError, AttributeError):
+                continue
+    return skills, sorted(connections)
+
+
 def build_router(
     state_dir: str | Path,
     auth_dependency: Callable[..., Any] | None = None,
@@ -1080,6 +1133,23 @@ def build_router(
     deps = [Depends(auth_dependency)] if auth_dependency is not None else []
     router = APIRouter()
     router.providers_service = service  # type: ignore[attr-defined]
+
+    @router.get("/api/providers/capabilities", dependencies=deps)
+    def capabilities():
+        return {p["id"]: {m: levels(p["id"], m) for m in p["models"]}
+                for p in service.list_providers(trigger_refresh=False)}
+
+    @router.get("/api/nexus/catalog", dependencies=deps)
+    def installed():
+        skills, connectors = catalog()
+        return {"skills": sorted(skills), "connectors": connectors}
+
+    @router.get("/api/nexus/catalog/skill", dependencies=deps)
+    def skill_text(name: str):
+        path = catalog()[0].get(name)
+        if not path:
+            raise HTTPException(404, "未找到已安装技能")
+        return {"text":path.read_text(encoding="utf8")}
 
     # ---- providers -------------------------------------------------------
     @router.get("/api/providers", dependencies=deps)
@@ -1171,6 +1241,10 @@ def build_router(
         if not model and provider["models"]:
             model = provider["models"][0]
 
+        effort = payload.get("reasoning_effort")
+        if effort is not None and effort not in levels(provider_id, model):
+            raise HTTPException(400, "当前供应商和模型不支持所选推理强度")
+        context = short_history(payload.get("context", []))
         stop_event = asyncio.Event()
         if not service.reserve_active(sid, stop_event):
             raise HTTPException(status_code=409, detail="该会话正在生成中")
@@ -1179,7 +1253,7 @@ def build_router(
         service.add_message(sid, "user", text, model=None, status="ok")
         upstream_messages = service.build_upstream_messages(
             system=system,
-            prior=prior,
+            prior=prior + context,
             current_text=text,
             images=images,
         )
@@ -1229,6 +1303,8 @@ def build_router(
             "messages": upstream_messages,
             "stream": True,
         }
+        if effort is not None:
+            request_body["reasoning_effort"] = effort
         if max_tokens is not None:
             request_body["max_tokens"] = max_tokens
         input_estimate = service.estimate_payload_tokens(upstream_messages)

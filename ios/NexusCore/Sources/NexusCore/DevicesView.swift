@@ -871,7 +871,7 @@ struct GenericDevicePanelView: View {
                         Image(systemName: icon).foregroundStyle(Color.nexusTextSecondary)
                         Text(d.name ?? title).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
                         Spacer()
-                        StatusPill(d.online == true ? "在线" : "未确认在线", tone: d.online == true ? .success : .neutral)
+                        StatusPill(d.online == true ? "在线" : (d.status == "offline" ? "离线" : "状态未知"), tone: d.online == true ? .success : .neutral)
                     }
                     KeyValueRow("状态", d.status)
                     KeyValueRow("摘要", d.summary)

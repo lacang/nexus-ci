@@ -313,6 +313,15 @@ do {
     check(true, "设计系统组件可实例化")
 }
 
+for sep in ["\n","\r\n","\r"] {
+    var stream = EventBytes()
+    let raw = ["event: delta","data: 你好","","data: second","","data: end"].joined(separator:sep)
+    var frames = try raw.utf8.compactMap { try stream.feed($0) }
+    if let tail = stream.finish() { frames.append(tail) }
+    check(frames.map(\.data) == ["你好","second","end"] && frames.first?.event == "delta", "字节流分帧")
+}
+check(activityLabel("正在连接 Hermes…") == "正在思考…", "连接提示")
+check(Persona.read(Data()).name == "Dot","形象默认值")
 print("NexusSelfTest: \(checks - failures)/\(checks) checks passed, failures=\(failures)")
 
 // Verify the catalog has unique, actionable templates and no fabricated preview URLs.

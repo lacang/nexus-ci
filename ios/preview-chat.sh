@@ -8,6 +8,15 @@ WORK=$(mktemp -d)
 cp -R App Assets.xcassets NexusCore project.yml "$WORK/"
 cd "$WORK"
 cat > NexusCore/Sources/NexusCore/PreviewOnly.swift <<'SWIFT'
+import SwiftUI
+public struct StudioPreview: View {
+    public init() {}
+    public var body:some View { NavigationStack { FaceStudio() } }
+}
+public struct GalleryPreview: View {
+    public init() {}
+    public var body:some View { NavigationStack { NexusImagesView() } }
+}
 extension AppModel {
     public func openPreviewDrawer() { drawerOpen = true }
 }
@@ -21,7 +30,9 @@ struct PreviewApp: App {
     @StateObject var model = AppModel()
     var body: some Scene {
         WindowGroup {
-            MainTabs(model: model)
+            if CommandLine.arguments.contains("studio") { StudioPreview() }
+            else if CommandLine.arguments.contains("gallery") { GalleryPreview() }
+            else { MainTabs(model: model)
                 .onAppear {
                     model.selectedTab = .dot; model.dotLoaded = true
                     model.chatSessions["hermes"] = []
@@ -32,7 +43,7 @@ struct PreviewApp: App {
                         ]
                     }
                     if CommandLine.arguments.contains("drawer") { model.openPreviewDrawer() }
-                }
+                } }
         }
     }
 }
@@ -45,7 +56,7 @@ xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl install "$UDID" sim/Build/Products/Debug-iphonesimulator/Nexus.app
 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-for scene in empty message drawer dark; do
+for scene in empty message drawer studio gallery dark; do
     if [ "$scene" = dark ]; then xcrun simctl ui "$UDID" appearance dark; fi
     xcrun simctl launch --terminate-running-process "$UDID" com.tianshu.nexus "$scene" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
     sleep 4
