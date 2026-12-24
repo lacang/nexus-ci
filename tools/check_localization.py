@@ -47,7 +47,7 @@ USER_VISIBLE_PATTERNS = [
     )),
     ("localized", re.compile(
         r'(?:String\s*\(\s*localized:\s*|NSLocalizedString\s*\(\s*|LocalizedStringResource\s*\(\s*|'
-        r'LocalizedStringKey\s*\(\s*)"((?:[^"\\]|\\.)*)"'
+        r'LocalizedStringKey\s*\(\s*|CoreL10n\.(?:string|format)\s*\(\s*)"((?:[^"\\]|\\.)*)"'
     )),
     ("format", re.compile(r'\bString\s*\(\s*format:\s*"((?:[^"\\]|\\.)*)"')),
     ("verbatim", re.compile(r'\bText\s*\(\s*verbatim:\s*"((?:[^"\\]|\\.)*)"')),
@@ -81,6 +81,38 @@ def strip_interpolations(value: str) -> str:
                 i += 1
             continue
         out.append(value[i])
+        i += 1
+    return "".join(out)
+
+
+def decode_swift_literal(value: str) -> str:
+    """Decode Swift string literal escapes (excluding interpolation segments)."""
+    out = []
+    i = 0
+    n = len(value)
+    mapping = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\", "'": "'", "0": "\0"}
+    while i < n:
+        c = value[i]
+        if c == "\\" and i + 1 < n:
+            nxt = value[i + 1]
+            if nxt == "u" and i + 2 < n and value[i + 2] == "{":
+                j = value.find("}", i + 3)
+                if j != -1:
+                    try:
+                        out.append(chr(int(value[i + 3:j], 16)))
+                        i = j + 1
+                        continue
+                    except ValueError:
+                        pass
+            if nxt in mapping:
+                out.append(mapping[nxt])
+                i += 2
+                continue
+            # Keep interpolation marker and unknown escapes intact.
+            out.append("\\" + nxt)
+            i += 2
+            continue
+        out.append(c)
         i += 1
     return "".join(out)
 
@@ -576,6 +608,7 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
         for kind, pattern in USER_VISIBLE_PATTERNS:
             for m in pattern.finditer(stripped):
                 literal = m.group(1)
+                decoded = decode_swift_literal(literal)
                 line = stripped.count("\n", 0, m.start()) + 1
                 # Strings that are only whitespace/symbols are not UI copy.
                 if not literal.strip():
@@ -597,10 +630,10 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
                     })
                     continue
                 if kind == "localized":
-                    if glossary.is_exact_allowed(literal):
+                    if glossary.is_exact_allowed(decoded):
                         localized_hits += 1
                         continue
-                    candidates = {literal, normalize_interpolation(literal)}
+                    candidates = {literal, decoded, normalize_interpolation(literal), normalize_interpolation(decoded)}
                     if candidates & catalog_keys:
                         localized_hits += 1
                         continue
@@ -613,16 +646,16 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
                     })
                     continue
                 # SwiftUI / format implicit localization key.
-                candidates = {literal, normalize_interpolation(literal)}
+                candidates = {literal, decoded, normalize_interpolation(literal), normalize_interpolation(decoded)}
                 if candidates & catalog_keys:
                     localized_hits += 1
                     continue
-                if glossary.is_technical_allowed(literal):
+                if glossary.is_technical_allowed(decoded):
                     continue
-                if not has_cjk(literal) and not glossary.is_unexplained_english(literal):
+                if not has_cjk(decoded) and not glossary.is_unexplained_english(decoded):
                     continue
-                has_interp = "\\(" in literal
-                residual = strip_interpolations(literal)
+                has_interp = "\\(" in decoded
+                residual = strip_interpolations(decoded)
                 if has_interp and not has_cjk(residual):
                     residual_core = PLACEHOLDER_RE.sub("", residual).strip(" .,:;!?…·-—()[]{}")
                     latin_words = re.findall(r"[A-Za-z][A-Za-z0-9._/-]*", residual_core)
@@ -636,7 +669,7 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
                             "(not in String Catalog)"
                         )
                         continue
-                if has_cjk(literal):
+                if has_cjk(decoded):
                     occurrences.append({
                         "file": rel, "line": line, "literal": literal, "kind": "hardcoded_cjk",
                         "severity": "warning",

@@ -15,10 +15,10 @@ public enum APIError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .http(let code, let msg): return msg.isEmpty ? "请求失败（\(code)）" : msg
-        case .invalidResponse: return "服务端响应无效"
-        case .decoding(let m): return "数据解析失败：\(m)"
-        case .noCredential: return "尚未登录"
+        case .http(let code, let msg): return msg.isEmpty ? CoreL10n.format("请求失败（%@）", String(describing: code)) : msg
+        case .invalidResponse: return CoreL10n.string("服务端响应无效")
+        case .decoding(let m): return CoreL10n.format("数据解析失败：%@", String(describing: m))
+        case .noCredential: return CoreL10n.string("尚未登录")
         }
     }
     public var statusCode: Int? { if case .http(let c, _) = self { return c }; return nil }
@@ -108,12 +108,12 @@ public struct APIClient {
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let d = obj["detail"] as? String, !d.isEmpty { return d }
             if let e = obj["error"] as? String, !e.isEmpty {
-                if e == "elevation_required" { return "需要先通过口令解锁敏感权限" }
+                if e == "elevation_required" { return CoreL10n.string("需要先通过口令解锁敏感权限") }
                 return e
             }
         }
         let text = String(data: data, encoding: .utf8) ?? ""
-        return text.isEmpty ? "请求失败（\(status)）" : String(text.prefix(160))
+        return text.isEmpty ? CoreL10n.format("请求失败（%@）", String(describing: status)) : String(text.prefix(160))
     }
 
     public static func extractSessionCookie(_ response: HTTPURLResponse) -> String? {

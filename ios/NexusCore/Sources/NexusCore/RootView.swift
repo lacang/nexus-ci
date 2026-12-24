@@ -38,16 +38,16 @@ public struct MainTabs: View {
                 .tabItem { Label("Dot", systemImage: "sparkles") }
                 .tag(NexusTab.dot)
             ChatRootView(model: model)
-                .tabItem { Label("对话", systemImage: "bubble.left.and.bubble.right") }
+                .tabItem { Label(CoreL10n.string("对话"), systemImage: "bubble.left.and.bubble.right") }
                 .tag(NexusTab.chat)
             TasksView(model: model)
-                .tabItem { Label("任务", systemImage: "checklist") }
+                .tabItem { Label(CoreL10n.string("任务"), systemImage: "checklist") }
                 .tag(NexusTab.tasks)
             ProjectsView(model: model)
-                .tabItem { Label("工程", systemImage: "square.stack.3d.up") }
+                .tabItem { Label(CoreL10n.string("工程"), systemImage: "square.stack.3d.up") }
                 .tag(NexusTab.projects)
             DevicesView(model: model)
-                .tabItem { Label("设备", systemImage: "desktopcomputer") }
+                .tabItem { Label(CoreL10n.string("设备"), systemImage: "desktopcomputer") }
                 .tag(NexusTab.devices)
         }
         .tint(Color.nexusAccent)
@@ -69,9 +69,9 @@ struct LaunchView: View {
             Image(systemName: "circle.hexagongrid.fill")
                 .font(.system(size: 44))
                 .foregroundStyle(Color.nexusAccent)
-            Text("天枢 Nexus").font(NexusFont.title).foregroundStyle(Color.nexusTextPrimary)
+            Text(CoreL10n.string("天枢 Nexus")).font(NexusFont.title).foregroundStyle(Color.nexusTextPrimary)
             ProgressView()
-            Text("正在连接…").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+            Text(CoreL10n.string("正在连接…")).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
         }
     }
 }
@@ -90,22 +90,22 @@ struct LoginView: View {
                     Image(systemName: "circle.hexagongrid.fill")
                         .font(.system(size: 48))
                         .foregroundStyle(Color.nexusAccent)
-                    Text("天枢 Nexus").font(NexusFont.largeTitle).foregroundStyle(Color.nexusTextPrimary)
-                    Text("个人 AI 操作中枢").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                    Text(CoreL10n.string("天枢 Nexus")).font(NexusFont.largeTitle).foregroundStyle(Color.nexusTextPrimary)
+                    Text(CoreL10n.string("个人 AI 操作中枢")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                 }
                 .padding(.top, 48)
 
                 VStack(spacing: NexusSpace.md) {
                     VStack(alignment: .leading, spacing: NexusSpace.xs) {
-                        Text("服务器地址").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                        Text(CoreL10n.string("服务器地址")).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                         TextField("https://…", text: $server)
                             .textFieldStyle(.roundedBorder)
                             .autocorrectionDisabled()
                             .onAppear { if !didLoad { server = model.serverURL; didLoad = true } }
                     }
                     VStack(alignment: .leading, spacing: NexusSpace.xs) {
-                        Text("访问口令").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
-                        SecureField("口令", text: $password)
+                        Text(CoreL10n.string("访问口令")).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                        SecureField(CoreL10n.string("口令"), text: $password)
                             .textFieldStyle(.roundedBorder)
                             .focused($focused)
                             .onSubmit { submit() }
@@ -115,7 +115,7 @@ struct LoginView: View {
                     } label: {
                         HStack(spacing: NexusSpace.sm) {
                             if model.loginBusy { ProgressView().controlSize(.small) }
-                            Text("登录").fontWeight(.semibold)
+                            Text(CoreL10n.string("登录")).fontWeight(.semibold)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, NexusSpace.sm)
@@ -130,7 +130,7 @@ struct LoginView: View {
                 .padding(NexusSpace.lg)
                 .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
 
-                Text("口令与凭据只保存在本机 Keychain；服务端密钥不会返回客户端。")
+                Text(CoreL10n.string("口令与凭据只保存在本机 Keychain；服务端密钥不会返回客户端。"))
                     .font(NexusFont.caption2)
                     .foregroundStyle(Color.nexusTextTertiary)
                     .multilineTextAlignment(.center)
@@ -159,21 +159,21 @@ struct LockView: View {
     var body: some View {
         VStack(spacing: NexusSpace.lg) {
             Image(systemName: "lock.shield").font(.system(size: 44)).foregroundStyle(Color.nexusAccent)
-            Text("已锁定").font(NexusFont.title).foregroundStyle(Color.nexusTextPrimary)
-            Text("使用 Face ID 或本机密码解锁").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+            Text(CoreL10n.string("已锁定")).font(NexusFont.title).foregroundStyle(Color.nexusTextPrimary)
+            Text(CoreL10n.string("使用 Face ID 或本机密码解锁")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             Button {
                 Task {
                     let ok = await model.unlockWithBiometrics()
-                    if !ok { message = "验证未通过，请重试" }
+                    if !ok { message = CoreL10n.string("验证未通过，请重试") }
                 }
             } label: {
-                Label("解锁", systemImage: "faceid").padding(.horizontal, NexusSpace.xl).padding(.vertical, NexusSpace.sm)
+                Label(CoreL10n.string("解锁"), systemImage: "faceid").padding(.horizontal, NexusSpace.xl).padding(.vertical, NexusSpace.sm)
             }
             .buttonStyle(.borderedProminent)
             if let message {
                 Text(message).font(NexusFont.footnote).foregroundStyle(Color.nexusDanger)
             }
-            Button("退出登录") { Task { await model.logout() } }
+            Button(CoreL10n.string("退出登录")) { Task { await model.logout() } }
                 .font(NexusFont.footnote)
                 .foregroundStyle(Color.nexusTextSecondary)
         }
@@ -203,13 +203,13 @@ struct GlobalToolbarModifier: ViewModifier {
                             }
                         }
                 }
-                .accessibilityLabel("运维消息")
+                .accessibilityLabel(CoreL10n.string("运维消息"))
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { model.showSettings = true } label: {
                     Image(systemName: "gearshape")
                 }
-                .accessibilityLabel("设置")
+                .accessibilityLabel(CoreL10n.string("设置"))
             }
         }
     }

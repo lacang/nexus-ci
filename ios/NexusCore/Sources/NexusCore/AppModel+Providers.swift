@@ -16,11 +16,11 @@ extension AppModel {
             return (providers, nil)
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            let msg = e.errorDescription ?? "供应商读取失败"
+            let msg = e.errorDescription ?? CoreL10n.string("供应商读取失败")
             providersError = msg
             return (providers, msg)
         } catch {
-            let msg = "供应商读取失败"
+            let msg = CoreL10n.string("供应商读取失败")
             providersError = msg
             return (providers, msg)
         }
@@ -48,7 +48,7 @@ extension AppModel {
             providerError = nil
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() } else { providerError = e.errorDescription }
-        } catch { providerError = "模型会话读取失败" }
+        } catch { providerError = CoreL10n.string("模型会话读取失败") }
     }
 
     public func loadProviderMessages(_ providerId: String, sid: String) async {
@@ -81,7 +81,7 @@ extension AppModel {
         if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payload["title"] = title }
         do {
             let r: ChatSessionResponse = try await decode(ChatSessionResponse.self, path: "api/chat/sessions", method: "POST", payload: payload)
-            guard let s = r.session else { providerError = "服务端未返回会话"; return nil }
+            guard let s = r.session else { providerError = CoreL10n.string("服务端未返回会话"); return nil }
             var list = providerSessions[providerId] ?? []
             list.insert(s, at: 0)
             providerSessions[providerId] = list
@@ -102,7 +102,7 @@ extension AppModel {
 
     public func renameProviderSession(_ providerId: String, sid: String, title: String) async -> String? {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, t.count <= 80 else { return "标题不能为空且不超过 80 字" }
+        guard !t.isEmpty, t.count <= 80 else { return CoreL10n.string("标题不能为空且不超过 80 字") }
         do {
             let r: ChatSessionResponse = try await decode(ChatSessionResponse.self, path: "api/chat/sessions/\(enc(sid))", method: "PATCH", payload: ["title": t])
             if let s = r.session, var list = providerSessions[providerId], let idx = list.firstIndex(where: { $0.id == s.id }) {
@@ -170,13 +170,13 @@ extension AppModel {
             let part = nexusFilePromptPayload(name: f.name, mimeType: f.mimeType, data: f.data)
             sendText += (sendText.isEmpty ? "" : "\n\n") + part
         }
-        let localText = trimmed.isEmpty ? (files.isEmpty ? "［图片］" : "［附件］") : trimmed
+        let localText = trimmed.isEmpty ? (files.isEmpty ? CoreL10n.string("［图片］") : CoreL10n.string("［附件］")) : trimmed
         let localImages = images.compactMap { Data(base64Encoded: $0.data) }
         providerMessages[providerId, default: []].append(ChatMessage(role: "user", text: localText, localImages: localImages))
         setProviderDraft("", for: providerId)
         providerStreaming[providerId] = true
         providerPendingText[providerId] = ""
-        providerPendingStatus[providerId] = "正在连接…"
+        providerPendingStatus[providerId] = CoreL10n.string("正在连接…")
         Haptics.impact()
         var payload: [String: Any] = ["text": sendText]
         if !images.isEmpty {
@@ -193,20 +193,20 @@ extension AppModel {
                 case "delta":
                     providerPendingText[providerId, default: ""] += ev.text ?? ""
                 case "tool":
-                    let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
+                    let label = ev.phase == "started" ? CoreL10n.format("正在调用 %@", String(describing: ev.name ?? CoreL10n.string("工具"))) : CoreL10n.format("工具完成 · %@", String(describing: ev.name ?? ""))
                     providerPendingStatus[providerId] = label
                 case "done":
                     finished = true
                     let final = providerPendingText[providerId] ?? ""
                     let answer = final.isEmpty ? (ev.messageText ?? ev.text ?? "") : final
-                    providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: answer.isEmpty ? "（本轮未产生文本）" : answer, model: ev.messageModel))
+                    providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: answer.isEmpty ? CoreL10n.string("（本轮未产生文本）") : answer, model: ev.messageModel))
                     if let u = ev.usage { providerUsage[providerId] = u }
                     providerPendingText[providerId] = ""
                     providerPendingStatus[providerId] = ""
                     providerStreaming[providerId] = false
                 case "error":
-                    streamError = ev.messageText ?? ev.text ?? "运行失败"
-                    providerPendingStatus[providerId] = "错误：\(streamError ?? "运行失败")"
+                    streamError = ev.messageText ?? ev.text ?? CoreL10n.string("运行失败")
+                    providerPendingStatus[providerId] = CoreL10n.format("错误：%@", String(describing: streamError ?? CoreL10n.string("运行失败")))
                 default:
                     break
                 }
@@ -246,7 +246,7 @@ extension AppModel {
 
     public func stopProvider(_ providerId: String) async {
         guard let sid = providerCurrentSession[providerId], providerStreaming[providerId] == true else { return }
-        providerPendingStatus[providerId] = "正在请求停止…"
+        providerPendingStatus[providerId] = CoreL10n.string("正在请求停止…")
         _ = try? await client.raw("api/chat/sessions/\(enc(sid))/stop", method: "POST", body: Data("{}".utf8))
     }
 
@@ -254,8 +254,8 @@ extension AppModel {
     public func createProvider(name: String, baseURL: String, apiKey: String, models: [String], selectedModel: String?, id: String? = nil) async -> String? {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let b = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !n.isEmpty else { return "请填写名称" }
-        guard b.hasPrefix("http://") || b.hasPrefix("https://") else { return "Base URL 需以 http:// 或 https:// 开头" }
+        guard !n.isEmpty else { return CoreL10n.string("请填写名称") }
+        guard b.hasPrefix("http://") || b.hasPrefix("https://") else { return CoreL10n.string("Base URL 需以 http:// 或 https:// 开头") }
         var payload: [String: Any] = ["name": n, "base_url": b]
         if let id, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payload["id"] = id.trimmingCharacters(in: .whitespacesAndNewlines) }
         if !apiKey.isEmpty { payload["api_key"] = apiKey }
@@ -273,8 +273,8 @@ extension AppModel {
     public func updateProvider(id: String, name: String, baseURL: String, apiKey: String?, models: [String], selectedModel: String?, enabled: Bool) async -> String? {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let b = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !n.isEmpty else { return "请填写名称" }
-        guard b.hasPrefix("http://") || b.hasPrefix("https://") else { return "Base URL 需以 http:// 或 https:// 开头" }
+        guard !n.isEmpty else { return CoreL10n.string("请填写名称") }
+        guard b.hasPrefix("http://") || b.hasPrefix("https://") else { return CoreL10n.string("Base URL 需以 http:// 或 https:// 开头") }
         var payload: [String: Any] = ["name": n, "base_url": b, "models": models, "enabled": enabled]
         if let apiKey { payload["api_key"] = apiKey }
         if let selectedModel, !selectedModel.isEmpty { payload["selected_model"] = selectedModel }
@@ -306,10 +306,10 @@ extension AppModel {
             _ = await fetchProviders()
             if r.ok == true {
                 let latency = r.latency_ms.map { " · \($0) ms" } ?? ""
-                let models = r.models.map { " · \($0.count) 个模型" } ?? ""
-                return (true, "连接成功\(latency)\(models)")
+                let models = r.models.map { CoreL10n.format(" · %@ 个模型", String(describing: $0.count)) } ?? ""
+                return (true, CoreL10n.format("连接成功%@%@", String(describing: latency), String(describing: models)))
             }
-            return (false, r.error?.isEmpty == false ? (r.error ?? "连接失败") : "连接失败")
+            return (false, r.error?.isEmpty == false ? (r.error ?? CoreL10n.string("连接失败")) : CoreL10n.string("连接失败"))
         } catch {
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
             return (false, (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
@@ -322,9 +322,9 @@ extension AppModel {
             _ = await fetchProviders()
             if r.ok == true {
                 let count = r.models?.count
-                return (true, "已同步\(count.map { " \($0) 个" } ?? "")模型")
+                return (true, CoreL10n.format("已同步%@模型", String(describing: count.map { CoreL10n.format(" %@ 个", String(describing: $0)) } ?? "")))
             }
-            return (false, r.error?.isEmpty == false ? (r.error ?? "同步失败") : "同步失败")
+            return (false, r.error?.isEmpty == false ? (r.error ?? CoreL10n.string("同步失败")) : CoreL10n.string("同步失败"))
         } catch {
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
             return (false, (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)

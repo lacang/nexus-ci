@@ -12,9 +12,9 @@ extension AppModel {
             return (r, nil)
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            return (tasksV2, e.errorDescription ?? "任务读取失败")
+            return (tasksV2, e.errorDescription ?? CoreL10n.string("任务读取失败"))
         } catch {
-            return (tasksV2, "任务读取失败")
+            return (tasksV2, CoreL10n.string("任务读取失败"))
         }
     }
 
@@ -31,9 +31,9 @@ extension AppModel {
             return (r, nil)
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            return (nil, e.errorDescription ?? "任务详情读取失败")
+            return (nil, e.errorDescription ?? CoreL10n.string("任务详情读取失败"))
         } catch {
-            return (nil, "任务详情读取失败")
+            return (nil, CoreL10n.string("任务详情读取失败"))
         }
     }
 
@@ -43,10 +43,10 @@ extension AppModel {
         do {
             _ = try await client.raw(path, method: "POST", body: Data("{}".utf8))
             await refreshTasksV2()
-            return .success("已请求停止")
+            return .success(CoreL10n.string("已请求停止"))
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            return .failure(e.errorDescription ?? "停止失败", needsUnlock: e.isElevationRequired)
+            return .failure(e.errorDescription ?? CoreL10n.string("停止失败"), needsUnlock: e.isElevationRequired)
         } catch {
             return .failure((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
@@ -59,9 +59,9 @@ extension AppModel {
             return (r.projects ?? [], nil)
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            return (projectsV2, e.errorDescription ?? "工程列表读取失败")
+            return (projectsV2, e.errorDescription ?? CoreL10n.string("工程列表读取失败"))
         } catch {
-            return (projectsV2, "工程列表读取失败")
+            return (projectsV2, CoreL10n.string("工程列表读取失败"))
         }
     }
 
@@ -83,9 +83,9 @@ extension AppModel {
             return (r, nil)
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            return (projectDetails[id], e.errorDescription ?? "工程详情读取失败")
+            return (projectDetails[id], e.errorDescription ?? CoreL10n.string("工程详情读取失败"))
         } catch {
-            return (projectDetails[id], "工程详情读取失败")
+            return (projectDetails[id], CoreL10n.string("工程详情读取失败"))
         }
     }
 }

@@ -38,11 +38,11 @@ struct CodexView: View {
             HStack(spacing: NexusSpace.sm) {
                 Circle().fill(model.codexStatus?.online == true ? Color.nexusSuccess : Color.nexusTextTertiary).frame(width: 8, height: 8)
                 Text("Codex").font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
-                StatusPill(model.codexStatus?.online == true ? "在线" : "离线", tone: model.codexStatus?.online == true ? .success : .neutral)
+                StatusPill(model.codexStatus?.online == true ? CoreL10n.string("在线") : CoreL10n.string("离线"), tone: model.codexStatus?.online == true ? .success : .neutral)
                 if let v = model.codexStatus?.version, !v.isEmpty {
-                    Text("v\(v)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                    Text(CoreL10n.format("v%@", String(describing: v))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                 }
-                if model.codexStatus?.auth == true { StatusPill("已认证", tone: .success) }
+                if model.codexStatus?.auth == true { StatusPill(CoreL10n.string("已认证"), tone: .success) }
                 Spacer()
                 Button { Task { await model.refreshCodex() } } label: {
                     Image(systemName: "arrow.clockwise").font(.caption)
@@ -57,7 +57,7 @@ struct CodexView: View {
                 Button { showSessions = true } label: {
                     HStack(spacing: NexusSpace.xs) {
                         Image(systemName: "list.bullet")
-                        Text(session?.title ?? "选择会话").font(NexusFont.footnote.weight(.medium)).lineLimit(1)
+                        Text(session?.title ?? CoreL10n.string("选择会话")).font(NexusFont.footnote.weight(.medium)).lineLimit(1)
                         Image(systemName: "chevron.down").font(.caption2)
                     }
                     .foregroundStyle(Color.nexusTextPrimary)
@@ -67,7 +67,7 @@ struct CodexView: View {
                 Button {
                     openChatGPT()
                 } label: {
-                    Label("在 ChatGPT 打开", systemImage: "arrow.up.right.square")
+                    Label(CoreL10n.string("在 ChatGPT 打开"), systemImage: "arrow.up.right.square")
                         .font(NexusFont.caption)
                 }
                 .buttonStyle(.bordered)
@@ -82,7 +82,7 @@ struct CodexView: View {
                     Image(systemName: "plus").font(.footnote.weight(.semibold))
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel("新建 Codex 会话")
+                .accessibilityLabel(CoreL10n.string("新建 Codex 会话"))
             }
         }
         .padding(.horizontal, NexusSpace.md)
@@ -96,7 +96,7 @@ struct CodexView: View {
             } label: {
                 HStack(spacing: NexusSpace.xs) {
                     Image(systemName: "info.circle").font(.caption)
-                    Text("模型 API · Agent · 官方应用 三种形态")
+                    Text(CoreL10n.string("模型 API · Agent · 官方应用 三种形态"))
                         .font(NexusFont.caption2.weight(.medium))
                     Spacer()
                     Image(systemName: showLegend ? "chevron.up" : "chevron.down").font(.caption2)
@@ -106,9 +106,9 @@ struct CodexView: View {
             .buttonStyle(.plain)
             if showLegend {
                 VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                    Text("模型 API：对话页「模型」分组（OpenAI 等），只对话与图片理解，不执行工具。")
-                    Text("Agent：本页 Codex（SSH Codex app-server），可执行工具，有会话与记录。")
-                    Text("官方应用：通过「在 ChatGPT 打开」，已安装 ChatGPT 则打开 App，否则打开 chatgpt.com/codex。")
+                    Text(CoreL10n.string("模型 API：对话页「模型」分组（OpenAI 等），只对话与图片理解，不执行工具。"))
+                    Text(CoreL10n.string("Agent：本页 Codex（SSH Codex app-server），可执行工具，有会话与记录。"))
+                    Text(CoreL10n.string("官方应用：通过「在 ChatGPT 打开」，已安装 ChatGPT 则打开 App，否则打开 chatgpt.com/codex。"))
                 }
                 .font(NexusFont.caption2)
                 .foregroundStyle(Color.nexusTextTertiary)
@@ -125,17 +125,17 @@ struct CodexView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: NexusSpace.md) {
                     if model.codexCurrentSessionId == nil && !model.codexStreaming {
-                        EmptyStateView("还没有 Codex 会话", systemImage: "terminal", description: "点右上角 + 新建会话；会话记录由服务端本地持久化。")
+                        EmptyStateView(CoreL10n.string("还没有 Codex 会话"), systemImage: "terminal", description: CoreL10n.string("点右上角 + 新建会话；会话记录由服务端本地持久化。"))
                             .padding(.top, 40)
                         Button {
                             Task { _ = await model.newCodexSession() }
                         } label: {
-                            Label("新建 Codex 会话", systemImage: "plus.bubble")
+                            Label(CoreL10n.string("新建 Codex 会话"), systemImage: "plus.bubble")
                         }
                         .buttonStyle(.borderedProminent)
                         .frame(maxWidth: .infinity)
                     } else if model.codexMessages.isEmpty && !model.codexStreaming {
-                        EmptyStateView("开始对话", systemImage: "terminal", description: "输入消息交给 Codex Agent；同一时刻只允许一个活动轮次。")
+                        EmptyStateView(CoreL10n.string("开始对话"), systemImage: "terminal", description: CoreL10n.string("输入消息交给 Codex Agent；同一时刻只允许一个活动轮次。"))
                             .padding(.top, 30)
                     }
                     ForEach(model.codexMessages) { msg in
@@ -146,7 +146,7 @@ struct CodexView: View {
                     }
                     if !model.codexActivities.isEmpty {
                         VStack(alignment: .leading, spacing: NexusSpace.xs) {
-                            Text("记录 / 活动").font(NexusFont.caption.weight(.semibold)).foregroundStyle(Color.nexusTextSecondary)
+                            Text(CoreL10n.string("记录 / 活动")).font(NexusFont.caption.weight(.semibold)).foregroundStyle(Color.nexusTextSecondary)
                             ForEach(Array(model.codexActivities.enumerated()), id: \.offset) { _, act in
                                 HStack(alignment: .top, spacing: NexusSpace.xs) {
                                     Image(systemName: "wrench.and.screwdriver").font(.caption2).foregroundStyle(Color.nexusTextTertiary)
@@ -170,7 +170,7 @@ struct CodexView: View {
 
     private func activityText(_ value: JSONValue) -> String {
         guard let obj = value.objectValue else { return value.displayText }
-        let name = obj["name"]?.stringValue ?? obj["type"]?.stringValue ?? "活动"
+        let name = obj["name"]?.stringValue ?? obj["type"]?.stringValue ?? CoreL10n.string("活动")
         let phase = obj["phase"]?.stringValue ?? ""
         let detail = obj["detail"]?.stringValue ?? obj["text"]?.stringValue ?? ""
         let parts = [name, phase, detail].filter { !$0.isEmpty }
@@ -179,7 +179,7 @@ struct CodexView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: NexusSpace.sm) {
-            TextField("给 Codex 发消息…", text: draft, axis: .vertical)
+            TextField(CoreL10n.string("给 Codex 发消息…"), text: draft, axis: .vertical)
                 .lineLimit(1...5)
                 .textFieldStyle(.plain)
                 .padding(.horizontal, NexusSpace.md)
@@ -230,7 +230,7 @@ struct CodexSessionsView: View {
                 }
                 Section {
                     if model.codexSessions.isEmpty {
-                        EmptyStateView("没有会话", systemImage: "terminal", description: "新建一个 Codex 会话开始。")
+                        EmptyStateView(CoreL10n.string("没有会话"), systemImage: "terminal", description: CoreL10n.string("新建一个 Codex 会话开始。"))
                     } else {
                         ForEach(model.codexSessions) { s in
                             Button {
@@ -241,9 +241,9 @@ struct CodexSessionsView: View {
                                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                                         HStack(spacing: NexusSpace.xs) {
                                             Text(s.title ?? s.id).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
-                                            if s.live == true { StatusPill("活跃", tone: .accent) }
+                                            if s.live == true { StatusPill(CoreL10n.string("活跃"), tone: .accent) }
                                         }
-                                        Text("\(nexusTimeAgo(s.updated_at)) · \(s.id)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
+                                        Text(CoreL10n.format("%@ · %@", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.id))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                                     }
                                     Spacer()
                                     if s.id == model.codexCurrentSessionId {
@@ -255,24 +255,24 @@ struct CodexSessionsView: View {
                         }
                     }
                 } header: {
-                    Text("Codex 会话")
+                    Text(CoreL10n.string("Codex 会话"))
                 }
             }
-            .navigationTitle("Codex 会话")
+            .navigationTitle(CoreL10n.string("Codex 会话"))
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         newTitle = ""
                         showNew = true
-                    } label: { Label("新建", systemImage: "plus") }
+                    } label: { Label(CoreL10n.string("新建"), systemImage: "plus") }
                 }
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(CoreL10n.string("关闭")) { dismiss() } }
             }
             .refreshable { await model.refreshCodex() }
-            .alert("新建 Codex 会话", isPresented: $showNew) {
-                TextField("标题（可选）", text: $newTitle)
-                Button("取消", role: .cancel) {}
-                Button("创建") {
+            .alert(CoreL10n.string("新建 Codex 会话"), isPresented: $showNew) {
+                TextField(CoreL10n.string("标题（可选）"), text: $newTitle)
+                Button(CoreL10n.string("取消"), role: .cancel) {}
+                Button(CoreL10n.string("创建")) {
                     let t = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                     Task {
                         let sid = await model.newCodexSession(title: t.isEmpty ? nil : t)

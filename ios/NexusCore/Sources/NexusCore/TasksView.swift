@@ -20,17 +20,17 @@ struct TasksView: View {
                     Section {
                         ForEach(Array(errs.keys.sorted()), id: \.self) { key in
                             if let msg = errs[key], !msg.isEmpty {
-                                Text("\(key)：\(msg)").font(NexusFont.caption).foregroundStyle(Color.nexusWarning)
+                                Text(CoreL10n.format("%@：%@", String(describing: key), String(describing: msg))).font(NexusFont.caption).foregroundStyle(Color.nexusWarning)
                             }
                         }
                     } header: {
-                        Text("部分来源不可达")
+                        Text(CoreL10n.string("部分来源不可达"))
                     }
                 }
                 Section {
                     HStack(spacing: NexusSpace.sm) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Color.nexusTextTertiary)
-                        TextField("搜索标题、目标、智能体、阶段", text: $query).autocorrectionDisabled()
+                        TextField(CoreL10n.string("搜索标题、目标、智能体、阶段"), text: $query).autocorrectionDisabled()
                         if !query.isEmpty {
                             Button { query = "" } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(Color.nexusTextTertiary)
@@ -40,21 +40,21 @@ struct TasksView: View {
                     }
                     HStack(spacing: NexusSpace.sm) {
                         Menu {
-                            Button("全部智能体") { agentFilter = "all" }
+                            Button(CoreL10n.string("全部智能体")) { agentFilter = "all" }
                             ForEach(["hermes", "dsh", "dsh-mac", "codex", "zero"], id: \.self) { a in
                                 Button(model.agentName(a)) { agentFilter = a }
                             }
                         } label: {
                             HStack(spacing: NexusSpace.xs) {
                                 Image(systemName: "line.3.horizontal.decrease.circle")
-                                Text(agentFilter == "all" ? "全部智能体" : model.agentName(agentFilter))
+                                Text(agentFilter == "all" ? CoreL10n.string("全部智能体") : model.agentName(agentFilter))
                                 Image(systemName: "chevron.down").font(.caption2)
                             }
                             .font(NexusFont.caption)
                         }
                         Spacer()
                         if let fetched = model.tasksV2?.fetched_at {
-                            Text("更新于 \(nexusTimeAgo(fetched))").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                            Text(CoreL10n.format("更新于 %@", String(describing: nexusTimeAgo(fetched)))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                         }
                         Button { Task { await model.refreshTasksV2() } } label: {
                             Image(systemName: "arrow.clockwise").font(.caption)
@@ -62,14 +62,14 @@ struct TasksView: View {
                         .buttonStyle(.borderless)
                     }
                 }
-                taskSection("运行中", tasks: running, emptyText: "当前没有运行中的任务")
-                taskSection("定时", tasks: scheduled, emptyText: "没有可展示的定时任务")
-                taskSection("历史", tasks: history, emptyText: "暂无历史任务")
+                taskSection(CoreL10n.string("运行中"), tasks: running, emptyText: CoreL10n.string("当前没有运行中的任务"))
+                taskSection(CoreL10n.string("定时"), tasks: scheduled, emptyText: CoreL10n.string("没有可展示的定时任务"))
+                taskSection(CoreL10n.string("历史"), tasks: history, emptyText: CoreL10n.string("暂无历史任务"))
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Color.nexusBackground)
-            .navigationTitle("任务")
+            .navigationTitle(CoreL10n.string("任务"))
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshTasksV2() }
             .task { await model.refreshTasksV2() }
@@ -123,7 +123,7 @@ struct TaskV2Row: View {
                 StatusPill(model.agentName(task.agent ?? ""), tone: .neutral)
                 if let d = task.device, !d.isEmpty { Text(d).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary) }
                 if let stage = task.stage, !stage.isEmpty {
-                    Text("· \(stage)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
+                    Text(CoreL10n.format("· %@", String(describing: stage))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                 }
                 Spacer()
                 Text(nexusTimeAgo(task.updated_at ?? task.started_at)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
@@ -159,7 +159,7 @@ struct TaskDetailV2View: View {
                 Section { ErrorBanner(err) { Task { await load() } } }
             }
             if loading && detail == nil && cachedTask == nil {
-                Section { LoadingRow("正在读取任务详情…") }
+                Section { LoadingRow(CoreL10n.string("正在读取任务详情…")) }
             }
             if let t = task {
                 overviewSection(t)
@@ -172,20 +172,20 @@ struct TaskDetailV2View: View {
                 if t.can_stop == true && isTaskActive(t.status) {
                     Section {
                         Button(role: .destructive) { confirmStop = true } label: {
-                            Label("停止任务", systemImage: "stop.circle")
+                            Label(CoreL10n.string("停止任务"), systemImage: "stop.circle")
                         }
                     }
                 }
             } else if error == nil && !loading {
                 Section {
-                    EmptyStateView("任务不存在", systemImage: "questionmark.circle", description: "服务端未返回该任务。")
+                    EmptyStateView(CoreL10n.string("任务不存在"), systemImage: "questionmark.circle", description: CoreL10n.string("服务端未返回该任务。"))
                 }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Color.nexusBackground)
-        .navigationTitle(task?.title ?? "任务详情")
+        .navigationTitle(task?.title ?? CoreL10n.string("任务详情"))
         .refreshable { await load() }
         .task { await load() }
         .onChange(of: model.lastEventSeq) { _ in
@@ -196,8 +196,8 @@ struct TaskDetailV2View: View {
         .sheet(item: $selectedDeliverable) { sel in
             DeliverablePreviewSheet(selection: sel)
         }
-        .confirmationDialog("停止这个任务？", isPresented: $confirmStop, titleVisibility: .visible) {
-            Button("停止", role: .destructive) {
+        .confirmationDialog(CoreL10n.string("停止这个任务？"), isPresented: $confirmStop, titleVisibility: .visible) {
+            Button(CoreL10n.string("停止"), role: .destructive) {
                 if let t = task {
                     Task {
                         let r = await model.stopV2Task(t)
@@ -207,40 +207,40 @@ struct TaskDetailV2View: View {
                     }
                 }
             }
-            Button("取消", role: .cancel) {}
+            Button(CoreL10n.string("取消"), role: .cancel) {}
         } message: {
             Text(task?.title ?? "")
         }
     }
 
     private func overviewSection(_ t: TaskV2) -> some View {
-        Section("概况") {
-            KeyValueRow("目标", t.goal)
+        Section(CoreL10n.string("概况")) {
+            KeyValueRow(CoreL10n.string("目标"), t.goal)
             HStack(alignment: .top, spacing: NexusSpace.md) {
-                Text("负责智能体").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).frame(width: 76, alignment: .leading)
-                Text("\(model.agentName(t.agent ?? agent))（\(t.agent ?? agent)）").font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary)
+                Text(CoreL10n.string("负责智能体")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).frame(width: 76, alignment: .leading)
+                Text(CoreL10n.format("%@（%@）", String(describing: model.agentName(t.agent ?? agent)), String(describing: t.agent ?? agent))).font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary)
                 Spacer()
             }
-            KeyValueRow("执行设备", t.device)
-            KeyValueRow("类型", t.kind)
+            KeyValueRow(CoreL10n.string("执行设备"), t.device)
+            KeyValueRow(CoreL10n.string("类型"), t.kind)
             HStack {
-                Text("状态").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).frame(width: 76, alignment: .leading)
-                StatusPill(t.status ?? "未获取到", tone: NexusTone.status(t.status))
+                Text(CoreL10n.string("状态")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).frame(width: 76, alignment: .leading)
+                StatusPill(t.status ?? CoreL10n.string("未获取到"), tone: NexusTone.status(t.status))
                 Spacer()
             }
-            KeyValueRow("阶段", t.stage)
-            KeyValueRow("开始时间", nexusClock(t.started_at))
-            KeyValueRow("更新时间", nexusClock(t.updated_at))
-            KeyValueRow("结束时间", nexusClock(t.finished_at))
-            KeyValueRow("耗时", nexusDuration(t.elapsed_sec))
-            KeyValueRow("消耗", consumptionText(t.consumption))
-            KeyValueRow("后续计划", t.next_plan)
-            KeyValueRow("来源", t.source)
+            KeyValueRow(CoreL10n.string("阶段"), t.stage)
+            KeyValueRow(CoreL10n.string("开始时间"), nexusClock(t.started_at))
+            KeyValueRow(CoreL10n.string("更新时间"), nexusClock(t.updated_at))
+            KeyValueRow(CoreL10n.string("结束时间"), nexusClock(t.finished_at))
+            KeyValueRow(CoreL10n.string("耗时"), nexusDuration(t.elapsed_sec))
+            KeyValueRow(CoreL10n.string("消耗"), consumptionText(t.consumption))
+            KeyValueRow(CoreL10n.string("后续计划"), t.next_plan)
+            KeyValueRow(CoreL10n.string("来源"), t.source)
         }
     }
 
     private func consumptionText(_ c: TaskConsumption?) -> String {
-        guard let c else { return "未获取到" }
+        guard let c else { return CoreL10n.string("未获取到") }
         var parts: [String] = []
         if let tokens = c.tokens {
             if let d = tokens.doubleValue {
@@ -250,16 +250,16 @@ struct TaskDetailV2View: View {
                 if !s.isEmpty { parts.append("tokens \(s)") }
             }
         }
-        if let cost = c.cost_usd { parts.append(String(format: "费用 $%.4f", cost)) }
-        if let src = c.source, !src.isEmpty { parts.append("来源 \(src)") }
-        return parts.isEmpty ? "未获取到" : parts.joined(separator: " · ")
+        if let cost = c.cost_usd { parts.append(String(format: CoreL10n.string("费用 $%.4f"), cost)) }
+        if let src = c.source, !src.isEmpty { parts.append(CoreL10n.format("来源 %@", String(describing: src))) }
+        return parts.isEmpty ? CoreL10n.string("未获取到") : parts.joined(separator: " · ")
     }
 
     private func blockersSection(_ t: TaskV2) -> some View {
-        Section("阻塞") {
+        Section(CoreL10n.string("阻塞")) {
             let blockers = (t.blockers ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             if blockers.isEmpty {
-                Text("未获取到").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                Text(CoreL10n.string("未获取到")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             } else {
                 ForEach(Array(blockers.enumerated()), id: \.offset) { _, b in
                     Label(b, systemImage: "exclamationmark.triangle")
@@ -271,10 +271,10 @@ struct TaskDetailV2View: View {
     }
 
     private func completedSection(_ t: TaskV2) -> some View {
-        Section("已完成") {
+        Section(CoreL10n.string("已完成")) {
             let done = (t.completed ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             if done.isEmpty {
-                Text("未获取到").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                Text(CoreL10n.string("未获取到")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             } else {
                 ForEach(Array(done.enumerated()), id: \.offset) { _, item in
                     Label(item, systemImage: "checkmark.circle")
@@ -286,15 +286,15 @@ struct TaskDetailV2View: View {
     }
 
     private func actionsSection(_ t: TaskV2) -> some View {
-        Section("动作") {
+        Section(CoreL10n.string("动作")) {
             let actions = t.actions ?? []
             if actions.isEmpty {
-                Text("未获取到").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                Text(CoreL10n.string("未获取到")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             } else {
                 ForEach(actions) { a in
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                         HStack(spacing: NexusSpace.xs) {
-                            Text(a.name ?? "动作").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
+                            Text(a.name ?? CoreL10n.string("动作")).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
                             if let s = a.status, !s.isEmpty { StatusPill(s, tone: NexusTone.status(s)) }
                             Spacer()
                             Text(nexusTimeAgo(a.ts)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
@@ -310,10 +310,10 @@ struct TaskDetailV2View: View {
     }
 
     private func resultsSection(_ t: TaskV2) -> some View {
-        Section("成果") {
+        Section(CoreL10n.string("成果")) {
             let results = t.results ?? []
             if results.isEmpty {
-                Text("未获取到").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                Text(CoreL10n.string("未获取到")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             } else {
                 ForEach(results) { r in
                     deliverableRow(r)
@@ -323,10 +323,10 @@ struct TaskDetailV2View: View {
     }
 
     private func deliverablesSection(_ t: TaskV2) -> some View {
-        Section("交付物") {
+        Section(CoreL10n.string("交付物")) {
             let ds = t.deliverables ?? []
             if ds.isEmpty {
-                Text("未获取到").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                Text(CoreL10n.string("未获取到")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             } else {
                 ForEach(ds) { d in
                     deliverableRow(d)
@@ -338,14 +338,14 @@ struct TaskDetailV2View: View {
     private func deliverableRow(_ r: TaskResultV2) -> some View {
         VStack(alignment: .leading, spacing: NexusSpace.xs) {
             HStack(spacing: NexusSpace.xs) {
-                Text(r.name ?? "未命名").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
+                Text(r.name ?? CoreL10n.string("未命名")).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
                 Spacer()
-                Button("预览") {
-                    selectedDeliverable = SelectedDeliverable(name: r.name ?? "交付物", text: r.text ?? "", url: r.url)
+                Button(CoreL10n.string("预览")) {
+                    selectedDeliverable = SelectedDeliverable(name: r.name ?? CoreL10n.string("交付物"), text: r.text ?? "", url: r.url)
                 }
                 .font(NexusFont.caption)
                 if let text = r.text, !text.isEmpty {
-                    Button("复制") { NexusPlatform.copy(text) }.font(NexusFont.caption)
+                    Button(CoreL10n.string("复制")) { NexusPlatform.copy(text) }.font(NexusFont.caption)
                 }
             }
             if let url = r.url, !url.isEmpty {
@@ -359,16 +359,16 @@ struct TaskDetailV2View: View {
     }
 
     private var eventsSection: some View {
-        Section("实时事件") {
+        Section(CoreL10n.string("实时事件")) {
             let events = detail?.events ?? []
             if events.isEmpty {
-                Text("未获取到").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                Text(CoreL10n.string("未获取到")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             } else {
                 ForEach(Array(events.enumerated()), id: \.offset) { _, ev in
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                         HStack(spacing: NexusSpace.xs) {
-                            if let seq = ev.seq { Text("#\(seq)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
-                            Text(ev.type ?? "事件").font(NexusFont.caption.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
+                            if let seq = ev.seq { Text(CoreL10n.format("#%@", String(describing: seq))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
+                            Text(ev.type ?? CoreL10n.string("事件")).font(NexusFont.caption.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
                             Spacer()
                             Text(nexusTimeAgo(ev.ts)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
                         }
@@ -381,10 +381,10 @@ struct TaskDetailV2View: View {
             }
             if let timeline = detail?.timeline, !timeline.isEmpty {
                 Divider()
-                Text("时间线").font(NexusFont.caption.weight(.semibold)).foregroundStyle(Color.nexusTextSecondary)
+                Text(CoreL10n.string("时间线")).font(NexusFont.caption.weight(.semibold)).foregroundStyle(Color.nexusTextSecondary)
                 ForEach(Array(timeline.enumerated()), id: \.offset) { _, item in
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                        Text(item.label ?? item.type ?? "事件").font(NexusFont.caption.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
+                        Text(item.label ?? item.type ?? CoreL10n.string("事件")).font(NexusFont.caption.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
                         if let t = item.text, !t.isEmpty {
                             Text(t).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(4)
                         }

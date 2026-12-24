@@ -72,7 +72,7 @@ extension AppModel {
             chatError = nil
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() } else { chatError = e.errorDescription }
-        } catch { chatError = "会话列表读取失败" }
+        } catch { chatError = CoreL10n.string("会话列表读取失败") }
     }
 
     public func loadMessages(_ agent: String, sid: String) async {
@@ -99,7 +99,7 @@ extension AppModel {
     public func sessionTitle(_ agent: String, _ s: SessionItem) -> String {
         if let o = sessionOverlay["\(agent):\(s.id)"], let t = o.title, !t.isEmpty { return t }
         let t = (s.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? "未命名会话" : t
+        return t.isEmpty ? CoreL10n.string("未命名会话") : t
     }
 
     public func sessionArchived(_ agent: String, _ s: SessionItem) -> Bool {
@@ -187,11 +187,11 @@ extension AppModel {
     }
 
     public func newSession(_ agent: String, cwd: String? = nil) async -> String? {
-        await createAgentSession(agent: agent, title: "新会话", cwd: cwd)
+        await createAgentSession(agent: agent, title: CoreL10n.string("新会话"), cwd: cwd)
     }
 
     public func newDshSession(title: String, cwd: String?) async -> String? {
-        await createAgentSession(agent: "dsh", title: title.isEmpty ? "新会话" : title, cwd: cwd)
+        await createAgentSession(agent: "dsh", title: title.isEmpty ? CoreL10n.string("新会话") : title, cwd: cwd)
     }
 
     private func createAgentSession(agent: String, title: String, cwd: String?) async -> String? {
@@ -208,7 +208,7 @@ extension AppModel {
                 chatError = nil
                 return s.id
             }
-            chatError = "服务端未返回会话"
+            chatError = CoreL10n.string("服务端未返回会话")
             return nil
         } catch {
             chatError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -237,19 +237,19 @@ extension AppModel {
                 let item = try await client.uploadAttachment(agent: agent, sid: sid, name: f.name, mimeType: f.mimeType, data: f.data)
                 uploaded.append(item)
             } catch {
-                chatError = "附件上传失败：\((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
+                chatError = CoreL10n.format("附件上传失败：%@", String(describing: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription))
                 return
             }
         }
         let refs = uploaded.compactMap { $0.ref }.joined(separator: "\n")
         var sendText = trimmed
         if !refs.isEmpty { sendText = trimmed.isEmpty ? refs : trimmed + "\n\n" + refs }
-        let localText = trimmed.isEmpty ? (files.isEmpty ? "［图片］" : "［附件］") : trimmed
+        let localText = trimmed.isEmpty ? (files.isEmpty ? CoreL10n.string("［图片］") : CoreL10n.string("［附件］")) : trimmed
         messages[agent, default: []].append(ChatMessage(role: "user", text: localText, attachments: uploaded, localImages: images))
         setDraft("", for: agent)
         streaming[agent] = true
         pendingText[agent] = ""
-        pendingStatus[agent] = "正在连接…"
+        pendingStatus[agent] = CoreL10n.string("正在连接…")
         Haptics.impact()
         await loadAttachments(agent, sid)
         var payload: [String: Any] = ["text": sendText]
@@ -269,7 +269,7 @@ extension AppModel {
                 case "status":
                     pendingStatus[agent] = ev.stage ?? ""
                 case "tool":
-                    let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
+                    let label = ev.phase == "started" ? CoreL10n.format("正在调用 %@", String(describing: ev.name ?? CoreL10n.string("工具"))) : CoreL10n.format("工具完成 · %@", String(describing: ev.name ?? ""))
                     pendingStatus[agent] = label
                 case "deliverable":
                     if let d = nexusDeliverableFrom(ev.deliverable) {
@@ -279,13 +279,13 @@ extension AppModel {
                     finished = true
                     var final = pendingText[agent] ?? ""
                     if final.isEmpty { final = ev.text ?? ev.messageText ?? "" }
-                    if final.isEmpty { final = "（本轮未产生文本）" }
+                    if final.isEmpty { final = CoreL10n.string("（本轮未产生文本）") }
                     messages[agent, default: []].append(ChatMessage(role: "assistant", text: final, model: ev.messageModel))
                     pendingText[agent] = ""; pendingStatus[agent] = ""
                     streaming[agent] = false
                 case "error":
-                    streamError = ev.messageText ?? ev.text ?? "运行失败"
-                    pendingStatus[agent] = "错误：\(streamError ?? "运行失败")"
+                    streamError = ev.messageText ?? ev.text ?? CoreL10n.string("运行失败")
+                    pendingStatus[agent] = CoreL10n.format("错误：%@", String(describing: streamError ?? CoreL10n.string("运行失败")))
                 default:
                     break
                 }
@@ -300,7 +300,7 @@ extension AppModel {
                 } else if let st = pendingStatus[agent], !st.isEmpty {
                     messages[agent, default: []].append(ChatMessage(role: "assistant", text: "⚠️ \(st)"))
                 } else {
-                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: "（连接已结束，未收到回复）"))
+                    messages[agent, default: []].append(ChatMessage(role: "assistant", text: CoreL10n.string("（连接已结束，未收到回复）")))
                 }
             }
         } catch {
@@ -323,7 +323,7 @@ extension AppModel {
 
     public func stop(_ agent: String) async {
         guard let sid = currentSessionId[agent], streaming[agent] == true else { return }
-        pendingStatus[agent] = "正在请求停止…"
+        pendingStatus[agent] = CoreL10n.string("正在请求停止…")
         _ = try? await client.raw("api/agents/\(agent)/sessions/\(enc(sid))/stop", method: "POST", body: Data("{}".utf8))
     }
 
@@ -338,25 +338,25 @@ extension AppModel {
             if let e = r.error, !e.isEmpty { errs["status"] = e }
         } catch {
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
-            errs["status"] = (error as? LocalizedError)?.errorDescription ?? "DSH Server 状态读取失败"
+            errs["status"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("DSH Server 状态读取失败")
         }
         do {
             let r: WorkspacesResponse = try await client.decode(WorkspacesResponse.self, path: "api/dsh-server/workspaces")
             dshWorkspaces = r.workspaces ?? []
         } catch {
-            errs["workspaces"] = (error as? LocalizedError)?.errorDescription ?? "工作区读取失败"
+            errs["workspaces"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("工作区读取失败")
         }
         do {
             let r: DshModelsResponse = try await client.decode(DshModelsResponse.self, path: "api/dsh-server/models")
             dshModels = r
         } catch {
-            errs["models"] = (error as? LocalizedError)?.errorDescription ?? "模型目录读取失败"
+            errs["models"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("模型目录读取失败")
         }
         do {
             let r: DshSchedulesResponse = try await client.decode(DshSchedulesResponse.self, path: "api/dsh-server/schedules")
             dshSchedules = r.items ?? []
         } catch {
-            errs["schedules"] = (error as? LocalizedError)?.errorDescription ?? "定时任务读取失败"
+            errs["schedules"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("定时任务读取失败")
         }
         dshErrors = errs
     }
@@ -374,7 +374,7 @@ extension AppModel {
             dshErrors["config"] = nil
         } catch {
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
-            dshErrors["config"] = (error as? LocalizedError)?.errorDescription ?? "会话模型配置读取失败"
+            dshErrors["config"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("会话模型配置读取失败")
         }
     }
 
@@ -402,7 +402,7 @@ extension AppModel {
             dshErrors["usage"] = nil
         } catch {
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
-            dshErrors["usage"] = (error as? LocalizedError)?.errorDescription ?? "用量读取失败"
+            dshErrors["usage"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("用量读取失败")
         }
     }
 
@@ -429,31 +429,31 @@ extension AppModel {
             if let e = r.error, !e.isEmpty { errs["status"] = e }
         } catch {
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
-            errs["status"] = (error as? LocalizedError)?.errorDescription ?? "Mac 状态读取失败"
+            errs["status"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("Mac 状态读取失败")
         }
         do {
             let r: MacWorkspacesResponse = try await client.decode(MacWorkspacesResponse.self, path: "api/dsh-mac/workspaces")
             macWorkspaces = r.workspaces ?? []
-        } catch { errs["workspaces"] = (error as? LocalizedError)?.errorDescription ?? "工作空间读取失败" }
+        } catch { errs["workspaces"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("工作空间读取失败") }
         do {
             let r: MacSessionsResponse = try await client.decode(MacSessionsResponse.self, path: "api/dsh-mac/sessions?limit=30")
             macSessions = r.sessions ?? []
             if let n = r.note, !n.isEmpty { notes.append(n) }
-        } catch { errs["sessions"] = (error as? LocalizedError)?.errorDescription ?? "会话读取失败" }
+        } catch { errs["sessions"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("会话读取失败") }
         do {
             let r: MacTasksResponse = try await client.decode(MacTasksResponse.self, path: "api/dsh-mac/tasks")
             macTasks = r.tasks ?? []
             if let n = r.note, !n.isEmpty { notes.append(n) }
-        } catch { errs["tasks"] = (error as? LocalizedError)?.errorDescription ?? "任务读取失败" }
+        } catch { errs["tasks"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("任务读取失败") }
         do {
             let r: MacSchedulesResponse = try await client.decode(MacSchedulesResponse.self, path: "api/dsh-mac/schedules")
             macSchedules = r.items ?? []
-        } catch { errs["schedules"] = (error as? LocalizedError)?.errorDescription ?? "定时任务读取失败" }
+        } catch { errs["schedules"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("定时任务读取失败") }
         do {
             let r: MacModelsResponse = try await client.decode(MacModelsResponse.self, path: "api/dsh-mac/models")
             macModels = r
             if let n = r.note, !n.isEmpty { notes.append(n) }
-        } catch { errs["models"] = (error as? LocalizedError)?.errorDescription ?? "模型读取失败" }
+        } catch { errs["models"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("模型读取失败") }
         macErrors = errs
         macError = errs["status"]
         macNote = notes.isEmpty ? nil : notes.joined(separator: "；")
@@ -466,13 +466,13 @@ extension AppModel {
             if let t = r.task, let idx = macTasks.firstIndex(where: { $0.id == id }) { macTasks[idx] = t }
             macErrors["task"] = nil
         } catch {
-            macErrors["task"] = (error as? LocalizedError)?.errorDescription ?? "任务详情读取失败"
+            macErrors["task"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("任务详情读取失败")
         }
     }
 
     public func createMacTask(prompt: String, cwd: String?, sessionId: String?, timeout: Int?) async -> String? {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "请输入任务内容" }
+        guard !trimmed.isEmpty else { return CoreL10n.string("请输入任务内容") }
         macCreatingTask = true
         defer { macCreatingTask = false }
         var payload: [String: Any] = ["prompt": trimmed]
@@ -489,7 +489,7 @@ extension AppModel {
                 macError = nil
                 return nil
             }
-            return "服务端未返回任务"
+            return CoreL10n.string("服务端未返回任务")
         } catch {
             return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -511,7 +511,7 @@ extension AppModel {
             macTasks = r.tasks ?? []
             macErrors["tasks"] = nil
         } catch {
-            macErrors["tasks"] = (error as? LocalizedError)?.errorDescription ?? "任务读取失败"
+            macErrors["tasks"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("任务读取失败")
         }
     }
 
@@ -525,13 +525,13 @@ extension AppModel {
             if r.online != true, let d = r.detail, !d.isEmpty { errs.append(d) }
         } catch {
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
-            errs.append("Codex 状态：\((error as? LocalizedError)?.errorDescription ?? "读取失败")")
+            errs.append(CoreL10n.format("Codex 状态：%@", String(describing: (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("读取失败"))))
         }
         do {
             let r: CodexSessionsResponse = try await client.decode(CodexSessionsResponse.self, path: "api/codex/sessions?limit=20")
             codexSessions = r.sessions ?? []
         } catch {
-            errs.append("Codex 会话：\((error as? LocalizedError)?.errorDescription ?? "读取失败")")
+            errs.append(CoreL10n.format("Codex 会话：%@", String(describing: (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("读取失败"))))
         }
         if codexCurrentSessionId == nil {
             codexCurrentSessionId = codexSessions.first?.id
@@ -545,7 +545,7 @@ extension AppModel {
             let r: CodexSessionsResponse = try await client.decode(CodexSessionsResponse.self, path: "api/codex/sessions?limit=20")
             codexSessions = r.sessions ?? []
         } catch {
-            codexError = (error as? LocalizedError)?.errorDescription ?? "会话读取失败"
+            codexError = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("会话读取失败")
         }
     }
 
@@ -562,7 +562,7 @@ extension AppModel {
                 codexError = nil
                 return s.id
             }
-            codexError = "服务端未返回 Codex 会话"
+            codexError = CoreL10n.string("服务端未返回 Codex 会话")
             return nil
         } catch {
             codexError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -585,7 +585,7 @@ extension AppModel {
             codexActivities = r.activities ?? []
             codexCurrentSessionId = r.session?.id ?? codexCurrentSessionId
         } catch {
-            codexError = (error as? LocalizedError)?.errorDescription ?? "记录读取失败"
+            codexError = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("记录读取失败")
         }
     }
 
@@ -600,7 +600,7 @@ extension AppModel {
         codexDraft = ""
         codexStreaming = true
         codexPendingText = ""
-        codexPendingStatus = "正在连接 Codex…"
+        codexPendingStatus = CoreL10n.string("正在连接 Codex…")
         codexError = nil
         Haptics.impact()
         var finished = false
@@ -614,7 +614,7 @@ extension AppModel {
                 case "delta":
                     codexPendingText += ev.text ?? ""
                 case "tool":
-                    let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
+                    let label = ev.phase == "started" ? CoreL10n.format("正在调用 %@", String(describing: ev.name ?? CoreL10n.string("工具"))) : CoreL10n.format("工具完成 · %@", String(describing: ev.name ?? ""))
                     codexPendingStatus = label
                     codexActivities.append(.object([
                         "type": .string("tool"),
@@ -625,12 +625,12 @@ extension AppModel {
                 case "done":
                     finished = true
                     let final = codexPendingText.isEmpty ? (ev.messageText ?? ev.text ?? "") : codexPendingText
-                    codexMessages.append(ChatMessage(role: "assistant", text: final.isEmpty ? "（本轮未产生文本）" : final, model: ev.messageModel))
+                    codexMessages.append(ChatMessage(role: "assistant", text: final.isEmpty ? CoreL10n.string("（本轮未产生文本）") : final, model: ev.messageModel))
                     codexPendingText = ""
                     codexPendingStatus = ""
                 case "error":
-                    streamError = ev.messageText ?? ev.text ?? "Codex 运行失败"
-                    codexPendingStatus = "错误：\(streamError ?? "运行失败")"
+                    streamError = ev.messageText ?? ev.text ?? CoreL10n.string("Codex 运行失败")
+                    codexPendingStatus = CoreL10n.format("错误：%@", String(describing: streamError ?? CoreL10n.string("运行失败")))
                 default:
                     break
                 }
@@ -663,7 +663,7 @@ extension AppModel {
 
     public func stopCodex() async {
         guard let sid = codexCurrentSessionId, codexStreaming else { return }
-        codexPendingStatus = "正在请求中断…"
+        codexPendingStatus = CoreL10n.string("正在请求中断…")
         do {
             _ = try await client.raw("api/codex/sessions/\(enc(sid))/stop", method: "POST", body: Data("{}".utf8))
         } catch {

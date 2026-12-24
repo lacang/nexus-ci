@@ -42,7 +42,7 @@ struct ChatRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Color.nexusBackground)
-            .navigationTitle("对话")
+            .navigationTitle(CoreL10n.string("对话"))
             .nexusGlobalToolbar(model)
             .sheet(isPresented: $showEnginePicker) {
                 EnginePickerView(model: model)
@@ -98,8 +98,8 @@ struct ChatRootView: View {
     }
     private var engineKindLabel: String {
         switch model.selectedEngine {
-        case .provider: return "模型 API"
-        case .hermes, .dsh, .dshmac, .codex: return "智能体 · 可执行工具"
+        case .provider: return CoreL10n.string("模型 API")
+        case .hermes, .dsh, .dshmac, .codex: return CoreL10n.string("智能体 · 可执行工具")
         }
     }
 }
@@ -110,10 +110,10 @@ struct EnginePickerView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let agents: [(ChatEngine, String, String, String)] = [
-        (.hermes, "Hermes", "sparkles", "个人大总管（Dot 复用同一会话与记忆）"),
-        (.dsh, "DSH Server", "server.rack", "本机 DSH，工具执行、工作目录、定时与用量"),
-        (.dshmac, "DSH Mac", "laptopcomputer", "Mac 桌面 DSH，任务流、文件、定时与模型"),
-        (.codex, "Codex", "terminal", "SSH Codex Agent，独立入口与记录"),
+        (.hermes, "Hermes", "sparkles", CoreL10n.string("个人大总管（Dot 复用同一会话与记忆）")),
+        (.dsh, "DSH Server", "server.rack", CoreL10n.string("本机 DSH，工具执行、工作目录、定时与用量")),
+        (.dshmac, "DSH Mac", "laptopcomputer", CoreL10n.string("Mac 桌面 DSH，任务流、文件、定时与模型")),
+        (.codex, "Codex", "terminal", CoreL10n.string("SSH Codex Agent，独立入口与记录")),
     ]
 
     var body: some View {
@@ -125,7 +125,7 @@ struct EnginePickerView: View {
                     }
                     if model.providers.isEmpty {
                         if model.providersError == nil {
-                            LoadingRow("正在读取供应商…")
+                            LoadingRow(CoreL10n.string("正在读取供应商…"))
                         }
                     } else {
                         ForEach(model.providers) { p in
@@ -137,10 +137,10 @@ struct EnginePickerView: View {
                                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                                         HStack(spacing: NexusSpace.xs) {
                                             Text(p.name).font(NexusFont.body.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
-                                            if p.isCustom { StatusPill("自定义", tone: .info) }
-                                            if p.isConfigured { StatusPill("已配置", tone: .success) } else { StatusPill("未配置 Key", tone: .warning) }
+                                            if p.isCustom { StatusPill(CoreL10n.string("自定义"), tone: .info) }
+                                            if p.isConfigured { StatusPill(CoreL10n.string("已配置"), tone: .success) } else { StatusPill(CoreL10n.string("未配置 Key"), tone: .warning) }
                                         }
-                                        Text(p.configured == true ? (p.selected_model ?? p.models?.first ?? p.base_url ?? "") : (p.base_url ?? "模型 API"))
+                                        Text(p.configured == true ? (p.selected_model ?? p.models?.first ?? p.base_url ?? "") : (p.base_url ?? CoreL10n.string("模型 API")))
                                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                                     }
                                     Spacer()
@@ -155,12 +155,12 @@ struct EnginePickerView: View {
                     NavigationLink {
                         ProvidersView(model: model)
                     } label: {
-                        Label("管理供应商", systemImage: "slider.horizontal.3")
+                        Label(CoreL10n.string("管理供应商"), systemImage: "slider.horizontal.3")
                     }
                 } header: {
-                    Text("模型 API")
+                    Text(CoreL10n.string("模型 API"))
                 } footer: {
-                    Text("模型只负责对话与图片理解，不执行本机工具；API Key 只保存在服务端。")
+                    Text(CoreL10n.string("模型只负责对话与图片理解，不执行本机工具；API Key 只保存在服务端。"))
                 }
 
                 Section {
@@ -183,14 +183,14 @@ struct EnginePickerView: View {
                         .buttonStyle(.plain)
                     }
                 } header: {
-                    Text("智能体")
+                    Text(CoreL10n.string("智能体"))
                 } footer: {
-                    Text("智能体具备工具执行能力；Codex 官方应用跳转见 Codex 页面。")
+                    Text(CoreL10n.string("智能体具备工具执行能力；Codex 官方应用跳转见 Codex 页面。"))
                 }
             }
-            .navigationTitle("选择引擎")
+            .navigationTitle(CoreL10n.string("选择引擎"))
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(CoreL10n.string("关闭")) { dismiss() } }
             }
         }
     }
@@ -231,10 +231,10 @@ struct ModelChatView: View {
             if let p = provider, p.isConfigured == false {
                 HStack(spacing: NexusSpace.sm) {
                     Image(systemName: "key").foregroundStyle(Color.nexusWarning)
-                    Text("未配置 API Key，请先在供应商设置中填写。")
+                    Text(CoreL10n.string("未配置 API Key，请先在供应商设置中填写。"))
                         .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                     Spacer()
-                    NavigationLink("去配置") { ProvidersView(model: model) }
+                    NavigationLink(CoreL10n.string("去配置")) { ProvidersView(model: model) }
                         .font(NexusFont.caption.weight(.medium))
                 }
                 .padding(.horizontal, NexusSpace.lg)
@@ -267,7 +267,7 @@ struct ModelChatView: View {
                 } label: {
                     HStack(spacing: NexusSpace.xs) {
                         Image(systemName: "list.bullet")
-                        Text(session?.title ?? "新对话")
+                        Text(session?.title ?? CoreL10n.string("新对话"))
                             .font(NexusFont.footnote.weight(.medium))
                             .lineLimit(1)
                         Image(systemName: "chevron.down").font(.caption2)
@@ -286,22 +286,22 @@ struct ModelChatView: View {
                     Image(systemName: "plus").font(.footnote.weight(.semibold))
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel("新建对话")
+                .accessibilityLabel(CoreL10n.string("新建对话"))
 
                 NavigationLink {
                     ProvidersView(model: model)
                 } label: {
                     Image(systemName: "slider.horizontal.3").font(.footnote)
                 }
-                .accessibilityLabel("供应商设置")
+                .accessibilityLabel(CoreL10n.string("供应商设置"))
             }
             HStack(spacing: NexusSpace.sm) {
                 if let u = model.providerUsage[providerId] {
-                    Text("输入 \(nexusTokens(u.input.map { Double($0) })) · 输出 \(nexusTokens(u.output.map { Double($0) })) · 合计 \(nexusTokens(u.total.map { Double($0) }))")
+                    Text(CoreL10n.format("输入 %@ · 输出 %@ · 合计 %@", String(describing: nexusTokens(u.input.map { Double($0) })), String(describing: nexusTokens(u.output.map { Double($0) })), String(describing: nexusTokens(u.total.map { Double($0) }))))
                         .font(NexusFont.caption2)
                         .foregroundStyle(Color.nexusTextSecondary)
                 } else if let p = provider {
-                    Text("\(p.name) · \(p.base_url ?? "未获取到 Base URL") · Key：\(p.keySourceLabel)\(p.key_hint.map { " \($0)" } ?? "")")
+                    Text(CoreL10n.format("%@ · %@ · Key：%@%@", String(describing: p.name), String(describing: p.base_url ?? CoreL10n.string("未获取到 Base URL")), String(describing: p.keySourceLabel), String(describing: p.key_hint.map { " \($0)" } ?? "")))
                         .font(NexusFont.caption2)
                         .foregroundStyle(Color.nexusTextSecondary)
                         .lineLimit(1)
@@ -318,7 +318,7 @@ struct ModelChatView: View {
         let current = session?.model ?? provider?.selected_model ?? models.first
         return Menu {
             if models.isEmpty {
-                Text("未获取到模型列表")
+                Text(CoreL10n.string("未获取到模型列表"))
             } else {
                 ForEach(models, id: \.self) { m in
                     Button {
@@ -335,7 +335,7 @@ struct ModelChatView: View {
         } label: {
             HStack(spacing: NexusSpace.xs) {
                 Image(systemName: "cpu").font(.caption)
-                Text(current ?? "选择模型").font(NexusFont.caption).lineLimit(1)
+                Text(current ?? CoreL10n.string("选择模型")).font(NexusFont.caption).lineLimit(1)
             }
             .foregroundStyle(Color.nexusTextPrimary)
             .padding(.horizontal, NexusSpace.sm)
@@ -349,7 +349,7 @@ struct ModelChatView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: NexusSpace.md) {
                     if messages.isEmpty && !streaming {
-                        EmptyStateView("开始对话", systemImage: "bubble.left.and.bubble.right", description: "由 \(provider?.name ?? providerId) 提供模型回复；支持切换模型、图片与文本文件。")
+                        EmptyStateView(CoreL10n.string("开始对话"), systemImage: "bubble.left.and.bubble.right", description: CoreL10n.format("由 %@ 提供模型回复；支持切换模型、图片与文本文件。", String(describing: provider?.name ?? providerId)))
                             .padding(.top, 60)
                     }
                     ForEach(messages) { msg in
@@ -418,14 +418,14 @@ struct ModelChatView: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(Color.nexusTextSecondary)
-                .accessibilityLabel("添加图片")
+                .accessibilityLabel(CoreL10n.string("添加图片"))
                 Button { showFilePicker = true } label: {
                     Image(systemName: "paperclip").font(NexusFont.body)
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(Color.nexusTextSecondary)
-                .accessibilityLabel("添加文件")
-                TextField("给 \(provider?.name ?? providerId) 发消息…", text: draft, axis: .vertical)
+                .accessibilityLabel(CoreL10n.string("添加文件"))
+                TextField(CoreL10n.format("给 %@ 发消息…", String(describing: provider?.name ?? providerId)), text: draft, axis: .vertical)
                     .lineLimit(1...5)
                     .textFieldStyle(.plain)
                     .padding(.horizontal, NexusSpace.md)
@@ -466,8 +466,8 @@ struct ModelChatView: View {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = "图片读取失败"; return }
-            guard data.count <= 8_000_000 else { pickerError = "单张图片不能超过 8MB"; return }
+            guard let data = try? Data(contentsOf: url) else { pickerError = CoreL10n.string("图片读取失败"); return }
+            guard data.count <= 8_000_000 else { pickerError = CoreL10n.string("单张图片不能超过 8MB"); return }
             pendingImages.append(PendingImage(name: url.lastPathComponent, mime: nexusImageMimeType(forFileName: url.lastPathComponent), data: data))
             pickerError = nil
         case .failure(let err):
@@ -480,8 +480,8 @@ struct ModelChatView: View {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = "文件读取失败"; return }
-            guard data.count <= 10_000_000 else { pickerError = "单个文件不能超过 10MB"; return }
+            guard let data = try? Data(contentsOf: url) else { pickerError = CoreL10n.string("文件读取失败"); return }
+            guard data.count <= 10_000_000 else { pickerError = CoreL10n.string("单个文件不能超过 10MB"); return }
             pendingFiles.append(PendingAttachment(name: url.lastPathComponent, mimeType: nexusMimeType(forFileName: url.lastPathComponent), data: data))
             pickerError = nil
         case .failure(let err):
@@ -516,15 +516,15 @@ struct ProviderSessionsView: View {
                 Section {
                     HStack(spacing: NexusSpace.sm) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Color.nexusTextTertiary)
-                        TextField("搜索会话标题或模型", text: $search).autocorrectionDisabled()
+                        TextField(CoreL10n.string("搜索会话标题或模型"), text: $search).autocorrectionDisabled()
                     }
                 }
                 if sessions.isEmpty {
                     Section {
-                        EmptyStateView("没有会话", systemImage: "bubble.left", description: "点右上角新建一个模型对话。")
+                        EmptyStateView(CoreL10n.string("没有会话"), systemImage: "bubble.left", description: CoreL10n.string("点右上角新建一个模型对话。"))
                     }
                 } else {
-                    Section("会话") {
+                    Section(CoreL10n.string("会话")) {
                         ForEach(sessions) { s in
                             HStack(spacing: NexusSpace.sm) {
                                 Button {
@@ -532,8 +532,8 @@ struct ProviderSessionsView: View {
                                     dismiss()
                                 } label: {
                                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                                        Text(s.title ?? "新对话").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
-                                        Text("\(s.model ?? "未获取到模型") · \(nexusTimeAgo(s.updated_at))\(s.message_count.map { " · \($0) 条" } ?? "")")
+                                        Text(s.title ?? CoreL10n.string("新对话")).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
+                                        Text(CoreL10n.format("%@ · %@%@", String(describing: s.model ?? CoreL10n.string("未获取到模型")), String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.message_count.map { CoreL10n.format(" · %@ 条", String(describing: $0)) } ?? "")))
                                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                                     }
                                     Spacer()
@@ -543,12 +543,12 @@ struct ProviderSessionsView: View {
                                 }
                                 .buttonStyle(.plain)
                                 Menu {
-                                    Button("重命名") {
+                                    Button(CoreL10n.string("重命名")) {
                                         renameSid = s.id
                                         renameText = s.title ?? ""
                                         showRename = true
                                     }
-                                    Button("删除", role: .destructive) { deleteTarget = s }
+                                    Button(CoreL10n.string("删除"), role: .destructive) { deleteTarget = s }
                                 } label: {
                                     Image(systemName: "ellipsis").font(.caption).foregroundStyle(Color.nexusTextSecondary)
                                         .frame(width: 30, height: 30)
@@ -558,7 +558,7 @@ struct ProviderSessionsView: View {
                     }
                 }
             }
-            .navigationTitle("模型会话")
+            .navigationTitle(CoreL10n.string("模型会话"))
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -566,15 +566,15 @@ struct ProviderSessionsView: View {
                             let sid = await model.newProviderSession(providerId)
                             if sid != nil { dismiss() } else if let err = model.providerError { sheetError = err }
                         }
-                    } label: { Label("新建", systemImage: "plus") }
+                    } label: { Label(CoreL10n.string("新建"), systemImage: "plus") }
                 }
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(CoreL10n.string("关闭")) { dismiss() } }
             }
             .refreshable { await model.loadProviderSessions(providerId) }
-            .alert("重命名会话", isPresented: $showRename) {
-                TextField("会话标题", text: $renameText)
-                Button("取消", role: .cancel) {}
-                Button("保存") {
+            .alert(CoreL10n.string("重命名会话"), isPresented: $showRename) {
+                TextField(CoreL10n.string("会话标题"), text: $renameText)
+                Button(CoreL10n.string("取消"), role: .cancel) {}
+                Button(CoreL10n.string("保存")) {
                     let t = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
                     let sid = renameSid
                     Task {
@@ -582,8 +582,8 @@ struct ProviderSessionsView: View {
                     }
                 }
             }
-            .confirmationDialog("删除这个会话？", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), titleVisibility: .visible) {
-                Button("删除", role: .destructive) {
+            .confirmationDialog(CoreL10n.string("删除这个会话？"), isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), titleVisibility: .visible) {
+                Button(CoreL10n.string("删除"), role: .destructive) {
                     if let s = deleteTarget {
                         Task {
                             if let err = await model.deleteProviderSession(providerId, sid: s.id) { sheetError = err }
@@ -591,9 +591,9 @@ struct ProviderSessionsView: View {
                         }
                     }
                 }
-                Button("取消", role: .cancel) { deleteTarget = nil }
+                Button(CoreL10n.string("取消"), role: .cancel) { deleteTarget = nil }
             } message: {
-                Text(deleteTarget?.title ?? "删除后不可恢复")
+                Text(deleteTarget?.title ?? CoreL10n.string("删除后不可恢复"))
             }
         }
     }
@@ -652,7 +652,7 @@ struct HermesChatView: View {
             Button { showSessions = true } label: {
                 HStack(spacing: NexusSpace.xs) {
                     Image(systemName: "list.bullet")
-                    Text(session.map { model.sessionTitle(agent, $0) } ?? "新会话")
+                    Text(session.map { model.sessionTitle(agent, $0) } ?? CoreL10n.string("新会话"))
                         .font(NexusFont.footnote.weight(.medium)).lineLimit(1)
                     Image(systemName: "chevron.down").font(.caption2)
                 }
@@ -661,7 +661,7 @@ struct HermesChatView: View {
             .buttonStyle(.plain)
             Spacer()
             if let a = model.agent("hermes") {
-                StatusPill(a.isOnline ? "在线" : "离线", tone: a.isOnline ? .success : .neutral)
+                StatusPill(a.isOnline ? CoreL10n.string("在线") : CoreL10n.string("离线"), tone: a.isOnline ? .success : .neutral)
             }
             Button {
                 Task { _ = await model.newSession(agent) }
@@ -669,7 +669,7 @@ struct HermesChatView: View {
                 Image(systemName: "plus").font(.footnote.weight(.semibold))
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("新建会话")
+            .accessibilityLabel(CoreL10n.string("新建会话"))
         }
         .padding(.horizontal, NexusSpace.md)
         .padding(.bottom, NexusSpace.sm)
@@ -680,7 +680,7 @@ struct HermesChatView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: NexusSpace.md) {
                     if messages.isEmpty && !streaming {
-                        EmptyStateView("还没有消息", systemImage: "sparkles", description: "输入消息开始与 Hermes 对话；任务在服务端持续执行。")
+                        EmptyStateView(CoreL10n.string("还没有消息"), systemImage: "sparkles", description: CoreL10n.string("输入消息开始与 Hermes 对话；任务在服务端持续执行。"))
                             .padding(.top, 50)
                     }
                     ForEach(messages) { msg in
@@ -710,8 +710,8 @@ struct HermesChatView: View {
                     HStack(spacing: NexusSpace.xs) {
                         if !pickerImages.isEmpty {
                             HStack(spacing: NexusSpace.xxs) {
-                                Label("已选 \(pickerImages.count) 张图片", systemImage: "photo").font(NexusFont.caption2)
-                                Button("清除") { pickerImages = [] }.font(NexusFont.caption2)
+                                Label(CoreL10n.format("已选 %@ 张图片", String(describing: pickerImages.count)), systemImage: "photo").font(NexusFont.caption2)
+                                Button(CoreL10n.string("清除")) { pickerImages = [] }.font(NexusFont.caption2)
                             }
                             .padding(.horizontal, NexusSpace.sm).padding(.vertical, NexusSpace.xs)
                             .background(RoundedRectangle(cornerRadius: NexusRadius.sm, style: .continuous).fill(Color.nexusGroupedFill))
@@ -740,11 +740,11 @@ struct HermesChatView: View {
             HStack(alignment: .bottom, spacing: NexusSpace.xs) {
                 Button { showImagePicker = true } label: { Image(systemName: "photo").font(NexusFont.body) }
                     .buttonStyle(.borderless).foregroundStyle(Color.nexusTextSecondary)
-                    .accessibilityLabel("添加图片")
+                    .accessibilityLabel(CoreL10n.string("添加图片"))
                 Button { showFilePicker = true } label: { Image(systemName: "paperclip").font(NexusFont.body) }
                     .buttonStyle(.borderless).foregroundStyle(Color.nexusTextSecondary)
-                    .accessibilityLabel("添加文件")
-                TextField("给 Hermes 发消息…", text: draft, axis: .vertical)
+                    .accessibilityLabel(CoreL10n.string("添加文件"))
+                TextField(CoreL10n.string("给 Hermes 发消息…"), text: draft, axis: .vertical)
                     .lineLimit(1...5)
                     .textFieldStyle(.plain)
                     .padding(.horizontal, NexusSpace.md)
@@ -788,28 +788,28 @@ struct HermesChatView: View {
                 Section {
                     HStack(spacing: NexusSpace.sm) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Color.nexusTextTertiary)
-                        TextField("搜索会话", text: $sessionSearch).autocorrectionDisabled()
+                        TextField(CoreL10n.string("搜索会话"), text: $sessionSearch).autocorrectionDisabled()
                     }
                     HStack(spacing: NexusSpace.md) {
-                        Picker("排序", selection: Binding(get: { model.sessionSort }, set: { model.sessionSort = $0 })) {
-                            Text("最近活动").tag("updated")
-                            Text("创建时间").tag("created")
-                            Text("标题").tag("title")
+                        Picker(CoreL10n.string("排序"), selection: Binding(get: { model.sessionSort }, set: { model.sessionSort = $0 })) {
+                            Text(CoreL10n.string("最近活动")).tag("updated")
+                            Text(CoreL10n.string("创建时间")).tag("created")
+                            Text(CoreL10n.string("标题")).tag("title")
                         }
                         .pickerStyle(.menu)
                         .font(NexusFont.caption)
                         Spacer()
-                        Toggle("显示归档", isOn: Binding(get: { model.showArchivedSessions }, set: { model.showArchivedSessions = $0 }))
+                        Toggle(CoreL10n.string("显示归档"), isOn: Binding(get: { model.showArchivedSessions }, set: { model.showArchivedSessions = $0 }))
                             .labelsHidden()
-                        Text("显示归档").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                        Text(CoreL10n.string("显示归档")).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                     }
                 }
                 if list.isEmpty {
                     Section {
-                        EmptyStateView("没有会话", systemImage: "bubble.left", description: "可以新建会话，或开启“显示归档”。")
+                        EmptyStateView(CoreL10n.string("没有会话"), systemImage: "bubble.left", description: CoreL10n.string("可以新建会话，或开启“显示归档”。"))
                     }
                 } else {
-                    Section("会话") {
+                    Section(CoreL10n.string("会话")) {
                         ForEach(list) { s in
                             let archived = model.sessionArchived(agent, s)
                             HStack(spacing: NexusSpace.sm) {
@@ -820,10 +820,10 @@ struct HermesChatView: View {
                                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                                         HStack(spacing: NexusSpace.xs) {
                                             Text(model.sessionTitle(agent, s)).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
-                                            if archived { StatusPill("已归档", tone: .neutral) }
-                                            if s.live == true { StatusPill("运行中", tone: .warning) }
+                                            if archived { StatusPill(CoreL10n.string("已归档"), tone: .neutral) }
+                                            if s.live == true { StatusPill(CoreL10n.string("运行中"), tone: .warning) }
                                         }
-                                        Text("\(nexusTimeAgo(s.updated_at))\(s.message_count.map { " · \($0) 条消息" } ?? "")")
+                                        Text(CoreL10n.format("%@%@", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.message_count.map { CoreL10n.format(" · %@ 条消息", String(describing: $0)) } ?? "")))
                                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                                     }
                                     Spacer()
@@ -834,15 +834,15 @@ struct HermesChatView: View {
                                 .buttonStyle(.plain)
                                 .opacity(archived ? 0.65 : 1)
                                 Menu {
-                                    Button("重命名") {
+                                    Button(CoreL10n.string("重命名")) {
                                         renameSid = s.id
                                         renameText = model.sessionTitle(agent, s)
                                         showRename = true
                                     }
                                     if archived {
-                                        Button("取消归档") { Task { _ = await model.unarchiveSession(agent, s.id) } }
+                                        Button(CoreL10n.string("取消归档")) { Task { _ = await model.unarchiveSession(agent, s.id) } }
                                     } else {
-                                        Button("归档") { Task { _ = await model.archiveSession(agent, s.id) } }
+                                        Button(CoreL10n.string("归档")) { Task { _ = await model.archiveSession(agent, s.id) } }
                                     }
                                 } label: {
                                     Image(systemName: "ellipsis").font(.caption).foregroundStyle(Color.nexusTextSecondary)
@@ -853,7 +853,7 @@ struct HermesChatView: View {
                     }
                 }
             }
-            .navigationTitle("会话历史")
+            .navigationTitle(CoreL10n.string("会话历史"))
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -863,15 +863,15 @@ struct HermesChatView: View {
                             pickerFiles = []
                             showSessions = false
                         }
-                    } label: { Label("新建", systemImage: "plus") }
+                    } label: { Label(CoreL10n.string("新建"), systemImage: "plus") }
                 }
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { showSessions = false } }
+                ToolbarItem(placement: .cancellationAction) { Button(CoreL10n.string("关闭")) { showSessions = false } }
             }
             .refreshable { await model.loadSessions(agent) }
-            .alert("重命名会话", isPresented: $showRename) {
-                TextField("会话标题", text: $renameText)
-                Button("取消", role: .cancel) {}
-                Button("保存") {
+            .alert(CoreL10n.string("重命名会话"), isPresented: $showRename) {
+                TextField(CoreL10n.string("会话标题"), text: $renameText)
+                Button(CoreL10n.string("取消"), role: .cancel) {}
+                Button(CoreL10n.string("保存")) {
                     let t = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !t.isEmpty && t.count <= 80 {
                         let sid = renameSid
@@ -879,7 +879,7 @@ struct HermesChatView: View {
                     }
                 }
             } message: {
-                Text("仅覆盖本地显示，不修改上游会话")
+                Text(CoreL10n.string("仅覆盖本地显示，不修改上游会话"))
             }
         }
     }
@@ -889,12 +889,12 @@ struct HermesChatView: View {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = "文件读取失败"; return }
+            guard let data = try? Data(contentsOf: url) else { pickerError = CoreL10n.string("文件读取失败"); return }
             if imageOnly {
-                guard data.count <= 8_000_000 else { pickerError = "图片不能超过 8MB"; return }
+                guard data.count <= 8_000_000 else { pickerError = CoreL10n.string("图片不能超过 8MB"); return }
                 pickerImages.append(data)
             } else {
-                guard data.count <= 10_000_000 else { pickerError = "单个附件不能超过 10MB"; return }
+                guard data.count <= 10_000_000 else { pickerError = CoreL10n.string("单个附件不能超过 10MB"); return }
                 pickerFiles.append(PendingAttachment(name: url.lastPathComponent, mimeType: nexusMimeType(forFileName: url.lastPathComponent), data: data))
             }
             pickerError = nil

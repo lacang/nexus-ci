@@ -22,8 +22,8 @@ struct OpsCenterView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("", selection: $section) {
-                    Text("待处理\(attentionTotal > 0 ? " \(attentionTotal)" : "")").tag(OpsCenterSection.attention)
-                    Text("消息\(model.unread > 0 ? " · \(model.unread)" : "")").tag(OpsCenterSection.messages)
+                    Text(CoreL10n.format("待处理%@", String(describing: attentionTotal > 0 ? " \(attentionTotal)" : ""))).tag(OpsCenterSection.attention)
+                    Text(CoreL10n.format("消息%@", String(describing: model.unread > 0 ? " · \(model.unread)" : ""))).tag(OpsCenterSection.messages)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, NexusSpace.md)
@@ -48,12 +48,12 @@ struct OpsCenterView: View {
                 .background(Color.nexusBackground)
             }
             .background(Color.nexusBackground)
-            .navigationTitle("运维消息")
+            .navigationTitle(CoreL10n.string("运维消息"))
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(CoreL10n.string("关闭")) { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     if section == .messages {
-                        Button("全部已读") {
+                        Button(CoreL10n.string("全部已读")) {
                             guard !marking else { return }
                             marking = true
                             Task {
@@ -81,16 +81,16 @@ struct OpsCenterView: View {
                         pendingResolveAfterUnlock = nil
                         Task {
                             let r = await model.resolveIncident(id: pending.id, note: pending.note)
-                            if r.ok { actionMessage = "异常已解决"; actionError = nil }
+                            if r.ok { actionMessage = CoreL10n.string("异常已解决"); actionError = nil }
                             else { actionError = r.message }
                         }
                     }
                 }
             }
-            .alert("确认解决异常？", isPresented: Binding(get: { resolveIncident != nil }, set: { if !$0 { resolveIncident = nil } })) {
-                TextField("处理备注", text: $resolveNote)
-                Button("取消", role: .cancel) { resolveIncident = nil; resolveNote = "" }
-                Button("确认解决") {
+            .alert(CoreL10n.string("确认解决异常？"), isPresented: Binding(get: { resolveIncident != nil }, set: { if !$0 { resolveIncident = nil } })) {
+                TextField(CoreL10n.string("处理备注"), text: $resolveNote)
+                Button(CoreL10n.string("取消"), role: .cancel) { resolveIncident = nil; resolveNote = "" }
+                Button(CoreL10n.string("确认解决")) {
                     guard let inc = resolveIncident else { return }
                     let note = resolveNote
                     resolveIncident = nil
@@ -98,7 +98,7 @@ struct OpsCenterView: View {
                     Task {
                         let r = await model.resolveIncident(id: inc.id, note: note)
                         if r.ok {
-                            actionMessage = "异常已解决：\(inc.title ?? inc.id)"
+                            actionMessage = CoreL10n.format("异常已解决：%@", String(describing: inc.title ?? inc.id))
                             actionError = nil
                         } else if r.needsUnlock {
                             pendingResolveAfterUnlock = (inc.id, note)
@@ -109,7 +109,7 @@ struct OpsCenterView: View {
                     }
                 }
             } message: {
-                Text("将通过太医真实接口解决，并写入审计。")
+                Text(CoreL10n.string("将通过太医真实接口解决，并写入审计。"))
             }
             .task {
                 await model.refreshOpsCenter()
@@ -147,7 +147,7 @@ struct OpsCenterView: View {
         }
         if model.oppsAllQuiet {
             Section {
-                EmptyStateView("当前安静", systemImage: "checkmark.circle", description: "没有需要处理的异常或提醒。")
+                EmptyStateView(CoreL10n.string("当前安静"), systemImage: "checkmark.circle", description: CoreL10n.string("没有需要处理的异常或提醒。"))
             }
         }
         let incidents = model.incidents.sorted { a, b in
@@ -157,7 +157,7 @@ struct OpsCenterView: View {
             return (a.timestamps?.updated_at ?? 0) > (b.timestamps?.updated_at ?? 0)
         }
         if !incidents.isEmpty {
-            Section("太医异常") {
+            Section(CoreL10n.string("太医异常")) {
                 ForEach(incidents) { inc in
                     IncidentRow(model: model, incident: inc) { t in
                         handleTarget(t)
@@ -169,7 +169,7 @@ struct OpsCenterView: View {
             }
         }
         if !model.attention.isEmpty {
-            Section("关注项") {
+            Section(CoreL10n.string("关注项")) {
                 ForEach(model.attention) { item in
                     AttentionRow(model: model, item: item) {
                         if let t = item.target { handleTarget(t) }
@@ -208,10 +208,10 @@ struct OpsCenterView: View {
         }
         if list.isEmpty {
             Section {
-                EmptyStateView("暂无消息", systemImage: "bell", description: "智能体完成、失败、离线或需要处理时会出现在这里。")
+                EmptyStateView(CoreL10n.string("暂无消息"), systemImage: "bell", description: CoreL10n.string("智能体完成、失败、离线或需要处理时会出现在这里。"))
             }
         } else {
-            Section("消息") {
+            Section(CoreL10n.string("消息")) {
                 ForEach(list) { n in
                     NotificationRow(
                         model: model,
@@ -267,13 +267,13 @@ struct IncidentRow: View {
             HStack(alignment: .firstTextBaseline, spacing: NexusSpace.xs) {
                 Text(nexusOrMissing(incident.title)).font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
                 Spacer(minLength: 0)
-                StatusPill(incident.resolved == true ? "已解决" : "未解决", tone: incident.resolved == true ? .success : .danger)
+                StatusPill(incident.resolved == true ? CoreL10n.string("已解决") : CoreL10n.string("未解决"), tone: incident.resolved == true ? .success : .danger)
             }
             HStack(spacing: NexusSpace.xs) {
                 if let sev = incident.severity, !sev.isEmpty {
                     StatusPill(sev, tone: NexusTone.severity(sev))
                 }
-                if incident.need_user == true { StatusPill("需用户", tone: .warning) }
+                if incident.need_user == true { StatusPill(CoreL10n.string("需用户"), tone: .warning) }
                 if let src = incident.source, !src.isEmpty { Text(src).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
                 Spacer()
                 if let ts = incident.timestamps?.updated_at {
@@ -298,7 +298,7 @@ struct IncidentRow: View {
                 Button {
                     onResolve()
                 } label: {
-                    Label("解决异常…", systemImage: "checkmark.seal")
+                    Label(CoreL10n.string("解决异常…"), systemImage: "checkmark.seal")
                         .font(NexusFont.caption)
                 }
                 .buttonStyle(.bordered)
@@ -309,9 +309,9 @@ struct IncidentRow: View {
 
     private func targetLabel(_ t: NexusTarget) -> String {
         switch t.type {
-        case "device": return "设备 \(t.id)"
-        case "project": return "工程 \(t.id)"
-        case "task": return "任务"
+        case "device": return CoreL10n.format("设备 %@", String(describing: t.id))
+        case "project": return CoreL10n.format("工程 %@", String(describing: t.id))
+        case "task": return CoreL10n.string("任务")
         default: return t.id
         }
     }
@@ -334,7 +334,7 @@ struct AttentionRow: View {
             HStack(spacing: NexusSpace.xs) {
                 if let src = item.source, !src.isEmpty { StatusPill(src, tone: .neutral) }
                 if let kind = item.kind, !kind.isEmpty { Text(kind).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
-                if item.need_user == true { StatusPill("需处理", tone: .warning) }
+                if item.need_user == true { StatusPill(CoreL10n.string("需处理"), tone: .warning) }
                 Spacer()
                 if let ts = item.ts { Text(nexusTimeAgo(ts)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
             }
@@ -345,7 +345,7 @@ struct AttentionRow: View {
                 Button {
                     onTarget()
                 } label: {
-                    Label("查看 / 处理", systemImage: "arrow.up.right.square").font(NexusFont.caption)
+                    Label(CoreL10n.string("查看 / 处理"), systemImage: "arrow.up.right.square").font(NexusFont.caption)
                 }
                 .buttonStyle(.bordered)
             }
@@ -374,9 +374,9 @@ struct NotificationRow: View {
                 } label: {
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                         HStack(spacing: NexusSpace.xs) {
-                            Text(item.title ?? "消息").font(NexusFont.footnote.weight(item.unread == true ? .semibold : .medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(expanded ? nil : 2)
-                            if item.actionable == true { StatusPill("可处理", tone: .info) }
-                            if item.unread != true { StatusPill("已读", tone: .neutral) }
+                            Text(item.title ?? CoreL10n.string("消息")).font(NexusFont.footnote.weight(item.unread == true ? .semibold : .medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(expanded ? nil : 2)
+                            if item.actionable == true { StatusPill(CoreL10n.string("可处理"), tone: .info) }
+                            if item.unread != true { StatusPill(CoreL10n.string("已读"), tone: .neutral) }
                         }
                         if let d = item.detail, !d.isEmpty {
                             Text(d).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).lineLimit(expanded ? nil : 2)
@@ -388,7 +388,7 @@ struct NotificationRow: View {
                 }
                 .buttonStyle(.plain)
                 if item.unread == true {
-                    Button("已读") { onMarkRead() }
+                    Button(CoreL10n.string("已读")) { onMarkRead() }
                         .font(NexusFont.caption)
                         .buttonStyle(.borderless)
                 }
@@ -400,11 +400,11 @@ struct NotificationRow: View {
                         Button {
                             onOpen()
                         } label: {
-                            Label("打开目标：\(targetLabel(t))", systemImage: "arrow.up.right.square").font(NexusFont.caption)
+                            Label(CoreL10n.format("打开目标：%@", String(describing: targetLabel(t))), systemImage: "arrow.up.right.square").font(NexusFont.caption)
                         }
                         .buttonStyle(.bordered)
                     } else {
-                        Text(target == nil ? "无关联目标；此消息仅通知" : "当前消息本身即目标").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                        Text(target == nil ? CoreL10n.string("无关联目标；此消息仅通知") : CoreL10n.string("当前消息本身即目标")).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                     }
                     Spacer()
                 }
@@ -416,12 +416,12 @@ struct NotificationRow: View {
 
     private func targetLabel(_ t: NexusTarget) -> String {
         switch t.type {
-        case "device": return "设备 \(t.id)"
-        case "project": return "工程 \(t.id)"
-        case "task": return "任务 \(t.id)"
-        case "session", "chat": return "会话"
-        case "message", "notification": return "消息"
-        case "incident": return "异常"
+        case "device": return CoreL10n.format("设备 %@", String(describing: t.id))
+        case "project": return CoreL10n.format("工程 %@", String(describing: t.id))
+        case "task": return CoreL10n.format("任务 %@", String(describing: t.id))
+        case "session", "chat": return CoreL10n.string("会话")
+        case "message", "notification": return CoreL10n.string("消息")
+        case "incident": return CoreL10n.string("异常")
         default: return t.id
         }
     }
