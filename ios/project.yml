@@ -3,6 +3,10 @@ options:
   bundleIdPrefix: com.tianshu
   deploymentTarget:
     iOS: "16.0"
+  developmentLanguage: zh-Hans
+  knownRegions:
+    - zh-Hans
+    - en
   createIntermediateGroups: true
 packages:
   NexusCore:
@@ -21,6 +25,8 @@ targets:
         product: NexusCore
       - package: NexusHermesKit
         product: NexusHermesKit
+      - package: NexusHermesKit
+        product: NexusHermesKitUI
     preBuildScripts:
       - name: "Run NexusCore self tests (CI)"
         script: |
@@ -36,6 +42,7 @@ targets:
       properties:
         CFBundleName: "Tianshu Nexus"
         CFBundleDisplayName: "Tianshu Nexus"
+        CFBundleDevelopmentRegion: "zh-Hans"
         CFBundleShortVersionString: "0.7.0"
         CFBundleVersion: "12"
         UILaunchScreen: {}

@@ -9,8 +9,17 @@ let package = Package(
         .library(name: "NexusCore", targets: ["NexusCore"]),
         .executable(name: "NexusSelfTest", targets: ["NexusSelfTest"]),
     ],
+    dependencies: [
+        .package(path: "../Modules/NexusHermesKit"),
+    ],
     targets: [
-        .target(name: "NexusCore", path: "Sources/NexusCore"),
+        .target(
+            name: "NexusCore",
+            dependencies: [
+                .product(name: "NexusHermesKitUI", package: "NexusHermesKit"),
+            ],
+            path: "Sources/NexusCore"
+        ),
         .executableTarget(name: "NexusSelfTest", dependencies: ["NexusCore"], path: "Tests/NexusSelfTest"),
     ],
     swiftLanguageVersions: [.v5]

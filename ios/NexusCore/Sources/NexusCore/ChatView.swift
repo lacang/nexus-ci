@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import NexusHermesKitUI
 
 struct PendingImage: Identifiable, Equatable {
     let id = UUID()
@@ -23,7 +24,13 @@ struct ChatRootView: View {
                     case .provider(let id):
                         ModelChatView(model: model, providerId: id)
                     case .hermes:
+                        // 回滚开关：在 Xcode 构建设置里加入 SWIFT_ACTIVE_COMPILATION_CONDITIONS=NEXUS_HERMES_UI_LEGACY
+                        // 即可恢复旧 HermesChatView；默认走 NexusHermesKitUI 的 P0 工作区。
+                        #if NEXUS_HERMES_UI_LEGACY
                         HermesChatView(model: model)
+                        #else
+                        HermesWorkspaceView(defaultServerURL: model.serverURL)
+                        #endif
                     case .dsh:
                         DSHServerView(model: model)
                     case .dshmac:
