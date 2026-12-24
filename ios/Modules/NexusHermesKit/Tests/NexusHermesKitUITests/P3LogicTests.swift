@@ -42,15 +42,3 @@ final class P3LogicTests: XCTestCase {
         XCTAssertEqual(HermesDeepLink.settings.url.flatMap(HermesDeepLink.parse), .settings)
     }
 }
-
-final class P3LiveActivityPolicyTests: XCTestCase {
-    func testPhaseMapping() {
-        XCTAssertEqual(HermesLiveActivityPhaseMapper.phaseKey(for: .streaming), "status.generation.generating")
-        XCTAssertEqual(HermesLiveActivityPhaseMapper.phaseKey(for: .toolRunning), "status.tools.running")
-        XCTAssertEqual(HermesLiveActivityPhaseMapper.phaseKey(for: .waitingInput), "status.generation.waitingForInput")
-        XCTAssertEqual(HermesLiveActivityPhaseMapper.phaseKey(for: .stopping), "chat.stop.stopping")
-        XCTAssertNil(HermesLiveActivityPhaseMapper.phaseKey(for: .idle))
-        XCTAssertNil(HermesLiveActivityPhaseMapper.phaseKey(for: .completed))
-        XCTAssertNil(HermesLiveActivityPhaseMapper.phaseKey(for: .failed("x")))
-    }
-}

@@ -564,15 +564,30 @@ public final class HermesWorkspaceModel: ObservableObject {
         guard sessionID == activeSessionID else { return }
         if #available(iOS 16.2, *) {
             let turn = turnStatesBySession[sessionID] ?? .idle
-            guard let phaseKey = HermesLiveActivityPhaseMapper.phaseKey(for: turn) else {
+            guard turn.isRunning else {
                 await HermesLiveActivityManager.shared.endIfSession(sessionID)
                 return
+            }
+            let phase: String
+            switch turn {
+            case .submitting, .admitted, .streaming, .queued, .steerQueued:
+                phase = L10n.string("status.generation.generating")
+            case .toolRunning:
+                phase = L10n.string("status.tools.running")
+            case .waitingInput:
+                phase = L10n.string("status.generation.waitingForInput")
+            case .stopping:
+                phase = L10n.string("chat.stop.stopping")
+            case .failed:
+                phase = L10n.string("status.generation.failed")
+            case .idle, .stopped, .completed, .interrupted:
+                phase = L10n.string("status.generation.idle")
             }
             let toolName = messagesBySession[sessionID]?.last?.toolCalls.last(where: { $0.phase == .running })?.name
             await HermesLiveActivityManager.shared.sync(
                 sessionID: sessionID,
                 title: title(for: sessionID),
-                phase: L10n.string(phaseKey),
+                phase: phase,
                 toolName: toolName
             )
         }
