@@ -2,7 +2,7 @@
 
 - 范围：Nexus iOS App、NexusHermesKit 共享模块、Live Activity/Widget、Share Extension、App Intents、Notification Service Extension、InfoPlist/权限说明，以及推送/通知文案契约。
 - 资源：术语表 `docs/hermes-integration/zh-Hans-glossary.json`；检查器 `tools/check_localization.py`；自测 `tools/tests/test_check_localization.py`。
-- 当前状态（2026-12-25）：旧 `NexusCore` 用户可见文案已迁移到 `NexusCore` 独立 String Catalog（650 keys）；`NexusHermesKitUI` 新 UI 为 849 keys；全仓检查器 `exit 0`、覆盖率 100%、hardcoded 0；`project.yml` 的版本/knownRegions/UI 配置未改；InfoPlist/扩展资源为后续范围。
+- 当前状态（2026-12-25，主分支 `df6b566`）：旧 `NexusCore` 用户可见文案已迁移到 `NexusCore` 独立 String Catalog（650 keys）；`NexusHermesKitUI` 新 UI 为 886 keys（P1 时 849，并入 P2 后 886）；**合计 1536 keys**；全仓检查器 `exit 0`、覆盖率 100%、hardcoded 0；`project.yml` 的版本/knownRegions/UI 配置未改；InfoPlist/扩展资源为后续范围。
 
 ## 1. 结论先行：sourceLanguage 策略
 
@@ -30,7 +30,7 @@
 | Target | 资源（当前/规划） | 说明 |
 |---|---|---|
 | `NexusCore`（旧 App 主界面/模型层） | `ios/NexusCore/Sources/NexusCore/Resources/Localizable.xcstrings`（**已落地，650 keys**） | 旧 App 全部静态 UI、状态/错误/空态/模型显示文案；`CoreL10n` 通过 `Bundle.module` 查找 |
-| `NexusHermesKitUI`（新 Hermes 工作区） | `ios/Modules/NexusHermesKit/Sources/NexusHermesKitUI/Resources/Localizable.xcstrings`（**已落地，849 keys**） | P0/P1 新 UI；同样 `Bundle.module` + `L10n` helper |
+| `NexusHermesKitUI`（新 Hermes 工作区） | `ios/Modules/NexusHermesKit/Sources/NexusHermesKitUI/Resources/Localizable.xcstrings`（**已落地，886 keys**） | P0/P1/P2 新 UI；同样 `Bundle.module` + `L10n` helper |
 | 主 App `Nexus` | `ios/App/Resources/Localizable.xcstrings`（**当前无**） | 主 App 目前只挂 SwiftPM 依赖；App 自身未直接持有用户可见文案；如未来 App 壳新增文案再建独立 catalog |
 | 主 App `Nexus` | `ios/App/Resources/InfoPlist.xcstrings`（**规划**） | `NSFaceIDUsageDescription` 当前仍在 `project.yml` 内联中文；相机/麦克风/照片/日历/健康/通讯录/定位等用途说明后续迁移并真机验证 |
 | Live Activity / Widget Extension | `NexusLiveActivityExtension/Resources/Localizable.xcstrings`（**规划**） | 独立 bundle；不能依赖主 App/NexusCore 的 Localizable 表 |
@@ -152,9 +152,9 @@ python3 tools/check_localization.py --json
 
 - 命令（真实执行）：
   - `python3 tools/check_localization.py --format text` → **OK (exit 0)**：
-    - `coverage: total=1499 translated=1499 missing=0 exempt=0 percent=100.0%`
+    - `coverage: total=1536 translated=1536 missing=0 exempt=0 percent=100.0%`（P2 合并前为 1499 = UI 849 + NexusCore 650；并入 P2 后 UI 886，合计 1536）
     - `hardcoded: total=0 english=0 cjk=0 dynamic=0 other=0 localized_literals=1061`
-    - `NexusHermesKitUI` catalog：849/849；`NexusCore` catalog：650/650。
+    - `NexusHermesKitUI` catalog：886/886；`NexusCore` catalog：650/650。
     - warnings **13** 条：均为技术/品牌名（SSH、Git、SideStore、AI、Cookie/CSRF/Keychain、Apple、Zero、App Groups、IPA、Chat Completions），不是硬编码或漏译；不阻断（`--strict` 下会失败，当前未启用）。
   - 自测：`python3 -m unittest discover -s tools/tests -p 'test_*.py' -v` → **31 tests, OK**（localization 21 + secrets 10）。
   - `swift package dump-package`（`ios/NexusCore`）→ `resources: [{"path":"Resources","rule":{"process":{}}}]`；`swiftc -parse ios/NexusCore/Sources/NexusCore/*.swift` → exit 0。
@@ -164,6 +164,7 @@ python3 tools/check_localization.py --json
   - 原基线 449 条（428 CJK + 18 dynamic + 3 English）→ **0**；另迁移模型/错误/状态/默认标签等非扫描器覆盖的用户可见中文，合计 1061 个本地化查找点。
   - 3 条硬编码英文已处理：`Key：...` → `密钥：...`（format）、`Base URL` → `基础 URL`、`API Key` → `API 密钥`。
 - 旧基线（迁移前，保留对比）：`coverage 849/849`（仅 UI catalog）；`hardcoded 449`（english=3 在 `ProvidersView.swift:28/125/147`；cjk=428；dynamic=18）；warnings 446；exit 1。
+- **合并 P2 后复核（主分支 `df6b566`，2026-12-25）**：`python3 tools/check_localization.py` → **OK（exit 0）**；`coverage total=1536 translated=1536 missing=0 exempt=0 percent=100.0%`；`hardcoded total=0`；warnings 13（技术/品牌名，不阻断）；`tools/tests` 31 tests OK。`LOCALIZATION.md` §7 原 1499/849 为 P2 合并前数字，已按实际更新为 1536/886；IPA 内 `NexusCore_NexusCore.bundle` 解析 650 keys、`NexusHermesKit_NexusHermesKitUI.bundle` 解析 886 keys（run `51668637988`）。
 
 ### 7.1 CI 证据（真实执行，2026-12-25）
 

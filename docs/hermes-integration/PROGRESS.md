@@ -310,3 +310,20 @@
 - 真实结果（2026-12-25）：`swift test` **166 tests, 7 skipped, 0 failures**（核心 114 含 7 项 live 默认 skip、服务线 48、UI 4）；`HERMES_LIVE_TEST=1 swift test --filter LiveGatewayTests` 对隔离实例 19419 **7 tests, 0 failures**（14.444s）；协议夹具 `run_selftest.sh` **44 tests OK + 冒烟 ALL SELFTESTS PASSED**；`tools/tests` 29 tests OK；`check_localization.py` 仍退出 1（UI catalog 748/748=100%，仅剩 `ProvidersView.swift` 3 条遗留英文硬编码 error + 446 warnings，未放宽）。
 - macOS CI：最终 run **https://github.com/lacang/nexus/actions/runs/51662203063**（`workflow_dispatch`，ref `feat/hermeskit-integration`，`version=0.7.0`，`force=true`，head `1503350`）——结果与 artifact 详见 `docs/hermes-integration/INTEGRATION-STATUS.md` §2.5。
 - 待并入：UI P1/P2（服务端搜索、rewind/队列 resume_queue、审批 include、连接/OAuth UI、设置入口、pin、语音/附件/通知/实时活动、设计系统共享包、en 翻译）；旧 App 本地化迁移；真机 M5 验证；core 后续新提交如主分支再前进需再 merge。
+
+## 13. 最终合入记录：P2、全应用本地化与最终验证（任务 `tsk_350b79318f` / `tsk_2b7cf5843a`）
+
+- 合入顺序（均 `--no-ff`，无冲突）：
+  - P2 `feat/hermeskit-ui-p2` `3739326`（代码 `9c206f2`）→ merge `5e7de8d`（附件图片/文件上传发送、语音听写/朗读、应用内通知中心与本地通知、中文权限文案、UI catalog 886 keys、`P2LogicTests` 4 项）
+  - 全应用本地化 `feat/hermeskit-l10n-app` `e9c8c99`（代码 `9191a3c`）→ merge `df6b566`（NexusCore 20 个源文件迁移、`CoreL10n`、`NexusCore/Resources/Localizable.xcstrings` 650 keys、`Package.swift` resources、3 条英文硬编码修复、检查器多 catalog 支持；`ios/run-core-tests.sh` 汇总修复保留）
+  - 最终代码 head：`df6b5665af28a73599fbc7b4e51d88e5402edf5f`（`master` 未动，仍 `12fa483`）；其后仅文档提交（本文件/LOCALIZATION.md/INTEGRATION-STATUS）。
+- 真实验证（`df6b566`，2026-12-25）：
+  - `swift test`：**174 tests, 7 skipped, 0 failures**（4.796s，Swift 6.1.2 Linux；核心 114[含 7 live skip] + 服务线 48 + UI 12）。
+  - `tools/check_localization.py`：**exit 0**，`coverage 1536/1536=100%`（NexusCore 650 + UI 886）、`hardcoded 0`、`localized_literals 1061`、warnings 13（技术/品牌名）；`tools/tests` **31 tests OK**。
+  - `tools/check_secrets.py --root . --json`：**exit 0**，411 files scanned、errors 0、warnings 0、findings 0。
+  - 协议夹具 `tests/hermes-compatibility/run_selftest.sh`：**44 tests OK** + `canonical_normal` 冒烟 `ALL SELFTESTS PASSED`，无残留进程。
+  - 隔离实例 live（`127.0.0.1:19419` Hermes 1.1.0 @`064c0c9`）：`HERMES_LIVE_TEST=1 swift test --filter LiveGatewayTests` 重试 **7/7 通过**（13.92s）；首次尝试在第 3 项遇 Linux `FoundationNetworking/MultiHandle.swift:282 libcurl.multi Code=8` 瞬时崩溃（前 2 项通过），重试全通过；实例复位 `normal`，未连接生产。
+- macOS CI：**https://github.com/lacang/nexus/actions/runs/51668637988** → **success**（`workflow_dispatch`，ref `feat/hermes-official-ios-integration`，version `0.7.0`，force true，head `df6b566`，run #52 attempt 1，`BUILD_SECONDS=153`）。Artifact `nexus-0.7.0-unsigned-ipa`（id `17801558112`，zip 5,357,689 bytes，SHA-256 `261e249de1f2b2c7c4124f2284b25095a93aebe3f9b06466556fe62e3af06f96`）：IPA **5,412,090 bytes**，SHA-256 **`fe89156ffd7730156087c9de86a948d474558fae4001913abe18c40f0d1f3789`**；arm64；plist `0.7.0(12)` / `com.tianshu.nexus` / `zh-Hans` / 权限中文文案；IPA 内 NexusCore bundle 650 keys、UI bundle 886 keys；`toolchain.txt`：`NexusSelfTest: 138/138`、`SWIFT_TEST_TOTAL=Executed 174 tests, with 7 tests skipped and 0 failures`、`NEXUSHERMESKIT_TEST_EXIT=0`。
+- 候选交付：rc1（run `51662203063`，保留）、rc2（run `51666197134`，GitHub Pre-release `v0.7.0-hermeskit-rc2`，保留）、**rc3**（run `51668637988`，GitHub Pre-release tag `hermeskit-rc3` → commit `df6b566`；IPA 5,412,090 / `fe89156f…`；候选目录 `/opt/data/nexus-release-candidates/0.7.0-hermeskit-rc3/`；均 `prerelease=true`、非 latest、非稳定版、未经真机验收）。后续候选 tag 使用 `hermeskit-rcN`（不以 `v` 开头），避免 `v*` tag workflow 将非 semver tag 当作版本校验；稳定发布仍用纯 `v0.7.0` 并需单独授权。
+- 遗留限制：InfoPlist 未资源化（FaceID/相机/相册/麦克风用途说明仍内联 `project.yml` 中文）；Live Activity/Widget、Share Extension、App Intents、Notification Service Extension 独立 catalog 与功能未做；APNs/推送中继未开源；OAuth/PKCE、记忆列表/编辑 API 等 P1 缺口；真机未验收（M5）；CI workflow 尚未执行 `check_localization.py`/`check_secrets.py` 门禁；官方 iOS App 闭源待真机/黑盒核对。
+- 上线状态：生产 `/hermes-app` 未启用、Nexus 3095 未启动、SideStore 稳定源/候选源未发布、`master` 未合并；上线清单 `go-live/USER-DECISION.md` 保持“待用户授权/未执行”。
