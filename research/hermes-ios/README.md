@@ -85,7 +85,7 @@
 - **仅发现 2 处邮箱**：`mobile-ux` 跟踪基线摘要的两行公开支持邮箱（来自官方公开文档的退款/隐私联系方式）。已从入仓副本中脱敏为 `<EMAIL_REDACTED>`（原值不打印、不写入本仓库），行类型为官方支持联系方式，不是个人用户数据。
 - `protocol-recordings/`：独立核对 `frames.jsonl`/`summary.json` 的敏感键取值，只有 `[REDACTED]`、数值型 token 统计字段（`*_tokens`）与本地 `ws_token_file` 路径；无测试凭据值、无 `Authorization`/`Bearer`/`Cookie` 原文（与录制 README 的脱敏说明一致）。
 - `probe_ws.py` 与 `tracking/check_upstream.py` 只包含凭据文件路径与读取逻辑，不含任何密钥值。
-- 体积：`research/hermes-ios/` 总计 1,936,843 字节（约 1.85 MiB，51 个文件，含 `AUDIT-REPORT.md`/`MODULE-MAP.md`/`TEST-PLAN.md` 与重写的本 README）；本次新增 47 个研究资产文件 + `docs/hermes-integration/RESEARCH-INDEX.md`（1 个）；单文件最大 408,702 字节（`frames.jsonl`），无新增文件 > 2 MB。
+- 体积：`research/hermes-ios/` 总计 1,937,118 字节（约 1.85 MiB，51 个文件，含 `AUDIT-REPORT.md`/`MODULE-MAP.md`/`TEST-PLAN.md` 与重写的本 README）；本次新增 47 个研究资产文件 + `docs/hermes-integration/RESEARCH-INDEX.md`（1 个）；单文件最大 408,702 字节（`frames.jsonl`），无新增文件 > 2 MB。
 
 ## 5. 使用与更新
 
