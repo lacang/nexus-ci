@@ -10,11 +10,17 @@ struct DotView: View {
             if let err = model.dotError {
                 ErrorBanner(err) { Task { await model.refreshDot() } }
             }
+            NavigationLink { FaceStudio() } label: {
+                VStack {
+                    DotFace(active:model.dotStreaming).frame(height:130)
+                    Label("编辑形象",systemImage:"pencil")
+                }.frame(maxWidth:.infinity)
+            }.listRowBackground(Color.clear)
             statusSection
             briefingSection
             memorySection
         }
-        .navigationTitle("Dot 简报与记忆")
+        .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("Dot 简报与记忆")
         .refreshable { await model.refreshDot() }
         .task { if !model.dotLoaded { await model.refreshDot() } }
     }

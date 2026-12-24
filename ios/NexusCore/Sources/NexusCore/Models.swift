@@ -1077,8 +1077,8 @@ public struct DeviceItem: Codable, Identifiable, Equatable {
     public var source: String?
     public var displayName: String { name ?? id }
     public var statusText: String {
-        switch status ?? (online == true ? "online" : "offline") {
-        case "online": return "在线"; case "offline": return "离线"; case "fault": return "故障"; case "unconfigured": return "未配置"; case "unavailable": return "未接入"; default: return "离线"
+        switch status ?? (online == true ? "online" : "unknown") {
+        case "online": return "在线"; case "offline": return "离线"; case "fault": return "故障"; case "unconfigured": return "未配置"; case "unavailable": return "未接入"; default: return "状态未知"
         }
     }
 }
@@ -1146,6 +1146,7 @@ public struct SSEParser {
 }
 
 public struct StreamEvent: Codable, Equatable {
+    public var reasoning: Bool?
     public var type: String
     public var text: String?
     public var stage: String?

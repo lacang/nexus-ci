@@ -3,12 +3,31 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("appearance") private var appearance = 0
+    @AppStorage("accentIndex") private var accent = 0
+    @AppStorage("quickTurns") private var turns = 5
+    @AppStorage("startDot") private var startDot = false
     @State private var daysSinceInstall = 0
     @State private var showUnlock = false
 
     var body: some View {
         NavigationStack {
             List {
+                Section("个性化") {
+                    NavigationLink("Dot 形象与名称") { FaceStudio() }
+                    Picker("外观", selection:$appearance) { Text("系统").tag(0); Text("浅色").tag(1); Text("深色").tag(2) }
+                    HStack {
+                        ForEach(NexusBackdrop.colors.indices,id:\.self) { i in
+                            Button { accent = i } label: {
+                                Circle().fill(NexusBackdrop.tint(i)).frame(width:28,height:28)
+                                    .overlay { if i == accent { Image(systemName:"checkmark").foregroundStyle(.white) } }
+                            }.buttonStyle(.plain).accessibilityLabel("主题色 \(i+1)")
+                        }
+                    }
+                    Toggle("启动时打开 Dot",isOn:$startDot)
+                    Stepper("短对话保留最近 \(turns) 轮",value:$turns,in:1...10)
+                    NavigationLink("技能与连接器") { NexusSkillsView(model:model) }
+                }
                 Section("连接与版本") {
                     KeyValueRow("服务器", model.serverURL, missingIfEmpty: false)
                     KeyValueRow("当前版本", AppModel.appVersion, missingIfEmpty: false)
@@ -103,8 +122,8 @@ struct SettingsView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.nexusBackground)
-            .navigationTitle("设置")
+            .background(NexusBackdrop())
+            .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("设置")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } }
             }

@@ -54,7 +54,7 @@ struct DevicesView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.nexusBackground)
+            .background(NexusBackdrop())
             .navigationTitle("设备")
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshDevicesLegacy() }
@@ -126,7 +126,7 @@ struct ServerPanelView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle("云服务器")
         .refreshable { await load() }
         .task { await load() }
@@ -567,7 +567,7 @@ struct MacPanelView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle("Mac")
         .refreshable { await load() }
         .task { await load() }
@@ -871,7 +871,7 @@ struct GenericDevicePanelView: View {
                         Image(systemName: icon).foregroundStyle(Color.nexusTextSecondary)
                         Text(d.name ?? title).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
                         Spacer()
-                        StatusPill(d.online == true ? "在线" : "离线", tone: d.online == true ? .success : .neutral)
+                        StatusPill(d.online == true ? "在线" : "未确认在线", tone: d.online == true ? .success : .neutral)
                     }
                     KeyValueRow("状态", d.status)
                     KeyValueRow("摘要", d.summary)
@@ -911,7 +911,7 @@ struct GenericDevicePanelView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle(title)
         .refreshable { await load() }
         .task { await load() }

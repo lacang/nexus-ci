@@ -144,7 +144,10 @@ extension AppModel {
         dotDraft = ""
         dotStreaming = true
         dotPendingText = ""
-        dotPendingStatus = "正在连接 Hermes…"
+        let run = UUID()
+        dotRun = run
+        dotSteps = []
+        dotPendingStatus = "正在思考…"
         dotError = nil
         Haptics.impact()
         var finished = false
@@ -153,13 +156,15 @@ extension AppModel {
         let body = jsonBody(["text": content, "images": images])
         do {
             try await streamSSE(path: "api/agents/hermes/sessions/\(enc(sid))/message", body: body) { ev in
+                guard authenticated, dotSessionId == sid, run == dotRun, !finished else { return }
                 switch ev.type {
                 case "delta":
-                    dotPendingText += ev.text ?? ""
+                    dotPendingStatus = ""; dotPendingText += ev.text ?? ""
                 case "status":
-                    dotPendingStatus = ev.stage ?? ""
+                    dotPendingStatus = activityLabel(ev.stage)
                 case "tool":
                     dotPendingStatus = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
+                    dotSteps.append(dotPendingStatus)
                 case "done":
                     let final = dotPendingText.isEmpty ? (ev.text ?? ev.messageText ?? "") : dotPendingText
                     if !final.isEmpty {
@@ -177,20 +182,22 @@ extension AppModel {
             streamError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
         }
-        guard authenticated, dotSessionId == sid else { return }
-        if !finished {
+        guard authenticated, dotSessionId == sid, dotRun == run else { return }
+        if !finished && streamError != nil && dotPendingStatus.hasPrefix("错误") {
+            dotError = streamError
+        } else if !finished {
             dotPendingStatus = "连接中断，正在从服务器恢复回复…"
             if let recovered = await recoverReply(agent: "hermes", sid: sid, sent: content, baseline: baseline,
-                                                   stillCurrent: { self.authenticated && self.dotSessionId == sid && self.dotStreaming }) {
+                                                   stillCurrent: { self.authenticated && self.dotSessionId == sid && self.dotStreaming && self.dotRun == run }) {
                 dotMessages = recovered
                 finished = true
                 streamError = nil
-            } else if authenticated && dotSessionId == sid {
+            } else if authenticated && dotSessionId == sid && dotRun == run {
                 if !dotPendingText.isEmpty { dotMessages.append(ChatMessage(role: "assistant", text: dotPendingText, interrupted: true)) }
                 dotError = streamError ?? "尚未确认服务器回复。请刷新会话；不会自动重复发送。"
             }
         }
-        guard authenticated, dotSessionId == sid else { return }
+        guard authenticated, dotSessionId == sid, dotRun == run else { return }
         dotPendingText = ""
         dotPendingStatus = ""
         dotStreaming = false
@@ -203,6 +210,13 @@ extension AppModel {
     public func stopDot() async {
         guard let sid = dotSessionId, dotStreaming else { return }
         dotPendingStatus = "正在请求停止…"
-        _ = try? await client.raw("api/agents/hermes/sessions/\(enc(sid))/stop", method: "POST", body: Data("{}".utf8))
+        let run = dotRun
+        do {
+            _ = try await client.raw("api/agents/hermes/sessions/\(enc(sid))/stop", method: "POST", body: Data("{}".utf8))
+            guard dotRun == run, dotStreaming else { return }
+            dotRun = UUID()
+            dotPendingText = ""; dotPendingStatus = ""; dotStreaming = false
+            await loadDotMessages(sid)
+        } catch { if dotRun == run && dotStreaming { dotError = "停止请求未确认" } }
     }
 }

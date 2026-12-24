@@ -62,7 +62,7 @@ struct ProvidersView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle("模型供应商")
         .refreshable { await model.refreshProviders() }
         .task { if model.providers.isEmpty { await model.refreshProviders() } }

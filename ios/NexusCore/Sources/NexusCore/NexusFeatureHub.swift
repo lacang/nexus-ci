@@ -1,9 +1,19 @@
 import SwiftUI
 import Foundation
+import UniformTypeIdentifiers
 
 extension View {
-    func nexusGlass(radius: CGFloat = 24) -> some View {
-        background(.regularMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+    @ViewBuilder func nexusGlass(radius: CGFloat = 24) -> some View {
+        #if compiler(>=6.2) && os(iOS)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        } else { classicGlass(radius) }
+        #else
+        classicGlass(radius)
+        #endif
+    }
+    private func classicGlass(_ radius: CGFloat) -> some View {
+        background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75))
     }
 }
@@ -44,14 +54,14 @@ struct NexusFeatureHub: View {
                     }
                     #if os(iOS)
                     if matches("DSH 站点") {
-                        Button { model.showMobile = true } label: { tile("DSH Mobile", "iphone.gen3", "完整网页") }
+                        Button { model.openNode(.dsh) } label: { tile("DSH", "laptopcomputer", "服务器 · 家中 Mac") }
                     }
                     #endif
                 }.buttonStyle(.plain).padding(18)
             }
             .navigationTitle("天枢 · 工具")
             .searchable(text: $query, prompt: "搜索工具")
-            .background(Color.chatPaper)
+            .background(NexusBackdrop())
         }
     }
     private func tile(_ label: String, _ icon: String, _ subtitle: String) -> some View {
@@ -135,16 +145,37 @@ struct NexusSkillsView: View {
     @State private var instruction = ""
     @State private var editID: UUID?
     @State private var editor = false
+    @State private var importing = false
+    @State private var problem: String?
+    @State private var registry: Registry?
+    struct Registry:Decodable { var skills:[String]; var connectors:[String] }
     var body: some View {
         List {
             Section("连接") {
                 NavigationLink("模型/API 供应商") { ProvidersView(model: model) }
                 #if os(iOS)
-                Button("DSH Mobile") { model.showMobile = true }
+                Button("DSH 工作区") { model.openNode(.dsh) }
                 #endif
-                Text("插件目录需要服务器提供真实安装、权限与授权接口。此处不显示虚构插件。").font(.caption).foregroundStyle(.secondary)
+                if let registry {
+                    ForEach(registry.connectors,id:\.self) { item in
+                        Button { model.dotDraft += "请使用连接器 " + item + "，"; model.showFeatureHub = false; model.selectedTab = .dot } label: { Label(item,systemImage:"cable.connector") }
+                    }
+                    ForEach(registry.skills,id:\.self) { item in
+                        Button {
+                            Task {
+                                do {
+                                    let result = try await model.client.decode([String:String].self,path:"api/nexus/catalog/skill?name="+nexusQueryEncode(item))
+                                    if let value = result["text"] { name = item; instruction = value; editID = nil; editor = true }
+                                } catch { problem = error.localizedDescription }
+                            }
+                        } label: { Label("导入 "+item,systemImage:"arrow.down.circle") }
+                    }
+                    if registry.skills.isEmpty && registry.connectors.isEmpty { Text("服务端未发现可用配置") }
+                } else { Text("服务端目录不可用，仍可导入本机技能").font(.caption) }
+                if let problem { Text(problem).foregroundStyle(.red) }
             }
             Section("本机技能 · 可附加指令") {
+                Button { importing = true } label: { Label("从文件导入 SKILL.md 或文本",systemImage:"square.and.arrow.down") }
                 ForEach(skills.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { skill in
                     HStack {
                         Button(skill.name) {
@@ -163,6 +194,15 @@ struct NexusSkillsView: View {
         }
         .searchable(text: $query, prompt: "搜索技能")
         .navigationTitle("技能与连接")
+        .task { registry = try? await model.client.decode(Registry.self,path:"api/nexus/catalog") }
+        .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.data]) { result in
+            do {
+                let url = try result.get()
+                instruction = try readNexusText(url)
+                name = instruction.components(separatedBy:"\n").first(where:{$0.hasPrefix("name:")}).map { String($0.dropFirst(5)).trimmingCharacters(in:.whitespaces) } ?? url.deletingPathExtension().lastPathComponent
+                editID = nil; editor = true
+            } catch { problem = error.localizedDescription }
+        }
         .sheet(isPresented: $editor) {
             NavigationStack {
                 Form {

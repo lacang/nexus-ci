@@ -5,18 +5,18 @@ on:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.5.1"
+        default: "0.6.0"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
         default: "false"
   push:
-    branches: ["codex/nexus-050"]
+    branches: ["codex/nexus-060"]
     tags:
       - "v*"
 concurrency:
   group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/codex/nexus-050' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/codex/nexus-060' }}
 permissions:
   contents: read
   actions: read
@@ -38,7 +38,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.5.1}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.6.0}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
@@ -55,15 +55,15 @@ jobs:
   build:
     needs: guard
     if: needs.guard.outputs.skip != 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Select pinned Xcode 16.4 / iOS 18.5 SDK
+      - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
         run: |
           set -euo pipefail
-          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
-          echo "DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer" >> "$GITHUB_ENV"
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
           xcodebuild -version | tee toolchain.txt
           xcodebuild -showsdks | tee -a toolchain.txt
           swift --version | tee -a toolchain.txt
@@ -140,22 +140,22 @@ jobs:
           {
             echo "## Nexus iOS unsigned IPA"
             echo "- version: ${{ needs.guard.outputs.version }}"
-            echo "- runner: macos-15 (Xcode 16.4, iOS 18.5 SDK)"
+            echo "- runner: macos-26 (Xcode 26.2, iOS 26.2 SDK)"
             echo "- status: ${{ job.status }}"
             if [ -f ios/build-meta.txt ]; then cat ios/build-meta.txt; fi
             if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
           } >> "$GITHUB_STEP_SUMMARY"
   previews:
-    if: github.ref == 'refs/heads/codex/nexus-050'
-    runs-on: macos-15
+    if: github.ref == 'refs/heads/codex/nexus-060'
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Select pinned Xcode 16.4 / iOS 18.5 SDK
+      - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
         run: |
           set -euo pipefail
-          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
-          echo "DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer" >> "$GITHUB_ENV"
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
           xcodebuild -version | tee toolchain.txt
           xcodebuild -showsdks | tee -a toolchain.txt
           swift --version | tee -a toolchain.txt
@@ -169,24 +169,24 @@ jobs:
           xcodegen --version | tee xcodegen-version.txt
           test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
       - name: Inspect chat screens with synthetic data
-        if: github.ref == 'refs/heads/codex/nexus-050'
+        if: github.ref == 'refs/heads/codex/nexus-060'
         working-directory: ios
         timeout-minutes: 8
         run: bash preview-chat.sh
       - name: Upload simulator screenshots
-        if: github.ref == 'refs/heads/codex/nexus-050'
+        if: github.ref == 'refs/heads/codex/nexus-060'
         uses: actions/upload-artifact@v4
         with:
           name: chat-previews
           path: ios/previews/*.png
   self-test:
-    if: github.ref == 'refs/heads/codex/nexus-050'
-    runs-on: macos-15
+    if: github.ref == 'refs/heads/codex/nexus-060'
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Test session, streaming and DSH navigation contracts
         working-directory: ios/NexusCore
         env:
-          DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
         run: swift run NexusSelfTest

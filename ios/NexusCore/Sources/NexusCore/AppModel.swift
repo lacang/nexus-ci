@@ -22,7 +22,18 @@ public final class AppModel: ObservableObject {
     @Published public var loginBusy = false
 
     // MARK: 导航 / 全局弹层
-    @Published public var selectedTab: NexusTab = .dot
+    var quickStore = QuickStore()
+    @Published var quick = !UserDefaults.standard.bool(forKey:"startDot")
+    @Published var dotRun = UUID()
+    @Published var dotSteps = [String]()
+    @Published public var selectedTab: NexusTab = .dot { didSet { quick = false } }
+    func openNode(_ node: ChatEngine) {
+        drawerOpen = false
+        showFeatureHub = false
+        selectedTab = .chat
+        selectedEngine = node
+        Task { await onChatAppear() }
+    }
     @Published var drawerOpen = false
     @Published var showFeatureHub = false
     @Published var showEngines = false
@@ -156,7 +167,7 @@ public final class AppModel: ObservableObject {
     @Published public var biometricAvailable = false
     @Published public var elevatedRemaining = 0
 
-    public nonisolated static let appVersion = "0.5.1"
+    public nonisolated static let appVersion = "0.6.0"
     private var eventTask: Task<Void, Never>?
     private var lastEventRefresh: Date = .distantPast
     private var eventRefreshScheduled = false
@@ -285,6 +296,7 @@ public final class AppModel: ObservableObject {
         dotStatus = nil; dotBriefing = nil; dotMemory = nil; dotLoaded = false; dotError = nil
         dotSessionId = nil; dotMessages = []; dotStreaming = false; dotPendingText = ""; dotPendingStatus = ""; dotDraft = ""
         providers = []; providerPresets = []; providersError = nil
+        quickStore.run = UUID(); quickStore = QuickStore()
         providerSessions = [:]; providerCurrentSession = [:]; providerMessages = [:]; providerStreaming = [:]
         providerPendingText = [:]; providerPendingStatus = [:]; providerDrafts = [:]; providerError = nil; providerUsage = [:]
         chatSessions = [:]; currentSessionId = [:]; messages = ["hermes": [], "dsh": []]

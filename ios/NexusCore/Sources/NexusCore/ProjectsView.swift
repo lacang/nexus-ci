@@ -76,7 +76,7 @@ struct ProjectsView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.nexusBackground)
+            .background(NexusBackdrop())
             .navigationTitle("工程")
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshProjectsV2() }
@@ -134,6 +134,7 @@ struct ProjectDetailV2View: View {
     @State private var detail: ProjectV2Detail?
     @State private var error: String?
     @State private var loading = true
+    @State private var pane = 0
     @State private var selectedDeliverable: SelectedDeliverable?
 
     private var project: ProjectV2? {
@@ -150,16 +151,20 @@ struct ProjectDetailV2View: View {
             }
             if let p = project {
                 headerSection(p)
-                sevenSections(p)
-                evidenceSection(p)
-                secondarySection(p)
+                Picker("工程内容",selection:$pane) {
+                    Text("概览").tag(0); Text("任务").tag(1); Text("文件").tag(2); Text("对话").tag(3); Text("记录").tag(4)
+                }.pickerStyle(.segmented)
+                if pane == 0 { sevenSections(p) }
+                if pane == 4 { evidenceSection(p); secondarySection(p) }
+                if pane == 2 {
                 if let md = detail?.project_md, !md.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Section("工程文档（PROJECT.md）") {
                         MarkdownText(md)
                     }
                 }
-                relatedSessionsSection
-                relatedTasksSection
+                }
+                if pane == 3 { relatedSessionsSection }
+                if pane == 1 { relatedTasksSection }
                 if let src = p.source, !src.isEmpty {
                     Section {
                         KeyValueRow("来源", src)
@@ -174,7 +179,7 @@ struct ProjectDetailV2View: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle(project?.displayName ?? projectId)
         .refreshable { await load(force: true) }
         .task { await load(force: false) }

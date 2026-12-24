@@ -54,13 +54,12 @@ struct ChatDrawer: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if search.isEmpty {
-                        row("Dot", "sparkles", active: model.selectedTab == .dot) { model.selectedTab = .dot }
-                        row("对话", "bubble.left", active: model.selectedTab == .chat) {
-                            model.selectedTab = .chat
-                            Task { await model.onChatAppear() }
+                        row("Dot", "sparkles", active: model.selectedTab == .dot && !model.quick) { model.selectedTab = .dot }
+                        row("自由对话", "bubble.left", active: model.quick) {
+                            model.selectedTab = .dot; model.quick = true
                         }
                         #if os(iOS)
-                        row("DSH 手机版", "iphone") { model.showMobile = true }
+                        row("DSH", "laptopcomputer") { model.openNode(.dsh) }
                         #endif
                         row("任务", "checklist", active: model.selectedTab == .tasks) { model.selectedTab = .tasks }
                         row("工程", "folder", active: model.selectedTab == .projects) { model.selectedTab = .projects }
@@ -124,6 +123,7 @@ struct ChatDrawer: View {
 
 struct ChatRootView: View {
     @ObservedObject var model: AppModel
+    @AppStorage("dot.face") private var face = Data()
     @State private var creating = false
     @State private var showBriefing = false
     @State private var showProviders = false
@@ -146,7 +146,7 @@ struct ChatRootView: View {
     }
     private var dot: Bool { model.selectedTab == .dot }
     private var title: String {
-        if dot { return "Dot" }
+        if dot { return Persona.read(face).name }
         switch model.selectedEngine {
         case .provider(let id): return model.providerCurrentSessionInfo(id)?.model ?? model.provider(id)?.selected_model ?? model.providerName(id)
         case .hermes: return "Hermes"
@@ -174,12 +174,15 @@ struct ChatRootView: View {
                     }.accessibilityLabel("切换模型或智能体，当前为 " + title)
                     Spacer(minLength: 0)
                     #if os(iOS)
-                    Button { model.showMobile = true } label: {
+                    Button { model.openNode(.dsh) } label: {
                         Text("DSH").font(.subheadline.weight(.semibold)).padding(.horizontal, 11)
                             .frame(height: 32).background(Capsule().fill(Color.chatFill))
                             .frame(height: 44)
-                    }.accessibilityLabel("打开 DSH 手机版")
+                    }.accessibilityLabel("打开 DSH 工作区")
                     #endif
+                    if dot {
+                        Button { showBriefing = true } label: { DotFace(active: model.dotStreaming).frame(width: 39,height: 39) }.accessibilityLabel("Dot 简报与形象")
+                    }
                     if dot || model.selectedEngine.isProvider || model.selectedEngine == .hermes {
                         Button { create() } label: {
                             Image(systemName: "square.and.pencil").font(.title3).frame(width: 44, height: 44)
@@ -189,9 +192,15 @@ struct ChatRootView: View {
                 }
                 .buttonStyle(.plain).padding(.horizontal, 9).frame(minHeight: 54)
                 .nexusGlass(radius: 19).padding(.horizontal, 10).padding(.vertical, 4)
+                if !dot && (model.selectedEngine == .dsh || model.selectedEngine == .dshmac) {
+                    Picker("工作区", selection: Binding(get: { model.selectedEngine }, set: { model.openNode($0) })) {
+                        Text("服务器").tag(ChatEngine.dsh)
+                        Text("家中 Mac").tag(ChatEngine.dshmac)
+                    }.pickerStyle(.segmented).padding(.horizontal)
+                }
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(Color.chatPaper.ignoresSafeArea())
+            .background(NexusBackdrop())
             .navigationDestination(isPresented: $showBriefing) { DotView(model: model) }
             .navigationDestination(isPresented: $showProviders) { ProvidersView(model: model) }
             .sheet(isPresented: $findChat) {
@@ -310,12 +319,18 @@ struct DotChat: View {
     var body: some View {
         VStack(spacing: 0) {
             if let err = model.dotError { ErrorBanner(err) { Task { await model.refreshDot() } } }
+            if model.dotStreaming && !model.dotSteps.isEmpty {
+                DisclosureGroup("工具记录 · \(model.dotSteps.count)") {
+                    ScrollView { ForEach(Array(model.dotSteps.enumerated()), id: \.offset) { entry in Text(entry.element).frame(maxWidth:.infinity,alignment:.leading) } }.frame(maxHeight:120)
+                }.font(.caption).padding(.horizontal)
+            }
             ConversationFeed(messages: model.dotMessages, pending: model.dotPendingText,
                              status: model.dotPendingStatus, streaming: model.dotStreaming) { item in
                 selected = SelectedAttachment(item: item, agent: "hermes", sid: model.dotSessionId ?? "")
             }.id(model.dotSessionId)
-            DotInput(model: model)
-                .disabled(!model.dotLoaded || model.dotPreparing)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DotInput(model: model).disabled(!model.dotLoaded || model.dotPreparing)
+            }
         }
         .sheet(item: $selected) { AttachmentPreviewSheet(model: model, selection: $0) }
         .task {
@@ -507,7 +522,8 @@ private struct DotInput: View {
                     ForEach(NexusSkillStore.read()) { skill in
                         Button(skill.name) { model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n\n") + skill.instruction; showSkills = false }
                     }
-                    if NexusSkillStore.read().isEmpty { Text("尚无本机技能，请在功能中心创建。") }
+                    if NexusSkillStore.read().isEmpty { Text("可从文件导入 SKILL.md") }
+                    NavigationLink("导入与管理") { NexusSkillsView(model:model) }
                 }.navigationTitle("附加技能").toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { showSkills = false } } }
             }
         }

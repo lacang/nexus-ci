@@ -113,7 +113,7 @@ do {
     check(DotMemorySearch.filter(mem, query: "不存在").isEmpty, "记忆无匹配")
     let dotSess = decode(DotSessionResponse.self, "{\"session\":{\"id\":\"api_dot_2\",\"title\":\"Dot\"}}")
     check(dotSess?.session?.id == "api_dot_2", "DotSessionResponse 解码")
-    check(AppModel.appVersion == "0.5.1", "客户端版本 0.5.1")
+    check(AppModel.appVersion == "0.6.0", "客户端版本 0.6.0")
 }
 
 // MARK: DSH Server

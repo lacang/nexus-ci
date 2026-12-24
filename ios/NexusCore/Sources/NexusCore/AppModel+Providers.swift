@@ -182,7 +182,7 @@ extension AppModel {
         setProviderDraft("", for: providerId)
         providerStreaming[providerId] = true
         providerPendingText[providerId] = ""
-        providerPendingStatus[providerId] = "正在连接…"
+        providerPendingStatus[providerId] = "正在思考…"
         Haptics.impact()
         var payload: [String: Any] = ["text": sendText]
         if !images.isEmpty {
@@ -195,9 +195,9 @@ extension AppModel {
             try await streamSSE(path: "api/chat/sessions/\(enc(sid))/messages", body: body) { ev in
                 switch ev.type {
                 case "status":
-                    providerPendingStatus[providerId] = ev.stage ?? ""
+                    providerPendingStatus[providerId] = activityLabel(ev.stage)
                 case "delta":
-                    providerPendingText[providerId, default: ""] += ev.text ?? ""
+                    if ev.reasoning != true { providerPendingText[providerId, default: ""] += ev.text ?? ""; providerPendingStatus[providerId] = "" }
                 case "tool":
                     let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
                     providerPendingStatus[providerId] = label

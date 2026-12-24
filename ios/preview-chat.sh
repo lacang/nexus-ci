@@ -23,7 +23,7 @@ struct PreviewApp: App {
         WindowGroup {
             MainTabs(model: model)
                 .onAppear {
-                    model.dotLoaded = true
+                    model.selectedTab = .dot; model.dotLoaded = true
                     model.chatSessions["hermes"] = []
                     if CommandLine.arguments.contains("message") {
                         model.dotMessages = [
@@ -38,7 +38,7 @@ struct PreviewApp: App {
 }
 SWIFT
 xcodegen generate
-UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; ds=[d for r,l in json.load(sys.stdin)["devices"].items() if "iOS-18" in r for d in l if "iPhone" in d["name"]]; print(next((d for d in ds if "Pro Max" in d["name"]),ds[0])["udid"])')
+UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; ds=[d for r,l in json.load(sys.stdin)["devices"].items() if "iOS-26" in r for d in l if "iPhone" in d["name"]]; print(next((d for d in ds if "Pro Max" in d["name"]),ds[0])["udid"])')
 xcrun simctl boot "$UDID" || xcrun simctl bootstatus "$UDID"
 xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
     -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim CODE_SIGNING_ALLOWED=NO build

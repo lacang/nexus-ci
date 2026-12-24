@@ -258,7 +258,7 @@ extension AppModel {
         setDraft("", for: agent)
         streaming[agent] = true
         pendingText[agent] = ""
-        pendingStatus[agent] = "正在连接…"
+        pendingStatus[agent] = "正在思考…"
         Haptics.impact()
         await loadAttachments(agent, sid)
         var payload: [String: Any] = ["text": sendText]
@@ -276,7 +276,7 @@ extension AppModel {
                 case "delta":
                     pendingText[agent, default: ""] += ev.text ?? ""
                 case "status":
-                    pendingStatus[agent] = ev.stage ?? ""
+                    pendingStatus[agent] = activityLabel(ev.stage)
                 case "tool":
                     let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
                     pendingStatus[agent] = label

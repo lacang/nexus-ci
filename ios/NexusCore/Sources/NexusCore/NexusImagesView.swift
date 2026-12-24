@@ -48,7 +48,7 @@ struct NexusImagesView: View {
                 Toggle("只看收藏", isOn: $onlyFavorites).font(.subheadline)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     ForEach(templates) { item in
-                        Button { selected = item } label: { card(item) }.buttonStyle(.plain)
+                        card(item).onTapGesture { selected = item }.accessibilityAction { selected = item }
                     }
                 }
             }.padding(16)
@@ -77,33 +77,35 @@ struct NexusImagesView: View {
                             else { KeychainStore.save(apiKey, key: "nexus_image_key") }
                             showConfig = false
                         }
-                        Text("仅在你按下生成时，将提示词发送至指定 HTTPS 服务。可能产生费用。预览为本机真实生成成果，未生成的模板不伪造示例图。").font(.caption)
+                        Text("仅在你按下生成时，将提示词发送至指定 HTTPS 服务。可能产生费用。卡片为风格示例，生成后展示你的作品。").font(.caption)
                     }
                 }.navigationTitle("图像服务").toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { showConfig = false } } }
             }
         }
     }
     private func card(_ item: NexusImageTemplate) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            if let data = try? Data(contentsOf: NexusImageEditor.imageFile(item.id)), let image = nexusImageFromData(data) {
-                image.resizable().scaledToFill().frame(height: 130).frame(maxWidth: .infinity).clipped()
-            } else {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors: [Color.nexusAccent.opacity(0.13), Color.nexusAccent.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Image(systemName: item.symbol).font(.system(size: 38, weight: .light)).foregroundStyle(Color.nexusAccent)
-                }.frame(height: 104)
-            }
-            Text(item.name).font(.headline).lineLimit(1)
-            HStack {
-                Text(item.category).font(.caption).foregroundStyle(.secondary)
-                Spacer()
+        Color.clear.aspectRatio(0.81,contentMode:.fit)
+            .overlay {
+                if let data = try? Data(contentsOf:NexusImageEditor.imageFile(item.id)),let image = nexusImageFromData(data) {
+                    image.resizable().scaledToFill()
+                } else {
+                    #if os(iOS)
+                    if let sample = SampleAtlas.get(item.id) { Image(uiImage:sample).resizable().scaledToFill() }
+                    #else
+                    Text(item.category)
+                    #endif
+                }
+            }.clipped()
+            .overlay(LinearGradient(colors:[.clear,.clear,.black.opacity(0.63)],startPoint:.top,endPoint:.bottom))
+            .overlay(alignment:.bottomLeading) { Text(item.name).font(.subheadline.bold()).foregroundStyle(.white).padding(13) }
+            .clipShape(RoundedRectangle(cornerRadius:22))
+            .overlay(alignment:.topTrailing) {
                 Button {
                     var next = favorites
                     if next.contains(item.id) { next.remove(item.id) } else { next.insert(item.id) }
-                    favoriteString = next.sorted().joined(separator: ",")
-                } label: { Image(systemName: favorites.contains(item.id) ? "heart.fill" : "heart").padding(5) }.buttonStyle(.borderless).accessibilityLabel("收藏")
+                    favoriteString = next.sorted().joined(separator:",")
+                } label: { Image(systemName:favorites.contains(item.id) ? "heart.fill" : "heart").foregroundStyle(.white).frame(width:40,height:40).background(.black.opacity(0.24),in:Circle()) }.buttonStyle(.plain).padding(7).accessibilityLabel("收藏")
             }
-        }.padding(10).nexusGlass(radius: 19)
     }
 }
 
@@ -188,3 +190,20 @@ struct NexusImageEditor: View {
     }
     private struct ImageResponse: Decodable { let data: [Item]; struct Item: Decodable { let b64_json: String?; let url: String? } }
 }
+
+#if os(iOS)
+private enum SampleAtlas {
+    static let cache = NSCache<NSString,UIImage>()
+    static func get(_ id:String) -> UIImage? {
+        if let hit = cache.object(forKey:id as NSString) { return hit }
+        guard let i = NexusImageCatalog.all.firstIndex(where:{$0.id == id}),
+              let url = Bundle.main.url(forResource:"atlas"+String(i/20),withExtension:"jpg"),
+              let cg = UIImage(contentsOfFile:url.path)?.cgImage,
+              let tile = cg.cropping(to:CGRect(x:i%4*240+7,y:i%20/4*240+8,width:226,height:224)) else { return nil }
+        let result = UIImage(cgImage:tile)
+        cache.countLimit = 60
+        cache.setObject(result,forKey:id as NSString)
+        return result
+    }
+}
+#endif

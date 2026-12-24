@@ -4,6 +4,8 @@ import UIKit
 #endif
 
 public struct RootView: View {
+    @AppStorage("appearance") private var appearance = 0
+    @AppStorage("accentIndex") private var accentIndex = 0
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
     public init() {}
@@ -23,6 +25,8 @@ public struct RootView: View {
                 }
             }
         }
+        .preferredColorScheme(appearance == 0 ? nil : (appearance == 1 ? .light : .dark))
+        .tint(NexusBackdrop.tint(accentIndex))
         .task { await model.onAppear() }
         .onOpenURL { url in model.handleDeepLink(url) }
         .onChange(of: scenePhase) { phase in
@@ -38,10 +42,9 @@ public struct MainTabs: View {
 
     public var body: some View {
         ZStack(alignment: .leading) {
-            VStack(spacing: 0) {
-                pages.frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !keyboardVisible { dock }
-            }
+            pages.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .bottom, spacing: 0) { if !keyboardVisible { dock } }
+                .background(NexusBackdrop())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityHidden(model.drawerOpen)
             if model.drawerOpen {
@@ -87,27 +90,26 @@ public struct MainTabs: View {
     }
     private var dock: some View {
         HStack(spacing: 10) {
-            dockButton("首页", symbol: "house", active: !model.showFeatureHub && model.selectedTab == .dot) {
+            dockButton("首页", symbol: "house", active: !model.showFeatureHub && model.quick) {
+                model.showFeatureHub = false; model.selectedTab = .dot; model.quick = true
+            }
+            dockButton("智能体", symbol: "person.2", active: !model.showFeatureHub && !model.quick && (model.selectedTab == .chat || model.selectedTab == .dot)) {
                 model.showFeatureHub = false; model.selectedTab = .dot
             }
-            dockButton("智能体", symbol: "circle.hexagongrid", active: !model.showFeatureHub && model.selectedTab == .chat) {
-                model.showFeatureHub = false; model.selectedTab = .chat
-                Task { await model.onChatAppear() }
-            }
-            dockButton("工程", symbol: "hammer", active: !model.showFeatureHub && model.selectedTab == .projects) {
+            dockButton("工程", symbol: "folder", active: !model.showFeatureHub && model.selectedTab == .projects) {
                 model.showFeatureHub = false; model.selectedTab = .projects
             }
-            dockButton("功能中心", symbol: "square.grid.2x2", active: model.showFeatureHub || [.tasks, .devices].contains(model.selectedTab)) {
+            dockButton("功能中心", symbol: "circle.grid.2x2.fill", active: model.showFeatureHub || [.tasks, .devices].contains(model.selectedTab)) {
                 model.showFeatureHub = true
             }
         }
-        .padding(5).nexusGlass(radius: 23).padding(.horizontal, 20).padding(.vertical, 4)
+        .padding(5).nexusGlass(radius: 30).padding(.horizontal, 20).padding(.vertical, 4)
     }
     private func dockButton(_ title: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 21, weight: active ? .semibold : .regular))
                 .foregroundStyle(active ? Color.nexusAccent : Color.secondary)
-                .frame(maxWidth: .infinity).frame(height: 42)
+                .frame(maxWidth: .infinity).frame(height: 44)
                 .background(active ? Color.nexusAccent.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
         }.buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -116,7 +118,9 @@ public struct MainTabs: View {
             NexusFeatureHub(model: model)
         } else {
             switch model.selectedTab {
-            case .dot, .chat: ChatRootView(model: model)
+            case .dot, .chat:
+                if model.quick { QuickChat(model: model) }
+                else { ChatRootView(model: model) }
             case .tasks: TasksView(model: model)
             case .projects: ProjectsView(model: model)
             case .devices: DevicesView(model: model)
@@ -128,7 +132,7 @@ public struct MainTabs: View {
 struct LaunchView: View {
     var body: some View {
         VStack(spacing: NexusSpace.lg) {
-            Image(systemName: "circle.hexagongrid.fill")
+            Image(systemName: "sparkles")
                 .font(.system(size: 44))
                 .foregroundStyle(Color.nexusAccent)
             Text("天枢 Nexus").font(NexusFont.title).foregroundStyle(Color.nexusTextPrimary)
@@ -149,7 +153,7 @@ struct LoginView: View {
         ScrollView {
             VStack(spacing: NexusSpace.xl) {
                 VStack(spacing: NexusSpace.sm) {
-                    Image(systemName: "circle.hexagongrid.fill")
+                    Image(systemName: "sparkles")
                         .font(.system(size: 48))
                         .foregroundStyle(Color.nexusAccent)
                     Text("天枢 Nexus").font(NexusFont.largeTitle).foregroundStyle(Color.nexusTextPrimary)
@@ -199,7 +203,7 @@ struct LoginView: View {
             }
             .padding(.horizontal, NexusSpace.xl)
         }
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .onAppear { if server.isEmpty { server = model.serverURL } }
     }
 

@@ -62,7 +62,7 @@ public extension Color {
     static let nexusTextPrimary = Color.nexusDynamic(light: 0x000000, dark: 0xFFFFFF)
     static let nexusTextSecondary = Color.nexusDynamic(light: 0x6C6C70, dark: 0x98989F)
     static let nexusTextTertiary = Color.nexusDynamic(light: 0x8E8E93, dark: 0x636366)
-    static let nexusAccent = Color.nexusDynamic(light: 0x087D82, dark: 0x5DDBD1)
+    static var nexusAccent: Color { NexusBackdrop.tint(UserDefaults.standard.integer(forKey:"accentIndex")) }
     static let nexusSuccess = Color.nexusDynamic(light: 0x248A3D, dark: 0x30D158)
     static let nexusWarning = Color.nexusDynamic(light: 0xB2500E, dark: 0xFFD60A)
     static let nexusDanger = Color.nexusDynamic(light: 0xC9271E, dark: 0xFF453A)
