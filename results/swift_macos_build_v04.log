@@ -1,0 +1,53 @@
+Warning: Permanently added '[127.0.0.1]:2222' (ED25519) to the list of known hosts.
+== Swift Build ==
+[0/1] Planning build
+Building for debugging...
+[0/5] Write sources
+[2/5] Write swift-version--1AB21518FC5DEDBE.txt
+[4/7] Compiling NexusCore Models.swift
+[5/7] Emitting module NexusCore
+[6/10] Emitting module NexusSelfTest
+/private/tmp/nexus-ios-v04/NexusCore/Tests/NexusSelfTest/main.swift:103:20: warning: main actor-isolated class property 'appVersion' can not be referenced from a nonisolated context; this is an error in the Swift 6 language mode
+101 |     let dotSess = decode(DotSessionResponse.self, "{\"session\":{\"id\":\"api_dot_2\",\"title\":\"Dot\"}}")
+102 |     check(dotSess?.session?.id == "api_dot_2", "DotSessionResponse 解码")
+103 |     check(AppModel.appVersion == "0.4.0", "客户端版本 0.4.0")
+    |                    `- warning: main actor-isolated class property 'appVersion' can not be referenced from a nonisolated context; this is an error in the Swift 6 language mode
+104 | }
+105 | 
+
+/private/tmp/nexus-ios-v04/NexusCore/Sources/NexusCore/AppModel.swift:147:23: note: class property declared here
+145 |     @Published public var elevatedRemaining = 0
+146 | 
+147 |     public static let appVersion = "0.4.0"
+    |                       `- note: class property declared here
+148 |     private var eventTask: Task<Void, Never>?
+149 |     private var lastEventRefresh: Date = .distantPast
+[7/10] Compiling NexusSelfTest main.swift
+/private/tmp/nexus-ios-v04/NexusCore/Tests/NexusSelfTest/main.swift:103:20: warning: main actor-isolated class property 'appVersion' can not be referenced from a nonisolated context; this is an error in the Swift 6 language mode
+101 |     let dotSess = decode(DotSessionResponse.self, "{\"session\":{\"id\":\"api_dot_2\",\"title\":\"Dot\"}}")
+102 |     check(dotSess?.session?.id == "api_dot_2", "DotSessionResponse 解码")
+103 |     check(AppModel.appVersion == "0.4.0", "客户端版本 0.4.0")
+    |                    `- warning: main actor-isolated class property 'appVersion' can not be referenced from a nonisolated context; this is an error in the Swift 6 language mode
+104 | }
+105 | 
+
+/private/tmp/nexus-ios-v04/NexusCore/Sources/NexusCore/AppModel.swift:147:23: note: class property declared here
+145 |     @Published public var elevatedRemaining = 0
+146 | 
+147 |     public static let appVersion = "0.4.0"
+    |                       `- note: class property declared here
+148 |     private var eventTask: Task<Void, Never>?
+149 |     private var lastEventRefresh: Date = .distantPast
+[7/10] Write Objects.LinkFileList
+[8/10] Linking NexusSelfTest
+[9/10] Applying NexusSelfTest
+Build complete! (200.11s)
+BUILD_EXIT=0
+== NexusSelfTest ==
+Building for debugging...
+[0/3] Write swift-version--1AB21518FC5DEDBE.txt
+Build of product 'NexusSelfTest' complete! (2.15s)
+NexusSelfTest: 138/138 checks passed, failures=0
+TEST_EXIT=0
+# 说明：首次全量编译（修复前快照）Build complete! (450.80s), BUILD_EXIT=0；
+# 本日志为修复 ProjectV2Filter 搜索与自测用例后的最终增量编译 + 自测输出（138/138, TEST_EXIT=0）。

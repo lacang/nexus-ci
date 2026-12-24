@@ -55,7 +55,7 @@ swift build
 swift run NexusSelfTest
 ```
 
-最近结果见 `results/swift_macos_build_v04.log`（Swift Package 全量编译 + 自测）。本机无 Xcode/iOS SDK，**不能构建 IPA**；需安装 Xcode 或使用 GitHub Actions 工作流。
+最近结果见 `results/swift_macos_build_v04.log`：`swift build` 成功（首次全量 450.80s，修复后增量 200.11s），`swift run NexusSelfTest` 138/138 通过。本机无 Xcode/iOS SDK，**不能构建 IPA**；需安装 Xcode 或使用 GitHub Actions 工作流。
 
 ## 安装（SideStore）
 

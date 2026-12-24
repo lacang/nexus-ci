@@ -308,7 +308,7 @@ def fetch(url: str, method: str = "HEAD", timeout: int = 20) -> tuple[int, dict,
     req = urllib.request.Request(url, method=method, headers={"User-Agent": "nexus-source-check/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, dict(resp.headers), resp.read(4096)
+            return resp.status, dict(resp.headers), resp.read(1 << 20)
     except urllib.error.HTTPError as exc:
         if method == "HEAD" and exc.code in (403, 405):
             req = urllib.request.Request(url, headers={"User-Agent": "nexus-source-check/1.0", "Range": "bytes=0-0"})
@@ -390,7 +390,7 @@ def check_online(source: dict, source_path: Path, report: Report, expected_sourc
         except Exception as exc:
             report.error("online.source", f"线上 source 不是有效 JSON: {exc}", "source.url")
         else:
-            # fetch() 只读了前 4KB；完整重新读取
+            # 线上 source 已由 fetch() 完整读取（上限 1MiB）
             try:
                 with urllib.request.urlopen(urllib.request.Request(expected_source_url, headers={"User-Agent": "nexus-source-check/1.0"}), timeout=30) as resp:
                     remote = json.loads(resp.read().decode("utf-8"))

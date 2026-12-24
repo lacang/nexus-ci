@@ -4,9 +4,9 @@
   "build": "5",
   "available": true,
   "min_ios": "16.0",
-  "published_at": "2026-12-24T00:15:50Z",
+  "published_at": "2026-12-24T00:32:04Z",
   "ipa_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.4.0-unsigned.ipa",
-  "sha256": "de00f498980e5d7bf428144ef2a157e2f5fe78536e014c801f377ae248690eca",
+  "sha256": "e0f7da647ec8cfcaf7b5734bc1867221568f9e62c5a4af4c2e30625e87e121db",
   "notes": [
     "天枢 Nexus v0.4：Dot 个人总管、多模型与智能体对话、DSH Mac/Server 独立接入、Codex、任务/工程/设备/运维新中心与统一快照"
   ],
@@ -14,8 +14,8 @@
     {
       "version": "0.4.0",
       "buildVersion": "5",
-      "date": "2026-12-24T00:15:50Z",
-      "sha256": "de00f498980e5d7bf428144ef2a157e2f5fe78536e014c801f377ae248690eca",
+      "date": "2026-12-24T00:32:04Z",
+      "sha256": "e0f7da647ec8cfcaf7b5734bc1867221568f9e62c5a4af4c2e30625e87e121db",
       "downloadURL": "https://120.53.91.20:8082/nexus/releases/Nexus-0.4.0-unsigned.ipa"
     },
     {

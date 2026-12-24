@@ -203,7 +203,7 @@ def build_structured_projects() -> list[dict[str, Any]]:
             {"name": "任务事件库", "kind": "db", "location": str(NEXUS_REPO / "prototype/.state/events.db"), "evidence": str(NEXUS_REPO / "prototype/.state/events.db")},
         ],
         "outcomes": [
-            {"name": "v0.4.0 IPA 发布：2,800,204 字节，Bundle ID com.tianshu.nexus / 0.4.0 (5)，SideStore 源校验 errors=0 warnings=0", "evidence": str(NEXUS_REPO / "results/source_check_v04.txt")},
+            {"name": "v0.4.0 IPA 发布：2,801,040 字节，Bundle ID com.tianshu.nexus / 0.4.0 (5)，SideStore 源校验 errors=0 warnings=0", "evidence": str(NEXUS_REPO / "results/source_check_v04.txt")},
             {"name": "v0.4 生产验收 58/58 通过（真实混元/豆包流式、Dot、DSH Server/Mac、Codex、任务/工程/设备/运维/快照）", "evidence": str(NEXUS_REPO / "results/acceptance_v04.json")},
             {"name": "v0.4 离线测试 123 项通过（新增 81 项）", "evidence": str(NEXUS_REPO / "results/projects_tasks_v04.json")},
             {"name": "v0.4 交付报告（含真实缺口与回滚路径）", "evidence": str(NEXUS_REPO / "docs/32-v0.4-交付报告.md")},

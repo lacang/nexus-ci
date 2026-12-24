@@ -10,7 +10,7 @@
 |---|---|
 | 生产 HTTPS（PWA v0.4） | **<https://120.53.91.20:8082/nexus/>**（Let's Encrypt 公网 IP 证书，80 跳转，明文拒绝登录）；PWA 重构为 5 Tab（Dot/对话/任务/工程/设备）+ 运维消息/设置 |
 | 原生 iOS 客户端 | **v0.4.0 (build 5)**：5 Tab + 独立 DesignSystem + Dot/多模型与智能体对话/DSH Server/DSH Mac/Codex/任务 v2/工程 v2/设备独立面板/运维六问；Bundle ID `com.tianshu.nexus`，注册名 ASCII `Tianshu Nexus` |
-| iOS 构建与 IPA | GitHub Actions run `51470914262` success（51s）；tag `v0.4.0` 指向 `328c328`；IPA `Nexus-0.4.0-unsigned.ipa` **2,800,204 字节**，SHA-256 `de00f498980e5d7bf428144ef2a157e2f5fe78536e014c801f377ae248690eca`；Xcode 16.4 / iPhoneOS 18.5 / XcodeGen 2.49.1 |
+| iOS 构建与 IPA | GitHub Actions run `51473565347` success（49s）；tag `v0.4.0` 指向 `2386eba`；IPA `Nexus-0.4.0-unsigned.ipa` **2,801,040 字节**，SHA-256 `e0f7da647ec8cfcaf7b5734bc1867221568f9e62c5a4af4c2e30625e87e121db`；Xcode 16.4 / iPhoneOS 18.5 / XcodeGen 2.49.1 |
 | SideStore 私有源 | **<https://120.53.91.20:8082/nexus/releases/source.json>**（当前 **0.4.0 (5)** + 0.3.2 (4) + 0.3.1 (3)；Bundle ID/源地址不变，无需重配；`check_source --online --verify-sha` errors=0 warnings=0） |
 | 后端 v0.4 | 模型供应商与独立会话（DeepSeek/混元/豆包/OpenAI/Grok/自定义）、Dot（复用 Hermes）、DSH Server 完整能力、DSH Mac 桥 `/v2/*`、Codex 独立入口、任务 v2、工程 v2（14 工程）、设备独立面板、太医六问/attention、统一快照 `/api/core/snapshot` |
 | 任务与事件 | `/api/events/stream` SSE + SQLite；`/api/tasks/v2` 聚合 Hermes/DSH/DSH Mac/Codex/Zero，真实阶段/动作/交付物/消耗，不伪造百分比 |

@@ -1,6 +1,6 @@
 {
   "version": "v0.4",
-  "generated_at": "2026-12-24T08:19:16+08:00",
+  "generated_at": "2026-12-24T08:32:50+08:00",
   "source": "scripts/build_projects_v2.py · 文件/git/DB/PROJECT_INDEX 实测",
   "projects": [
     {
@@ -136,7 +136,7 @@
       ],
       "outcomes": [
         {
-          "name": "v0.4.0 IPA 发布：2,800,204 字节，Bundle ID com.tianshu.nexus / 0.4.0 (5)，SideStore 源校验 errors=0 warnings=0",
+          "name": "v0.4.0 IPA 发布：2,801,040 字节，Bundle ID com.tianshu.nexus / 0.4.0 (5)，SideStore 源校验 errors=0 warnings=0",
           "evidence": "/opt/data/nexus/results/source_check_v04.txt"
         },
         {
@@ -358,6 +358,16 @@
         ],
         "git": [
           {
+            "hash": "2386eba",
+            "at": "2026-12-24T08:30:13+08:00",
+            "subject": "修复工程搜索覆盖能力详情与自测回环、Mac 面板探测超时 20s；记录生产验收 58/58"
+          },
+          {
+            "hash": "cd482d5",
+            "at": "2026-12-24T08:23:26+08:00",
+            "subject": "v0.4.0 发布记录与文档：交付报告、API/IA/部署/台账更新、工程中心 v0.4 状态、SideStore 0.4.0 (5) 源与构建证据"
+          },
+          {
             "hash": "328c328",
             "at": "2026-12-24T08:13:24+08:00",
             "subject": "修复 iOS AppModel.refreshAll 编译错误（移除不存在的 fetchOpsCenter、拆分复杂表达式）"
@@ -371,19 +381,9 @@
             "hash": "64f610f",
             "at": "2026-12-24T06:53:21+08:00",
             "subject": "发布 v0.3.2 记录：Tianshu Nexus ASCII 注册名构建/发布验证、源同步与文档更新"
-          },
-          {
-            "hash": "1923b04",
-            "at": "2026-12-24T06:50:19+08:00",
-            "subject": "v0.3.2：CFBundleName/CFBundleDisplayName 改为纯 ASCII Tianshu Nexus，增加构建/发布非 ASCII 应用名称检查"
-          },
-          {
-            "hash": "342f221",
-            "at": "2026-12-24T03:05:41+08:00",
-            "subject": "记录同版本去重 guard 实测：run 51414349649 build skipped（0 macOS 分钟）"
           }
         ],
-        "updated_at": "2026-12-24T08:13:24+08:00"
+        "updated_at": "2026-12-24T08:30:13+08:00"
       },
       "source": "真实调研：/opt/data/nexus 文件/git/DB + 工作区 PROJECT.md（2026-12-24）"
     },
@@ -807,7 +807,7 @@
         "Taiyi"
       ],
       "status": "运行中",
-      "stage": "v1.2.3 运行中；DB 心跳 2026-12-24T08:19:10+08:00 status=degraded（open_incidents=2）；工作流 7 active / 2 blocked",
+      "stage": "v1.2.3 运行中；DB 心跳 2026-12-24T08:32:10+08:00 status=degraded（open_incidents=1）；工作流 7 active / 2 blocked",
       "priority": null,
       "updated": "2026-12-24",
       "goal": "独立的个人数字基础设施监控、审计、自查、自纠、自愈与持续治理系统（AIOps）；核心以独立 systemd service/timer 运行在宿主机，不依赖 Hermes/DSH 进程存活。",
@@ -824,7 +824,7 @@
         },
         {
           "name": "事故与证据管理",
-          "detail": "incidents 表 28 条（open 2 / resolved 26；high 17 / medium 11）；actions 6 条",
+          "detail": "incidents 表 28 条（open 1 / resolved 27；high 17 / medium 11）；actions 6 条",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {
@@ -834,7 +834,7 @@
         },
         {
           "name": "成本与 Token 台账",
-          "detail": "model_cost_ledger 879 条、token_daily 28 条、job_runs 2780 条",
+          "detail": "model_cost_ledger 879 条、token_daily 28 条、job_runs 2850 条",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {
@@ -883,7 +883,7 @@
       ],
       "outcomes": [
         {
-          "name": "DB 事故统计：incidents 28 条（open 2 / resolved 26；high 17 / medium 11）",
+          "name": "DB 事故统计：incidents 28 条（open 1 / resolved 27；high 17 / medium 11）",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {
@@ -891,7 +891,7 @@
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {
-          "name": "DB 运行统计：job_runs 2780 条；token_daily 28 条；model_cost_ledger 879 条",
+          "name": "DB 运行统计：job_runs 2850 条；token_daily 28 条；model_cost_ledger 879 条",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {
@@ -905,7 +905,7 @@
       ],
       "issues": [
         {
-          "title": "当前有 2 个 open incident（心跳 status=degraded）",
+          "title": "当前有 1 个 open incident（心跳 status=degraded）",
           "detail": "DB incidents status=open；需按 runbook 处理并复验",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
@@ -922,7 +922,7 @@
       ],
       "next_actions": [
         {
-          "action": "处理当前 2 个 open incident 并按 runbook 复验",
+          "action": "处理当前 1 个 open incident 并按 runbook 复验",
           "evidence": "/opt/data/pv-extra/taiyi/db/taiyi.db"
         },
         {

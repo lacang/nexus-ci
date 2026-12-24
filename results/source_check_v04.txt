@@ -3,7 +3,7 @@ INFO  online [source.iconURL]: HTTP 200: https://120.53.91.20:8082/nexus/static/
 INFO  online [source.website]: HTTP 206: https://120.53.91.20:8082/nexus/
 INFO  online [apps[0].iconURL]: HTTP 200: https://120.53.91.20:8082/nexus/static/icons/icon-512.png
 INFO  online [apps[0].versions[0].downloadURL]: HTTP 200: https://120.53.91.20:8082/nexus/releases/Nexus-0.4.0-unsigned.ipa
-INFO  online [apps[0].versions[0].downloadURL]: SHA-256 校验通过: de00f498980e5d7bf428144ef2a157e2f5fe78536e014c801f377ae248690eca
+INFO  online [apps[0].versions[0].downloadURL]: SHA-256 校验通过: e0f7da647ec8cfcaf7b5734bc1867221568f9e62c5a4af4c2e30625e87e121db
 INFO  online [apps[0].versions[1].downloadURL]: HTTP 200: https://120.53.91.20:8082/nexus/releases/Nexus-0.3.2-unsigned.ipa
 INFO  online [apps[0].versions[1].downloadURL]: SHA-256 校验通过: 3bfb69665ab720d7c8f9ec7b84e8f082f6d21b22db5515ffcdd08bd387c349f9
 INFO  online [apps[0].versions[2].downloadURL]: HTTP 200: https://120.53.91.20:8082/nexus/releases/Nexus-0.3.1-unsigned.ipa

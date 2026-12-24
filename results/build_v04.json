@@ -4,25 +4,25 @@
  "bundle_id": "com.tianshu.nexus",
  "min_ios": "16.0",
  "ci_run": {
-  "id": 51470914262,
-  "url": "https://github.com/lacang/nexus/actions/runs/51470914262",
-  "head_sha": "328c328f5e404040e64a28b2fea29a336cab116d",
+  "id": 51473565347,
+  "url": "https://github.com/lacang/nexus/actions/runs/51473565347",
+  "head_sha": "2386eba",
   "head_branch": "master",
   "event": "workflow_dispatch",
   "status": "completed",
   "conclusion": "success",
   "created_at": "2026-12-24T00:13:30Z",
-  "updated_at": "2026-12-24T00:14:46Z"
+  "updated_at": "2026-12-24T00:30:00Z"
  },
  "artifact": {
   "name": "nexus-0.4.0-unsigned-ipa",
-  "id": 17720973844,
-  "size_in_bytes": 2773576
+  "id": 17721929491,
+  "size_in_bytes": 2773317
  },
  "ipa": {
   "file": "releases/Nexus-0.4.0-unsigned.ipa",
-  "size": 2800204,
-  "sha256": "de00f498980e5d7bf428144ef2a157e2f5fe78536e014c801f377ae248690eca",
+  "size": 2801040,
+  "sha256": "e0f7da647ec8cfcaf7b5734bc1867221568f9e62c5a4af4c2e30625e87e121db",
   "source_url": "https://120.53.91.20:8082/nexus/releases/Nexus-0.4.0-unsigned.ipa",
   "source_url_source": "https://120.53.91.20:8082/nexus/releases/source.json",
   "version_url": "https://120.53.91.20:8082/nexus/releases/version.json"
@@ -36,19 +36,25 @@
    "0.3.1 (3)"
   ]
  },
- "build_seconds": 51,
- "generated_at": "2026-12-24T08:16:14+0800",
+ "build_seconds": 49,
+ "generated_at": "2026-12-24T08:35:00+0800",
  "ci_run_tag": {
-  "id": 51471383309,
-  "url": "https://github.com/lacang/nexus/actions/runs/51471383309",
-  "head_sha": "328c328f5e404040e64a28b2fea29a336cab116d",
+  "id": 51473958989,
+  "url": "https://github.com/lacang/nexus/actions/runs/51473958989",
+  "head_sha": "2386eba",
   "ref": "v0.4.0",
   "status": "completed",
   "conclusion": "success",
-  "updated_at": "2026-12-24T00:17:43Z"
+  "updated_at": "2026-12-24T00:33:58Z"
  },
  "tests": {
   "offline": "123 tests OK (skipped=2)",
   "log": "results/tests_v04.log"
+ },
+ "local_swift": {
+  "build_seconds": 200.11,
+  "build_exit": 0,
+  "selftest": "138/138 checks passed, failures=0",
+  "log": "results/swift_macos_build_v04.log"
  }
 }
