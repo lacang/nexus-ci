@@ -1577,7 +1577,7 @@ async def _zero_device_panel() -> dict[str, Any]:
 
 
 async def _mitv_device_panel() -> dict[str, Any]:
-    online = False
+    online = None
     error = ""
     result: Any = None
     if not Path(MITV_SCRIPT).exists():
@@ -1595,16 +1595,19 @@ async def _mitv_device_panel() -> dict[str, Any]:
             except Exception:
                 data = {}
         if rc == 0 and data.get("ok"):
-            online = True
             result = data.get("result")
+            if isinstance(result, dict) and isinstance(result.get("online"),bool):
+                online = result["online"]
+            elif isinstance(result, dict) and isinstance(result.get("volume"), (int,float)):
+                online = True
         else:
             if rc == 124:
-                error = "tv_cloud.py status 超时（MiTV 设备无响应）"
+                error = "tv_cloud.py status 超时，无法判断电视状态"
             elif data.get("error"):
                 error = str(data.get("error"))
             else:
                 error = _redact((err or out or "MiTV 无响应").strip(), 160)
-    reason_offline = None if online else (error or "MiTV 离线")
+    reason_offline = None if online else (error or ("电视报告离线" if online is False else "云桥可达，电视状态未知"))
     caps = []
     for cap_name, desc in (
         ("status", "读取音量与播放状态"),
@@ -1613,14 +1616,14 @@ async def _mitv_device_panel() -> dict[str, Any]:
         ("open_mitvhub", "打开 MiTVHub"),
         ("open_app", "打开指定应用/搜索"),
     ):
-        cap: dict[str, Any] = {"name": cap_name, "available": online, "detail": desc}
+        cap: dict[str, Any] = {"name": cap_name, "available": online is True, "detail": desc}
         if not online:
             cap["reason"] = reason_offline
         caps.append(cap)
     return {
         "id": "mitv", "name": "小米电视 MiTV A65", "type": "客厅设备",
-        "online": online, "status": "online" if online else "offline",
-        "summary": "电视在线，可读取音量与播放状态" if online else f"离线/故障：{error}",
+        "online": online, "status": "online" if online else ("offline" if online is False else "unknown"),
+        "summary": "电视在线，可读取音量与播放状态" if online else reason_offline,
         "detail": {"result": result} if online else {"error": error},
         "capabilities": caps,
         "source": "MiTV 云桥 /opt/data/mitvcinema/tv_cloud.py status（离线降级）",

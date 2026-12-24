@@ -1139,7 +1139,7 @@ async def _probe_mac() -> dict[str, Any]:
 async def _probe_mitv() -> dict[str, Any]:
     script = "/opt/data/mitvcinema/tv_cloud.py"
     if not Path(script).exists():
-        return {"online": False, "error": "电视桥脚本不存在"}
+        return {"online": None, "error": "电视桥脚本不存在"}
     rc, out, err = await run_cmd(["python3", script, "status"], timeout=3.0)
     last = (out or "").strip().splitlines()[-1] if (out or "").strip() else ""
     try:
@@ -1147,8 +1147,11 @@ async def _probe_mitv() -> dict[str, Any]:
     except Exception:
         data = {}
     if not data.get("ok"):
-        return {"online": False, "error": data.get("error") or (err.strip()[:120] if err else "电视无响应")}
-    return {"online": True, "result": data.get("result")}
+        return {"online": None, "error": data.get("error") or (err.strip()[:120] if err else "电视无响应")}
+    result = data.get("result")
+    flag = result.get("online") if isinstance(result,dict) else None
+    if flag is None and isinstance(result,dict) and isinstance(result.get("volume"),(int,float)): flag = True
+    return {"online": flag if isinstance(flag,bool) else None, "bridge": True, "result": result}
 
 
 def _cache_fresh(cache: dict[str, Any], ttl: float) -> bool:
@@ -1240,9 +1243,9 @@ async def _build_devices(force: bool = False) -> dict[str, Any]:
         },
         {
             "id": "mitv", "name": "小米电视", "type": "客厅设备", "icon": "tv",
-            "subtitle": "MiTV A65 · 云桥接", "status": st(bool(mitv.get("online"))), "online": bool(mitv.get("online")),
-            "summary": ("电视在线，可读取音量与播放状态" if mitv.get("online") else f"离线/故障：{mitv.get('error','')}"),
-            "detail": mitv, "last_seen": now,
+            "subtitle": "MiTV A65 · 云桥接", "status": st(mitv["online"]) if mitv.get("online") is not None else "unknown", "online": mitv.get("online"),
+            "summary": ("电视在线，可读取音量与播放状态" if mitv.get("online") else ("设备报告离线" if mitv.get("online") is False else mitv.get("error") or "云桥可达，未提供电视在线状态")),
+            "detail": mitv, "last_seen": now if mitv.get("online") else None,
             "actions": ["status", "volume_up", "volume_down", "open_mitvhub"], "requires_unlock": True,
             "source": "既有 MiTV 云桥（tv_cloud.py）",
         },
@@ -1944,6 +1947,65 @@ async def logout(request: Request):
     return resp
 
 
+@app.get("/api/nexus/tools", dependencies=[Depends(require_auth)])
+async def live_toolsets():
+    tools, skills = await asyncio.gather(hermes_get("/v1/toolsets"), hermes_get("/v1/skills"))
+    def names(result, enabled):
+        data = result[0] or {}
+        return sorted({x["name"] for x in data.get("data",[]) if isinstance(x,dict)
+                       and isinstance(x.get("name"),str) and (not enabled or
+                       (x.get("configured") is True and x.get("enabled") is True))})
+    return {"tools":names(tools,True), "skills":names(skills,False),
+            "errors":[e for _,e in [tools,skills] if e]}
+
+
+@app.post("/api/nexus/schedules", dependencies=[Depends(require_auth)])
+async def schedule_action(request: Request):
+    if not _origin_ok(request):
+        return JSONResponse({"detail":"来源校验失败"},status_code=403)
+    guard = _require_elevated(request)
+    if guard is not None:
+        return guard
+    if not HERMES_KEY:
+        return JSONResponse({"detail":"Hermes 未配置"},status_code=503)
+    try:
+        body = await request.json()
+        action = body["action"]
+        key = body.get("id","")
+        if action not in ("create","edit","pause","resume","run","delete"):
+            raise ValueError()
+        if action != "create" and not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}",key):
+            raise ValueError()
+        payload = {}
+        if action in ("create","edit"):
+            for field,limit in (("name",120),("schedule",160),("prompt",12000)):
+                value = body.get(field,"").strip()
+                if not value and action == "edit":
+                    continue
+                if not value or len(value)>limit:
+                    raise ValueError()
+                payload[field]=value
+            if not payload:
+                raise ValueError()
+    except (KeyError,AttributeError,TypeError,ValueError):
+        return JSONResponse({"detail":"任务参数无效"},status_code=400)
+    target = "/api/jobs" if action == "create" else "/api/jobs/"+key
+    if action in ("pause","resume","run"):
+        target += "/"+action
+    method = {"edit":"PATCH","delete":"DELETE"}.get(action,"POST")
+    try:
+        r = await CLIENT.request(method,HERMES_BASE+target,headers=HERMES_HEADERS,json=payload,timeout=15)
+        _audit("schedule_action",f"action={action} id={key if action!='create' else 'new'} status={r.status_code}",request)
+        if not 200 <= r.status_code < 300 or (r.content and not isinstance(r.json(),dict)):
+            return JSONResponse({"detail":f"Hermes 未确认操作（HTTP {r.status_code}）"},status_code=502)
+        if r.content and (r.json().get("error") or r.json().get("ok") is False):
+            return JSONResponse({"detail":"Hermes 拒绝了操作"},status_code=502)
+    except Exception:
+        return JSONResponse({"detail":"未确认执行结果，请先查看任务状态，避免重复操作"},status_code=502)
+    _task_cache.clear()
+    return {"ok":True,"message":"Hermes 已接收操作"}
+
+
 @app.get("/api/me")
 async def me(request: Request):
     cookie = request.cookies.get(COOKIE)
@@ -2075,7 +2137,7 @@ async def api_messages(agent: str, sid: str, limit: int = 150):
     return JSONResponse({"error": "unsupported_agent"}, status_code=400)
 
 
-async def _hermes_stream(sid: str, text: str, images: list[dict[str, Any]]) -> AsyncIterator[str]:
+async def _hermes_stream(sid: str, text: str, images: list[dict[str, Any]], route=None) -> AsyncIterator[str]:
     if images:
         content: Any = [{"type": "text", "text": text or "请查看图片"}]
         for im in images:
@@ -2083,7 +2145,7 @@ async def _hermes_stream(sid: str, text: str, images: list[dict[str, Any]]) -> A
         message: Any = content
     else:
         message = text
-    payload = {"message": message}
+    payload = {"message": message, **(route or {})}
     url = f"{HERMES_BASE}/api/sessions/{quote(sid, safe='')}/chat/stream"
     try:
         async with SSE_CLIENT.stream("POST", url, json=payload,
@@ -2094,7 +2156,7 @@ async def _hermes_stream(sid: str, text: str, images: list[dict[str, Any]]) -> A
                 return
             event = ""
             final_text = ""
-            yield _sse({"type": "status", "stage": "已连接 Hermes"})
+            yield _sse({"type": "status", "stage": "正在思考…"})
             async for line in r.aiter_lines():
                 if line.startswith(":"):
                     continue
@@ -2113,8 +2175,8 @@ async def _hermes_stream(sid: str, text: str, images: list[dict[str, Any]]) -> A
                         _active_runs[sid] = rid
                     if f"hermes:{sid}" not in _last_task_snap:
                         await _emit_event("task.created", "hermes", sid, {"title": "Hermes 会话", "stage": "开始执行", "source": "chat/stream"})
-                    await _emit_event("task.stage", "hermes", sid, {"stage": "Hermes 正在思考", "source": "run.started"})
-                    yield _sse({"type": "status", "stage": "Hermes 正在思考"})
+                    await _emit_event("task.stage", "hermes", sid, {"stage": "正在思考…", "source": "run.started"})
+                    yield _sse({"type": "status", "stage": "正在思考…"})
                 elif event == "assistant.delta":
                     yield _sse({"type": "delta", "text": data.get("delta") or ""})
                 elif event == "assistant.commentary":
@@ -2413,8 +2475,102 @@ async def _dsh_stream(sid: str, text: str, images: list[dict[str, Any]]) -> Asyn
             await client.close()
 
 
+# Synthesis only. No microphone uploads or end-to-end audio model.
+_tts_slots = asyncio.Semaphore(2)
+_tts_usage = []
+
+def _voice_settings():
+    key = os.getenv("NEXUS_TTS_KEY","").strip()
+    app_id = os.getenv("NEXUS_TTS_APP_ID","").strip()
+    token = os.getenv("NEXUS_TTS_ACCESS","").strip()
+    speaker = os.getenv("NEXUS_TTS_SPEAKER","zh_female_shuangkuaisisi_moon_bigtts").strip()
+    headers = {"X-Api-Resource-Id":"seed-tts-1.0","X-Api-Request-Id":str(uuid.uuid4())}
+    if key:
+        headers["X-Api-Key"] = key
+    elif app_id and token:
+        headers.update({"X-Api-App-Id":app_id,"X-Api-Access-Key":token})
+    else:
+        return {},speaker
+    return headers,speaker
+
+
+@app.get("/api/nexus/speech",dependencies=[Depends(require_auth)])
+async def speech_config():
+    headers,speaker = _voice_settings()
+    return {"configured":bool(headers),"speaker":speaker,"resource":"seed-tts-1.0"}
+
+
+@app.post("/api/nexus/speech",dependencies=[Depends(require_auth)])
+async def speech(request:Request):
+    if not _origin_ok(request):
+        return JSONResponse({"detail":"来源校验失败"},status_code=403)
+    try:
+        line = (await request.json()).get("text")
+        if not isinstance(line,str) or not line.strip() or len(line)>600:
+            raise ValueError()
+    except (AttributeError,ValueError):
+        return JSONResponse({"detail":"语音片段为空或过长"},status_code=400)
+    headers,speaker = _voice_settings()
+    if not headers:
+        return JSONResponse({"detail":"尚未配置豆包语音合成授权"},status_code=503)
+    now = time.monotonic()
+    _tts_usage[:] = [(t,n) for t,n in _tts_usage if now-t<60]
+    if sum(n for t,n in _tts_usage)+len(line)>3600 or len(_tts_usage)>=90:
+        return JSONResponse({"detail":"朗读过于频繁，稍后再试"},status_code=429)
+    _tts_usage.append((now,len(line)))
+    payload = {"user":{"uid":"nexus"},"req_params":{"text":line,"speaker":speaker,
+                "audio_params":{"format":"mp3","sample_rate":24000}}}
+    try:
+        async with _tts_slots, httpx.AsyncClient(timeout=18,trust_env=False) as c:
+            async with c.stream("POST","https://openspeech.bytedance.com/api/v3/tts/unidirectional",
+                                headers=headers,json=payload) as response:
+                response.raise_for_status()
+                result = bytearray()
+                async for row in response.aiter_lines():
+                    if not row.strip():
+                        continue
+                    event = json.loads(row.removeprefix("data:").strip())
+                    if event.get("code") not in (0,20000000):
+                        raise ValueError()
+                    if event.get("data"):
+                        result.extend(base64.b64decode(event["data"],validate=True))
+                    if len(result)>6000000:
+                        raise ValueError()
+                    if event["code"]==20000000 and result:
+                        return Response(bytes(result),media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
+    except (httpx.HTTPError,ValueError,TypeError,AttributeError):
+        pass
+    return JSONResponse({"detail":"豆包合成失败，请核对语音授权、音色和字符额度"},status_code=502)
+
+
+def _dot_route(body, service):
+    from providers_api import levels
+    pid, name, effort = (body.get(k,"") for k in ("provider","model","effort"))
+    if not all(isinstance(x,str) for x in (pid,name,effort)) or not name:
+        raise ValueError("模型参数错误")
+    source = service.get_provider_public(pid) if service else None
+    if not source or not source.get("configured") or not source.get("enabled",True) or name not in source.get("models",[]):
+        raise ValueError("该模型未配置或已停用")
+    aliases = {"hunyuan":"tokenhub","doubao":"ark","grok":"xai"}
+    route = {"model":name,"provider":aliases.get(pid,pid),"require_model_lock":True}
+    if effort:
+        if effort not in levels(pid,name):
+            raise ValueError("推理强度不可用")
+        route["model_options"]={"reasoning":({"enabled":False} if effort in ("none","no_think") else {"enabled":True,"effort":effort})}
+    return route
+
+
+@app.post("/api/agents/hermes/sessions/{sid}/routed-message", dependencies=[Depends(require_auth)])
+async def routed_dot(sid:str, request:Request):
+    return await _send_impl("hermes",sid,request,routed=True)
+
+
 @app.post("/api/agents/{agent}/sessions/{sid}/message", dependencies=[Depends(require_auth)])
 async def api_send(agent: str, sid: str, request: Request):
+    return await _send_impl(agent,sid,request)
+
+
+async def _send_impl(agent: str, sid: str, request: Request,routed=False):
     if not _origin_ok(request):
         return JSONResponse({"error": "bad_origin"}, status_code=403)
     try:
@@ -2438,7 +2594,20 @@ async def api_send(agent: str, sid: str, request: Request):
         return JSONResponse({"error": "too_long", "detail": "消息超过 2 万字上限"}, status_code=413)
 
     if agent == "hermes":
-        gen = _hermes_stream(sid, text, cleaned)
+        if routed:
+            try:
+                route = _dot_route(body,getattr(_providers_router,"providers_service",None))
+            except ValueError as e:
+                return JSONResponse({"detail":str(e)},status_code=400)
+            # Require a confirmed runtime lock before the first token. Older Hermes versions
+            # must fail closed instead of silently falling back to their configured default.
+            ack, err = await hermes_post(f"/api/sessions/{quote(sid,safe='')}/model",route)
+            runtime = (ack or {}).get("runtime") or {}
+            if err or runtime.get("model_lock")!="accepted" or runtime.get("model")!=route["model"] or runtime.get("provider")!=route["provider"]:
+                return JSONResponse({"detail":"Hermes 未确认所选模型，请检查版本和路由配置"},status_code=409)
+            gen = _hermes_stream(sid,text,cleaned,route)
+        else:
+            gen = _hermes_stream(sid,text,cleaned)
     elif agent == "dsh":
         gen = _dsh_stream(sid, text, cleaned)
     else:
