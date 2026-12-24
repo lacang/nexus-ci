@@ -3,7 +3,7 @@
 # 用法：ios/build-unsigned-ipa.sh [版本号]
 set -euo pipefail
 cd "$(dirname "$0")"
-VER="${1:-0.3.2}"
+VER="${1:-0.7.0}"
 command -v xcodebuild >/dev/null || { echo "缺少 Xcode：xcode-select -p 必须指向 Xcode.app（本机当前仅为 CommandLineTools）" >&2; exit 2; }
 command -v xcodegen >/dev/null || { echo "缺少 xcodegen：brew install xcodegen" >&2; exit 2; }
 xcodegen generate
