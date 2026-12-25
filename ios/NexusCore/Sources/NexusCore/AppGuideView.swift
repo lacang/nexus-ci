@@ -1,5 +1,6 @@
 import SwiftUI
 import Foundation
+import NexusDesignTokens
 
 /// 5 Tab 方案中的「资源」Tab：工程 + 设备，保留原 App 能力 ≤2 步可达。
 struct ResourceHubView: View {
@@ -27,7 +28,7 @@ struct ResourceHubView: View {
                     }
                 }
             }
-            .background(Color.nexusBackground.ignoresSafeArea())
+            .background(NexusBackdrop())
         }
     }
 }
@@ -58,12 +59,14 @@ struct OfflineBootView: View {
                 }
                 .padding(.horizontal, NexusSpace.xl)
                 .padding(.vertical, NexusSpace.sm)
+                .foregroundStyle(Color.chatPaper)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.nexusAccent))
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.plain)
             .disabled(model.booting)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.nexusBackground.ignoresSafeArea())
+        .background(NexusBackdrop())
     }
 }
 
@@ -93,12 +96,14 @@ struct ServiceErrorBootView: View {
                 }
                 .padding(.horizontal, NexusSpace.xl)
                 .padding(.vertical, NexusSpace.sm)
+                .foregroundStyle(Color.chatPaper)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.nexusAccent))
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.plain)
             .disabled(model.booting)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.nexusBackground.ignoresSafeArea())
+        .background(NexusBackdrop())
     }
 }
 
@@ -166,8 +171,9 @@ struct OnboardingView: View {
                                         .font(NexusFont.footnote.weight(.semibold))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, NexusSpace.sm)
+                                        .background(Capsule().fill(Color.chatFill))
                                 }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.plain)
                             }
                             if onPairDSH != nil {
                                 Button {
@@ -177,8 +183,9 @@ struct OnboardingView: View {
                                         .font(NexusFont.footnote.weight(.semibold))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, NexusSpace.sm)
+                                        .background(Capsule().fill(Color.chatFill))
                                 }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -189,15 +196,17 @@ struct OnboardingView: View {
                     } label: {
                         Text(CoreL10n.string("开始使用"))
                             .fontWeight(.semibold)
+                            .foregroundStyle(Color.chatPaper)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, NexusSpace.sm)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.nexusAccent))
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.plain)
                     .padding(.top, NexusSpace.sm)
                 }
                 .padding(NexusSpace.lg)
             }
-            .background(Color.nexusBackground.ignoresSafeArea())
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("欢迎"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -231,8 +240,7 @@ struct OnboardingView: View {
         }
         .padding(NexusSpace.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-        .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
+        .nexusGlass(radius: 18)
     }
 }
 
@@ -278,7 +286,7 @@ struct NexusHelpView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.nexusBackground.ignoresSafeArea())
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("帮助与关于"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

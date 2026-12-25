@@ -1,4 +1,5 @@
 import SwiftUI
+import NexusDesignTokens
 
 struct DotView: View {
     @ObservedObject var model: AppModel
@@ -12,6 +13,12 @@ struct DotView: View {
                         ErrorBanner(err) { Task { await model.refreshDot() } }
                     }
                 }
+                // 0.6.1 DotView:13-18 — 130pt visual anchor directly over the backdrop.
+                Section {
+                    NexusGlassIconBadge(systemImage: "sparkles", size: 130)
+                        .frame(maxWidth: .infinity)
+                }
+                .listRowBackground(Color.clear)
                 statusSection
                 briefingSection
                 memorySection
@@ -20,7 +27,7 @@ struct DotView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.nexusBackground)
+            .background(NexusBackdrop())
             .navigationTitle("Dot")
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshDot() }
@@ -220,9 +227,12 @@ struct DotView: View {
             } label: {
                 Label(CoreL10n.string("进入 Hermes 对话"), systemImage: "bubble.left.and.bubble.right")
                     .font(NexusFont.footnote.weight(.semibold))
+                    .foregroundStyle(Color.chatPaper)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, NexusSpace.sm)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.nexusAccent))
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.plain)
         } header: {
             HStack {
                 Text(CoreL10n.string("Hermes 简报（只读）"))

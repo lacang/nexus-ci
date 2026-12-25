@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import NexusHermesKitUI
+import NexusDesignTokens
 
 struct PendingImage: Identifiable, Equatable {
     let id = UUID()
@@ -12,13 +13,13 @@ struct PendingImage: Identifiable, Equatable {
 // MARK: - 对话首页（引擎切换）
 struct ChatRootView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var hermes = HermesWorkspaceModel.shared
     @State private var showEnginePicker = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 engineBar
-                Divider()
                 Group {
                     switch model.selectedEngine {
                     case .provider(let id):
@@ -29,7 +30,19 @@ struct ChatRootView: View {
                         #if NEXUS_HERMES_UI_LEGACY
                         HermesChatView(model: model)
                         #else
-                        HermesWorkspaceView(defaultServerURL: HermesGatewayURL.derive(fromNexus: model.serverURL))
+                        if hermes.hasClient {
+                            HermesWorkspaceView(defaultServerURL: HermesGatewayURL.derive(fromNexus: model.serverURL))
+                        } else {
+                            // 0.6.1: one main action + one sentence over the light-spot backdrop.
+                            NexusGlassEmptyState(
+                                systemImage: "bubble.left.and.bubble.right",
+                                title: CoreL10n.string("未连接 Hermes 服务器"),
+                                message: CoreL10n.string("连接 Hermes 后即可开始对话，语音与文字消息都会进入当前会话。"),
+                                actionTitle: CoreL10n.string("连接 Hermes"),
+                                action: { hermes.showConnectionSheet = true }
+                            )
+                            .padding(.horizontal, NexusSpace.xl)
+                        }
                         #endif
                     case .codex:
                         CodexView(model: model)
@@ -37,16 +50,21 @@ struct ChatRootView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(Color.nexusBackground)
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("对话"))
             .nexusGlobalToolbar(model, showsNotifications: model.selectedEngine != .hermes)
             .sheet(isPresented: $showEnginePicker) {
                 EnginePickerView(model: model)
             }
+            .sheet(isPresented: $hermes.showConnectionSheet) {
+                HermesConnectionSheet(model: hermes)
+            }
             .task { await model.onChatAppear() }
         }
     }
 
+    /// 0.6.1 ChatShell:208-209 — one glass capsule bar (radius 29, minHeight 54)
+    /// carrying the short title, one subdued subtitle and a real status pill.
     private var engineBar: some View {
         HStack(spacing: NexusSpace.sm) {
             Button {
@@ -55,43 +73,56 @@ struct ChatRootView: View {
                 HStack(spacing: NexusSpace.sm) {
                     Image(systemName: engineIcon)
                         .foregroundStyle(Color.nexusAccent)
-                    Text(engineTitle).font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
+                    Text(CoreL10n.string("对话"))
+                        .font(NexusFont.body.weight(.semibold))
+                        .foregroundStyle(Color.nexusTextPrimary)
                     Image(systemName: "chevron.down").font(.caption2).foregroundStyle(Color.nexusTextTertiary)
                 }
-                .padding(.horizontal, NexusSpace.md)
-                .padding(.vertical, NexusSpace.xs)
-                .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusSurface))
-                .overlay(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).stroke(Color.nexusSeparator.opacity(0.5), lineWidth: 1))
             }
             .buttonStyle(.plain)
-            Spacer()
-            Text(engineKindLabel)
-                .font(NexusFont.caption2)
-                .foregroundStyle(Color.nexusTextTertiary)
+            Text(engineSubtitle)
+                .font(NexusFont.footnote)
+                .foregroundStyle(Color.nexusTextSecondary)
+                .lineLimit(1)
+            Spacer(minLength: NexusSpace.xs)
+            if model.selectedEngine == .hermes {
+                NexusStatusPill(hermesStatusTitle, tone: hermesStatusTone)
+            }
         }
         .padding(.horizontal, NexusSpace.md)
         .padding(.vertical, NexusSpace.sm)
-        .background(Color.nexusBackground)
+        .frame(minHeight: 54)
+        .nexusGlass(radius: 29)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
     }
 
-    private var engineTitle: String {
+    private var engineSubtitle: String {
         switch model.selectedEngine {
-        case .provider(let id): return model.providerName(id)
-        case .hermes: return "Hermes"
+        case .provider: return CoreL10n.string("模型 API")
+        case .hermes: return CoreL10n.string("Hermes 助理")
         case .codex: return "Codex"
         }
     }
+
+    private var hermesStatusTitle: String {
+        ConnectionStatus.from(hermes.nexusConnectionSignal).label
+    }
+
+    private var hermesStatusTone: NexusStatusTone {
+        switch hermes.nexusConnectionSignal {
+        case .online: return .online
+        case .unconfigured: return .unconfigured
+        case .degraded, .reconnecting: return .warning
+        case .offline, .unauthorized: return .danger
+        }
+    }
+
     private var engineIcon: String {
         switch model.selectedEngine {
         case .provider: return "cpu"
         case .hermes: return "sparkles"
         case .codex: return "terminal"
-        }
-    }
-    private var engineKindLabel: String {
-        switch model.selectedEngine {
-        case .provider: return CoreL10n.string("模型 API")
-        case .hermes, .codex: return CoreL10n.string("智能体 · 可执行工具")
         }
     }
 }
@@ -229,12 +260,11 @@ struct ModelChatView: View {
                 }
                 .padding(.horizontal, NexusSpace.lg)
                 .padding(.vertical, NexusSpace.sm)
-                .background(NexusStateTint.warning)
-                .overlay(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).stroke(Color.nexusWarning, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusWarning.opacity(0.10)))
             }
             messagesView
-            composer
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .task(id: providerId) {
             if model.providers.isEmpty { await model.refreshProviders() }
             if model.providerSessions[providerId] == nil { await model.loadProviderSessions(providerId) }
@@ -421,8 +451,6 @@ struct ModelChatView: View {
                     .textFieldStyle(.plain)
                     .padding(.horizontal, NexusSpace.md)
                     .padding(.vertical, NexusSpace.sm)
-                    .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-                    .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator.opacity(0.6), lineWidth: 1))
                 Button {
                     if streaming {
                         Task { await model.stopProvider(providerId) }
@@ -447,8 +475,10 @@ struct ModelChatView: View {
             }
             .padding(.horizontal, NexusSpace.md)
             .padding(.vertical, NexusSpace.sm)
+            .nexusGlass(radius: 22)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
         }
-        .background(Color.nexusBackground)
     }
 
     private func handleImagePick(_ result: Result<URL, Error>) async {
@@ -767,7 +797,7 @@ struct HermesChatView: View {
             .padding(.horizontal, NexusSpace.md)
             .padding(.vertical, NexusSpace.sm)
         }
-        .background(Color.nexusBackground)
+        .background(.ultraThinMaterial)
     }
 
     private var sessionsSheet: some View {

@@ -1,4 +1,5 @@
 import SwiftUI
+import NexusDesignTokens
 
 struct OpsCenterView: View {
     @ObservedObject var model: AppModel
@@ -45,9 +46,9 @@ struct OpsCenterView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .background(Color.nexusBackground)
+                .background(NexusBackdrop())
             }
-            .background(Color.nexusBackground)
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("运维消息"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(CoreL10n.string("关闭")) { dismiss() } }
