@@ -401,3 +401,82 @@ class CheckLocalizationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CheckLocalizationDSHStrictTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        write_file(self.root / "docs" / "hermes-integration" / "zh-Hans-glossary.json",
+                   json.dumps(minimal_glossary(), ensure_ascii=False))
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_dsh_raw_text_flagged_even_if_catalog_has_same_key(self) -> None:
+        write_file(self.root / "ios" / "App" / "Localizable.xcstrings",
+                   json.dumps(catalog("zh-Hans", {"取消": {"localizations": loc("取消")}}), ensure_ascii=False))
+        write_file(self.root / "ios" / "NexusCore" / "Sources" / "NexusCore" / "DSH" / "DSHConsoleView.swift",
+                   'import SwiftUI\nstruct V: View { var body: some View { Button("取消") {} } }\n')
+        cmd = [sys.executable, str(SCRIPT), "--root", str(self.root), "--glossary",
+               str(self.root / "docs" / "hermes-integration" / "zh-Hans-glossary.json"),
+               "--format", "json", "--strict"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        out = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertGreaterEqual(out["coverage"]["hardcoded_cjk"], 1)
+        self.assertTrue(any("must use CoreL10n" in w for w in out["errors"]))
+
+    def test_dsh_core_l10n_is_accepted(self) -> None:
+        write_file(self.root / "ios" / "App" / "Localizable.xcstrings",
+                   json.dumps(catalog("zh-Hans", {"取消": {"localizations": loc("取消")}}), ensure_ascii=False))
+        write_file(self.root / "ios" / "NexusCore" / "Sources" / "NexusCore" / "DSH" / "DSHConsoleView.swift",
+                   'import SwiftUI\nstruct V: View { var body: some View { Button(CoreL10n.string("取消")) {} } }\n')
+        cmd = [sys.executable, str(SCRIPT), "--root", str(self.root), "--glossary",
+               str(self.root / "docs" / "hermes-integration" / "zh-Hans-glossary.json"),
+               "--format", "json", "--strict"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        out = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertEqual(out["coverage"]["hardcoded_cjk"], 0)
+
+
+class CheckLocalizationModuleKeyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        write_file(self.root / "docs" / "hermes-integration" / "zh-Hans-glossary.json",
+                   json.dumps(minimal_glossary(), ensure_ascii=False))
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _write(self, rel: str, data: dict) -> None:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def test_hermes_l10n_key_missing_fails_and_module_catalog_is_used(self) -> None:
+        self._write("ios/Modules/NexusHermesKit/Sources/NexusHermesKitUI/Resources/Localizable.xcstrings",
+                    catalog("zh-Hans", {"servers.tokenHelpSteps": {"localizations": loc("步骤")}}))
+        self._write("ios/NexusCore/Sources/NexusCore/Resources/Localizable.xcstrings",
+                    catalog("zh-Hans", {"only.core": {"localizations": loc("仅核心")}}))
+        write_file(self.root / "ios/Modules/NexusHermesKit/Sources/NexusHermesKitUI/View.swift",
+                   'import SwiftUI\nstruct V: View { var body: some View { Text(L10n.string("servers.tokenHelpSteps")); Text(L10n.string("only.core")) } }\n')
+        cmd = [sys.executable, str(SCRIPT), "--root", str(self.root), "--glossary",
+               str(self.root / "docs/hermes-integration/zh-Hans-glossary.json"), "--format", "json"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        out = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertTrue(any("only.core" in e and "NexusHermesKitUI catalog" in e for e in out["errors"]), out)
+
+    def test_core_l10n_key_uses_core_catalog(self) -> None:
+        self._write("ios/NexusCore/Sources/NexusCore/Resources/Localizable.xcstrings",
+                    catalog("zh-Hans", {"only.core": {"localizations": loc("仅核心")}}))
+        write_file(self.root / "ios/NexusCore/Sources/NexusCore/View.swift",
+                   'import SwiftUI\nstruct V: View { var body: some View { Text(CoreL10n.string("only.core")) } }\n')
+        cmd = [sys.executable, str(SCRIPT), "--root", str(self.root), "--glossary",
+               str(self.root / "docs/hermes-integration/zh-Hans-glossary.json"), "--format", "json"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        out = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 0, out)

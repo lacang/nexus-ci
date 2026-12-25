@@ -59,7 +59,7 @@ public extension Color {
     static let nexusSeparator = Color.nexusDynamic(light: 0xD1D1D6, dark: 0x38383A)
     static let nexusTextPrimary = Color.nexusDynamic(light: 0x000000, dark: 0xFFFFFF)
     static let nexusTextSecondary = Color.nexusDynamic(light: 0x6C6C70, dark: 0x98989F)
-    static let nexusTextTertiary = Color.nexusDynamic(light: 0x8E8E93, dark: 0x636366)
+    static let nexusTextTertiary = Color.nexusDynamic(light: 0x6C6C70, dark: 0x98989F)
     static let nexusAccent = Color.nexusDynamic(light: 0x007AFF, dark: 0x0A84FF)
     static let nexusSuccess = Color.nexusDynamic(light: 0x248A3D, dark: 0x30D158)
     static let nexusWarning = Color.nexusDynamic(light: 0xB2500E, dark: 0xFFD60A)
@@ -141,7 +141,7 @@ public enum NexusFont {
     public static let callout = Font.callout
     public static let footnote = Font.footnote
     public static let caption = Font.caption
-    public static let caption2 = Font.caption2
+    public static let caption2 = Font.system(size: 12)
     public static let mono = Font.system(.footnote, design: .monospaced)
     public static let monoSmall = Font.system(.caption, design: .monospaced)
     public static let numeric = Font.system(.title3, design: .rounded).weight(.semibold)
@@ -229,18 +229,15 @@ public struct EmptyStateView: View {
         self.title = title; self.systemImage = systemImage; self.description = description
     }
     public var body: some View {
-        if #available(iOS 17.0, macOS 14.0, *) {
-            ContentUnavailableView(title, systemImage: systemImage, description: Text(description))
-        } else {
-            VStack(spacing: NexusSpace.sm) {
-                Image(systemName: systemImage).font(.system(size: 30)).foregroundStyle(Color.nexusTextTertiary)
-                Text(title).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
-                Text(description).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 24)
-            .padding(.horizontal, NexusSpace.lg)
+        // 统一自绘空态，与 Hermes/DSH 保持一致；不再按 iOS 版本切换成系统 ContentUnavailableView。
+        VStack(spacing: NexusSpace.sm) {
+            Image(systemName: systemImage).font(.system(size: 30)).foregroundStyle(Color.nexusTextTertiary)
+            Text(title).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
+            Text(description).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).multilineTextAlignment(.center)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+        .padding(.horizontal, NexusSpace.lg)
     }
 }
 

@@ -13,6 +13,7 @@ struct HermesComposerView: View {
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showFileImporter = false
     @State private var showCamera = false
+    @State private var showRedirectConfirm = false
 
     private var draft: Binding<String> {
         Binding(
@@ -60,9 +61,7 @@ struct HermesComposerView: View {
                 }
             }
             if let error = voice.errorMessage {
-                HermesErrorBanner(error) {
-                    voice.clearError()
-                }
+                HermesErrorBanner(error)
             }
             if !queuedMessages.isEmpty {
                 HermesQueuePanel(model: model, sessionID: sessionID, messages: queuedMessages)
@@ -101,8 +100,7 @@ struct HermesComposerView: View {
                             Text(L10n.string("chat.steer"))
                         }
                         Button(role: .destructive) {
-                            let text = model.draft(for: sessionID)
-                            Task { await model.redirect(sessionID: sessionID, text: text) }
+                            showRedirectConfirm = true
                         } label: {
                             Text(L10n.string("chat.redirect"))
                         }
@@ -165,13 +163,30 @@ struct HermesComposerView: View {
         .padding(.horizontal, HermesSpace.md)
         .padding(.top, HermesSpace.xs)
         .padding(.bottom, HermesSpace.sm)
-        .background(.thinMaterial)
+        .background {
+            ZStack {
+                HermesPalette.background.opacity(0.30)
+                Rectangle().fill(.regularMaterial)
+            }
+        }
+        .overlay(alignment: .top) {
+            Rectangle().fill(HermesPalette.separator.opacity(0.6)).frame(height: 0.5)
+        }
         .fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: [.item],
             allowsMultipleSelection: false
         ) { result in
             handleFileImport(result)
+        }
+        .alert(L10n.string("chat.redirect.confirm"), isPresented: $showRedirectConfirm) {
+            Button(L10n.string("chat.redirect"), role: .destructive) {
+                let text = model.draft(for: sessionID)
+                Task { await model.redirect(sessionID: sessionID, text: text) }
+            }
+            Button(L10n.string("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(L10n.string("chat.redirect.confirmMessage"))
         }
         .sheet(isPresented: $showCamera) {
             HermesCameraPicker(

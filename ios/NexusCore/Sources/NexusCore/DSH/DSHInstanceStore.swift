@@ -24,19 +24,19 @@ public enum DSHConnectionState: Equatable, Sendable {
 
     public var label: String {
         switch self {
-        case .idle: return "未连接"
-        case .connecting: return "连接中…"
-        case .online: return "在线"
-        case .offline(let reason): return reason.isEmpty ? "离线" : "离线 · \(reason)"
+        case .idle: return CoreL10n.string("未连接")
+        case .connecting: return CoreL10n.string("连接中…")
+        case .online: return CoreL10n.string("在线")
+        case .offline(let reason): return reason.isEmpty ? CoreL10n.string("离线") : CoreL10n.format("离线 · %@", reason)
         }
     }
 
     public var shortLabel: String {
         switch self {
-        case .idle: return "未连接"
-        case .connecting: return "连接中"
-        case .online: return "在线"
-        case .offline: return "离线"
+        case .idle: return CoreL10n.string("未连接")
+        case .connecting: return CoreL10n.string("连接中")
+        case .online: return CoreL10n.string("在线")
+        case .offline: return CoreL10n.string("离线")
         }
     }
 }
@@ -227,7 +227,7 @@ public final class DSHInstanceStore: ObservableObject {
                 DSHKeychain.delete(for: instances[index].id)
                 instances[index].needsPairing = true
                 if !DSHKeychain.savePairURL(pairURL, for: instances[index].id) {
-                    lastStoreError = "无法将配对凭据写入钥匙串；请重试或在 DSH 网页内手动输入配对码。"
+                    lastStoreError = CoreL10n.string("无法将配对凭据写入钥匙串；请重试或在 DSH 网页内手动输入配对码。")
                 }
             }
             let instance = instances[index]
@@ -248,7 +248,7 @@ public final class DSHInstanceStore: ObservableObject {
         instances.append(instance)
         if let pairURL = pairing.pairURL {
             if !DSHKeychain.savePairURL(pairURL, for: instance.id) {
-                lastStoreError = "无法将配对凭据写入钥匙串；请重试或在 DSH 网页内手动输入配对码。"
+                lastStoreError = CoreL10n.string("无法将配对凭据写入钥匙串；请重试或在 DSH 网页内手动输入配对码。")
             }
         }
         activeID = instance.id
@@ -299,6 +299,20 @@ public final class DSHInstanceStore: ObservableObject {
         if activeID == id {
             activeID = instances.first?.id
         }
+        persist()
+    }
+
+    /// Logout-all helper: remove all instances, Keychain pair URLs, and isolated website data.
+    public func clearAll() {
+        for instance in instances { delete(id: instance.id) }
+        DSHKeychain.deleteAll()
+        DSHWebSessionPool.shared.discardAll()
+        instances = []
+        activeID = nil
+        consolePresented = false
+        statuses = [:]
+        issues = [:]
+        lastStoreError = nil
         persist()
     }
 
@@ -364,8 +378,18 @@ public final class DSHInstanceStore: ObservableObject {
         guard let link = DSHDeepLink.parse(url) else { return false }
         switch link {
         case let .pair(pairing, name):
-            _ = add(name: name, pairing: pairing)
             consolePresented = true
+            Task { @MainActor in
+                do {
+                    let info = try await DSHPreflight.verify(origin: pairing.origin)
+                    let finalName = name ?? info.deviceName
+                    _ = self.add(name: finalName, pairing: pairing)
+                    if let error = self.lastStoreError { self.issues[self.activeID ?? UUID()] = error }
+                } catch {
+                    self.manageOnOpen = true
+                    self.lastStoreError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                }
+            }
         case let .open(identifier):
             if let identifier, !identifier.isEmpty {
                 let needle = identifier.lowercased()
@@ -407,7 +431,7 @@ public final class DSHInstanceStore: ObservableObject {
             let data = try JSONEncoder().encode(instances)
             defaults.set(data, forKey: instancesKey)
         } catch {
-            lastStoreError = "无法保存 DSH 实例列表：\(error.localizedDescription)"
+            lastStoreError = CoreL10n.format("无法保存 DSH 实例列表：%@", error.localizedDescription)
         }
         if let activeID {
             defaults.set(activeID.uuidString, forKey: activeKey)
@@ -425,7 +449,7 @@ public final class DSHInstanceStore: ObservableObject {
     }
 
     private static func defaultName(for origin: DSHOrigin) -> String {
-        "DSH · \(origin.displayHost)"
+        CoreL10n.format("DSH · %@", origin.displayHost)
     }
 }
 #endif

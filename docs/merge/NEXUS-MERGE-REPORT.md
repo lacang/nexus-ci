@@ -17,7 +17,7 @@
 - 权限/方向：合并 `NSLocalNetworkUsageDescription`、`NSPhotoLibraryAddUsageDescription`，权限说明覆盖 Hermes 与 DSH；`UISupportedInterfaceOrientations` 增 LandscapeLeft/Right；保留 `NSSupportsLiveActivities`、URL schemes、Widget target。
 - 版本：0.8.0(13)（project.yml App/Widget 四处、AppModel、NexusSelfTest、build-unsigned-ipa.sh 默认）；未动 `releases/*`。
 - 深链优先级：`RootView` 与 `NexusApp` 的 `onOpenURL` 最前 `#if os(iOS) DSHInstanceStore.shared.handleDeepLink(url)`；命中则 `selectedTab = .dsh` 并 return；否则 `HermesDeepLinkRouter`（`nexus-hermes://`）与 `AppModel.handleDeepLink`（其他 `nexus://`）继续。`DSHDeepLink` 不消费 `nexus://chat?agent=...`。
-- 并发/构建：未改 workflow；Actions 计费阻断见 §4。
+- 并发/构建：未改 workflow；原 `lacang/nexus` Actions 计费阻断见 §4（历史阶段）；后续 `0.8.1(14)` 已通过 `lacang/nexus-ci` 免费通道构建成功。
 
 ## 2. 新增入口/功能
 
@@ -47,12 +47,12 @@
 
 - Run 1：https://github.com/lacang/nexus/actions/runs/51713007664 （`098dbfb`）attempt 1 **failure**：guard 6s，`The job was not started because recent account payments have failed or your spending limit needs to be increased`；build 未启动。
 - Run 2：https://github.com/lacang/nexus/actions/runs/51713199989 （`a084a5e`）attempt 1 **failure**：同一计费 guard；build 未启动。
-- **结论：macOS 编译/打包/XcodeGen 2.49.1/Widget 扩展未验证；不能声称 CI success。** 代码已推送；计费恢复后需重跑 `workflow_dispatch`（ref=`feat/nexus-hermes-dsh-merge`, version=`0.8.0`, force=`true`）并修复实际编译/打包错误。`8ca9512`/docs 提交同样未 CI。
+- **（0.8.0 静态阶段历史结论）** 当时 `lacang/nexus` Actions 计费阻断，macOS 构建未验证；后续已改走 `lacang/nexus-ci` 免费通道并完成 0.8.1(14) 真实构建（run 51724019299，success）。`8ca9512` 等 0.8.0 早期提交未单独 CI。
 - 风险：下方 §5 的 API/类型问题需 macOS CI 首次暴露；本地仅语法解析与纯逻辑运行。
 
 ## 5. 限制/未完成项
 
-- CI 编译/打包未验证（计费阻断）；无 IPA、无 artifact/sha；未跑 NexusSelfTest（macOS）。
+- **（0.8.0 静态阶段历史）** 当时无 IPA/artifact/sha、未跑 NexusSelfTest；该缺口已由后续 nexus-ci 0.8.1(14) 构建补齐（见 §7/交付说明）。
 - DSH 控制台 iOS 17+；iOS 16 无 DSH Tab/深链；`runOpenPanelWith` 原生文件面板仅 iOS 18.4+。
 - 无 APNs/远程 Live Activity；后台挂起/杀死限制不变；DSH 远程依赖 dsh-mobile 网关；云端需装 dsh-mobile（可选 dsh-mobile-nexus 插件）。
 - 插件桥 v1 只声明/实现 `files.save`；`files.pick`/`camera.capture`/`files.share`/`share`/`clipboard.*`/`notification.*` 未实现（旧 `dshNative` share/clipboard 保留）；`finish` 等待导出结果（用户取消 → 页面 toast“保存失败”，按 spec 推荐；产品语义待确认）。
@@ -62,7 +62,7 @@
 - 未做：Share Extension、Device Access、Notification Service Extension、Cloud DSH 配置、原生 Cookie 自管/native-pair、App Shortcuts 本地化；P3 既有 sheet 深链限制未改。
 - `UI.md` 未追加本次合并章节（本报告与 0.8.0 发布说明为本次记录）；后续可同步。
 
-## 6. 编译前静态审查（2026-12-25，Actions 计费阻断期间）
+## 6. 编译前静态审查（2026-12-25，0.8.0 阶段；当时原 Actions 计费阻断）
 
 ### 6.1 发现并修复的问题
 
@@ -107,4 +107,22 @@
 - secrets：errors 0 / warnings 0。
 - fixtures：44 tests passed。
 - `swiftc -parse`：全部 DSH/入口/测试文件通过；`dump-package` 两包 exit 0。
-- **Actions 仍计费阻断**：本轮未再触发成功构建；最近尝试仍 guard 失败（见 §4）。Mac 本地按 `docs/merge/MAC-BUILD.md` 构建是下一步。
+- **（0.8.0 静态审查阶段）** 当时原 Actions 仍计费阻断；后续 0.8.1(14) 已通过 nexus-ci 成功构建（run 51724019299），0.8.1(15) 待构建 worker 重跑。
+
+## 7. 三师会审修复（0.8.1，2026-12-25）
+
+- 输入：`docs/audit/2026-12-25-三师会审/{jobs,musk,altman,MASTER-ISSUE-TABLE}.md`；逐项修复见同目录 `FIX-REPORT.md`；发布摘要见 `docs/RELEASE-NOTES-0.8.1.md`。
+- 架构决定：**5 Tab**（简报/对话/任务/DSH/资源[工程+设备]）；**最低 iOS 17.0**；对话默认 Hermes；DSH 原生/桌面统一在 DSH 工作台内；Dot 只读；Hermes 模型改为共享 `shared` 保草稿；全局设置接入 Hermes/DSH/通知/帮助；清除本机连接统一清三块凭据；空态/错误态/列表/毛玻璃/三级文字统一。
+- 计数：P1 24 项：22 已修待复验、2 部分修复（N-27 统一 OAuth、N-29 原子编辑重发需跨服务端）；P2 24 项：9 已修待复验、7 部分修复、8 遗留（原因见 FIX-REPORT）。另修复编译前静态审查项（DSH 检查器盲区、构建安全等）。
+- 本地验证：HermesKit 179 tests/7 skipped；DSH harness 35/35；l10n 1756/1756 hardcoded 0；secrets 0；fixtures 44；checker tests 25（全部 tools tests 35）；parse/dump 通过。
+- 构建：`lacang/nexus-ci` 已成功构建 0.8.1(14)（run 51724019299，IPA SHA `f8584fb9…40d38c`，NexusSelfTest 192/192）；0.8.1(15) 修复后待构建；真机/截图 0 项；`releases/*` 未改。
+
+- **0.8.1 编译修复补记**：`HermesComposerView.swift:168` 将 `Color.nexusBackground` 改为 `HermesPalette.background`（UI target 不依赖 NexusCore）；全量扫描 `NexusHermesKitUI`/`NexusHermesKit` 无其他 `Color.nexus*`/`Nexus*` 专有符号；本机 179/7 skipped、l10n 1756/1756、secrets 0 复验通过。
+
+- **macOS 预构建编译修复补记**：`AppGuideView.swift` 的 iOS-only `.navigationBarTitleDisplayMode(.inline)` 加 `#if os(iOS)` 守卫；全量扫描 NexusCore 非 DSH 代码无其他未守卫 iOS-only 命中；本机 179/7 skipped、l10n 1756/1756、secrets 0 复验通过。
+
+- **NexusSelfTest 5 Tab 断言补记**：`Models.swift` 新增平台感知 `NexusTab.primaryTabs`；`NexusSelfTest` 改为断言新 5 Tab/枚举/资源分段标题，修复 0.8.1 构建 189/190；本机静态/单测复验通过，NexusSelfTest 待 macOS 重跑。
+
+- **0.8.1(15) 复验回归修复**：补齐 10 个 Hermes L10n key；检查器新增 L10n/CoreL10n 模块感知 key 完整性校验（25 tests）；`DevicesView` 实际补 DSH 实例分区+错误 banner+重试（A13）；DSH 配对步骤真实换行；M-16/17/18/20 低风险修复；版本升至 0.8.1(15)。构建 14 证据在 `/opt/data/nexus-release-candidates/0.8.1-hermes-dsh/`（run 51724019299，IPA SHA f8584fb9…40d38c）；15 待构建 worker 重跑。
+
+- **build 15 编译补记**：`DevicesView.swift:35` 的 DSH 实例 `Section` 改为显式 `header: { Text(...) } footer: { Text(...) }`（修复 String header+footer 重载不匹配）；全仓扫描无其他同类写法；文档口径同步为 nexus-ci 0.8.1(14) 成功、0.8.1(15) 待构建。

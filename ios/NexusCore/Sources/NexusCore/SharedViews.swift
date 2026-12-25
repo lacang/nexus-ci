@@ -429,6 +429,10 @@ struct FileBrowserView: View {
     @State private var downloaded: DownloadedFile?
     @State private var pathInput = ""
 
+    private var trimmedPathInput: String {
+        pathInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     init(model: AppModel, mode: FileBrowserMode, initialPath: String) {
         self.model = model
         self.mode = mode
@@ -443,9 +447,14 @@ struct FileBrowserView: View {
                     TextField(CoreL10n.string("路径"), text: $pathInput)
                         .font(NexusFont.monoSmall)
                         .autocorrectionDisabled()
-                        .onSubmit { navigate(pathInput) }
+                        .onSubmit {
+                            if !trimmedPathInput.isEmpty { navigate(pathInput) }
+                        }
+                        .help(CoreL10n.string("请输入路径"))
                     Button(CoreL10n.string("前往")) { navigate(pathInput) }
                         .font(NexusFont.caption)
+                        .disabled(trimmedPathInput.isEmpty)
+                        .help(CoreL10n.string("请输入路径"))
                 }
                 if let parent = listing?.parent, !parent.isEmpty {
                     Button {
@@ -624,6 +633,7 @@ struct FileBrowserView: View {
                 let (respData, _) = try await model.client.raw(endpoint, method: "POST", body: body)
                 let r = try JSONDecoder().decode(UploadResponse.self, from: respData)
                 uploadMessage = CoreL10n.format("已上传：%@（%@）", String(describing: r.path ?? url.lastPathComponent), String(describing: nexusBytes(Double(r.size ?? data.count))))
+                await load()
             } catch {
                 uploadError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }

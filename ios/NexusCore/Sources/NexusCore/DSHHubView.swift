@@ -5,6 +5,7 @@ import SwiftUI
 struct DSHHubView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var store = DSHInstanceStore.shared
+    @State private var showAdd = false
 
     var body: some View {
         NavigationStack {
@@ -21,36 +22,42 @@ struct DSHHubView: View {
                     .padding(.top, NexusSpace.sm)
 
                     VStack(alignment: .leading, spacing: NexusSpace.sm) {
-                        Text(CoreL10n.string("原生 DSH 能力"))
+                        Text(CoreL10n.string("DSH 工作台"))
                             .font(NexusFont.headline)
                             .foregroundStyle(Color.nexusTextPrimary)
-                        nativeCard(
-                            title: CoreL10n.string("DSH Server（原生）"),
-                            subtitle: CoreL10n.string("在对话页打开 DSH Server 会话、任务与文件能力"),
-                            systemImage: "server.rack"
-                        ) {
-                            model.selectedTab = .chat
-                            Task { await model.selectEngine(.dsh) }
+                        NavigationLink {
+                            DSHServerView(model: model)
+                        } label: {
+                            nativeCardLabel(
+                                title: CoreL10n.string("本机 DSH"),
+                                subtitle: CoreL10n.string("会话、任务、文件、定时与用量（原生）"),
+                                systemImage: "server.rack"
+                            )
                         }
-                        nativeCard(
-                            title: CoreL10n.string("DSH Mac（原生）"),
-                            subtitle: CoreL10n.string("在对话页打开 DSH Mac 任务与文件能力"),
-                            systemImage: "desktopcomputer"
-                        ) {
-                            model.selectedTab = .chat
-                            Task { await model.selectEngine(.dshmac) }
+                        .buttonStyle(.plain)
+                        NavigationLink {
+                            DSHMacView(model: model)
+                        } label: {
+                            nativeCardLabel(
+                                title: CoreL10n.string("Mac 工作台"),
+                                subtitle: CoreL10n.string("Mac 任务、文件、会话与模型（原生）"),
+                                systemImage: "laptopcomputer"
+                            )
                         }
+                        .buttonStyle(.plain)
                     }
 
                     VStack(alignment: .leading, spacing: NexusSpace.sm) {
-                        Text(CoreL10n.string("DSH 桌面版（内嵌完整桌面前端，WebView）"))
+                        Text(CoreL10n.string("远程桌面工作台"))
                             .font(NexusFont.headline)
                             .foregroundStyle(Color.nexusTextPrimary)
-                        Text(CoreL10n.string("DSH 桌面版使用 WKWebView 承载远程完整桌面 DSH 前端（/?frontend=stock），不是整 App 的网页套壳；支持配对、多实例、扫码、深链、原生文件保存与网站数据隔离。"))
+                        Text(CoreL10n.string("通过远程桌面打开电脑端完整的 DSH 工作台，支持配对、多实例、扫码、文件保存与网站数据隔离。"))
                             .font(NexusFont.footnote)
                             .foregroundStyle(Color.nexusTextSecondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        DSHHomeCard(store: store, open: { store.consolePresented = true })
+                        DSHHomeCard(store: store, open: {
+                            if store.instances.isEmpty { showAdd = true } else { store.consolePresented = true }
+                        })
                         if !store.instances.isEmpty {
                             ForEach(store.instances) { instance in
                                 Button {
@@ -73,7 +80,7 @@ struct DSHHubView: View {
                                             .foregroundStyle(Color.nexusTextTertiary)
                                     }
                                     .padding(NexusSpace.md)
-                                    .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusSurface))
+                                    .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -84,35 +91,42 @@ struct DSHHubView: View {
                 .padding(.bottom, NexusSpace.xl)
             }
             .background(Color.nexusBackground.ignoresSafeArea())
-            .navigationTitle(CoreL10n.string("DSH"))
+            .navigationTitle(CoreL10n.string("DSH 工作台"))
+            .nexusGlobalToolbar(model)
+            .sheet(isPresented: $showAdd) {
+                NavigationStack {
+                    DSHAddInstanceView(store: store, onSaved: { instance in
+                        store.setActive(instance.id)
+                        showAdd = false
+                        store.consolePresented = true
+                    })
+                }
+            }
         }
     }
 
-    private func nativeCard(title: String, subtitle: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: NexusSpace.md) {
-                Image(systemName: systemImage)
-                    .font(.title3)
-                    .foregroundStyle(Color.nexusAgentDsh)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(NexusFont.body.weight(.semibold))
-                        .foregroundStyle(Color.nexusTextPrimary)
-                    Text(subtitle)
-                        .font(NexusFont.caption)
-                        .foregroundStyle(Color.nexusTextSecondary)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(Color.nexusTextTertiary)
+    private func nativeCardLabel(title: String, subtitle: String, systemImage: String) -> some View {
+        HStack(alignment: .top, spacing: NexusSpace.md) {
+            Image(systemName: systemImage)
+                .font(.title3)
+                .foregroundStyle(Color.nexusAgentDsh)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(NexusFont.body.weight(.semibold))
+                    .foregroundStyle(Color.nexusTextPrimary)
+                Text(subtitle)
+                    .font(NexusFont.caption)
+                    .foregroundStyle(Color.nexusTextSecondary)
+                    .multilineTextAlignment(.leading)
             }
-            .padding(NexusSpace.md)
-            .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusSurface))
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.caption)
+                .foregroundStyle(Color.nexusTextTertiary)
         }
-        .buttonStyle(.plain)
+        .padding(NexusSpace.lg)
+        .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
     }
 }
 
