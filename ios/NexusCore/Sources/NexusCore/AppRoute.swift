@@ -1,4 +1,5 @@
 import Foundation
+import NexusHermesKitUI
 
 /// Single entry point route table for every inbound URL:
 /// `nexus://…` (tabs / targets / DSH pair|open), `nexus-hermes://…`, and `dsh` pair links.
