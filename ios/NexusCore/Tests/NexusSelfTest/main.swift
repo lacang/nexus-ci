@@ -100,7 +100,7 @@ do {
     check(DotMemorySearch.filter(mem, query: "不存在").isEmpty, "记忆无匹配")
     let dotSess = decode(DotSessionResponse.self, "{\"session\":{\"id\":\"api_dot_2\",\"title\":\"Dot\"}}")
     check(dotSess?.session?.id == "api_dot_2", "DotSessionResponse 解码")
-    check(AppModel.appVersion == "0.7.0", "客户端版本 0.7.0")
+    check(AppModel.appVersion == "0.8.0", "客户端版本 0.8.0")
 }
 
 // MARK: DSH Server
@@ -298,6 +298,125 @@ do {
     _ = StatusPill("在线", tone: .success)
     _ = Color.nexusAccent
     check(true, "设计系统组件可实例化")
+}
+
+
+// MARK: DSH 配对/深链/清洗（18 项）
+do {
+    let token = String(repeating: "A", count: 43)
+    let link = "https://example.test/mobile-access/pair#instance=abc123&token=\(token)"
+    let p = try DSHPairing.parsePairLink(link)
+    check(p.origin.serialized == "https://example.test", "DSH 配对链接 origin")
+    check(p.pairURL?.absoluteString.hasSuffix("#token=\(token)") == true, "DSH 配对链接 token")
+    check(p.instanceID == "abc123", "DSH 配对链接 instance")
+    check(!p.requiresRemoteCA, "DSH 配对链接公网 CA")
+    let keyLink = "https://mac.example.com:3443/mobile-access/pair#key=dsh2.instance-1.\(token)"
+    let kp = try DSHPairing.parsePairLink(keyLink)
+    check(kp.requiresRemoteCA, "DSH dsh2 远程 CA 标记")
+    check(kp.pairURL?.absoluteString.contains("#token=\(token)") == true, "DSH dsh2 转 token")
+    check(kp.origin.port == 3443, "DSH 自定义端口")
+    let manual = try DSHPairing.parseManual(originInput: "mac.example.com:3443", code: token)
+    check(manual.origin.serialized == "https://mac.example.com:3443", "DSH 手动地址补 https")
+    check(manual.hasCode, "DSH 手动配对码")
+    let noCode = try DSHPairing.parseManual(originInput: "https://dsh.example.com", code: "")
+    check(!noCode.hasCode && noCode.origin.serialized == "https://dsh.example.com", "DSH 仅地址")
+    check((try? DSHPairing.parseManual(originInput: "http://dsh.example.com", code: nil)) == nil, "DSH 拒绝 http")
+    check((try? DSHPairing.parseManual(originInput: "https://dsh.example.com/path", code: nil)) == nil, "DSH 拒绝路径")
+    check((try? DSHPairing.parseManual(originInput: "https://user@dsh.example.com", code: nil)) == nil, "DSH 拒绝 userinfo")
+    check((try? DSHPairing.parsePairLink("https://dsh.example.com/mobile-access/pair")) == nil, "DSH 配对链接缺少码")
+    check((try? DSHPairing.parsePairLink("https://dsh.example.com/other#token=\(token)")) == nil, "DSH 配对链接错误路径")
+    let encoded = link.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+    if let deep = URL(string: "nexus://dsh/pair?url=\(encoded)"), case let .pair(dp, _) = DSHDeepLink.parse(deep) {
+        check(dp.origin.serialized == p.origin.serialized, "DSH 深链配对")
+    } else { check(false, "DSH 深链配对解析") }
+    if let open = URL(string: "nexus://dsh/open?name=mac"), case let .open(id) = DSHDeepLink.parse(open) {
+        check(id == "mac", "DSH 深链打开")
+    } else { check(false, "DSH 深链打开解析") }
+    check(DSHDeepLink.parse(URL(string: "nexus://chat?agent=hermes")!) == nil, "DSH 深链不抢 chat")
+    check(DSHOrigin(input: "https://[::1]:3443")?.admits(URL(string: "https://[::1]:3443/x")!) == true, "DSH IPv6 origin")
+    check(DSHOrigin(input: "https://dsh.example.com")?.admits(URL(string: "https://dsh.example.com:3443/")!) == false, "DSH 端口不同不匹配")
+    check(DSHSanitize.filename("../../etc/passwd") == "passwd", "DSH 文件名清洗")
+    check(DSHSanitize.mime("text/html; charset=utf-8") == "text/html", "DSH MIME 清洗")
+} catch {
+    check(false, "DSH pairing threw: \(error)")
+}
+
+// MARK: DSH 插件桥 / UA / 回复 / 文件分片 / 元数据
+do {
+    check(DSHBridge.nativeCapabilities == ["files.save"], "DSH 能力仅声明 files.save")
+    check(DSHBridge.preludeScript.contains("\"files.save\""), "DSH prelude 注入能力")
+    check(DSHBridge.preludeScript.contains("__NEXUS_DSH_VIEWPORT__ = 1280"), "DSH prelude 视口")
+    check(DSHBridge.userAgentHasToken("Mozilla/5.0 NexusDSH/1"), "DSH UA 边界匹配")
+    check(!DSHBridge.userAgentHasToken("Mozilla/5.0 XNexusDSH"), "DSH UA 前缀字母拒绝")
+    check(!DSHBridge.userAgentHasToken("Mozilla/5.0 NexusDSHX"), "DSH UA 后缀字母拒绝")
+    check(!DSHBridge.userAgentHasToken("Mozilla/5.0 nexusdsh"), "DSH UA 小写拒绝")
+    check(DSHBridge.userAgent(base: "base").hasSuffix("NexusDSH/1"), "DSH UA 追加")
+
+    let valid: [String: Any] = ["version": 1, "requestId": "r1", "action": "files.save.begin", "input": ["name": "a.txt", "mime": "text/plain", "bytes": 3]]
+    if case .request(let req) = DSHBridge.parse(valid) {
+        check(req.requestId == "r1" && req.action == "files.save.begin", "DSH 桥请求解析")
+    } else { check(false, "DSH 桥请求解析失败") }
+    if case .invalid = DSHBridge.parse(["version": 2, "requestId": "r1", "action": "x"]) {
+        check(true, "DSH 桥 version 校验")
+    } else { check(false, "DSH 桥 version 校验失败") }
+    if case .invalid = DSHBridge.parse(["version": 1, "requestId": "", "action": "x"]) {
+        check(true, "DSH 桥 requestId 校验")
+    } else { check(false, "DSH 桥 requestId 校验失败") }
+    if case .event(let name, let rid, _) = DSHBridge.parse(["version": 1, "event": "request.cancel", "requestId": "r1"]) {
+        check(name == "request.cancel" && rid == "r1", "DSH 桥事件解析")
+    } else { check(false, "DSH 桥事件解析失败") }
+
+    let okReply = DSHBridge.encodeReplyJSON(requestId: "r1", ok: true, value: ["ok": true, "nextOffset": 3])
+    check(okReply?.contains("\"nextOffset\":3") == true, "DSH 桥成功回复")
+    let errReply = DSHBridge.encodeReplyJSON(requestId: "r1", ok: false, code: "invalid_offset", message: "bad")
+    check(errReply?.contains("\"code\":\"invalid_offset\"") == true, "DSH 桥失败回复")
+    let script = DSHBridge.receiveScript(requestId: "r1", ok: true, value: ["ok": true])
+    check(script?.contains("__nexusDshReceive") == true, "DSH 桥回复脚本")
+    check(DSHBridge.jsStringLiteral("a\u{2028}b")?.contains("\\u2028") == true, "DSH 桥 JS 字符串转义")
+
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("nexus-dsh-selftest-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let manager = DSHSaveManager(rootDirectory: root)
+    if case .success(let id) = manager.begin(name: "../../etc/a.txt", mime: "text/plain; charset=utf-8", bytes: 3) {
+        let append = manager.append(id: id, offset: 0, data: Data("abc".utf8))
+        check((try? append.get()) == 3, "DSH 保存 append 返回 nextOffset")
+        check(manager.append(id: id, offset: 1, data: Data("x".utf8)).isFailure, "DSH 保存 offset 不连续拒绝")
+        if case .success(let url) = manager.finish(id: id) {
+            check((try? Data(contentsOf: url)) == Data("abc".utf8), "DSH 保存落盘内容")
+            check(url.lastPathComponent == "a.txt", "DSH 保存文件名清洗")
+            manager.removeExport(at: url)
+        } else { check(false, "DSH 保存 finish") }
+        check(manager.append(id: id, offset: 3, data: Data("x".utf8)).isFailure, "DSH 保存完成后不可 append")
+    } else { check(false, "DSH 保存 begin") }
+    if case .success(let id) = manager.begin(name: "empty.bin", mime: "application/octet-stream", bytes: 0) {
+        check((try? manager.finish(id: id).get()) != nil, "DSH 零字节保存")
+    } else { check(false, "DSH 零字节 begin") }
+    if case .success(let id) = manager.begin(name: "too.bin", mime: "application/octet-stream", bytes: 1) {
+        let big = Data(repeating: 1, count: DSHBridge.maxChunkBytes + 1)
+        _ = manager.append(id: id, offset: 0, data: big)
+        check(manager.append(id: id, offset: 0, data: Data(repeating: 1, count: DSHBridge.maxChunkBytes + 1)).isFailure, "DSH 分片超 256KiB 拒绝")
+        manager.cancel(id: id)
+        check(manager.append(id: id, offset: 0, data: Data([1])).isFailure, "DSH cancel 后不可用")
+    } else { check(false, "DSH 超限 begin") }
+    check(DSHBridgeInput.saveBegin(["name": "x", "mime": "text/plain", "bytes": 161 * 1024 * 1024]).isFailure, "DSH begin 超 160MiB 拒绝")
+    check(DSHBridgeInput.saveAppend(["id": "x", "offset": 0, "data": "!!!!"]).isFailure, "DSH append 非法 base64 拒绝")
+
+    let meta = DSHPluginMetadata.parse(
+        capabilities: ["pluginVersion": "0.1.0", "bridge": ["messageHandler": "nexusDsh"]],
+        instance: ["pluginVersion": "0.1.0", "instanceId": String(repeating: "a", count: 64), "displayName": "synthetic", "remote": ["provider": "origin"]]
+    )
+    check(meta?.instanceID == String(repeating: "a", count: 64), "DSH 元数据 instance")
+    check(meta?.messageHandler == "nexusDsh", "DSH 元数据 handler")
+    check(meta?.remoteProvider == "origin", "DSH 元数据 remote")
+    let four = manager
+    var ids: [String] = []
+    for i in 0..<5 {
+        if case .success(let id) = four.begin(name: "f\(i)", mime: "text/plain", bytes: 0) { ids.append(id) }
+    }
+    check(ids.count == 4, "DSH 并发保存上限 4")
+    for id in ids { four.cancel(id: id) }
+} catch {
+    check(false, "DSH bridge threw: \(error)")
 }
 
 print("NexusSelfTest: \(checks - failures)/\(checks) checks passed, failures=\(failures)")

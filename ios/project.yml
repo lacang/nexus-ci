@@ -44,17 +44,21 @@ targets:
         CFBundleName: "Tianshu Nexus"
         CFBundleDisplayName: "Tianshu Nexus"
         CFBundleDevelopmentRegion: "zh-Hans"
-        CFBundleShortVersionString: "0.7.0"
-        CFBundleVersion: "12"
+        CFBundleShortVersionString: "0.8.0"
+        CFBundleVersion: "13"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         NSFaceIDUsageDescription: 使用 Face ID 或本机密码解锁天枢 Nexus 控制中心
-        NSCameraUsageDescription: 用于拍摄图片并发送给 Hermes 智能体
-        NSPhotoLibraryUsageDescription: 用于选择图片并发送给 Hermes 智能体
-        NSMicrophoneUsageDescription: 用于录制语音消息并在本机转写为文字
+        NSCameraUsageDescription: 扫描 DSH 配对二维码，或拍摄图片/视频并发送给 Hermes 或 DSH 智能体
+        NSPhotoLibraryUsageDescription: 选择图片或视频作为 Hermes 或 DSH 附件
+        NSPhotoLibraryAddUsageDescription: 将 DSH 页面生成的图片保存到相册
+        NSLocalNetworkUsageDescription: 连接局域网或 Tailscale 内的 DSH 实例
+        NSMicrophoneUsageDescription: 录制语音消息/在 DSH 页面使用语音输入
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
@@ -69,8 +73,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus
-        MARKETING_VERSION: "0.7.0"
-        CURRENT_PROJECT_VERSION: "12"
+        MARKETING_VERSION: "0.8.0"
+        CURRENT_PROJECT_VERSION: "13"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic
@@ -93,15 +97,15 @@ targets:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: "Nexus Hermes"
-        CFBundleShortVersionString: "0.7.0"
-        CFBundleVersion: "12"
+        CFBundleShortVersionString: "0.8.0"
+        CFBundleVersion: "13"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus.hermeswidgets
-        MARKETING_VERSION: "0.7.0"
-        CURRENT_PROJECT_VERSION: "12"
+        MARKETING_VERSION: "0.8.0"
+        CURRENT_PROJECT_VERSION: "13"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic

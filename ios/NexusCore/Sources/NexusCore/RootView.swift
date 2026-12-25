@@ -21,7 +21,15 @@ public struct RootView: View {
             }
         }
         .task { await model.onAppear() }
-        .onOpenURL { url in model.handleDeepLink(url) }
+        .onOpenURL { url in
+            #if os(iOS)
+            if DSHInstanceStore.shared.handleDeepLink(url) {
+                model.selectedTab = .dsh
+                return
+            }
+            #endif
+            model.handleDeepLink(url)
+        }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.onForeground() } }
         }
@@ -30,6 +38,9 @@ public struct RootView: View {
 
 public struct MainTabs: View {
     @ObservedObject var model: AppModel
+    #if os(iOS)
+    @StateObject private var dshStore = DSHInstanceStore.shared
+    #endif
     public init(model: AppModel) { self.model = model }
 
     public var body: some View {
@@ -49,6 +60,13 @@ public struct MainTabs: View {
             DevicesView(model: model)
                 .tabItem { Label(CoreL10n.string("设备"), systemImage: "desktopcomputer") }
                 .tag(NexusTab.devices)
+            #if os(iOS)
+            if #available(iOS 17.0, *) {
+                DSHHubView(model: model)
+                    .tabItem { Label(CoreL10n.string("DSH"), systemImage: "square.grid.2x2") }
+                    .tag(NexusTab.dsh)
+            }
+            #endif
         }
         .tint(Color.nexusAccent)
         .sheet(isPresented: $model.showOpsCenter) {
@@ -60,6 +78,9 @@ public struct MainTabs: View {
         .sheet(item: $model.pendingTarget) { target in
             TargetResolverView(model: model, target: target)
         }
+        #if os(iOS)
+        .modifier(DSHConsolePresenter(store: dshStore))
+        #endif
     }
 }
 

@@ -11,6 +11,9 @@ struct NexusApp: App {
         WindowGroup {
             RootView()
                 .onOpenURL { url in
+                    #if os(iOS)
+                    if DSHInstanceStore.shared.handleDeepLink(url) { return }
+                    #endif
                     _ = deepLinkRouter.handle(url)
                 }
                 .sheet(

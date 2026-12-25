@@ -7150,6 +7150,820 @@
           }
         }
       }
+    },
+    "在 Nexus 内打开完整桌面版 DSH（WKWebView 承载 /?frontend=stock）：会话、工作区、终端、插件市场、设置、面板、新对话全部来自同一套桌面前端；支持多实例、独立数据存储、Keychain 配对、文件上传/下载/分享、相机/麦克风与横屏。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Nexus 内打开完整桌面版 DSH（WKWebView 承载 /?frontend=stock）：会话、工作区、终端、插件市场、设置、面板、新对话全部来自同一套桌面前端；支持多实例、独立数据存储、Keychain 配对、文件上传/下载/分享、相机/麦克风与横屏。"
+          }
+        }
+      }
+    },
+    "DSH 桌面版": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 桌面版"
+          }
+        }
+      }
+    },
+    "打开 DSH 桌面版控制台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 DSH 桌面版控制台"
+          }
+        }
+      }
+    },
+    "DSH 桌面版控制台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 桌面版控制台"
+          }
+        }
+      }
+    },
+    "dsh.console.clear_reset_message": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将清除「%@」在本机的 Cookie、缓存与配对凭据，并需要重新配对。"
+          }
+        }
+      }
+    },
+    "清除登录与缓存？": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除登录与缓存？"
+          }
+        }
+      }
+    },
+    "编辑实例": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑实例"
+          }
+        }
+      }
+    },
+    "只清除本机数据，不会撤销电脑端的设备配对。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只清除本机数据，不会撤销电脑端的设备配对。"
+          }
+        }
+      }
+    },
+    "清除登录与缓存并重新配对": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除登录与缓存并重新配对"
+          }
+        }
+      }
+    },
+    "实例地址": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实例地址"
+          }
+        }
+      }
+    },
+    "实例名称": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实例名称"
+          }
+        }
+      }
+    },
+    "该配对码来自私有 CA 远程通道（dsh2）。iPhone 必须已安装并完全信任对应 CA 证书，否则 WebView 不会加载（不会绕过校验）。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该配对码来自私有 CA 远程通道（dsh2）。iPhone 必须已安装并完全信任对应 CA 证书，否则 WebView 不会加载（不会绕过校验）。"
+          }
+        }
+      }
+    },
+    "dsh.console.pair_instance": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实例：%@"
+          }
+        }
+      }
+    },
+    "添加 DSH 实例": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加 DSH 实例"
+          }
+        }
+      }
+    },
+    "正在验证 DSH 网关（/mobile-access/discovery）…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在验证 DSH 网关（/mobile-access/discovery）…"
+          }
+        }
+      }
+    },
+    "Nexus 只通过系统 WebKit 校验 HTTPS 证书，不会跳过或绕过证书错误；不会在原生界面索要 DSH 密码。配对码仅保存在 Keychain，配对成功后自动删除；每个实例使用独立的网站数据存储。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nexus 只通过系统 WebKit 校验 HTTPS 证书，不会跳过或绕过证书错误；不会在原生界面索要 DSH 密码。配对码仅保存在 Keychain，配对成功后自动删除；每个实例使用独立的网站数据存储。"
+          }
+        }
+      }
+    },
+    "地址 + 配对码": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地址 + 配对码"
+          }
+        }
+      }
+    },
+    "43 位配对码（可留空）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "43 位配对码（可留空）"
+          }
+        }
+      }
+    },
+    "粘贴配对链接": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴配对链接"
+          }
+        }
+      }
+    },
+    "在电脑端 DSH「移动访问」中选择当前 HTTPS 通道，点“生成配对二维码”并保持窗口打开，然后用上方按钮扫码。配对链接含一次性配对码，请勿截图或分享。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电脑端 DSH「移动访问」中选择当前 HTTPS 通道，点“生成配对二维码”并保持窗口打开，然后用上方按钮扫码。配对链接含一次性配对码，请勿截图或分享。"
+          }
+        }
+      }
+    },
+    "扫码配对": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫码配对"
+          }
+        }
+      }
+    },
+    "扫描配对二维码": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描配对二维码"
+          }
+        }
+      }
+    },
+    "配对方式": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对方式"
+          }
+        }
+      }
+    },
+    "仅用于在 Nexus 中区分不同实例，不会发送给服务器。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅用于在 Nexus 中区分不同实例，不会发送给服务器。"
+          }
+        }
+      }
+    },
+    "实例名称（可选）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实例名称（可选）"
+          }
+        }
+      }
+    },
+    "例如：家里 Mac / 云端服务器": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：家里 Mac / 云端服务器"
+          }
+        }
+      }
+    },
+    "删除实例": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除实例"
+          }
+        }
+      }
+    },
+    "清除登录与缓存": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除登录与缓存"
+          }
+        }
+      }
+    },
+    "编辑…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑…"
+          }
+        }
+      }
+    },
+    "dsh.console.instance_status": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "桌面版 DSH · %@"
+          }
+        }
+      }
+    },
+    "当前": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前"
+          }
+        }
+      }
+    },
+    "dsh.console.clear_message": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将清除「%@」在本机的 Cookie、缓存与配对凭据，并需要重新配对；不会撤销电脑端的设备配对。"
+          }
+        }
+      }
+    },
+    "dsh.console.delete_message": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将删除「%@」在本机的网站数据、Keychain 配对凭据与缓存；不会撤销电脑端的设备配对。"
+          }
+        }
+      }
+    },
+    "删除 DSH 实例？": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 DSH 实例？"
+          }
+        }
+      }
+    },
+    "完成": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成"
+          }
+        }
+      }
+    },
+    "DSH 实例": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 实例"
+          }
+        }
+      }
+    },
+    "· 删除实例只清除本机的网站数据、Keychain 配对凭据与缓存，不会撤销电脑端设备配对。\n· 如需彻底断开，请在电脑端 DSH「移动访问」的设备列表中撤销。\n· 修改实例地址会清除该实例本地数据并要求重新配对。\n· 不会在原生界面索要 DSH 密码；不会跳过或绕过 HTTPS 证书校验。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· 删除实例只清除本机的网站数据、Keychain 配对凭据与缓存，不会撤销电脑端设备配对。\n· 如需彻底断开，请在电脑端 DSH「移动访问」的设备列表中撤销。\n· 修改实例地址会清除该实例本地数据并要求重新配对。\n· 不会在原生界面索要 DSH 密码；不会跳过或绕过 HTTPS 证书校验。"
+          }
+        }
+      }
+    },
+    "说明": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "说明"
+          }
+        }
+      }
+    },
+    "每个实例使用独立的 WKWebsiteDataStore 与 Keychain 配对凭据；配对码一次性使用，配对成功后自动删除。加载的是完整桌面版 DSH 前端。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个实例使用独立的 WKWebsiteDataStore 与 Keychain 配对凭据；配对码一次性使用，配对成功后自动删除。加载的是完整桌面版 DSH 前端。"
+          }
+        }
+      }
+    },
+    "管理实例": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理实例"
+          }
+        }
+      }
+    },
+    "重新配对": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新配对"
+          }
+        }
+      }
+    },
+    "首次加载桌面前端可能需要几秒": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首次加载桌面前端可能需要几秒"
+          }
+        }
+      }
+    },
+    "正在连接 DSH 桌面版…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接 DSH 桌面版…"
+          }
+        }
+      }
+    },
+    "1. 电脑端打开 DSH →「移动访问」→ 选择当前 HTTPS 通道 → 生成配对二维码（窗口保持开启）。\n2. 点下方按钮，扫描二维码或粘贴配对链接。\n3. 也支持手动填写 https 地址 + 43 位配对码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. 电脑端打开 DSH →「移动访问」→ 选择当前 HTTPS 通道 → 生成配对二维码（窗口保持开启）。\n2. 点下方按钮，扫描二维码或粘贴配对链接。\n3. 也支持手动填写 https 地址 + 43 位配对码。"
+          }
+        }
+      }
+    },
+    "先配对，再连接": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先配对，再连接"
+          }
+        }
+      }
+    },
+    "Nexus 的 DSH 控制台用原生 WKWebView 承载完整桌面 stock 前端（/?frontend=stock）：会话、工作区、终端、插件市场、设置、面板、新对话等全部来自同一套 DSH Web 页面；默认使用桌面宽度布局，横屏更易读。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nexus 的 DSH 控制台用原生 WKWebView 承载完整桌面 stock 前端（/?frontend=stock）：会话、工作区、终端、插件市场、设置、面板、新对话等全部来自同一套 DSH Web 页面；默认使用桌面宽度布局，横屏更易读。"
+          }
+        }
+      }
+    },
+    "这里没有精简界面": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里没有精简界面"
+          }
+        }
+      }
+    },
+    "连接云端服务器或家里 Mac，多实例随时切换": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接云端服务器或家里 Mac，多实例随时切换"
+          }
+        }
+      }
+    },
+    "完整桌面版 DSH": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完整桌面版 DSH"
+          }
+        }
+      }
+    },
+    "添加实例": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加实例"
+          }
+        }
+      }
+    },
+    "横屏 / 竖屏": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横屏 / 竖屏"
+          }
+        }
+      }
+    },
+    "重新加载": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新加载"
+          }
+        }
+      }
+    },
+    "后退": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后退"
+          }
+        }
+      }
+    },
+    "竖屏显示": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "竖屏显示"
+          }
+        }
+      }
+    },
+    "横屏显示（更宽的桌面布局）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横屏显示（更宽的桌面布局）"
+          }
+        }
+      }
+    },
+    "管理 DSH 实例…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理 DSH 实例…"
+          }
+        }
+      }
+    },
+    "添加 DSH 实例…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加 DSH 实例…"
+          }
+        }
+      }
+    },
+    "dsh.console.instance_menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@  ·  %@"
+          }
+        }
+      }
+    },
+    "关闭 DSH": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭 DSH"
+          }
+        }
+      }
+    },
+    "返回前台后继续": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回前台后继续"
+          }
+        }
+      }
+    },
+    "天枢已隐藏 DSH 页面": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "天枢已隐藏 DSH 页面"
+          }
+        }
+      }
+    },
+    "配对链接含一次性配对码，请勿截图或分享": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对链接含一次性配对码，请勿截图或分享"
+          }
+        }
+      }
+    },
+    "在电脑端 DSH「移动访问」中生成配对二维码": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电脑端 DSH「移动访问」中生成配对二维码"
+          }
+        }
+      }
+    },
+    "改用粘贴链接或手动输入": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "改用粘贴链接或手动输入"
+          }
+        }
+      }
+    },
+    "待配对": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待配对"
+          }
+        }
+      }
+    },
+    "DSH": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH"
+          }
+        }
+      }
+    },
+    "原生 DSH 能力与内嵌桌面前端控制台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生 DSH 能力与内嵌桌面前端控制台"
+          }
+        }
+      }
+    },
+    "原生 DSH 能力": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生 DSH 能力"
+          }
+        }
+      }
+    },
+    "DSH Server（原生）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH Server（原生）"
+          }
+        }
+      }
+    },
+    "在对话页打开 DSH Server 会话、任务与文件能力": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在对话页打开 DSH Server 会话、任务与文件能力"
+          }
+        }
+      }
+    },
+    "DSH Mac（原生）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH Mac（原生）"
+          }
+        }
+      }
+    },
+    "在对话页打开 DSH Mac 任务与文件能力": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在对话页打开 DSH Mac 任务与文件能力"
+          }
+        }
+      }
+    },
+    "DSH 桌面版（内嵌完整桌面前端，WebView）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 桌面版（内嵌完整桌面前端，WebView）"
+          }
+        }
+      }
+    },
+    "DSH 桌面版使用 WKWebView 承载远程完整桌面 DSH 前端（/?frontend=stock），不是整 App 的网页套壳；支持配对、多实例、扫码、深链、原生文件保存与网站数据隔离。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 桌面版使用 WKWebView 承载远程完整桌面 DSH 前端（/?frontend=stock），不是整 App 的网页套壳；支持配对、多实例、扫码、深链、原生文件保存与网站数据隔离。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
