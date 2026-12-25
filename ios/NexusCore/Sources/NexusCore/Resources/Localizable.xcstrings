@@ -4665,17 +4665,6 @@
         }
       }
     },
-    "供应商读取失败，请检查网络后重试。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "供应商读取失败，请检查网络后重试。"
-          }
-        }
-      }
-    },
     "已创建": {
       "extractionState": "manual",
       "localizations": {
@@ -9820,6 +9809,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "快捷开始"
+          }
+        }
+      }
+    },
+    "服务商读取失败，请检查网络后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务商读取失败，请检查网络后重试。"
           }
         }
       }

@@ -105,8 +105,8 @@ do {
     check(DotMemorySearch.filter(mem, query: "不存在").isEmpty, "记忆无匹配")
     let dotSess = decode(DotSessionResponse.self, "{\"session\":{\"id\":\"api_dot_2\",\"title\":\"Dot\"}}")
     check(dotSess?.session?.id == "api_dot_2", "DotSessionResponse 解码")
-    check(AppModel.appVersion == "0.8.1", "客户端版本 0.8.1")
-    check(AppModel.appBuild == "15", "客户端构建 15")
+    check(AppModel.appVersion == "0.8.2", "客户端版本 0.8.2")
+    check(AppModel.appBuild == "16", "客户端构建 16")
     check(!HermesLegacyGating.legacyLoadingEnabled, "非 legacy 构建不加载旧 Hermes 会话 API")
 }
 

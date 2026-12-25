@@ -10084,7 +10084,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "回声消除由系统语音处理（voice processing）提供，服务端未做 AEC；外放效果需真机确认。"
+            "value": "回声消除由系统语音处理提供，服务端未做回声消除；外放效果需真机确认。"
           }
         }
       }

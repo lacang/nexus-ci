@@ -159,8 +159,8 @@ public final class AppModel: ObservableObject {
     @Published public var biometricAvailable = false
     @Published public var elevatedRemaining = 0
 
-    public static let appVersion = "0.8.1"
-    public static let appBuild = "15"
+    public static let appVersion = "0.8.2"
+    public static let appBuild = "16"
     private var eventTask: Task<Void, Never>?
     private var lastEventRefresh: Date = .distantPast
     private var eventRefreshScheduled = false

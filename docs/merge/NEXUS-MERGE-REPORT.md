@@ -139,3 +139,27 @@
 - **验证（本地）**：`swift test` 189 tests/7 skipped/0 failures（+10 VoiceCallLogicTests）；l10n 1774/1774（Hermes 925 + Core 849）hardcoded 0；tools tests 35 OK；secrets 0/0；DSH harness 35/35；fixtures 44；`voice_rt` 6 tests OK；改动 Swift `swiftc -parse` 全过；dump-package 两包 exit 0。**未在 macOS/Xcode 编译，未真机**：AEC/barge-in 真机门禁、锁屏/来电/路由/网络切换、首句 <500ms 均待构建+真机验证。
 
 - **第二轮审计 Fix-C（2026-12-25）**：删除 `DSHLegacyStyle.swift` shim；新增共享 `NexusDesignTokens` target（唯一 token 来源）；DSH 顶栏合并 `DSHConsoleBar`、caption2/NexusSpace 统一、ops tint/描边与扫光清理；引导快捷动作 + 配对 2–3 页；检查器 decoded runtime key 匹配 + 回归测试；文档统一 build 15 成功口径；归档 `docs/audit/round2/`（含 TEST-EVIDENCE / SCREENSHOT-MATRIX / CONTRAST）。真机 `deviceVerified=false`。详见 `docs/audit/round2/FIX-REPORT.md`。
+
+## 10. 第二轮 Fix-B（DSH 生命周期/入口/连接与错误统一，2026-12-25）
+
+- **R2-F-17（P1）**：`DSHLifecycleLogic.swift:19-27,161-170` 定义 12s 加载超时、`maxWarmSessions=1`、内存牺牲策略；`DSHWebSession.swift:467-495,1373-1472` 超时 Timer、内存告警丢弃非活跃/全量、池单 warm；`DSHInstanceStore.swift:419-432` `consoleDidDismiss` 释放 active；`DSHHubView.swift:143,155-159` 预热活跃实例。
+- **R2-F-18**：`DSHWebSession.swift:1029-1083,1092-1142,1152-1177` didFinish 后 DOM/readyState + 会话 cookie + 401 判定（`DSHDidFinishPolicy`），不误标配对；WebContent 进程被杀自动重试 1 次（0.8s 退避），失败显示明确一键重试/草稿提示。
+- **R2-F-21/22/23/24**：`DSHCoordinator.swift` 统一 `openConsole/openTarget/handle(url:)`；`DSHInstanceManagerView` 唯一管理页；`DSHConsoleBar` 单一顶栏（菜单含实例切换/管理/视口）；术语统一；`ChatEngine` 删除 `.dsh/.dshmac`；DSH 深链/通知按 session/task 路由到原生会话或匹配远程实例。
+- **R2-F-26/30/33**：新增 `AppArchitecture.swift`（`ConnectionSignal`/`ConnectionStatusAggregator`/`ConnectionOverview`、`ErrorPresenter`、`NotificationBadgeAggregator`、`TimedCache`、`HermesGatewayURL`）与 `ConnectionOverview.swift` 共享状态条；`APIClient.swift:35-49,127` 网络计数；Hermes 默认 Gateway 由 Nexus 地址派生同源 `/hermes`。
+- **R2-F-28/29**：`HermesNotificationRouting.swift` 事件→通知路由 + `HermesNotificationFeed` 去重/clear；`AppCoordinator.swift` + `AppRoute.swift` 单点深链；`RootView.swift:61-68` 单一 `onOpenURL`，`NexusApp.swift` 删除重复处理；Hermes 深链切 Tab。
+- **R2-F-11**：会话缓存 TTL 45s（`AppModel+Chat.swift:57-98`）、DSH 元数据 TTL 60s、DSH 预热。
+- **部分/后续**：R2-F-27 三状态源未做 `SessionRepository` 重构；R2-F-31 传输栈未合并；R2-F-28 全局/ Hermes 双铃铛 UI 未完全合并；R2-F-33 OAuth/PKCE 未做；R2-F-32 大文件拆分继续。
+
+## 11. 第二轮集成与 0.8.2(16)（2026-12-25）
+
+- 合并顺序：`feat/nexus-hermes-dsh-merge` @ `56e9c4e`（Fix-A）→ merge `fix/round2-b-dsh` @ `969085b`（commit `836bfe3`）→ merge `fix/round2-c-visual` @ `700d8d7`（commit `69f55e6`）→ 版本/文档/集成提交。
+- 冲突解决：
+  - `AppModel+Chat.swift`：保留 Fix-A `HermesLegacyGating` + DSH 引擎枚举移除，叠加 Fix-B 缓存/错误映射。
+  - Core `Localizable.xcstrings`：三方语义合并（base 848 → ours 849/theirs 889 → 合并 890；保留 Fix-A 状态来源 key，吸收 Fix-B 新增 73 key、删除 32 个旧术语 key；随后本地化补充后共 893）。
+  - `HermesComposerView.swift`：Fix-A 通话/自动朗读属性 + Fix-C `@ScaledMetric` 属性并集；材质层序保持 Fix-A（material 在下、tint 在上）。
+  - `DSHConsoleView.swift`：以 Fix-C 顶栏/视觉/EmptyState/字体间距为骨架，重新应用 Fix-B 的 `DSHConsoleBar` 管理菜单、视口切换、`DSHInstanceManagerView`、`DSHCoordinator.open`、DOM/无障碍文案与错误态。
+  - `DSHHubView.swift`：保留 Fix-B `showManage`/`nativeServerRequested`/`DSHCoordinator`，吸收 Fix-C `store.addPresented` 绑定与连接概览；添加完成后延迟 `DSHCoordinator.open`。
+  - `docs/19`：合并 Fix-A 路径 A/experimental 与 Fix-C 已挂载口径；`docs/merge` 合并 Fix-A/Fix-C 段落并补本 §10/§11。
+- 版本：`project.yml` 四处、`AppModel.appVersion/appBuild`（0.8.2/16）、`NexusSelfTest` 断言、`build-unsigned-ipa.sh` 默认、workflow 默认/校验统一 **0.8.2(16)**；新增 `docs/RELEASE-NOTES-0.8.2.md`、`docs/audit/round2/FIX-REPORT-R2.md`。
+- 本机验证（Linux Swift 6.1.2）：`swift test` **189 tests / 7 skipped / 0 failures**；`tools/tests` **38 OK**；`check_localization.py` **exit 0，1818/1818（UI 925 + Core 893），hardcoded 0，warnings 0**；`check_secrets.py` **errors 0 / warnings 0**；fixtures **44/44**；DSH 纯逻辑 harness **35/35**；`swiftc -parse` 54 个改动 Swift 通过；`swift package dump-package` 两包 exit 0；YAML/JSON 合法。
+- **未运行**：`NexusSelfTest`（需 macOS/Xcode）、nexus-ci 0.8.2(16) 新构建、真机/模拟器；`deviceVerified=false`。构建 worker 需验证 macOS 预构建（新 target/iOS-only 守卫/DSHConsoleView 合并）并回填新 IPA/artifact/verification。

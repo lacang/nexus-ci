@@ -20,7 +20,7 @@ extension AppModel {
             providersError = msg
             return (providers, msg)
         } catch {
-            let msg = CoreL10n.string("供应商读取失败，请检查网络后重试。")
+            let msg = CoreL10n.string("服务商读取失败，请检查网络后重试。")
             providersError = msg
             return (providers, msg)
         }

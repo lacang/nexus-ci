@@ -1,3 +1,5 @@
+> 注：本文件为 Fix-C 阶段记录；合并 Fix-A/B/C 后的最终测试结果见文末 §5 与 `FIX-REPORT-R2.md`。
+
 # 第二轮审计 · 测试与真机证据链（R2-F-37）
 
 - 日期：2026-12-25
@@ -35,3 +37,16 @@
 ## 4. 截图矩阵
 
 见 `docs/audit/round2/SCREENSHOT-MATRIX.md`（浅/深 × 竖/横 × 键盘 × 滚动 × App Switcher × 大字号）。`deviceVerified` 只有全部真机项完成后才可置 true。
+
+## 5. 集成后复验（0.8.2(16)，各 Fix-A/B/C 合并完成后）
+
+- 日期：2026-12-25；基线：合并 Fix-A `56e9c4e` + Fix-B `969085b` + Fix-C `700d8d7` 后的 `feat/nexus-hermes-dsh-merge`。
+- 本机结果（Linux Swift 6.1.2）：
+  - `swift test`（NexusHermesKit）：**189 tests / 7 skipped / 0 failures**（Fix-A 新增 10 项 VoiceCallLogicTests）。
+  - `python3 -m unittest discover -s tools/tests -p 'test_*.py'`：**38 tests OK**。
+  - `python3 tools/check_localization.py`：**exit 0；1818/1818（UI 925 + Core 893）；missing 0；hardcoded 0；warnings 0**。
+  - `python3 tools/check_secrets.py --root . --json`：**errors 0 / warnings 0**。
+  - `bash tests/hermes-compatibility/run_selftest.sh`：**44 tests, ALL SELFTESTS PASSED**。
+  - DSH 纯逻辑 harness：**35/35 passed**。
+  - `swiftc -parse`：54 个改动/新增 Swift 全部通过；`swift package dump-package` 两包 exit 0；`project.yml` YAML 与两个 `xcstrings` JSON 合法。
+- 仍未运行：`NexusSelfTest`（需 macOS/Xcode）、nexus-ci 0.8.2(16) 新构建、真机/模拟器；`deviceVerified=false`。逐条状态见 `FIX-REPORT-R2.md`。
