@@ -18,12 +18,64 @@ private let deviceCatalog: [DeviceCatalogEntry] = [
 
 struct DevicesView: View {
     @ObservedObject var model: AppModel
+    #if os(iOS)
+    @ObservedObject private var dshStore = DSHInstanceStore.shared
+    #endif
 
     private func legacy(_ id: String) -> DeviceItem? { model.devices.first { $0.id == id } }
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
+            if let err = model.devicesError {
+                Section {
+                    ErrorBanner(err) { Task { await model.refreshDevicesLegacy() } }
+                }
+            }
+            #if os(iOS)
+            Section(CoreL10n.string("DSH 工作台实例")) {
+                if dshStore.instances.isEmpty {
+                    Button {
+                        model.selectedTab = .dsh
+                    } label: {
+                        Label(CoreL10n.string("添加 DSH 实例（前往 DSH 工作台）"), systemImage: "plus.circle")
+                    }
+                } else {
+                    ForEach(dshStore.instances) { instance in
+                        Button {
+                            dshStore.setActive(instance.id)
+                            dshStore.consolePresented = true
+                        } label: {
+                            HStack(spacing: NexusSpace.sm) {
+                                Circle()
+                                    .fill(dshStore.status(for: instance.id).isOnline ? Color.nexusSuccess : Color.nexusTextSecondary)
+                                    .frame(width: 8, height: 8)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(instance.name)
+                                        .font(NexusFont.footnote.weight(.semibold))
+                                        .foregroundStyle(Color.nexusTextPrimary)
+                                    Text(instance.origin)
+                                        .font(NexusFont.caption2)
+                                        .foregroundStyle(Color.nexusTextSecondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(dshStore.status(for: instance.id).shortLabel)
+                                        .font(NexusFont.caption2)
+                                        .foregroundStyle(Color.nexusTextSecondary)
+                                    Text(CoreL10n.string(instance.needsPairing ? "待配对" : "已配对"))
+                                        .font(NexusFont.caption2)
+                                        .foregroundStyle(Color.nexusTextTertiary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } footer: {
+                Text(CoreL10n.string("DSH 工作台实例只在本机保存配对与网站数据；点击打开远程桌面，或到 DSH Tab 添加/管理。"))
+            }
+            #endif
                 Section {
                     ForEach(deviceCatalog) { d in
                         NavigationLink {
@@ -59,7 +111,6 @@ struct DevicesView: View {
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshDevicesLegacy() }
             .task { await model.refreshDevicesLegacy() }
-        }
     }
 }
 

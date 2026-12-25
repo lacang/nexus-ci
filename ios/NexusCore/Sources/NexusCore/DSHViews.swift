@@ -219,8 +219,8 @@ struct DSHServerView: View {
                         let text = model.draft(for: agent)
                         let files = pickerFiles
                         Task {
-                            await model.send(agent, text: text, files: files)
-                            pickerFiles = []
+                            let ok = await model.send(agent, text: text, files: files)
+                            if ok { pickerFiles = [] }
                         }
                     }
                 } label: {
@@ -236,7 +236,7 @@ struct DSHServerView: View {
             .padding(.horizontal, NexusSpace.md)
             .padding(.vertical, NexusSpace.sm)
         }
-        .background(.ultraThinMaterial)
+        .background(Color.nexusBackground)
     }
 
     private func handlePick(_ result: Result<URL, Error>) {

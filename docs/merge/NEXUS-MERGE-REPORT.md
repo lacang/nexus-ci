@@ -108,3 +108,19 @@
 - fixtures：44 tests passed。
 - `swiftc -parse`：全部 DSH/入口/测试文件通过；`dump-package` 两包 exit 0。
 - **Actions 仍计费阻断**：本轮未再触发成功构建；最近尝试仍 guard 失败（见 §4）。Mac 本地按 `docs/merge/MAC-BUILD.md` 构建是下一步。
+
+## 7. 三师会审修复（0.8.1，2026-12-25）
+
+- 输入：`docs/audit/2026-12-25-三师会审/{jobs,musk,altman,MASTER-ISSUE-TABLE}.md`；逐项修复见同目录 `FIX-REPORT.md`；发布摘要见 `docs/RELEASE-NOTES-0.8.1.md`。
+- 架构决定：**5 Tab**（简报/对话/任务/DSH/资源[工程+设备]）；**最低 iOS 17.0**；对话默认 Hermes；DSH 原生/桌面统一在 DSH 工作台内；Dot 只读；Hermes 模型改为共享 `shared` 保草稿；全局设置接入 Hermes/DSH/通知/帮助；清除本机连接统一清三块凭据；空态/错误态/列表/毛玻璃/三级文字统一。
+- 计数：P1 24 项：22 已修待复验、2 部分修复（N-27 统一 OAuth、N-29 原子编辑重发需跨服务端）；P2 24 项：9 已修待复验、7 部分修复、8 遗留（原因见 FIX-REPORT）。另修复编译前静态审查项（DSH 检查器盲区、构建安全等）。
+- 本地验证：HermesKit 179 tests/7 skipped；DSH harness 35/35；l10n 1756/1756 hardcoded 0；secrets 0；fixtures 44；checker tests 23；parse/dump 通过。
+- 构建：Actions 计费仍阻断；未编译/未截图/未真机；`NexusSelfTest` 需 macOS 运行。版本 0.8.1(14)；`releases/*` 未改。
+
+- **0.8.1 编译修复补记**：`HermesComposerView.swift:168` 将 `Color.nexusBackground` 改为 `HermesPalette.background`（UI target 不依赖 NexusCore）；全量扫描 `NexusHermesKitUI`/`NexusHermesKit` 无其他 `Color.nexus*`/`Nexus*` 专有符号；本机 179/7 skipped、l10n 1756/1756、secrets 0 复验通过。
+
+- **macOS 预构建编译修复补记**：`AppGuideView.swift` 的 iOS-only `.navigationBarTitleDisplayMode(.inline)` 加 `#if os(iOS)` 守卫；全量扫描 NexusCore 非 DSH 代码无其他未守卫 iOS-only 命中；本机 179/7 skipped、l10n 1756/1756、secrets 0 复验通过。
+
+- **NexusSelfTest 5 Tab 断言补记**：`Models.swift` 新增平台感知 `NexusTab.primaryTabs`；`NexusSelfTest` 改为断言新 5 Tab/枚举/资源分段标题，修复 0.8.1 构建 189/190；本机静态/单测复验通过，NexusSelfTest 待 macOS 重跑。
+
+- **0.8.1(15) 复验回归修复**：补齐 10 个 Hermes L10n key；检查器新增 L10n/CoreL10n 模块感知 key 完整性校验（25 tests）；`DevicesView` 实际补 DSH 实例分区+错误 banner+重试（A13）；DSH 配对步骤真实换行；M-16/17/18/20 低风险修复；版本升至 0.8.1(15)。构建 14 证据在 `/opt/data/nexus-release-candidates/0.8.1-hermes-dsh/`（run 51724019299，IPA SHA f8584fb9…40d38c）；15 待构建 worker 重跑。

@@ -156,14 +156,15 @@ extension AppModel {
     public func setProviderDraft(_ text: String, for providerId: String) { providerDrafts[providerId] = text }
 
     // MARK: 模型对话发送
-    public func sendProvider(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = []) async {
+    @discardableResult
+    public func sendProvider(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = []) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
-        guard providerStreaming[providerId] != true else { return }
+        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return false }
+        guard providerStreaming[providerId] != true else { return false }
         if providerCurrentSession[providerId] == nil || providerCurrentSession[providerId]?.isEmpty == true {
-            guard await newProviderSession(providerId) != nil else { return }
+            guard await newProviderSession(providerId) != nil else { return false }
         }
-        guard let sid = providerCurrentSession[providerId], !sid.isEmpty else { return }
+        guard let sid = providerCurrentSession[providerId], !sid.isEmpty else { return false }
         providerError = nil
         var sendText = trimmed
         for f in files {
@@ -242,6 +243,7 @@ extension AppModel {
             await loadProviderMessages(providerId, sid: sid)
             await loadProviderSessions(providerId)
         }
+        return finished && streamError == nil && providerError == nil
     }
 
     public func stopProvider(_ providerId: String) async {

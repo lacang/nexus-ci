@@ -205,7 +205,7 @@ struct CodexView: View {
         }
         .padding(.horizontal, NexusSpace.md)
         .padding(.vertical, NexusSpace.sm)
-        .background(.ultraThinMaterial)
+        .background(Color.nexusBackground)
     }
 
     private func openChatGPT() {

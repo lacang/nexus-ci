@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import LocalAuthentication
+import NexusHermesKitUI
 
 public struct ActionResult {
     public var ok: Bool
@@ -20,9 +21,15 @@ public final class AppModel: ObservableObject {
     @Published public var booting = true
     @Published public var loginError: String?
     @Published public var loginBusy = false
+    @Published public var bootstrapOffline = false
 
     // MARK: 导航 / 全局弹层
-    @Published public var selectedTab: NexusTab = .dot
+    @Published public var selectedTab: NexusTab = .dot {
+        didSet { UserDefaults.standard.set(selectedTab.rawValue, forKey: "nexus.selectedTab") }
+    }
+    @Published public var resourceSection: ResourceSection = .projects {
+        didSet { UserDefaults.standard.set(resourceSection.rawValue, forKey: "nexus.resourceSection") }
+    }
     @Published public var showOpsCenter = false
     @Published public var showSettings = false
     @Published public var pendingTarget: NexusTarget?
@@ -39,6 +46,7 @@ public final class AppModel: ObservableObject {
     @Published public var incidents: [Incident] = []
     @Published public var opsQuiet = true
     @Published public var opsError: String?
+    @Published public var devicesError: String?
     @Published public var versionInfo: VersionInfo?
     @Published public var events: [TaskEvent] = []
     @Published public var lastEventSeq: Int
@@ -144,7 +152,8 @@ public final class AppModel: ObservableObject {
     @Published public var biometricAvailable = false
     @Published public var elevatedRemaining = 0
 
-    public static let appVersion = "0.8.0"
+    public static let appVersion = "0.8.1"
+    public static let appBuild = "15"
     private var eventTask: Task<Void, Never>?
     private var lastEventRefresh: Date = .distantPast
     private var eventRefreshScheduled = false
@@ -156,10 +165,21 @@ public final class AppModel: ObservableObject {
         self.csrf = KeychainStore.load(key: "csrf")
         self.lastEventSeq = UserDefaults.standard.integer(forKey: "nexus.lastEventSeq")
         self.biometricEnabled = UserDefaults.standard.bool(forKey: "nexus.biometric")
-        if let key = UserDefaults.standard.string(forKey: "nexus.selectedEngine"), let engine = ChatEngine(storageKey: key) {
+        if let key = UserDefaults.standard.string(forKey: "nexus.selectedEngine"), let engine = ChatEngine(storageKey: key),
+           engine != .dsh, engine != .dshmac {
             self.selectedEngine = engine
         } else {
-            self.selectedEngine = .provider("deepseek")
+            self.selectedEngine = .hermes
+        }
+        if let raw = UserDefaults.standard.object(forKey: "nexus.selectedTab") as? Int, let tab = NexusTab(rawValue: raw) {
+            switch tab {
+            case .projects: selectedTab = .resources; resourceSection = .projects
+            case .devices: selectedTab = .resources; resourceSection = .devices
+            default: selectedTab = tab
+            }
+        }
+        if let raw = UserDefaults.standard.string(forKey: "nexus.resourceSection"), let section = ResourceSection(rawValue: raw) {
+            resourceSection = section
         }
         for a in ["hermes", "dsh"] {
             if let d = UserDefaults.standard.string(forKey: "nexus.draft.\(a)") { drafts[a] = d }
@@ -193,6 +213,7 @@ public final class AppModel: ObservableObject {
 
     public func bootstrap() async {
         defer { booting = false }
+        bootstrapOffline = false
         guard cookie != nil else { return }
         do {
             let me: MeResponse = try await client.decode(MeResponse.self, path: "api/me")
@@ -212,9 +233,33 @@ public final class AppModel: ObservableObject {
                 clearCredentials()
             }
         } catch {
-            // 网络异常时保留 Keychain 凭据，回到登录页可重试；不静默清除
+            // 有保存凭据但网络不可达：不要伪装成未登录；保留 cookie，交给离线启动页重试。
+            bootstrapOffline = true
             authenticated = false
         }
+    }
+
+    public func retryBootstrap() async {
+        booting = true
+        await bootstrap()
+    }
+
+    /// Logout-all: clear Nexus login, Hermes profiles/Keychain, and DSH pairing/website data.
+    public func logoutAllLocal() async {
+        eventTask?.cancel(); eventTask = nil
+        await client.logout()
+        await HermesWorkspaceModel.clearAllStoredCredentials()
+        await HermesWorkspaceModel.shared.resetLocalStateAfterCredentialClear()
+        #if os(iOS)
+        DSHInstanceStore.shared.clearAll()
+        #endif
+        clearCredentials()
+        selectedTab = .dot
+        resourceSection = .projects
+        selectedEngine = .hermes
+        UserDefaults.standard.removeObject(forKey: "nexus.selectedEngine")
+        bootstrapOffline = false
+        loginError = nil
     }
 
     public func login(password: String) async {
@@ -249,10 +294,10 @@ public final class AppModel: ObservableObject {
     }
 
     public func clearCredentials() {
-        cookie = nil; csrf = nil; authenticated = false; locked = false
+        cookie = nil; csrf = nil; authenticated = false; locked = false; bootstrapOffline = false
         KeychainStore.delete(key: "session_cookie")
         KeychainStore.delete(key: "csrf")
-        agents = []; devices = []; notifications = []; unread = 0
+        agents = []; devices = []; devicesError = nil; notifications = []; unread = 0
         attention = []; attentionQuiet = true; incidents = []; opsQuiet = true; opsError = nil
         tasksV2 = nil; tasksV2Error = nil; projectsV2 = []; projectsV2Error = nil; projectDetails = [:]
         dotStatus = nil; dotBriefing = nil; dotMemory = nil; dotLoaded = false; dotError = nil
@@ -385,7 +430,18 @@ public final class AppModel: ObservableObject {
     }
 
     public func refreshAgents() async { agents = await fetchAgents() }
-    public func refreshDevicesLegacy() async { devices = await fetchDevicesLegacy() }
+    public func refreshDevicesLegacy() async {
+        do {
+            let r: DevicesResponse = try await client.decode(DevicesResponse.self, path: "api/devices")
+            devices = r.devices ?? []
+            devicesError = nil
+        } catch let e as APIError {
+            if e.statusCode == 401 { handleUnauthorized() }
+            devicesError = CoreL10n.format("设备读取失败：%@", e.errorDescription ?? CoreL10n.string("网络错误"))
+        } catch {
+            devicesError = CoreL10n.format("设备读取失败：%@", (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+        }
+    }
     public func refreshVersion() async { if let v = await fetchVersion() { versionInfo = v } }
 
     public func refreshNotifications() async {
@@ -459,15 +515,29 @@ public final class AppModel: ObservableObject {
         case "session", "chat":
             Task { await openSessionTarget(target) }
         default:
-            if target.type == "device" { selectedTab = .devices }
-            if target.type == "project" { selectedTab = .projects }
+            if target.type == "device" { selectTab(.devices) }
+            if target.type == "project" { selectTab(.projects) }
             if target.type == "task" { selectedTab = .tasks }
             pendingTarget = target
         }
     }
 
+    public func selectTab(_ tab: NexusTab) {
+        switch tab {
+        case .projects:
+            resourceSection = .projects
+            selectedTab = .resources
+        case .devices:
+            resourceSection = .devices
+            selectedTab = .resources
+        default:
+            selectedTab = tab
+        }
+    }
+
     public func openSessionTarget(_ target: NexusTarget) async {
         let agent = target.agent ?? "hermes"
+        if agent == "dsh" || agent == "dsh-mac" { selectedTab = .dsh; return }
         selectedTab = .chat
         switch agent {
         case "hermes":
@@ -581,8 +651,10 @@ public final class AppModel: ObservableObject {
     // MARK: 深链
     public func handleDeepLink(_ url: URL) {
         guard let link = parseNexusDeepLink(url) else { return }
-        if let tab = link.tab { selectedTab = tab }
-        if let engine = link.engine { Task { await selectEngine(engine) } }
+        if let tab = link.tab { selectTab(tab) }
+        if let engine = link.engine {
+            if engine == .dsh || engine == .dshmac { selectedTab = .dsh } else { Task { await selectEngine(engine) } }
+        }
         if let target = link.target { openTarget(target) }
         if link.openOps { presentOps(link.opsSection ?? .attention) }
     }
