@@ -50,7 +50,7 @@ targets:
         CFBundleName: "Tianshu Nexus"
         CFBundleDisplayName: "Tianshu Nexus"
         CFBundleDevelopmentRegion: "zh-Hans"
-        CFBundleShortVersionString: "0.8.3"
+        CFBundleShortVersionString: "0.8.4"
         CFBundleVersion: "17"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
@@ -81,8 +81,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus
-        MARKETING_VERSION: "0.8.3"
-        CURRENT_PROJECT_VERSION: "17"
+        MARKETING_VERSION: "0.8.4"
+        CURRENT_PROJECT_VERSION: "18"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic
@@ -106,15 +106,15 @@ targets:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: "Nexus Hermes"
-        CFBundleShortVersionString: "0.8.3"
+        CFBundleShortVersionString: "0.8.4"
         CFBundleVersion: "17"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus.hermeswidgets
-        MARKETING_VERSION: "0.8.3"
-        CURRENT_PROJECT_VERSION: "17"
+        MARKETING_VERSION: "0.8.4"
+        CURRENT_PROJECT_VERSION: "18"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic

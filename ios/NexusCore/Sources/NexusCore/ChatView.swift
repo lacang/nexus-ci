@@ -31,7 +31,7 @@ struct ChatRootView: View {
                         HermesChatView(model: model)
                         #else
                         if hermes.hasClient {
-                            HermesWorkspaceView(defaultServerURL: HermesGatewayURL.derive(fromNexus: model.serverURL))
+                            HermesCopyWorkspaceView(defaultServerURL: HermesGatewayURL.derive(fromNexus: model.serverURL))
                         } else {
                             // 0.6.1: one main action + one sentence over the light-spot backdrop.
                             NexusGlassEmptyState(
@@ -55,9 +55,6 @@ struct ChatRootView: View {
             .nexusGlobalToolbar(model, showsNotifications: model.selectedEngine != .hermes)
             .sheet(isPresented: $showEnginePicker) {
                 EnginePickerView(model: model)
-            }
-            .sheet(isPresented: $hermes.showConnectionSheet) {
-                HermesConnectionSheet(model: hermes)
             }
             .task { await model.onChatAppear() }
         }
