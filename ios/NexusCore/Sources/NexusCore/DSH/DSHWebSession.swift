@@ -388,10 +388,14 @@ final class DSHWebSession: NSObject, ObservableObject {
 
     init?(instance: DSHInstance, store: DSHInstanceStore) {
         guard let origin = DSHOrigin(input: instance.origin) else { return nil }
-        guard #available(iOS 17.0, *) else { return nil }
         let proxy = DSHWeakScriptMessageHandler()
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = WKWebsiteDataStore(forIdentifier: instance.storeID)
+        if #available(iOS 17.0, *) {
+            config.websiteDataStore = WKWebsiteDataStore(forIdentifier: instance.storeID)
+        } else {
+            // DSH 控制台仅在 iOS 17+ 开放；iOS 16 不进入此会话。这里不使用 .default() 以避免破坏隔离契约。
+            config.websiteDataStore = WKWebsiteDataStore.nonPersistent()
+        }
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
