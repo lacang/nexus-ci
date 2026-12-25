@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import NexusDesignTokens
 
 // MARK: - DSH Server
 struct DSHServerView: View {
@@ -273,7 +274,7 @@ struct DSHServerView: View {
             .padding(.horizontal, NexusSpace.md)
             .padding(.vertical, NexusSpace.sm)
         }
-        .background(Color.nexusBackground)
+        .background(.ultraThinMaterial)
     }
 
     private func handlePick(_ result: Result<URL, Error>) async {
@@ -467,7 +468,7 @@ struct DSHServerView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshDshServer() }
     }
 
@@ -500,7 +501,7 @@ struct DSHServerView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshDshServer() }
     }
 
@@ -573,7 +574,7 @@ struct DSHServerView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable {
             await model.refreshDshServer()
             if let s = sid {
@@ -826,7 +827,7 @@ struct DSHMacView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshMacTasks() }
     }
 
@@ -866,7 +867,7 @@ struct DSHMacView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshDshMac() }
     }
 
@@ -903,7 +904,7 @@ struct DSHMacView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshDshMac() }
     }
 
@@ -998,7 +999,7 @@ struct DSHMacView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshDshMac() }
     }
 }

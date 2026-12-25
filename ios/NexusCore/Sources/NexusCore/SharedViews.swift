@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import NexusDesignTokens
 
 // MARK: - 选中项
 struct SelectedAttachment: Identifiable {
@@ -42,7 +43,7 @@ struct UnlockSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     SecureField(CoreL10n.string("访问口令"), text: $password)
                         .onSubmit { submit() }
@@ -63,10 +64,17 @@ struct UnlockSheet: View {
                             Text(CoreL10n.string("确认解锁"))
                         }
                         .frame(maxWidth: .infinity)
+                        .padding(.vertical, NexusSpace.sm)
+                        .foregroundStyle(Color.chatPaper)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.nexusAccent))
                     }
+                    .buttonStyle(.plain)
                     .disabled(busy || password.isEmpty)
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("口令确认"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(CoreL10n.string("取消")) { dismiss() } }
@@ -294,22 +302,27 @@ struct TargetResolverView: View {
                 case "message", "notification":
                     NotificationDetailView(model: model, notificationId: target.id)
                 case "session", "chat":
-                    VStack(spacing: NexusSpace.lg) {
-                        EmptyStateView(CoreL10n.string("会话目标"), systemImage: "bubble.left", description: CoreL10n.string("点击下方按钮切换到对话页并打开该会话。"))
-                        Button(CoreL10n.string("在对话中打开")) {
+                    NexusGlassEmptyState(
+                        systemImage: "bubble.left",
+                        title: CoreL10n.string("会话目标"),
+                        message: CoreL10n.string("点击下方按钮切换到对话页并打开该会话。"),
+                        actionTitle: CoreL10n.string("在对话中打开"),
+                        action: {
                             dismiss()
                             Task { await model.openSessionTarget(target) }
                         }
-                        .buttonStyle(.borderedProminent)
-                    }
+                    )
                     .padding(NexusSpace.lg)
                 default:
                     List {
                         KeyValueRow(CoreL10n.string("类型"), target.type)
                         KeyValueRow(CoreL10n.string("标识"), target.id)
                     }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                 }
             }
+            .background(NexusBackdrop())
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { Button(CoreL10n.string("关闭")) { dismiss() } }

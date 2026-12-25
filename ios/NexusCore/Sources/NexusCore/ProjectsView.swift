@@ -1,4 +1,5 @@
 import SwiftUI
+import NexusDesignTokens
 
 struct ProjectsView: View {
     @ObservedObject var model: AppModel
@@ -62,7 +63,7 @@ struct ProjectsView: View {
                         EmptyStateView(CoreL10n.string("没有匹配的工程"), systemImage: "magnifyingglass", description: CoreL10n.string("调整搜索词或状态筛选。"))
                     }
                 } else {
-                    Section(CoreL10n.string("工程")) {
+                    Section {
                         ForEach(projects) { p in
                             NavigationLink {
                                 ProjectDetailV2View(model: model, projectId: p.id)
@@ -70,12 +71,14 @@ struct ProjectsView: View {
                                 ProjectV2Row(project: p)
                             }
                         }
+                    } header: {
+                        NexusGlassSectionHeader(CoreL10n.string("工程"), style: .compact)
                     }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.nexusBackground)
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("工程"))
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshProjectsV2() }
@@ -172,7 +175,7 @@ struct ProjectDetailV2View: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle(project?.displayName ?? projectId)
         .refreshable { await load(force: true) }
         .task { await load(force: false) }

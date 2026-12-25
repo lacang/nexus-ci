@@ -1,4 +1,5 @@
 import SwiftUI
+import NexusDesignTokens
 
 struct ProvidersView: View {
     @ObservedObject var model: AppModel
@@ -62,7 +63,7 @@ struct ProvidersView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle(CoreL10n.string("模型供应商"))
         .refreshable { await model.refreshProviders() }
         .task { if model.providers.isEmpty { await model.refreshProviders() } }

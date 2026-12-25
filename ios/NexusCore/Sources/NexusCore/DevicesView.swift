@@ -1,4 +1,5 @@
 import SwiftUI
+import NexusDesignTokens
 
 private struct DeviceCatalogEntry: Identifiable {
     let id: String
@@ -46,44 +47,41 @@ struct DevicesView: View {
                         Label(CoreL10n.string("添加 DSH 实例（前往 DSH Tab）"), systemImage: "plus.circle")
                     }
                 } else {
-                    ForEach(dshStore.instances) { instance in
-                        Button {
-                            DSHCoordinator.shared.open(instanceID: instance.id)
-                        } label: {
-                            HStack(spacing: NexusSpace.sm) {
-                                Circle()
-                                    .fill(dshStore.status(for: instance.id).isOnline ? Color.nexusSuccess : Color.nexusTextSecondary)
-                                    .frame(width: 8, height: 8)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(instance.name)
-                                        .font(NexusFont.footnote.weight(.semibold))
-                                        .foregroundStyle(Color.nexusTextPrimary)
-                                    Text(instance.origin)
-                                        .font(NexusFont.caption2)
-                                        .foregroundStyle(Color.nexusTextSecondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer(minLength: 0)
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text(dshStore.status(for: instance.id).shortLabel)
-                                        .font(NexusFont.caption2)
-                                        .foregroundStyle(Color.nexusTextSecondary)
-                                    Text(CoreL10n.string(instance.needsPairing ? "待配对" : "已配对"))
-                                        .font(NexusFont.caption2)
-                                        .foregroundStyle(Color.nexusTextTertiary)
+                    // One glass group card for the instance section (not per-cell blur).
+                    VStack(alignment: .leading, spacing: NexusSpace.sm) {
+                        ForEach(dshStore.instances) { instance in
+                            Button {
+                                DSHCoordinator.shared.open(instanceID: instance.id)
+                            } label: {
+                                HStack(spacing: NexusSpace.sm) {
+                                    NexusStatusDot(tone: dshStore.status(for: instance.id).isOnline ? .online : .offline)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(instance.name)
+                                            .font(NexusFont.footnote.weight(.semibold))
+                                            .foregroundStyle(Color.nexusTextPrimary)
+                                        Text(instance.origin)
+                                            .font(NexusFont.caption2)
+                                            .foregroundStyle(Color.nexusTextSecondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                    NexusStatusPill(dshStore.status(for: instance.id).shortLabel, tone: dshStore.status(for: instance.id).isOnline ? .online : .offline)
                                 }
                             }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+                        Button {
+                            showDSHManage = true
+                        } label: {
+                            Label(CoreL10n.string("管理 DSH 实例"), systemImage: "slider.horizontal.3")
+                        }
                     }
-                    Button {
-                        showDSHManage = true
-                    } label: {
-                        Label(CoreL10n.string("管理 DSH 实例"), systemImage: "slider.horizontal.3")
-                    }
+                    .padding(NexusSpace.md)
+                    .nexusGlass(radius: 18)
+                    .listRowBackground(Color.clear)
                 }
             } header: {
-                Text(CoreL10n.string("DSH 实例"))
+                NexusGlassSectionHeader(CoreL10n.string("DSH 实例"), style: .compact)
             } footer: {
                 Text(CoreL10n.string("DSH 实例只在本机保存配对与网站数据；点击打开 DSH 控制台，或到 DSH Tab 添加/管理。"))
             }
@@ -124,7 +122,7 @@ struct DevicesView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.nexusBackground)
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("设备"))
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshDevicesLegacy() }
@@ -195,7 +193,7 @@ struct ServerPanelView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle(CoreL10n.string("云服务器"))
         .refreshable { await load() }
         .task { await load() }
@@ -636,7 +634,7 @@ struct MacPanelView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle("Mac")
         .refreshable { await load() }
         .task { await load() }
@@ -980,7 +978,7 @@ struct GenericDevicePanelView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle(title)
         .refreshable { await load() }
         .task { await load() }

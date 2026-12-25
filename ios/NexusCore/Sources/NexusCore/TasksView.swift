@@ -1,4 +1,5 @@
 import SwiftUI
+import NexusDesignTokens
 
 struct TasksView: View {
     @ObservedObject var model: AppModel
@@ -68,7 +69,7 @@ struct TasksView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.nexusBackground)
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("任务"))
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshTasksV2() }
@@ -92,9 +93,9 @@ struct TasksView: View {
                 }
             }
         } header: {
-            HStack {
-                Text(title)
-                Spacer()
+            HStack(spacing: NexusSpace.sm) {
+                NexusGlassSectionHeader(title, style: .compact)
+                Spacer(minLength: 0)
                 Text("\(tasks.count)").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
             }
         }
@@ -184,7 +185,7 @@ struct TaskDetailV2View: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle(task?.title ?? CoreL10n.string("任务详情"))
         .refreshable { await load() }
         .task { await load() }

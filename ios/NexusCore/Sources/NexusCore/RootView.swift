@@ -185,7 +185,7 @@ struct LoginView: View {
                     }
                 }
                 .padding(NexusSpace.lg)
-                .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
+                .nexusGlass(radius: 18)
 
                 Text(CoreL10n.string("口令与凭据只保存在本机 Keychain；服务端密钥不会返回客户端。"))
                     .font(NexusFont.caption2)
@@ -194,7 +194,7 @@ struct LoginView: View {
             }
             .padding(.horizontal, NexusSpace.xl)
         }
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .onAppear { if server.isEmpty { server = model.serverURL } }
     }
 

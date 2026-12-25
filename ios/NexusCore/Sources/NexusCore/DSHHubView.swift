@@ -1,5 +1,7 @@
 #if os(iOS)
 import SwiftUI
+import NexusDesignTokens
+import NexusDesignTokens
 
 /// DSH 中心页：一级入口「DSH」，包含三类入口：
 /// 本机 DSH（原生）、Mac 工作台（原生）、远程桌面（DSH 控制台 / WKWebView）。
@@ -8,20 +10,15 @@ struct DSHHubView: View {
     @ObservedObject var store = DSHInstanceStore.shared
     @State private var showManage = false
     @State private var nativeServerRequested = false
+    @State private var nativeMacRequested = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: NexusSpace.md) {
-                    VStack(alignment: .leading, spacing: NexusSpace.xs) {
-                        Text(CoreL10n.string("DSH"))
-                            .font(NexusFont.largeTitle)
-                            .foregroundStyle(Color.nexusTextPrimary)
-                        Text(CoreL10n.string("本机 DSH、Mac 工作台与远程桌面"))
-                            .font(NexusFont.footnote)
-                            .foregroundStyle(Color.nexusTextSecondary)
-                    }
-                    .padding(.top, NexusSpace.sm)
+                    // 0.6.1 language: one short title + one subdued line, no grey paragraphs.
+                    NexusGlassSectionHeader(CoreL10n.string("DSH"), subtitle: CoreL10n.string("本机 DSH、Mac 工作台与远程桌面"))
+                        .padding(.top, NexusSpace.sm)
 
                     ConnectionOverviewBar(model: model)
 
@@ -33,45 +30,39 @@ struct DSHHubView: View {
                             Button(CoreL10n.string("知道了")) { model.dshDeepLinkNotice = nil }
                                 .font(NexusFont.caption)
                         }
-                        .padding(.horizontal, NexusSpace.md)
-                        .padding(.vertical, NexusSpace.sm)
-                        .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusSurface))
+                        .padding(NexusSpace.md)
+                        .nexusGlass(radius: 18)
                     }
 
                     VStack(alignment: .leading, spacing: NexusSpace.sm) {
-                        Text(CoreL10n.string("本机与 Mac 工作台"))
-                            .font(NexusFont.headline)
-                            .foregroundStyle(Color.nexusTextPrimary)
-                        NavigationLink {
-                            DSHServerView(model: model)
-                        } label: {
-                            nativeCardLabel(
-                                title: CoreL10n.string("本机 DSH"),
-                                subtitle: CoreL10n.string("会话、任务、文件、定时与用量（原生）"),
-                                systemImage: "server.rack"
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        NavigationLink {
-                            DSHMacView(model: model)
-                        } label: {
-                            nativeCardLabel(
-                                title: CoreL10n.string("Mac 工作台"),
-                                subtitle: CoreL10n.string("Mac 任务、文件、会话与模型（原生）"),
-                                systemImage: "laptopcomputer"
-                            )
-                        }
-                        .buttonStyle(.plain)
+                        NexusGlassSectionHeader(CoreL10n.string("本机与 Mac 工作台"), style: .compact)
+                        // 0.6.1 feature tile → entry card: glass radius 18, accent icon, chevron.
+                        NexusGlassEntryCard(
+                            systemImage: "server.rack",
+                            title: CoreL10n.string("本机 DSH"),
+                            subtitle: CoreL10n.string("会话、任务、文件、定时与用量（原生）"),
+                            action: { nativeServerRequested = true }
+                        )
+                        NexusGlassEntryCard(
+                            systemImage: "laptopcomputer",
+                            title: CoreL10n.string("Mac 工作台"),
+                            subtitle: CoreL10n.string("Mac 任务、文件、会话与模型（原生）"),
+                            action: { nativeMacRequested = true }
+                        )
                     }
 
                     VStack(alignment: .leading, spacing: NexusSpace.sm) {
-                        Text(CoreL10n.string("远程桌面"))
-                            .font(NexusFont.headline)
-                            .foregroundStyle(Color.nexusTextPrimary)
-                        Text(CoreL10n.string("通过 DSH 控制台打开电脑端界面，支持配对、多实例、扫码、文件保存与网站数据隔离。"))
-                            .font(NexusFont.footnote)
-                            .foregroundStyle(Color.nexusTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        NexusGlassSectionHeader(CoreL10n.string("远程桌面"), style: .compact)
+                        // Long explanation folded into a detail disclosure, not on the first screen.
+                        DisclosureGroup(CoreL10n.string("详情")) {
+                            Text(CoreL10n.string("通过 DSH 控制台打开电脑端界面，支持配对、多实例、扫码、文件保存与网站数据隔离。"))
+                                .font(NexusFont.footnote)
+                                .foregroundStyle(Color.nexusTextSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .font(NexusFont.footnote)
+                        .foregroundStyle(Color.nexusTextSecondary)
+                        .padding(.horizontal, NexusSpace.xs)
                         DSHHomeCard(store: store, open: {
                             if store.instances.isEmpty { store.addPresented = true } else { DSHCoordinator.shared.open() }
                         })
@@ -96,7 +87,7 @@ struct DSHHubView: View {
                                             .foregroundStyle(Color.nexusTextTertiary)
                                     }
                                     .padding(NexusSpace.md)
-                                    .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
+                                    .nexusGlass(radius: 18)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -112,7 +103,7 @@ struct DSHHubView: View {
                 .padding(.horizontal, NexusSpace.md)
                 .padding(.bottom, NexusSpace.xl)
             }
-            .background(Color.nexusBackground.ignoresSafeArea())
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("DSH"))
             .nexusGlobalToolbar(model)
             .sheet(isPresented: $store.addPresented) {
@@ -131,6 +122,9 @@ struct DSHHubView: View {
             }
             .navigationDestination(isPresented: $nativeServerRequested) {
                 DSHServerView(model: model)
+            }
+            .navigationDestination(isPresented: $nativeMacRequested) {
+                DSHMacView(model: model)
             }
             .onChange(of: model.pendingNativeSessionID) { _ in consumeNativeRoute() }
             .onChange(of: model.pendingNativeTaskID) { _ in consumeNativeRoute() }
@@ -151,29 +145,6 @@ struct DSHHubView: View {
         nativeServerRequested = true
     }
 
-    private func nativeCardLabel(title: String, subtitle: String, systemImage: String) -> some View {
-        HStack(alignment: .top, spacing: NexusSpace.md) {
-            Image(systemName: systemImage)
-                .font(.title3)
-                .foregroundStyle(Color.nexusAgentDsh)
-                .frame(width: 28)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(NexusFont.body.weight(.semibold))
-                    .foregroundStyle(Color.nexusTextPrimary)
-                Text(subtitle)
-                    .font(NexusFont.caption)
-                    .foregroundStyle(Color.nexusTextSecondary)
-                    .multilineTextAlignment(.leading)
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.caption)
-                .foregroundStyle(Color.nexusTextTertiary)
-        }
-        .padding(NexusSpace.lg)
-        .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-    }
 }
 
 /// 仅 iOS 17+ 呈现 DSH 控制台；最低部署目标 17.0，无旧系统分支。

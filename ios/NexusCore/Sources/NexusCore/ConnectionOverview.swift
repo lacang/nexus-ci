@@ -1,5 +1,6 @@
 import SwiftUI
 import NexusHermesKitUI
+import NexusDesignTokens
 
 public extension AppModel {
     /// Connectivity signal of the Nexus backend for the shared overview.
@@ -55,7 +56,8 @@ extension ConnectionStatus {
     }
 }
 
-/// Compact shared status strip used on Settings / Devices / DSH pages.
+/// 0.6.1-style status card used on Settings / Devices / DSH pages:
+/// one glass container (radius 18) with a dominant Nexus status and two smaller pills.
 struct ConnectionOverviewBar: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var hermes = HermesWorkspaceModel.shared
@@ -69,22 +71,41 @@ struct ConnectionOverviewBar: View {
             hermes: hermes.nexusConnectionSignal,
             dsh: dshSignal
         )
-        HStack(spacing: NexusSpace.sm) {
-            Circle().fill(overview.overall.tint).frame(width: 8, height: 8)
-            Text(overview.overall.label)
-                .font(NexusFont.footnote.weight(.semibold))
-                .foregroundStyle(Color.nexusTextPrimary)
-            Spacer(minLength: 0)
-            Text(CoreL10n.format("Nexus %@ · Hermes %@ · DSH %@", overview.nexusLabel, overview.hermesLabel, overview.dshLabel))
-                .font(NexusFont.caption2)
-                .foregroundStyle(Color.nexusTextSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+        VStack(alignment: .leading, spacing: NexusSpace.sm) {
+            HStack(spacing: NexusSpace.sm) {
+                NexusStatusDot(tone: tone(overview.nexus), size: 8)
+                Text(CoreL10n.format("Nexus %@", overview.nexusLabel))
+                    .font(NexusFont.body.weight(.semibold))
+                    .foregroundStyle(Color.nexusTextPrimary)
+                Spacer(minLength: 0)
+                NexusStatusPill(overview.overall.label, tone: tone(overview.overall))
+            }
+            HStack(spacing: NexusSpace.sm) {
+                NexusStatusPill(CoreL10n.format("Hermes %@", overview.hermesLabel), tone: tone(overview.hermes))
+                NexusStatusPill(CoreL10n.format("DSH %@", overview.dshLabel), tone: tone(overview.dsh))
+                Spacer(minLength: 0)
+            }
         }
-        .padding(.horizontal, NexusSpace.md)
-        .padding(.vertical, NexusSpace.sm)
-        .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusSurface))
-        .overlay(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).stroke(Color.nexusSeparator.opacity(0.6), lineWidth: 1))
+        .padding(NexusSpace.md)
+        .nexusGlass(radius: 18)
+    }
+
+    private func tone(_ signal: ConnectionSignal) -> NexusStatusTone {
+        switch signal {
+        case .online: return .online
+        case .unconfigured: return .unconfigured
+        case .degraded, .reconnecting: return .warning
+        case .offline, .unauthorized: return .danger
+        }
+    }
+
+    private func tone(_ status: ConnectionStatus) -> NexusStatusTone {
+        switch status {
+        case .online: return .online
+        case .unconfigured: return .unconfigured
+        case .degraded, .reconnecting: return .warning
+        case .offline, .unauthorized: return .danger
+        }
     }
 
     private var dshSignal: ConnectionSignal {

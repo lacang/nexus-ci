@@ -2,6 +2,7 @@
 import SwiftUI
 import UIKit
 import WebKit
+import NexusDesignTokens
 
 // MARK: - Helpers
 
@@ -60,7 +61,7 @@ struct DSHConsoleView: View {
             if scenePhase != .active {
                 // Privacy mask for the app switcher / background snapshot (contract §4.1).
                 ZStack {
-                    Rectangle().fill(Color.nexusBackground).ignoresSafeArea()
+                    Rectangle().fill(Color.chatPaper).ignoresSafeArea()
                     VStack(spacing: NexusSpace.sm) {
                         Image(systemName: "lock.shield.fill").font(.system(size: 34, weight: .semibold)).foregroundStyle(Color.accentColor)
                         Text(CoreL10n.string("天枢已隐藏 DSH 页面")).font(.subheadline.weight(.semibold))
@@ -70,7 +71,7 @@ struct DSHConsoleView: View {
                 .transition(.opacity)
             }
         }
-        .background(Color.nexusBackground.ignoresSafeArea())
+        .background(NexusBackdrop())
         .task(id: sessionKey) {
             updateSession()
         }
@@ -182,8 +183,7 @@ private struct DSHConsoleBar: View {
                     .padding(.horizontal, NexusSpace.md)
                     .padding(.vertical, NexusSpace.sm)
                     .frame(minHeight: barButtonSize)
-                    .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusSurface))
-                    .overlay(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
+                    .background(Capsule().fill(Color.chatFill))
                 }
 
                 Spacer(minLength: NexusSpace.xs)
@@ -224,10 +224,11 @@ private struct DSHConsoleBar: View {
         .foregroundStyle(Color.nexusTextPrimary)
         .padding(.horizontal, NexusSpace.sm)
         .padding(.vertical, barVPadding)
-        .background(Color.nexusBackground)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.nexusSeparator).frame(height: 0.5)
-        }
+        .frame(minHeight: 54)
+        // 0.6.1 ChatShell:208-209 — one self-drawn glass capsule bar, no solid strip/hairline.
+        .nexusGlass(radius: 29)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
     }
 }
 
@@ -256,8 +257,7 @@ private struct DSHConsoleEmptyState: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(NexusSpace.md)
-                .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-                .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
+                .nexusGlass(radius: 18)
 
                 VStack(alignment: .leading, spacing: NexusSpace.md) {
                     Text(CoreL10n.string("先配对，再连接")).font(.subheadline.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
@@ -267,8 +267,7 @@ private struct DSHConsoleEmptyState: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(NexusSpace.md)
-                .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-                .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
+                .nexusGlass(radius: 18)
 
                 Button(action: onAdd) {
                     HStack(spacing: NexusSpace.sm) {
@@ -291,7 +290,7 @@ private struct DSHConsoleEmptyState: View {
             .frame(maxWidth: horizontalSizeClass == .regular ? 720 : .infinity)
             .frame(maxWidth: .infinity)
         }
-        .background(Color.nexusBackground.ignoresSafeArea())
+        .background(NexusBackdrop())
     }
 }
 
@@ -393,8 +392,7 @@ private struct DSHLoadIssueOverlay: View {
                     .font(.footnote)
                 }
                 .padding(NexusSpace.lg)
-                .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-                .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
+                .nexusGlass(radius: 18)
                 .padding(NexusSpace.lg)
             }
         }
@@ -462,12 +460,11 @@ struct DSHInstanceListView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(NexusSpace.md)
-            .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-            .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
+            .nexusGlass(radius: 18)
                 }
                 .padding(NexusSpace.lg)
             }
-            .background(Color.nexusBackground.ignoresSafeArea())
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("管理 DSH 实例"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -573,8 +570,7 @@ struct DSHInstanceListView: View {
             }
         }
         .padding(NexusSpace.md)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.nexusSurface))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(isActive ? Color.nexusAccent : Color.nexusSeparator, lineWidth: 1))
+        .nexusGlass(radius: 18)
     }
 }
 
@@ -727,7 +723,7 @@ struct DSHAddInstanceView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground.ignoresSafeArea())
+        .background(NexusBackdrop())
         .navigationTitle(CoreL10n.string("添加 DSH 实例"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -974,7 +970,7 @@ private struct DSHEditInstanceView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground.ignoresSafeArea())
+        .background(NexusBackdrop())
         .navigationTitle(CoreL10n.string("编辑实例"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -1055,8 +1051,7 @@ struct DSHHomeCard: View {
                     .foregroundStyle(Color.nexusTextSecondary)
             }
             .padding(NexusSpace.md)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.nexusSurface))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
+            .nexusGlass(radius: 18)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(CoreL10n.string("打开 DSH 控制台"))
