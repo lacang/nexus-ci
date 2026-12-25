@@ -12,7 +12,7 @@ find . -name '*.swift' -exec grep -h '^import ' {} + | sort -u
 find . -name '*.swift' | wc -l
 find . -type f ! -name '*.swift' | head -25 || true
 rm DSHmApp.swift
-cp "$tmp/LICENSE" .
+if [ -f "$tmp/LICENSE" ]; then cp "$tmp/LICENSE" .; fi
 cat > NexusEntry.swift <<'SWIFT'
 import SwiftUI
 public struct HarnessWorkspace:View {
