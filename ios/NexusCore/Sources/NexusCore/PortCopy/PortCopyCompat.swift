@@ -5,6 +5,7 @@ struct PortCopyNavBarModifier: ViewModifier {
     let dark: Bool
     let hide: Bool
 
+    @ViewBuilder
     func body(content: Content) -> some View {
         #if os(iOS)
         if hide {

@@ -1574,8 +1574,8 @@ struct DSHCopySettingsView: View {
     private var previewProviders: [(name: String, sub: String, custom: Bool)] {
         if let groups = model.dshModels?.groups, !groups.isEmpty {
             return groups.map { group in
-                let name = group.provider.lowercased().contains("deepseek") ? "DeepSeek" : group.provider
-                return (name, group.provider, group.provider.lowercased().contains("deepseek"))
+                let title = group.provider.lowercased().contains("deepseek") ? "DeepSeek" : group.provider
+                return (name: title, sub: group.provider, custom: group.provider.lowercased().contains("deepseek"))
             }
         }
         return DSHCopyPreviewData.providers
