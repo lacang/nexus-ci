@@ -465,10 +465,6 @@ final class DSHWebSession: NSObject, ObservableObject {
         pathMonitor.start(queue: pathQueue)
     }
 
-    deinit {
-        pathMonitor.cancel()
-    }
-
     // MARK: Pull to refresh
 
     @objc private func handleRefreshControl() {
@@ -660,7 +656,7 @@ final class DSHWebSession: NSObject, ObservableObject {
     }
 
     /// Read the active DSH session id from page storage for the "切回原生" hand-off.
-    func resolveCurrentSessionID(_ completion: @escaping @MainActor (String?) -> Void) {
+    func resolveCurrentSessionID(_ completion: @escaping (String?) -> Void) {
         let pending = pendingOpenSessionID ?? currentSessionID
         let script = """
         (function () {

@@ -136,10 +136,6 @@ final class HermesWebSession: NSObject, ObservableObject {
         pathMonitor.start(queue: pathQueue)
     }
 
-    deinit {
-        pathMonitor.cancel()
-    }
-
     // MARK: Lifecycle
 
     func startIfNeeded() {
@@ -193,7 +189,7 @@ final class HermesWebSession: NSObject, ObservableObject {
     }
 
     /// Session id from the current page URL (or the last known one) for native hand-off.
-    func resolveCurrentSessionID(_ completion: @escaping @MainActor (String?) -> Void) {
+    func resolveCurrentSessionID(_ completion: @escaping (String?) -> Void) {
         webView.evaluateJavaScript("location.href") { [weak self] result, _ in
             guard let self else { DispatchQueue.main.async { completion(nil) }; return }
             let href = result as? String

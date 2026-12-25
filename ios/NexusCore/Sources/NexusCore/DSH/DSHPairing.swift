@@ -49,7 +49,7 @@ public struct DSHOrigin: Equatable, Hashable, Sendable {
     public init?(webURLInput rawInput: String) {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
-              var components = URLComponents(string: trimmed),
+              let components = URLComponents(string: trimmed),
               let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let rawHost = components.host, !rawHost.isEmpty,
               components.user == nil, components.password == nil,
@@ -171,7 +171,7 @@ public struct DSHOrigin: Equatable, Hashable, Sendable {
 
     private static func canonicalDNSOrIPv4(_ input: String) -> String? {
         guard !input.isEmpty, input.utf8.count <= 253,
-              input.utf8.allSatisfy { isAlphanumeric($0) || $0 == 45 || $0 == 46 } else { return nil }
+              input.utf8.allSatisfy({ isAlphanumeric($0) || $0 == 45 || $0 == 46 }) else { return nil }
         let host = input.lowercased()
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
         guard let last = labels.last, labels.allSatisfy({ label in

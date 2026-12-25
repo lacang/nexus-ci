@@ -48,6 +48,7 @@ final class HermesWebShellModel: ObservableObject {
 
 // MARK: - Shell view
 
+@MainActor
 struct HermesWebShellView: View {
     let initialSessionID: String?
     let onOpenNative: (String?) -> Void
@@ -495,6 +496,7 @@ private struct HermesWebLoginSheet: View {
 
 // MARK: - Core settings entry
 
+@MainActor
 struct HermesWebSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var credentials: HermesWebCredentials = HermesWebCredentialStore.load()

@@ -10,6 +10,13 @@ public struct HermesModelChoice: Identifiable, Equatable, Hashable {
     public let model: String
     public let modelName: String
     public var id: String { "\(provider)::\(model)" }
+
+    public init(provider: String, providerName: String, model: String, modelName: String) {
+        self.provider = provider
+        self.providerName = providerName
+        self.model = model
+        self.modelName = modelName
+    }
 }
 
 public struct HermesPluginItem: Identifiable, Equatable {
