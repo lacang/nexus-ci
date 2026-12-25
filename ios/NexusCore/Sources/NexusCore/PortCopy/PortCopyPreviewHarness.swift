@@ -68,9 +68,9 @@ public struct PortCopyPreviewRoot: View {
             case "port-dsh-schedule":
                 DSHCopyWorkspaceView(model: model, previewRoute: "schedule", previewMode: true)
             case "port-dsh-settings":
-                DSHCopyWorkspaceView(model: model, previewRoute: "settings", previewMode: true)
+                DSHCopySettingsView(model: model, previewMode: true)
             case "port-dsh-models":
-                DSHCopyWorkspaceView(model: model, previewRoute: "models", previewMode: true)
+                DSHCopySettingsView(model: model, previewMode: true)
             case "port-dsh-model-menu":
                 DSHCopyWorkspaceView(model: model, previewRoute: "modelMenu", previewMode: true)
             case "port-dsh-superagent":

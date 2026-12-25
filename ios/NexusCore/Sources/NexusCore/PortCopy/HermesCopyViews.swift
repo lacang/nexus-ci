@@ -289,7 +289,7 @@ struct HermesCopyConversationView: View {
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(alignment: .leading, spacing: 20) {
                         if model.hasOlderBySession[sessionID] == true {
                             HStack {
                                 Spacer()
@@ -432,7 +432,7 @@ struct HermesCopyConversationView: View {
     private func messageView(_ message: ChatMessage) -> some View {
         switch message.role {
         case .user:
-            VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .trailing, spacing: 10) {
                 HStack {
                     Spacer(minLength: 0)
                     Text(message.text)
@@ -451,7 +451,7 @@ struct HermesCopyConversationView: View {
                     .padding(.trailing, 22)
             }
         case .assistant:
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 18) {
                 if message.status == .streaming && message.text.isEmpty {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small).tint(HermesCopyTheme.textSecondary)
@@ -489,6 +489,7 @@ struct HermesCopyConversationView: View {
             }
             .padding(.leading, 9)
             .padding(.trailing, 10)
+            .padding(.top, 14)
         default:
             Text(message.text)
                 .font(.system(size: 13))
@@ -501,26 +502,26 @@ struct HermesCopyConversationView: View {
         let seconds = Int(tools.compactMap { $0.durationS }.reduce(0, +).rounded())
         let summary = seconds > 0 ? "Worked for \(seconds) sec • \(tools.count) tools ⌄" : "Worked • \(tools.count) tools ⌄"
         let header = tools.first?.summary ?? defaultToolSummary(tools)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 16) {
             Text(summary)
                 .font(.system(size: 12))
                 .foregroundStyle(HermesCopyTheme.textSecondary)
-                .padding(.leading, 9)
             VStack(alignment: .leading, spacing: 0) {
                 Text(header)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(HermesCopyTheme.textPrimary)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 6)
+                    .padding(.leading, 43)
+                    .padding(.trailing, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 4)
                 ForEach(Array(tools.enumerated()), id: \.offset) { index, tool in
-                    HStack(spacing: 10) {
+                    HStack(spacing: 6) {
                         ZStack {
                             Circle()
                                 .fill(HermesCopyTheme.navy.opacity(0.55))
-                                .frame(width: 24, height: 24)
+                                .frame(width: 18, height: 18)
                             Image(systemName: toolIcon(tool.name))
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(toolIconColor(tool.name))
                         }
                         Text(toolLabel(tool))
@@ -529,14 +530,9 @@ struct HermesCopyConversationView: View {
                             .lineLimit(1)
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.leading, 46)
+                    .padding(.trailing, 12)
                     .frame(height: 40)
-                    if index < tools.count - 1 {
-                        Rectangle()
-                            .fill(Color.black.opacity(0.12))
-                            .frame(height: 1)
-                            .padding(.leading, 48)
-                    }
                 }
                 if tools.last?.phase == .running {
                     HStack(spacing: 8) {
@@ -551,7 +547,6 @@ struct HermesCopyConversationView: View {
             }
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(HermesCopyTheme.toolCard))
         }
-        .padding(.horizontal, 10)
     }
 
     private func defaultToolSummary(_ tools: [ToolCallState]) -> String {
@@ -802,9 +797,9 @@ struct HermesCopyTableView: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, cells in
                 HStack(alignment: .top, spacing: 0) {
                     Text(cell(cells, 0))
-                        .frame(width: 54, alignment: .leading)
+                        .frame(width: 52, alignment: .leading)
                     Text(cell(cells, 1))
-                        .frame(width: 96, alignment: .leading)
+                        .frame(width: 88, alignment: .leading)
                     Text(cell(cells, 2))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

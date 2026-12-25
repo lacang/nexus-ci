@@ -63,11 +63,58 @@ struct DSHCopyWorkspaceView: View {
     @State private var showModelMenu = false
     @State private var selectedWorkspacePath = ""
     @State private var showNewSchedule = false
+    @State private var showMoreMenu = false
 
     var body: some View {
         ZStack(alignment: .leading) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if showMoreMenu {
+                Color.black.opacity(0.001).ignoresSafeArea().onTapGesture { showMoreMenu = false }
+                VStack(spacing: 0) {
+                    Spacer()
+                    VStack(spacing: 0) {
+                        Button {
+                            showMoreMenu = false
+                            page = .plugins
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "square.grid.2x2")
+                                    .font(.system(size: 13))
+                                Text("浏览更多插件")
+                                    .font(.system(size: 14))
+                                Spacer()
+                            }
+                            .foregroundStyle(DSHCopyTheme.text)
+                            .padding(.horizontal, 14)
+                            .frame(height: 42)
+                        }
+                        .buttonStyle(.plain)
+                        Rectangle().fill(DSHCopyTheme.border).frame(height: 1)
+                        Button {
+                            showMoreMenu = false
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "plus.circle")
+                                    .font(.system(size: 13))
+                                Text("创建你的插件")
+                                    .font(.system(size: 14))
+                                Spacer()
+                            }
+                            .foregroundStyle(DSHCopyTheme.text)
+                            .padding(.horizontal, 14)
+                            .frame(height: 42)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .frame(width: 268)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.black.opacity(0.08), lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.12), radius: 16, y: 6)
+                    .padding(.bottom, 14)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             if sidebarOpen {
                 Color.black.opacity(0.22)
                     .ignoresSafeArea()
@@ -84,6 +131,7 @@ struct DSHCopyWorkspaceView: View {
                         sidebarOpen = false
                         if selected == .more {
                             page = .home
+                            showMoreMenu = true
                         } else {
                             page = selected
                         }
@@ -129,7 +177,7 @@ struct DSHCopyWorkspaceView: View {
                 selectedWorkspacePath = model.dshWorkspaces.first?.path ?? ""
             }
         }
-        .sheet(isPresented: $showSettings) {
+        .fullScreenCover(isPresented: $showSettings) {
             DSHCopySettingsView(model: model, previewMode: previewMode)
         }
         .sheet(isPresented: $showNewSchedule) {
@@ -149,7 +197,7 @@ struct DSHCopyWorkspaceView: View {
         case "teams": page = .teams
         case "models": page = .home; showSettings = true
         case "modelMenu": page = .home; showModelMenu = true
-        case "more": page = .home; sidebarOpen = true
+        case "more": page = .home; sidebarOpen = true; showMoreMenu = true
         default: page = .home
         }
     }
@@ -753,7 +801,7 @@ struct DSHCopySidebarPanel: View {
             .buttonStyle(.plain)
             .padding(.bottom, 10)
         }
-        .frame(width: 288)
+        .frame(width: 280)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(DSHCopyTheme.sidebar.ignoresSafeArea())
         .overlay(alignment: .trailing) {
@@ -1847,19 +1895,15 @@ struct DSHCopySuperAgentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Array(DSHCopyPreviewData.superAgentLines.enumerated()), id: \.offset) { _, line in
-                        HStack(alignment: .top, spacing: 10) {
-                            Circle()
-                                .fill(DSHCopyTheme.blue)
-                                .frame(width: 6, height: 6)
-                                .padding(.top, 6)
+                        HStack(alignment: .top, spacing: 8) {
+                            Text("•")
+                                .font(.system(size: 15))
+                                .foregroundStyle(DSHCopyTheme.text)
                             Text(line)
-                                .font(.system(size: 14))
+                                .font(.system(size: 15))
                                 .foregroundStyle(DSHCopyTheme.text)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(DSHCopyTheme.soft))
                     }
                     if let status = model.dshStatus {
                         Text("DSH v\(status.version ?? "—") · 在线 \(status.online == true ? "是" : "否") · 工作区 \(status.workspaces_count ?? 0) · 会话 \(status.sessions_count ?? 0)")
