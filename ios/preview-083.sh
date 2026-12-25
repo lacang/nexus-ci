@@ -83,9 +83,14 @@ p.write_text(s)
 
 # DSHServerView preview tasks
 p=Path('NexusCore/Sources/NexusCore/DSHViews.swift'); s=p.read_text()
-s=s.replace('await model.refreshDshServer()', '')
-s=s.replace('await model.loadSessions(agent)', '')
-s=s.replace('await model.refreshDshSessionExtras(s)', '')
+s=s.replace('''        .task {
+            await consumePendingNativeRoute()
+            if model.dshStatus == nil { await model.refreshDshServer() }
+            if model.chatSessions[agent] == nil { await model.loadSessions(agent) }
+            if let s = model.currentSessionId[agent] { await model.refreshDshSessionExtras(s) }
+        }''', '''        .task {
+            await consumePendingNativeRoute()
+        }''')
 p.write_text(s)
 
 # 4) HermesWebCredentialStore -> UserDefaults in preview
@@ -271,6 +276,9 @@ capture shell-dsh-e2e 9
 # restart app for login-persistence check (same scene, persisted cookies)
 capture shell-hermes-chat-restart 5
 
+LOGIN_COUNT=$(grep -c "hermes login attempt" "$FIXTURE_LOG" || true)
+DSH_LOGIN_COUNT=$(grep -c "dsh token login" "$FIXTURE_LOG" || true)
+
 echo "=== UI TESTS ==="
 xcodebuild test -project Nexus.xcodeproj -scheme NexusUITests -configuration Debug \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath simtest \
@@ -294,10 +302,8 @@ assert_log "hermes upload simulator-upload.txt"
 assert_log "dsh send text=hello from simulator"
 assert_log "dsh upload simulator-upload.txt"
 assert_log "dsh event name=pick"
-LOGIN_COUNT=$(grep -c "hermes login attempt" "$FIXTURE_LOG" || true)
 echo "HERMES_LOGIN_COUNT=$LOGIN_COUNT"
 if [ "$LOGIN_COUNT" != "2" ]; then echo "E2E_LOGIN_PERSISTENCE_UNEXPECTED expected=2 got=$LOGIN_COUNT"; E2E_FAIL=1; else echo "E2E_OK hermes_login_persistence_restart_reused_cookie"; fi
-DSH_LOGIN_COUNT=$(grep -c "dsh token login" "$FIXTURE_LOG" || true)
 echo "DSH_LOGIN_COUNT=$DSH_LOGIN_COUNT"
 if [ "$DSH_LOGIN_COUNT" != "2" ]; then echo "E2E_DSH_LOGIN_PERSISTENCE_UNEXPECTED expected=2 got=$DSH_LOGIN_COUNT"; E2E_FAIL=1; else echo "E2E_OK dsh_login_persistence_restart_reused_cookie"; fi
 echo "=== SCREENSHOTS ==="
