@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesDiagnosticsView: View {
     @ObservedObject var model: HermesWorkspaceModel
@@ -35,7 +36,7 @@ public struct HermesDiagnosticsView: View {
                 }
                 .padding(HermesSpace.lg)
             }
-            .background(HermesPalette.background.ignoresSafeArea())
+            .background(NexusBackdrop())
             .navigationTitle(Text(L10n.string("diagnostics.title")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -99,7 +100,7 @@ public struct HermesDiagnosticsView: View {
             row(L10n.string("diagnostics.background"), text: backgroundText(status.backgroundTasks), tone: status.backgroundTasks == .running ? .info : .neutral)
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 
     private func metadata(_ diagnostics: HermesDiagnostics) -> some View {
@@ -115,7 +116,7 @@ public struct HermesDiagnosticsView: View {
             row(L10n.string("diagnostics.lastError"), text: diagnostics.lastError ?? L10n.string("diagnostics.unknown"), tone: diagnostics.lastError == nil ? .neutral : .danger)
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 
     private func row(_ label: String, text: String, tone: HermesTone) -> some View {

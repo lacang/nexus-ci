@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesSkillsView: View {
     @ObservedObject var caps: HermesCapabilitiesModel
@@ -52,7 +53,7 @@ public struct HermesSkillsView: View {
             }
             .padding(HermesSpace.md)
         }
-        .background(HermesPalette.background.ignoresSafeArea())
+        .background(NexusBackdrop())
         .navigationTitle(Text(L10n.string("settings.skills")))
         .task { await caps.loadSkills() }
         .refreshable { await caps.loadSkills() }
@@ -86,7 +87,7 @@ public struct HermesSkillsView: View {
         }
         .padding(.horizontal, HermesSpace.sm)
         .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 16)
     }
 
     private func skillRow(_ skill: SkillInfo) -> some View {
@@ -155,7 +156,7 @@ public struct HermesSkillsView: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 }
 
@@ -189,7 +190,7 @@ public struct HermesSkillContentView: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(HermesSpace.md)
-                        .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous).fill(HermesPalette.surface))
+                        .nexusGlass(radius: 16)
                 } else {
                     HermesEmptyState(
                         L10n.string("skills.empty"),
@@ -200,7 +201,7 @@ public struct HermesSkillContentView: View {
             }
             .padding(HermesSpace.md)
         }
-        .background(HermesPalette.background.ignoresSafeArea())
+        .background(NexusBackdrop())
         .navigationTitle(Text(verbatim: skill.name))
         .task { await caps.loadSkillContent(skill) }
     }

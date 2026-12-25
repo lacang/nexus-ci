@@ -2,6 +2,7 @@
 import SwiftUI
 import UIKit
 import NexusHermesKit
+import NexusDesignTokens
 
 /// 全双工语音通话界面（路径 A：客户端 AVAudioEngine + Hermes transcribe/speak + 当前会话）。
 public struct VoiceCallView: View {
@@ -20,7 +21,7 @@ public struct VoiceCallView: View {
 
     public var body: some View {
         ZStack {
-            HermesPalette.background.ignoresSafeArea()
+            NexusBackdrop()
             VStack(spacing: HermesSpace.md) {
                 header
                 if let error = controller.errorMessage {
@@ -99,8 +100,11 @@ public struct VoiceCallView: View {
             }
             .accessibilityLabel(Text(L10n.string("voice.call.hangup")))
         }
-        .padding(.horizontal, HermesSpace.md)
-        .padding(.top, HermesSpace.sm)
+        .padding(.horizontal, 9)
+        .frame(minHeight: 54)
+        .nexusGlass(radius: 29)
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
     }
 
     private var phaseTitle: String {
@@ -131,8 +135,7 @@ public struct VoiceCallView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
-        .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
+        .nexusGlass(radius: 18)
     }
 
     private var aecDisclosure: some View {
@@ -203,8 +206,9 @@ public struct VoiceCallView: View {
                 VStack(spacing: HermesSpace.xxs) {
                     Image(systemName: controller.isMuted ? "mic.slash.fill" : "mic.fill")
                         .font(.title2)
-                        .frame(width: 56, height: 56)
-                        .background(Circle().fill(HermesPalette.surface))
+                        .foregroundStyle(controller.isMuted ? HermesPalette.danger : HermesPalette.accent)
+                        .frame(width: 62, height: 62)
+                        .nexusGlass(radius: 31)
                     Text(controller.isMuted ? L10n.string("voice.live.unmute") : L10n.string("voice.live.mute"))
                         .font(HermesFont.caption2)
                         .foregroundStyle(HermesPalette.textSecondary)
@@ -220,9 +224,9 @@ public struct VoiceCallView: View {
                 VStack(spacing: HermesSpace.xxs) {
                     Image(systemName: "phone.down.fill")
                         .font(.title2)
-                        .foregroundStyle(.white)
-                        .frame(width: 68, height: 68)
-                        .background(Circle().fill(HermesPalette.danger))
+                        .foregroundStyle(HermesPalette.danger)
+                        .frame(width: 62, height: 62)
+                        .nexusGlass(radius: 31)
                     Text(L10n.string("voice.call.hangup"))
                         .font(HermesFont.caption2)
                         .foregroundStyle(HermesPalette.textSecondary)

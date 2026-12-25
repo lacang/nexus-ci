@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesConnectionSheet: View {
     @ObservedObject var model: HermesWorkspaceModel
@@ -19,7 +20,7 @@ public struct HermesConnectionSheet: View {
 
     public var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     Text(L10n.string("servers.connect.description"))
                         .font(HermesFont.footnote)
@@ -99,6 +100,9 @@ public struct HermesConnectionSheet: View {
                     }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(NexusBackdrop())
             .navigationTitle(Text(L10n.string("servers.connectionSettings")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

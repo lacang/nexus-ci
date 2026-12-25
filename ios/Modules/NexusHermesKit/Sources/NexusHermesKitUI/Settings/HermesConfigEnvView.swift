@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesConfigEnvView: View {
     @ObservedObject var caps: HermesCapabilitiesModel
@@ -35,7 +36,7 @@ public struct HermesConfigEnvView: View {
             }
             .padding(HermesSpace.md)
         }
-        .background(HermesPalette.background.ignoresSafeArea())
+        .background(NexusBackdrop())
         .navigationTitle(Text(L10n.string("config.title")))
         .task { await caps.loadConfigEnv() }
         .refreshable { await caps.loadConfigEnv() }
@@ -69,7 +70,7 @@ public struct HermesConfigEnvView: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 
     private var configSection: some View {
@@ -92,7 +93,7 @@ public struct HermesConfigEnvView: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 
     private var envSection: some View {
@@ -142,7 +143,7 @@ public struct HermesConfigEnvView: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 }
 #endif

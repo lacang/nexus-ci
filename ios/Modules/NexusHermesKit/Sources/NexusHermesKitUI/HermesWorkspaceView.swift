@@ -2,6 +2,7 @@
 import SwiftUI
 import Foundation
 import NexusHermesKit
+import NexusDesignTokens
 
 /// 独立入口（预览/未来独立 Tab）。嵌入 `ChatRootView` 时使用 `HermesWorkspaceView`，复用外层 NavigationStack。
 public struct HermesRootView: View {
@@ -104,7 +105,7 @@ public struct HermesAboutView: View {
                 }
                 .padding(HermesSpace.lg)
             }
-            .background(HermesPalette.background.ignoresSafeArea())
+            .background(NexusBackdrop())
             .navigationTitle(Text(L10n.string("about.title")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

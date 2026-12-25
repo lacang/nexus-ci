@@ -1,5 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
+import NexusDesignTokens
 import Foundation
 
 /// 轻量 Markdown：段落/粗体/行内代码/链接、围栏代码块、管道表格。
@@ -182,7 +183,7 @@ private struct HermesCodeBlock: View {
         .background(HermesPalette.codeBackground)
         .clipShape(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .stroke(HermesPalette.separator, lineWidth: 1))
+            .stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
     }
 }
 
@@ -199,10 +200,7 @@ private struct HermesTableView: View {
                     tableRow(row, isHeader: false)
                 }
             }
-            .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-                .fill(HermesPalette.surface))
-            .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-                .stroke(HermesPalette.separator, lineWidth: 1))
+            .nexusGlass(radius: 16)
         }
     }
 

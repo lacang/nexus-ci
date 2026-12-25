@@ -2,6 +2,7 @@
 import SwiftUI
 import Foundation
 import NexusHermesKit
+import NexusDesignTokens
 
 struct HermesMessageRow: View {
     let message: ChatMessage
@@ -53,10 +54,9 @@ struct HermesMessageRow: View {
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, HermesSpace.md)
                         .padding(.vertical, HermesSpace.sm)
+                        // 0.6.1 user bubble: chatFill + radius 16, no outline.
                         .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-                            .fill(HermesPalette.stateTintAccent))
-                        .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-                            .stroke(HermesPalette.separator, lineWidth: 1))
+                            .fill(HermesPalette.chatFill))
                 }
                 HStack(spacing: HermesSpace.xs) {
                     if let status = userStatusText {
@@ -327,10 +327,7 @@ struct HermesToolTimelineView: View {
             }
         }
         .padding(HermesSpace.sm)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .fill(HermesPalette.surface))
-        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .stroke(HermesPalette.separator, lineWidth: 1))
+        .nexusGlass(radius: 16)
     }
 }
 

@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesModelSettingsView: View {
     @ObservedObject var workspace: HermesWorkspaceModel
@@ -55,7 +56,7 @@ public struct HermesModelSettingsView: View {
             }
             .padding(HermesSpace.lg)
         }
-        .background(HermesPalette.background.ignoresSafeArea())
+        .background(NexusBackdrop())
         .navigationTitle(Text(L10n.string("settings.models")))
         .task {
             await caps.loadModels()
@@ -133,7 +134,7 @@ public struct HermesModelSettingsView: View {
             HermesInlineMessage(L10n.string("models.newSessionsOnly"))
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 
     private var formSection: some View {
@@ -223,7 +224,7 @@ public struct HermesModelSettingsView: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 
     private var choiceSection: some View {
@@ -248,7 +249,7 @@ public struct HermesModelSettingsView: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 
     private func initializeSelection() {

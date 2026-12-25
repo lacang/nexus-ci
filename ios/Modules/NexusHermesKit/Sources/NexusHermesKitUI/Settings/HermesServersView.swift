@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesServersView: View {
     @ObservedObject var workspace: HermesWorkspaceModel
@@ -85,7 +86,7 @@ public struct HermesServersView: View {
         }
         .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(HermesPalette.background.ignoresSafeArea())
+            .background(NexusBackdrop())
             .navigationTitle(Text(L10n.string("servers.title")))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
