@@ -1,10 +1,20 @@
 import SwiftUI
+import NexusHermesKitUI
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var daysSinceInstall = 0
     @State private var showUnlock = false
+    @State private var showHermesSettings = false
+    @State private var showDSHManage = false
+    @State private var showNotifications = false
+    @State private var showHelp = false
+    @State private var showClearAllConfirm = false
+    @State private var isClearing = false
+    #if os(iOS)
+    @ObservedObject private var dshStore = DSHInstanceStore.shared
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -79,6 +89,43 @@ struct SettingsView: View {
                     Text(CoreL10n.string("口令解锁用于设备白名单动作与异常解决，10 分钟内有效，所有动作写入审计。"))
                 }
 
+                Section(CoreL10n.string("智能体与工作台")) {
+                    Button {
+                        showHermesSettings = true
+                    } label: {
+                        Label(CoreL10n.string("Hermes 设置"), systemImage: "sparkles")
+                    }
+                    #if os(iOS)
+                    Button {
+                        showDSHManage = true
+                    } label: {
+                        Label(CoreL10n.string("管理 DSH 实例"), systemImage: "server.rack")
+                    }
+                    #endif
+                    Button {
+                        showNotifications = true
+                    } label: {
+                        Label(CoreL10n.string("通知与权限"), systemImage: "bell")
+                    }
+                    Button {
+                        showHelp = true
+                    } label: {
+                        Label(CoreL10n.string("帮助与关于"), systemImage: "questionmark.circle")
+                    }
+                }
+
+                Section(CoreL10n.string("连接状态")) {
+                    let overview = NexusConnectionSnapshot.current(model: model)
+                    KeyValueRow(CoreL10n.string("Nexus 服务"), overview.nexusLabel, missingIfEmpty: false)
+                    KeyValueRow(CoreL10n.string("Hermes 助理"), overview.hermesLabel, missingIfEmpty: false)
+                    #if os(iOS)
+                    KeyValueRow(CoreL10n.string("DSH"), dshStore.instances.isEmpty ? CoreL10n.string("未添加实例") : overview.dshLabel + " · " + CoreL10n.format("%@ 个实例", String(describing: dshStore.instances.count)), missingIfEmpty: false)
+                    ConnectionOverviewBar(model: model)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                    #endif
+                }
+
                 Section(CoreL10n.string("SideStore 免费签名")) {
                     Text(CoreL10n.string("免费 Apple 账号签名 7 天到期：请每 5–6 天打开 SideStore 刷新应用。"))
                         .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
@@ -91,14 +138,17 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Button(CoreL10n.string("退出登录"), role: .destructive) {
-                        Task {
-                            await model.logout()
-                            dismiss()
+                    Button(role: .destructive) {
+                        showClearAllConfirm = true
+                    } label: {
+                        HStack {
+                            if isClearing { ProgressView().controlSize(.small) }
+                            Text(CoreL10n.string("清除本机连接并退出"))
                         }
                     }
+                    .disabled(isClearing)
                 } footer: {
-                    Text(CoreL10n.string("Dot 记忆、会话与附件不会缓存在本机；退出后不可查看。"))
+                    Text(CoreL10n.string("将清除 Nexus 登录、Hermes 凭据与 DSH 配对/网站数据；不会撤销电脑端 DSH 设备配对。"))
                 }
             }
             .listStyle(.plain)
@@ -111,6 +161,41 @@ struct SettingsView: View {
             .sheet(isPresented: $showUnlock) {
                 UnlockSheet(model: model) {}
             }
+            .sheet(isPresented: $showHermesSettings) {
+                HermesSettingsView(workspace: HermesWorkspaceModel.shared)
+            }
+            #if os(iOS)
+            .sheet(isPresented: $showDSHManage) {
+                DSHInstanceManagerView(
+                    store: dshStore,
+                    onOpen: { id in
+                        showDSHManage = false
+                        dismiss()
+                        DispatchQueue.main.async { DSHCoordinator.shared.open(instanceID: id) }
+                    },
+                    onClose: { showDSHManage = false }
+                )
+            }
+            #endif
+            .sheet(isPresented: $showNotifications) {
+                HermesNotificationCenterView(center: HermesWorkspaceModel.shared.notifications)
+            }
+            .sheet(isPresented: $showHelp) {
+                NexusHelpView()
+            }
+            .alert(CoreL10n.string("清除本机连接并退出？"), isPresented: $showClearAllConfirm) {
+                Button(CoreL10n.string("清除并退出"), role: .destructive) {
+                    isClearing = true
+                    Task {
+                        await model.logoutAllLocal()
+                        isClearing = false
+                        dismiss()
+                    }
+                }
+                Button(CoreL10n.string("取消"), role: .cancel) {}
+            } message: {
+                Text(CoreL10n.string("将清除 Nexus 登录、Hermes 凭据与 DSH 配对/网站数据；不会撤销电脑端 DSH 设备配对。"))
+            }
             .onAppear {
                 if let d = UserDefaults.standard.object(forKey: "nexus.installDate") as? Date {
                     daysSinceInstall = Calendar.current.dateComponents([.day], from: d, to: Date()).day ?? 0
@@ -121,4 +206,5 @@ struct SettingsView: View {
             }
         }
     }
+
 }

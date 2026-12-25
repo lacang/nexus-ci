@@ -27,6 +27,18 @@ public struct HermesInAppNotification: Identifiable, Equatable, Sendable {
     public let sessionID: String?
     public let createdAt: Date
     public var isRead: Bool
+
+    public init(id: String, key: String, title: String, body: String, kind: HermesNotificationKind,
+                sessionID: String?, createdAt: Date, isRead: Bool) {
+        self.id = id
+        self.key = key
+        self.title = title
+        self.body = body
+        self.kind = kind
+        self.sessionID = sessionID
+        self.createdAt = createdAt
+        self.isRead = isRead
+    }
 }
 
 public struct HermesNotificationDraft: Equatable, Sendable {

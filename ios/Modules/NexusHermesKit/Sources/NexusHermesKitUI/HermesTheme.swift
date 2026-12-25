@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 #if canImport(UIKit) && os(iOS)
 import UIKit
@@ -8,61 +9,34 @@ import UIKit
 import AppKit
 #endif
 
-/// 与 `NexusCore.DesignSystem` 对齐的本地 token 镜像。
-/// UI 包不依赖 NexusCore；后续抽 `NexusDesignSystem` 时，这里应改为共享依赖。
+/// HermesKitUI 颜色别名：唯一来源是 `NexusDesignTokens.NexusTokens`（R2-F-15）。
+/// 不再在此重复定义色值；`NexusCore.DesignSystem` 的 `Color.nexus*` 同样引用该来源。
 public enum HermesPalette {
-    public static let background = dynamic(light: 0xF2F2F7, dark: 0x000000)
-    public static let surface = dynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
-    public static let surfaceElevated = dynamic(light: 0xFFFFFF, dark: 0x2C2C2E)
-    public static let groupedFill = dynamic(light: 0xE5E5EA, dark: 0x2C2C2E)
-    public static let separator = dynamic(light: 0xD1D1D6, dark: 0x38383A)
-    public static let textPrimary = dynamic(light: 0x000000, dark: 0xFFFFFF)
-    public static let textSecondary = dynamic(light: 0x6C6C70, dark: 0x98989F)
-    public static let textTertiary = dynamic(light: 0x8E8E93, dark: 0x636366)
-    public static let accent = dynamic(light: 0x007AFF, dark: 0x0A84FF)
-    public static let success = dynamic(light: 0x248A3D, dark: 0x30D158)
-    public static let warning = dynamic(light: 0xB2500E, dark: 0xFFD60A)
-    public static let danger = dynamic(light: 0xC9271E, dark: 0xFF453A)
-    public static let info = dynamic(light: 0x4340C9, dark: 0x7D7AFF)
-    public static let codeBackground = dynamic(light: 0xF5F5F7, dark: 0x1C1C1E)
-    public static let hermes = dynamic(light: 0xB2500E, dark: 0xFF9F0A)
+    public static let background = NexusTokens.background
+    public static let surface = NexusTokens.surface
+    public static let surfaceElevated = NexusTokens.surfaceElevated
+    public static let groupedFill = NexusTokens.groupedFill
+    public static let separator = NexusTokens.separator
+    public static let textPrimary = NexusTokens.textPrimary
+    public static let textSecondary = NexusTokens.textSecondary
+    public static let textTertiary = NexusTokens.textTertiary
+    public static let accent = NexusTokens.accent
+    public static let success = NexusTokens.success
+    public static let warning = NexusTokens.warning
+    public static let danger = NexusTokens.danger
+    public static let info = NexusTokens.info
+    public static let codeBackground = NexusTokens.codeBackground
+    public static let hermes = NexusTokens.agentHermes
 
     public static let groupedBackground = background
 
-    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
-        #if canImport(UIKit) && os(iOS)
-        return Color(UIColor { traits in
-            Self.uiColor(traits.userInterfaceStyle == .dark ? dark : light)
-        })
-        #elseif canImport(AppKit)
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return Self.nsColor(isDark ? dark : light)
-        })
-        #else
-        return Color(red: Double((light >> 16) & 0xFF) / 255.0,
-                     green: Double((light >> 8) & 0xFF) / 255.0,
-                     blue: Double(light & 0xFF) / 255.0)
-        #endif
-    }
-
-    #if canImport(UIKit) && os(iOS)
-    private static func uiColor(_ hex: UInt32) -> UIColor {
-        UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255.0,
-                green: CGFloat((hex >> 8) & 0xFF) / 255.0,
-                blue: CGFloat(hex & 0xFF) / 255.0,
-                alpha: 1)
-    }
-    #endif
-
-    #if canImport(AppKit)
-    private static func nsColor(_ hex: UInt32) -> NSColor {
-        NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255.0,
-                green: CGFloat((hex >> 8) & 0xFF) / 255.0,
-                blue: CGFloat(hex & 0xFF) / 255.0,
-                alpha: 1)
-    }
-    #endif
+    // 状态 tint 白名单（R2-F-14）：0.14 不透明度，配 1pt 实色语义描边。
+    public static let stateTintAccent = NexusTokens.stateTintAccent
+    public static let stateTintInfo = NexusTokens.stateTintInfo
+    public static let stateTintWarning = NexusTokens.stateTintWarning
+    public static let stateTintDanger = NexusTokens.stateTintDanger
+    public static let stateTintSuccess = NexusTokens.stateTintSuccess
+    public static let stateTintText = NexusTokens.stateTintText
 }
 
 public enum HermesSpace {
@@ -89,7 +63,7 @@ public enum HermesFont {
     public static let callout = Font.callout
     public static let footnote = Font.footnote
     public static let caption = Font.caption
-    public static let caption2 = Font.caption2
+    public static let caption2 = Font.system(size: 12)
     public static let mono = Font.system(.footnote, design: .monospaced)
     public static let monoSmall = Font.system(.caption, design: .monospaced)
     public static let numeric = Font.system(.title3, design: .rounded).weight(.semibold)
@@ -106,6 +80,18 @@ public enum HermesTone: Equatable {
         case .warning: return HermesPalette.warning
         case .danger: return HermesPalette.danger
         case .info: return HermesPalette.info
+        }
+    }
+
+    /// 状态底色只能取白名单 tint（0.14）；容器须加 1pt 实色描边。
+    public var tint: Color {
+        switch self {
+        case .neutral: return HermesPalette.stateTintText
+        case .accent: return HermesPalette.stateTintAccent
+        case .success: return HermesPalette.stateTintSuccess
+        case .warning: return HermesPalette.stateTintWarning
+        case .danger: return HermesPalette.stateTintDanger
+        case .info: return HermesPalette.stateTintInfo
         }
     }
 }
@@ -125,7 +111,7 @@ public struct HermesStatusPill: View {
             .foregroundStyle(tone.color)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Capsule().fill(tone.color.opacity(0.14)))
+            .background(Capsule().fill(tone.tint))
             .lineLimit(1)
     }
 }
@@ -133,10 +119,12 @@ public struct HermesStatusPill: View {
 public struct HermesErrorBanner: View {
     public let message: String
     public var retry: (() -> Void)?
+    public var retryTitle: String
 
-    public init(_ message: String, retry: (() -> Void)? = nil) {
+    public init(_ message: String, retry: (() -> Void)? = nil, retryTitle: String? = nil) {
         self.message = message
         self.retry = retry
+        self.retryTitle = retryTitle ?? L10n.string("common.retry")
     }
 
     public var body: some View {
@@ -149,7 +137,7 @@ public struct HermesErrorBanner: View {
             Spacer(minLength: 0)
             if let retry {
                 Button(action: retry) {
-                    Text(L10n.string("common.retry"))
+                    Text(retryTitle)
                         .font(HermesFont.footnote.weight(.medium))
                 }
                 .buttonStyle(.borderless)
@@ -158,7 +146,9 @@ public struct HermesErrorBanner: View {
         .foregroundStyle(HermesPalette.danger)
         .padding(HermesSpace.md)
         .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .fill(HermesPalette.danger.opacity(0.10)))
+            .fill(HermesPalette.stateTintDanger))
+        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
+            .stroke(HermesPalette.danger, lineWidth: 1))
     }
 }
 
@@ -244,7 +234,9 @@ public struct HermesInlineMessage: View {
         .foregroundStyle(tone.color)
         .padding(HermesSpace.md)
         .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .fill(tone.color.opacity(0.09)))
+            .fill(tone.tint))
+        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
+            .stroke(tone.color, lineWidth: 1))
     }
 }
 

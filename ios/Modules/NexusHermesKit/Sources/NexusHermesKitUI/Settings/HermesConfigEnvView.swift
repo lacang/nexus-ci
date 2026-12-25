@@ -17,7 +17,9 @@ public struct HermesConfigEnvView: View {
                     HermesEmptyState(
                         L10n.string("servers.needConnection"),
                         systemImage: "slider.horizontal.3",
-                        description: L10n.string("servers.connect.description")
+                        description: L10n.string("servers.connect.description"),
+                        actionTitle: L10n.string("servers.connectAction"),
+                        action: { HermesWorkspaceModel.shared.showConnectionSheet = true }
                     )
                 } else if caps.isLoadingConfigEnv && caps.config == nil && caps.env.isEmpty {
                     HermesLoadingRow(L10n.string("config.loading"))

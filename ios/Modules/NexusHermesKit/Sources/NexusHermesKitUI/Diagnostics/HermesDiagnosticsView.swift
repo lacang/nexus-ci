@@ -6,6 +6,7 @@ public struct HermesDiagnosticsView: View {
     @ObservedObject var model: HermesWorkspaceModel
     @Environment(\.dismiss) private var dismiss
     @State private var didLoad = false
+    @State private var busy = false
 
     public init(model: HermesWorkspaceModel) {
         self.model = model
@@ -45,20 +46,33 @@ public struct HermesDiagnosticsView: View {
                     }
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
+                    if busy {
+                        ProgressView().controlSize(.small)
+                    }
                     Button {
-                        Task { await model.refreshDiagnostics() }
+                        guard !busy else { return }
+                        busy = true
+                        Task {
+                            await model.refreshDiagnostics()
+                            busy = false
+                        }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
+                    .disabled(busy)
                     .accessibilityLabel(Text(L10n.string("diagnostics.refresh")))
                     Button {
+                        guard !busy else { return }
+                        busy = true
                         Task {
                             await model.refreshDiagnostics()
                             await model.reconnect()
+                            busy = false
                         }
                     } label: {
                         Image(systemName: "wifi")
                     }
+                    .disabled(busy)
                     .accessibilityLabel(Text(L10n.string("diagnostics.reconnect")))
                     if let diagnostics = model.diagnostics {
                         HermesCopyButton(copyText(diagnostics), label: L10n.string("diagnostics.copy"))

@@ -17,7 +17,9 @@ public struct HermesPluginsView: View {
                     HermesEmptyState(
                         L10n.string("servers.needConnection"),
                         systemImage: "puzzlepiece.extension",
-                        description: L10n.string("servers.connect.description")
+                        description: L10n.string("servers.connect.description"),
+                        actionTitle: L10n.string("servers.connectAction"),
+                        action: { HermesWorkspaceModel.shared.showConnectionSheet = true }
                     )
                 } else if caps.isLoadingPlugins && caps.dashboardPlugins.isEmpty && caps.agentPlugins.isEmpty {
                     HermesLoadingRow(L10n.string("plugins.loading"))

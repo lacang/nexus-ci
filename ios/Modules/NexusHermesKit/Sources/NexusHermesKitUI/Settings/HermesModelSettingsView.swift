@@ -33,7 +33,9 @@ public struct HermesModelSettingsView: View {
                     HermesEmptyState(
                         L10n.string("servers.needConnection"),
                         systemImage: "server.rack",
-                        description: L10n.string("servers.connect.description")
+                        description: L10n.string("servers.connect.description"),
+                        actionTitle: L10n.string("servers.connectAction"),
+                        action: { HermesWorkspaceModel.shared.showConnectionSheet = true }
                     )
                 } else {
                     currentSection

@@ -26,13 +26,13 @@ final class DSHFilePanel: NSObject {
             finish(nil)
             return
         }
-        let sheet = UIAlertController(title: "添加文件", message: allowsDirectories ? "可选择照片、相机或文件夹" : "可选择照片、相机或文件", preferredStyle: .actionSheet)
-        sheet.addAction(UIAlertAction(title: "照片与视频", style: .default) { [weak self] _ in self?.pickPhotos() })
+        let sheet = UIAlertController(title: CoreL10n.string("添加文件"), message: allowsDirectories ? CoreL10n.string("可选择照片、相机或文件夹") : CoreL10n.string("可选择照片、相机或文件"), preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: CoreL10n.string("照片与视频"), style: .default) { [weak self] _ in self?.pickPhotos() })
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
-            sheet.addAction(UIAlertAction(title: "拍照或录像", style: .default) { [weak self] _ in self?.pickCamera() })
+            sheet.addAction(UIAlertAction(title: CoreL10n.string("拍照或录像"), style: .default) { [weak self] _ in self?.pickCamera() })
         }
-        sheet.addAction(UIAlertAction(title: allowsDirectories ? "选择文件夹" : "选择文件", style: .default) { [weak self] _ in self?.pickDocuments() })
-        sheet.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in self?.finish(nil) })
+        sheet.addAction(UIAlertAction(title: allowsDirectories ? CoreL10n.string("选择文件夹") : CoreL10n.string("选择文件"), style: .default) { [weak self] _ in self?.pickDocuments() })
+        sheet.addAction(UIAlertAction(title: CoreL10n.string("取消"), style: .cancel) { [weak self] _ in self?.finish(nil) })
         activePicker = sheet
         top.present(sheet, animated: true)
     }
@@ -74,7 +74,7 @@ final class DSHFilePanel: NSObject {
 
         if accepted.count > maxFiles {
             accepted = []
-            showLimitAlert("一次最多添加 \(maxFiles) 个文件。")
+            showLimitAlert(CoreL10n.format("一次最多添加 %@ 个文件。", String(describing: maxFiles)))
         } else {
             let total = accepted.reduce(Int64(0)) { partial, url in
                 let values = try? url.resourceValues(forKeys: [.fileSizeKey, .totalFileAllocatedSizeKey])
@@ -82,7 +82,7 @@ final class DSHFilePanel: NSObject {
             }
             if total > maxTotalBytes {
                 accepted = []
-                showLimitAlert("一次最多上传 200 MiB。")
+                showLimitAlert(CoreL10n.string("一次最多上传 200 MiB。"))
             }
         }
         if accepted.isEmpty, let dir { try? FileManager.default.removeItem(at: dir) }
@@ -90,8 +90,8 @@ final class DSHFilePanel: NSObject {
     }
 
     private func showLimitAlert(_ message: String) {
-        let alert = UIAlertController(title: "文件过多或过大", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default))
+        let alert = UIAlertController(title: CoreL10n.string("文件过多或过大"), message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: CoreL10n.string("好"), style: .default))
         DSHUI.present(alert)
     }
 

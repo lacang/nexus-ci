@@ -28,7 +28,9 @@ public struct HermesSkillsView: View {
                     HermesEmptyState(
                         L10n.string("servers.needConnection"),
                         systemImage: "sparkles.rectangle.stack",
-                        description: L10n.string("servers.connect.description")
+                        description: L10n.string("servers.connect.description"),
+                        actionTitle: L10n.string("servers.connectAction"),
+                        action: { HermesWorkspaceModel.shared.showConnectionSheet = true }
                     )
                 } else if caps.isLoadingSkills && caps.skills.isEmpty {
                     HermesLoadingRow(L10n.string("skills.loading"))
