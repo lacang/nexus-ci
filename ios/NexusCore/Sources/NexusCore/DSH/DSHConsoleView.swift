@@ -50,7 +50,7 @@ struct DSHConsoleView: View {
                 }
                 Group {
                     if let instance = store.activeInstance, let session {
-                        DSHWebSurface(session: session, onManage: { showManage = true })
+                        DSHWebSurface(session: session)
                             .id(instance.id)
                     } else {
                         DSHConsoleEmptyState(store: store, onAdd: { showAdd = true })
@@ -76,14 +76,17 @@ struct DSHConsoleView: View {
             updateSession()
         }
         .onAppear {
-            if store.manageOnOpen {
-                store.manageOnOpen = false
-                showManage = true
-            }
+            applyManageOnOpen()
+        }
+        .onChange(of: store.manageOnOpen) { _ in
+            applyManageOnOpen()
+        }
+        .onChange(of: store.viewportMode) { mode in
+            session?.applyViewportMode(mode)
         }
         .sheet(isPresented: $showManage) {
-            DSHInstanceListView(store: store, onOpen: { id in
-                store.setActive(id)
+            DSHInstanceManagerView(store: store, onOpen: { id in
+                DSHCoordinator.shared.open(instanceID: id)
                 showManage = false
             }, onClose: { showManage = false })
         }
@@ -97,15 +100,25 @@ struct DSHConsoleView: View {
         }
     }
 
+    private func applyManageOnOpen() {
+        if store.manageOnOpen {
+            store.manageOnOpen = false
+            showManage = true
+        }
+    }
+
     private func updateSession() {
         guard let instance = store.activeInstance else {
             session = nil
             return
         }
         if let existing = session, existing.instanceID == instance.id, existing.origin.serialized == instance.origin {
+            existing.applyViewportMode(store.viewportMode)
             return
         }
-        session = DSHWebSessionPool.shared.session(for: instance, store: store)
+        let created = DSHWebSessionPool.shared.session(for: instance, store: store)
+        created?.applyViewportMode(store.viewportMode)
+        session = created
     }
 }
 
@@ -143,6 +156,13 @@ private struct DSHConsoleTopBar: View {
                 Button { onAdd() } label: { Label(CoreL10n.string("添加 DSH 实例…"), systemImage: "plus.circle") }
                 Button { onManage() } label: { Label(CoreL10n.string("管理 DSH 实例…"), systemImage: "slider.horizontal.3") }
                 Divider()
+                Button { store.setViewportMode(.desktop) } label: {
+                    Label(CoreL10n.string("桌面 1280（默认）"), systemImage: store.viewportMode == .desktop ? "checkmark" : "rectangle")
+                }
+                Button { store.setViewportMode(.fit) } label: {
+                    Label(CoreL10n.string("适应屏幕"), systemImage: store.viewportMode == .fit ? "checkmark" : "rectangle")
+                }
+                Divider()
             } label: {
                 HStack(spacing: 7) {
                     Circle().fill(dshStatusColor(session.connection, p)).frame(width: 8, height: 8)
@@ -176,10 +196,6 @@ private struct DSHConsoleTopBar: View {
                 Image(systemName: "iphone.landscape").frame(width: 44, height: 44)
             }
             .accessibilityLabel(CoreL10n.string("横屏 / 竖屏"))
-            Button(action: onManage) {
-                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel(CoreL10n.string("管理实例"))
         }
         .font(.body)
         .foregroundStyle(p.text)
@@ -204,7 +220,7 @@ private struct DSHConsoleEmptyTopBar: View {
                 Image(systemName: "chevron.down").font(.body).frame(width: 44, height: 44)
             }
             .accessibilityLabel(CoreL10n.string("关闭"))
-            Text(CoreL10n.string("DSH 桌面版")).font(.subheadline.weight(.semibold)).foregroundStyle(p.text)
+            Text(CoreL10n.string("DSH 控制台")).font(.subheadline.weight(.semibold)).foregroundStyle(p.text)
             Spacer()
             Button(action: onAdd) {
                 Label(CoreL10n.string("添加实例"), systemImage: "plus").font(.caption.weight(.semibold))
@@ -240,7 +256,7 @@ private struct DSHConsoleEmptyState: View {
                         .frame(width: 56, height: 56)
                         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(p.accent.opacity(0.12)))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(CoreL10n.string("完整桌面版 DSH")).font(.title3.weight(.bold)).foregroundStyle(p.text)
+                        Text(CoreL10n.string("DSH 控制台")).font(.title3.weight(.bold)).foregroundStyle(p.text)
                         Text(CoreL10n.string("连接云端服务器或家里 Mac，多实例随时切换"))
                             .font(.footnote).foregroundStyle(p.muted)
                     }
@@ -248,8 +264,8 @@ private struct DSHConsoleEmptyState: View {
                 .padding(.top, 20)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(CoreL10n.string("远程桌面工作台")).font(.subheadline.weight(.semibold)).foregroundStyle(p.text)
-                    Text(CoreL10n.string("在手机上打开电脑端完整的 DSH 工作台：会话、工作区、终端、插件市场、设置与面板都在同一套桌面界面里。首次使用请先扫码或粘贴配对链接；横屏阅读更佳。"))
+                    Text(CoreL10n.string("远程桌面")).font(.subheadline.weight(.semibold)).foregroundStyle(p.text)
+                    Text(CoreL10n.string("在手机上打开电脑端 DSH 界面：会话、工作区、终端、插件市场、设置与面板都在同一套桌面界面里。首次使用请先扫码或粘贴配对链接；横屏阅读更佳，也可在顶部菜单切换“桌面 1280 / 适应屏幕”。"))
                         .font(.footnote).foregroundStyle(p.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }.nexusCard(p)
@@ -288,7 +304,6 @@ private struct DSHConsoleEmptyState: View {
 
 private struct DSHWebSurface: View {
     @ObservedObject var session: DSHWebSession
-    let onManage: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -298,7 +313,7 @@ private struct DSHWebSurface: View {
             DSHWebHost(session: session)
                 .background(Color(uiColor: .systemBackground))
             if let issue = session.loadIssue {
-                DSHLoadIssueOverlay(issue: issue, session: session, onManage: onManage, p: p)
+                DSHLoadIssueOverlay(issue: issue, session: session, p: p)
             } else if session.connection.isBusy || session.connection == .idle {
                 DSHLoadingOverlay(p: p)
             } else if verticalSizeClass != .compact {
@@ -341,7 +356,7 @@ private struct DSHLoadingOverlay: View {
             p.bg.opacity(0.96)
             VStack(spacing: 12) {
                 ProgressView().tint(p.accent)
-                Text(CoreL10n.string("正在连接 DSH 桌面版…")).font(.footnote).foregroundStyle(p.muted)
+                Text(CoreL10n.string("正在连接 DSH 控制台…")).font(.footnote).foregroundStyle(p.muted)
                 Text(CoreL10n.string("首次加载桌面前端可能需要几秒")).font(.caption2).foregroundStyle(p.muted)
             }
         }
@@ -351,7 +366,6 @@ private struct DSHLoadingOverlay: View {
 private struct DSHLoadIssueOverlay: View {
     let issue: DSHLoadIssue
     let session: DSHWebSession
-    let onManage: () -> Void
     let p: Palette
 
     var body: some View {
@@ -382,12 +396,6 @@ private struct DSHLoadIssueOverlay: View {
                             session.clearPendingPairingAndOpenPairPage()
                         } label: {
                             Label(CoreL10n.string("重新配对"), systemImage: "qrcode").font(.footnote.weight(.semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        Button {
-                            onManage()
-                        } label: {
-                            Label(CoreL10n.string("管理实例"), systemImage: "slider.horizontal.3").font(.footnote.weight(.semibold))
                         }
                         .buttonStyle(.bordered)
                     }
@@ -428,7 +436,7 @@ struct DSHInstanceListView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(CoreL10n.string("每个实例使用独立的 WKWebsiteDataStore 与 Keychain 配对凭据；配对码一次性使用，配对成功后自动删除。加载的是完整桌面版 DSH 前端。"))
+                    Text(CoreL10n.string("每个实例使用独立的本机存储与配对凭据；配对码一次性使用，配对成功后自动删除。加载的是电脑端 DSH 界面。"))
                         .font(.caption)
                         .foregroundStyle(p.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -469,7 +477,7 @@ struct DSHInstanceListView: View {
                 .padding(16)
             }
             .background(NexusBackground())
-            .navigationTitle(CoreL10n.string("DSH 实例"))
+            .navigationTitle(CoreL10n.string("管理 DSH 实例"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -989,6 +997,21 @@ private struct DSHEditInstanceView: View {
     }
 }
 
+// MARK: - Unique instance manager (Hub / Settings / Devices / Console)
+
+/// Single instance-manager entry shared by the hub, settings, devices and console.
+struct DSHInstanceManagerView: View {
+    @ObservedObject var store: DSHInstanceStore
+    var onOpen: ((UUID) -> Void)? = nil
+    var onClose: () -> Void = {}
+
+    var body: some View {
+        DSHInstanceListView(store: store, onOpen: { id in
+            if let onOpen { onOpen(id) } else { DSHCoordinator.shared.open(instanceID: id) }
+        }, onClose: onClose)
+    }
+}
+
 // MARK: - Home / Settings entry cards
 
 struct DSHHomeCard: View {
@@ -1006,7 +1029,7 @@ struct DSHHomeCard: View {
                     .frame(width: 44, height: 44)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.accent.opacity(0.12)))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(CoreL10n.string("DSH 桌面版控制台"))
+                    Text(CoreL10n.string("DSH 控制台"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(p.text)
                     Text(subtitle)
@@ -1025,12 +1048,12 @@ struct DSHHomeCard: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(CoreL10n.string("打开 DSH 桌面版控制台"))
+        .accessibilityLabel(CoreL10n.string("打开 DSH 控制台"))
     }
 
     private var subtitle: String {
         if store.instances.isEmpty {
-            return CoreL10n.string("未添加实例 · 扫码 / 配对链接 / 手动配对，打开远程桌面工作台")
+            return CoreL10n.string("未添加实例 · 扫码 / 配对链接 / 手动配对，打开远程桌面")
         }
         if let active = store.activeInstance {
             return CoreL10n.format("%@ 个实例 · 当前 %@（%@） · 横屏更易读", String(describing: store.instances.count), active.name, store.status(for: active.id).shortLabel)

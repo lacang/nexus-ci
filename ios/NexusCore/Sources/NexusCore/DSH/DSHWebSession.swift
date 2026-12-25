@@ -27,7 +27,10 @@ struct DSHLoadIssue: Equatable {
         switch kind {
         case .tls: return "证书不受信任"
         case .network: return "无法连接"
-        case .http(let status): return "HTTP \(status)"
+        case .http(let status):
+            if status == 401 || status == 403 { return "需要重新配对" }
+            if (500...599).contains(status) { return "服务不可用" }
+            return "无法加载"
         case .webContent: return "页面已停止"
         case .other: return "加载失败"
         }
@@ -75,7 +78,7 @@ enum DSHLoadError {
                 return DSHLoadIssue(kind: .network, title: "无法连接到 DSH 实例", message: ns.code == NSURLErrorTimedOut ? "连接超时。" : "请检查网络、电脑端 DSH 与实例地址。", guidance: networkGuidance)
             }
         }
-        return DSHLoadIssue(kind: .other, title: "无法加载此页面", message: "DSH 页面没有加载完成（\(ns.localizedDescription)）。", guidance: "点“重试”会重新加载一次；如果问题持续存在，请检查电脑端 DSH 与网关状态。")
+        return DSHLoadIssue(kind: .other, title: "无法加载此页面", message: "DSH 页面没有加载完成。", guidance: "点“重试”会重新加载一次；如果问题持续存在，请检查电脑端 DSH 与网关状态。")
     }
 
     static func http(status: Int, url: URL?, origin: DSHOrigin) -> DSHLoadIssue {
@@ -84,18 +87,18 @@ enum DSHLoadError {
             return DSHLoadIssue(kind: .http(status), title: "配对窗口未打开", message: "电脑端 DSH 的配对窗口已关闭或不存在。", guidance: "请在电脑端 DSH「移动访问」中点击生成配对二维码（窗口保持打开），然后点“重试”。")
         }
         if status == 401 || status == 403 {
-            return DSHLoadIssue(kind: .http(status), title: "配对已失效或没有权限", message: "DSH 网关返回 HTTP \(status)。", guidance: "请重新配对：在电脑端 DSH「移动访问」打开配对窗口，用 Nexus 扫描二维码，或在实例的配对页面输入新的 43 位配对码。")
+            return DSHLoadIssue(kind: .http(status), title: "配对已失效或没有权限", message: "需要重新配对，或当前设备没有访问权限。", guidance: "请点“重新配对”：在电脑端 DSH「移动访问」打开配对窗口，用 Nexus 扫描二维码，或在实例的配对页面输入新的 43 位配对码。")
         }
         if status == 409 {
-            return DSHLoadIssue(kind: .http(status), title: "设备数量已达上限", message: "DSH 网关返回 HTTP 409。", guidance: "请在电脑端 DSH「移动访问」的设备列表中撤销一台旧设备后重试。")
+            return DSHLoadIssue(kind: .http(status), title: "设备数量已达上限", message: "这台电脑上已配对的设备数量已达上限。", guidance: "请在电脑端 DSH「移动访问」的设备列表中撤销一台旧设备后重试。")
         }
         if status == 429 {
-            return DSHLoadIssue(kind: .http(status), title: "配对尝试过于频繁", message: "DSH 网关返回 HTTP 429。", guidance: "请等待约 1 分钟后重试。")
+            return DSHLoadIssue(kind: .http(status), title: "配对尝试过于频繁", message: "请稍等片刻再重试。", guidance: "请等待约 1 分钟后重试。")
         }
         if (500...599).contains(status) {
-            return DSHLoadIssue(kind: .http(status), title: "网关或反向代理暂不可用", message: "DSH 网关返回 HTTP \(status)。", guidance: "请检查电脑端 DSH、dsh-mobile 网关与反向代理（或 Tailscale Funnel）状态后重试。")
+            return DSHLoadIssue(kind: .http(status), title: "DSH 暂时不可用", message: "电脑端 DSH 或网关暂时没有响应。", guidance: "请检查电脑端 DSH、dsh-mobile 网关与反向代理（或 Tailscale Funnel）状态后重试。")
         }
-        return DSHLoadIssue(kind: .http(status), title: "无法加载此 DSH 页面", message: "DSH 网关返回 HTTP \(status)。", guidance: "请检查电脑端 DSH 与网关状态后重试。")
+        return DSHLoadIssue(kind: .http(status), title: "无法加载此 DSH 页面", message: "DSH 网关未能完成这次请求。", guidance: "请检查电脑端 DSH 与网关状态后重试。")
     }
 }
 
@@ -175,10 +178,10 @@ enum DSHUI {
 
 enum DSHClientScript {
     /// Runs before page scripts. It:
-    /// 1. forces a desktop-width layout viewport so the stock DSH desktop UI (and only
-    ///    the stock UI) renders exactly as on a desktop, while the phone scales/zooms it;
+    /// 1. sets the layout viewport: desktop 1280px (default, stock desktop layout) or
+    ///    fit-screen (`width=device-width`) selectable from the console menu;
     /// 2. installs native share + clipboard fallbacks that talk to `dshNative`.
-    static let source = #"""
+    static func source(mode: DSHViewportMode = .desktop) -> String { #"""
     (function () {
       if (window.__nexusDSHShim) return;
       window.__nexusDSHShim = true;
@@ -189,14 +192,22 @@ enum DSHClientScript {
       //    Keep the gateway's own pairing/login/renew pages on their mobile viewport.
       if (location.pathname.indexOf('/mobile-access/') !== 0) {
       var DESKTOP_WIDTH = 1280;
+      window.__nexusDSHViewportMode = '\#(mode.rawValue)';
+      function viewportContent() {
+        if (window.__nexusDSHViewportMode === 'fit') {
+          return 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5, user-scalable=yes, viewport-fit=cover';
+        }
+        return 'width=' + DESKTOP_WIDTH + ', minimum-scale=0.2, maximum-scale=5, user-scalable=yes, viewport-fit=cover';
+      }
       function fixViewport() {
         if (document.documentElement.dataset.nexusDsh === 'true' || window.__NEXUS_DSH_INSTALLED__) return;
+        var content = viewportContent();
         var metas = document.querySelectorAll('meta[name="viewport"]');
         if (!metas.length) {
           if (document.head) {
             var m = document.createElement('meta');
             m.name = 'viewport';
-            m.content = 'width=' + DESKTOP_WIDTH + ', minimum-scale=0.2, maximum-scale=5, user-scalable=yes, viewport-fit=cover';
+            m.content = content;
             m.setAttribute('data-nexus-desktop', '1');
             document.head.appendChild(m);
           }
@@ -204,11 +215,15 @@ enum DSHClientScript {
         }
         for (var i = 0; i < metas.length; i++) {
           var meta = metas[i];
-          if (meta.getAttribute('data-nexus-desktop') === '1') continue;
-          meta.setAttribute('content', 'width=' + DESKTOP_WIDTH + ', minimum-scale=0.2, maximum-scale=5, user-scalable=yes, viewport-fit=cover');
+          meta.setAttribute('content', content);
           meta.setAttribute('data-nexus-desktop', '1');
         }
       }
+      window.__nexusDSHSetViewportMode = function (nextMode) {
+        window.__nexusDSHViewportMode = nextMode === 'fit' ? 'fit' : 'desktop';
+        fixViewport();
+        return window.__nexusDSHViewportMode;
+      };
       function watchViewport() {
         fixViewport();
         try {
@@ -319,7 +334,7 @@ enum DSHClientScript {
         };
       } catch (e) {}
     })();
-    """#
+    """# }
 }
 
 // MARK: - Weak script handler proxy
@@ -353,6 +368,14 @@ final class DSHWebSession: NSObject, ObservableObject {
 
     private var hasStarted = false
     private var scriptProxy: DSHWeakScriptMessageHandler?
+    private var loadStartedAt: Date?
+    private var loadFinishedAt: Date?
+    private var loadTimeoutWork: DispatchWorkItem?
+    private var autoRecoveryWork: DispatchWorkItem?
+    private var recovery = DSHContentProcessRecovery()
+    private var sawUnauthorized = false
+    private var viewportMode: DSHViewportMode
+    private var inspectionGeneration = 0
     private var filePanel: DSHFilePanel?
     private var saveManager = DSHSaveManager()
     private var pendingRequestIDs: Set<String> = []
@@ -386,16 +409,12 @@ final class DSHWebSession: NSObject, ObservableObject {
         URL(string: "\(origin.serialized)/mobile-access/pair")
     }
 
-    init?(instance: DSHInstance, store: DSHInstanceStore) {
+    init?(instance: DSHInstance, store: DSHInstanceStore, viewportMode: DSHViewportMode = .desktop) {
         guard let origin = DSHOrigin(input: instance.origin) else { return nil }
         let proxy = DSHWeakScriptMessageHandler()
         let config = WKWebViewConfiguration()
-        if #available(iOS 17.0, *) {
-            config.websiteDataStore = WKWebsiteDataStore(forIdentifier: instance.storeID)
-        } else {
-            // DSH 控制台仅在 iOS 17+ 开放；iOS 16 不进入此会话。这里不使用 .default() 以避免破坏隔离契约。
-            config.websiteDataStore = WKWebsiteDataStore.nonPersistent()
-        }
+        // Minimum deployment target is iOS 17.0: isolated per-instance data store only.
+        config.websiteDataStore = WKWebsiteDataStore(forIdentifier: instance.storeID)
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
@@ -404,7 +423,7 @@ final class DSHWebSession: NSObject, ObservableObject {
         controller.add(proxy, name: DSHBridge.legacyHandlerName)
         controller.add(proxy, name: DSHBridge.handlerName)
         controller.addUserScript(WKUserScript(source: DSHBridge.preludeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        controller.addUserScript(WKUserScript(source: DSHClientScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller.addUserScript(WKUserScript(source: DSHClientScript.source(mode: viewportMode), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController = controller
 
         let webView = WKWebView(frame: .zero, configuration: config)
@@ -414,6 +433,7 @@ final class DSHWebSession: NSObject, ObservableObject {
         self.store = store
         self.webView = webView
         self.scriptProxy = proxy
+        self.viewportMode = viewportMode
         super.init()
 
         proxy.target = self
@@ -427,9 +447,60 @@ final class DSHWebSession: NSObject, ObservableObject {
         webView.scrollView.backgroundColor = .systemBackground
         webView.backgroundColor = .systemBackground
         webView.isOpaque = true
-        if #available(iOS 16.4, *) {
-            webView.isInspectable = false
+        webView.isInspectable = false
+        if let cached = store.cachedMetadata(for: instance.id) {
+            pluginMetadata = cached
         }
+    }
+
+    // MARK: Viewport
+
+    /// Switches between desktop-1280 and fit-screen without reloading the page.
+    func applyViewportMode(_ mode: DSHViewportMode) {
+        viewportMode = mode
+        let js = "window.__nexusDSHSetViewportMode && window.__nexusDSHSetViewportMode('\(mode.rawValue)');"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    // MARK: Load deadline / recovery helpers
+
+    private func beginLoading() {
+        cancelLoadTimeout()
+        cancelAutoRecovery()
+        inspectionGeneration += 1
+        loadStartedAt = Date()
+        loadFinishedAt = nil
+        sawUnauthorized = false
+        let work = DispatchWorkItem { [weak self] in self?.handleLoadTimeout() }
+        loadTimeoutWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + DSHLoadTimeoutPolicy.timeout, execute: work)
+    }
+
+    private func finishLoading() {
+        loadFinishedAt = Date()
+        cancelLoadTimeout()
+    }
+
+    private func cancelLoadTimeout() {
+        loadTimeoutWork?.cancel()
+        loadTimeoutWork = nil
+    }
+
+    private func cancelAutoRecovery() {
+        autoRecoveryWork?.cancel()
+        autoRecoveryWork = nil
+    }
+
+    private func handleLoadTimeout() {
+        guard DSHLoadTimeoutPolicy.timedOut(startedAt: loadStartedAt, finishedAt: loadFinishedAt, now: Date()) else { return }
+        loadFinishedAt = Date()
+        webView.stopLoading()
+        fail(DSHLoadIssue(
+            kind: .other,
+            title: "加载超时",
+            message: "DSH 页面超过 \(Int(DSHLoadTimeoutPolicy.timeout)) 秒仍未加载完成。",
+            guidance: "请确认电脑端 DSH 与网关在线、手机网络（或 Tailscale/VPN）可达该地址；点“重试”会重新加载。"
+        ))
     }
 
     // MARK: Loading
@@ -458,11 +529,14 @@ final class DSHWebSession: NSObject, ObservableObject {
 
     func load(url: URL) {
         loadIssue = nil
+        beginLoading()
         webView.load(URLRequest(url: url))
     }
 
     func reload() {
         if connection.isOnline, let current = webView.url, origin.admits(current) {
+            loadIssue = nil
+            beginLoading()
             webView.reload()
         } else {
             loadInitial()
@@ -470,7 +544,9 @@ final class DSHWebSession: NSObject, ObservableObject {
     }
 
     func retry() {
-        if let current = webView.url, origin.admits(current), !current.path.hasPrefix("/mobile-access/pair") {
+        recovery = DSHContentProcessRecovery()
+        cancelAutoRecovery()
+        if let current = webView.url, origin.admits(current) {
             load(url: current)
         } else {
             loadInitial()
@@ -523,7 +599,18 @@ final class DSHWebSession: NSObject, ObservableObject {
 
     private func fail(_ issue: DSHLoadIssue) {
         loadIssue = issue
+        finishLoading()
+        cancelAutoRecovery()
         setConnection(.offline(issue.badge))
+    }
+
+    private func repairIssue() -> DSHLoadIssue {
+        DSHLoadIssue(
+            kind: .webContent,
+            title: "需要重新配对",
+            message: "DSH 登录已失效或配对尚未完成。",
+            guidance: "请点“重新配对”：在电脑端 DSH「移动访问」重新生成配对二维码，再扫码或粘贴新的配对链接。"
+        )
     }
 
     private func syncNavigationState() {
@@ -582,7 +669,10 @@ final class DSHWebSession: NSObject, ObservableObject {
         case .event(let name, let requestId, _):
             if name == "request.cancel", let requestId { cancelBridgeRequest(requestId) }
             if name == "metadata" {
-                pluginMetadata = DSHPluginMetadata.parse(capabilities: body["capabilities"], instance: body["instance"])
+                if let metadata = DSHPluginMetadata.parse(capabilities: body["capabilities"], instance: body["instance"]) {
+                    pluginMetadata = metadata
+                    store.storeMetadata(metadata, for: instanceID)
+                }
             }
         case .invalid(let error):
             if let requestIdHint, !requestIdHint.isEmpty {
@@ -696,6 +786,8 @@ final class DSHWebSession: NSObject, ObservableObject {
     }
 
     private func refreshPluginMetadata() {
+        // Metadata is cached for 60s in the store; skip the network round-trip when fresh.
+        if store.cachedMetadata(for: instanceID) != nil { return }
         let script = """
         (function () {
           try {
@@ -896,6 +988,7 @@ extension DSHWebSession: WKNavigationDelegate {
             return
         }
         if let http = navigationResponse.response as? HTTPURLResponse {
+            if http.statusCode == 401 { sawUnauthorized = true }
             if http.statusCode >= 400 {
                 if let url = navigationResponse.response.url, origin.admits(url) {
                     decisionHandler(.cancel)
@@ -920,6 +1013,9 @@ extension DSHWebSession: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if loadStartedAt == nil || loadFinishedAt != nil {
+            beginLoading()
+        }
         loadIssue = nil
         if !connection.isOnline {
             setConnection(.connecting)
@@ -931,22 +1027,118 @@ extension DSHWebSession: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        loadIssue = nil
-        setConnection(.online)
+        finishLoading()
         syncNavigationState()
         guard let url = webView.url, origin.admits(url) else { return }
-        if url.path.hasPrefix("/mobile-access/pair") {
-            // Still on the pairing form: keep any pending token until we leave this route.
+        let path = url.path
+        let generation = inspectionGeneration
+        if DSHLoginRoute.isPairRoute(path: path) {
+            // Still on the pairing form: reachable, keep any pending token, never mark paired.
+            loadIssue = nil
+            setConnection(.online)
             return
         }
-        if url.path.hasPrefix("/mobile-access/") {
+        if DSHLoginRoute.isMobileAccessRoute(path: path) {
             // Login/renew page is part of the auth dance, not proof of a complete pairing.
+            fail(repairIssue())
             return
         }
-        // We reached the authenticated DSH frontend (stock desktop UI): pairing is complete.
-        store.markPairingConsumed(id: instanceID)
-        store.markPaired(id: instanceID)
-        refreshPluginMetadata()
+        // The desktop frontend reported didFinish; verify the DOM and the session cookie
+        // before declaring the instance paired/online (blank page / login redirect cases).
+        Task { @MainActor [weak self] in
+            guard let self, self.inspectionGeneration == generation else { return }
+            let probe = await self.inspectPage()
+            let cookies = await self.sessionCookies()
+            guard self.inspectionGeneration == generation else { return }
+            let input = DSHDidFinishInput(
+                path: path,
+                readyState: probe.readyState,
+                hasRootNode: probe.hasRootNode,
+                keyNodeCount: probe.keyNodeCount,
+                bodyTextLength: probe.bodyTextLength,
+                hasSessionCookie: DSHSessionCookiePolicy.hasSessionCookie(host: self.origin.host, cookies: cookies),
+                sawUnauthorized: self.sawUnauthorized
+            )
+            switch DSHDidFinishPolicy.decide(input) {
+            case .pairingPage:
+                break
+            case .needsRepair:
+                self.fail(self.repairIssue())
+            case .blank:
+                self.fail(DSHLoadIssue(
+                    kind: .webContent,
+                    title: "页面内容为空",
+                    message: "DSH 页面加载完成，但没有渲染出可用内容。",
+                    guidance: "点“重试”重新加载；如果反复出现，请重新配对或在电脑端检查 DSH 与网关状态。"
+                ))
+            case .ready:
+                self.recovery.recordSuccess()
+                self.loadIssue = nil
+                self.setConnection(.online)
+                self.store.markPairingConsumed(id: self.instanceID)
+                self.store.markPaired(id: self.instanceID)
+                self.refreshPluginMetadata()
+            }
+        }
+    }
+
+    private struct DSHPageProbe {
+        let readyState: String
+        let hasRootNode: Bool
+        let keyNodeCount: Int
+        let bodyTextLength: Int
+    }
+
+    private func inspectPage() async -> DSHPageProbe {
+        let script = """
+        (function () {
+          try {
+            var rootSelectors = ['#root', '#app', '#__next', '[data-reactroot]', '#nexus-dsh', 'main'];
+            var hasRoot = false;
+            for (var i = 0; i < rootSelectors.length; i++) {
+              if (document.querySelector(rootSelectors[i])) { hasRoot = true; break; }
+            }
+            if (!hasRoot && document.body && document.body.children.length > 0) { hasRoot = true; }
+            var keySelectors = ['[role="main"]', 'header', 'nav', 'button', 'input', 'textarea', '[contenteditable]'];
+            var nodes = 0;
+            for (var j = 0; j < keySelectors.length; j++) {
+              nodes += document.querySelectorAll(keySelectors[j]).length;
+            }
+            var text = (document.body && typeof document.body.innerText === 'string') ? document.body.innerText.length : 0;
+            return JSON.stringify({ readyState: document.readyState || '', hasRootNode: hasRoot, keyNodeCount: nodes, bodyTextLength: text });
+          } catch (e) {
+            return JSON.stringify({ readyState: 'error', hasRootNode: false, keyNodeCount: 0, bodyTextLength: 0 });
+          }
+        })();
+        """
+        do {
+            let result = try await webView.evaluateJavaScript(script, in: nil, in: .page)
+            guard let json = result as? String,
+                  let data = json.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return DSHPageProbe(readyState: "", hasRootNode: false, keyNodeCount: 0, bodyTextLength: 0)
+            }
+            return DSHPageProbe(
+                readyState: obj["readyState"] as? String ?? "",
+                hasRootNode: obj["hasRootNode"] as? Bool ?? false,
+                keyNodeCount: obj["keyNodeCount"] as? Int ?? 0,
+                bodyTextLength: obj["bodyTextLength"] as? Int ?? 0
+            )
+        } catch {
+            return DSHPageProbe(readyState: "", hasRootNode: false, keyNodeCount: 0, bodyTextLength: 0)
+        }
+    }
+
+    private func sessionCookies() async -> [DSHSessionCookie] {
+        let cookieStore = webView.configuration.websiteDataStore.httpCookieStore
+        let all: [HTTPCookie] = await withCheckedContinuation { continuation in
+            cookieStore.getAllCookies { cookies in continuation.resume(returning: cookies) }
+        }
+        let now = Date()
+        return all.map { cookie in
+            let expired = cookie.expiresDate.map { $0 < now } ?? false
+            return DSHSessionCookie(name: cookie.name, domain: cookie.domain, expired: expired)
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -958,9 +1150,30 @@ extension DSHWebSession: WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        loadIssue = DSHLoadIssue(kind: .webContent, title: "DSH 页面已停止运行", message: "WebKit 内容进程被系统终止（内存不足或页面崩溃）。", guidance: "点“重试”重新加载 DSH 页面。页面内尚未发送的草稿可能丢失。")
-        setConnection(.offline("页面已停止"))
+        finishLoading()
         syncNavigationState()
+        if recovery.recordTermination() {
+            // One automatic reload with a short backoff; the next termination shows the manual overlay.
+            loadIssue = nil
+            setConnection(.reconnecting)
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                if let current = self.webView.url, self.origin.admits(current) {
+                    self.load(url: current)
+                } else {
+                    self.loadInitial()
+                }
+            }
+            autoRecoveryWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + DSHContentProcessRecovery.retryDelay, execute: work)
+            return
+        }
+        fail(DSHLoadIssue(
+            kind: .webContent,
+            title: "DSH 页面已停止运行",
+            message: "页面内容进程被系统终止，自动恢复未成功。",
+            guidance: "点“重试”重新加载；如果反复出现，请关闭其他占用内存的应用后再试。页面内尚未发送的草稿可能丢失。"
+        ))
     }
 
     private func handleFailure(_ error: Error) {
@@ -1157,16 +1370,38 @@ extension DSHWebSession: UIDocumentPickerDelegate {
 // MARK: - Session pool
 
 @MainActor
-final class DSHWebSessionPool: ObservableObject {
+final class DSHWebSessionPool: NSObject, ObservableObject {
     static let shared = DSHWebSessionPool()
 
     private var sessions: [UUID: DSHWebSession] = [:]
     private var order: [UUID] = []
-    private let maxWarmSessions = 3
+    private let maxWarmSessions = DSHMemoryPressurePolicy.maxWarmSessions
+    private var activeID: UUID?
+
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleMemoryWarning),
+            name: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    /// Memory pressure: keep at most the active WebView, drop all other warm sessions.
+    @objc private func handleMemoryWarning() {
+        let victims = DSHMemoryPressurePolicy.victims(order: order, active: activeID)
+        for victim in victims { discard(victim) }
+    }
 
     func session(for instance: DSHInstance, store: DSHInstanceStore) -> DSHWebSession? {
         if let existing = sessions[instance.id], existing.origin.serialized == instance.origin {
             touch(instance.id)
+            activeID = instance.id
             existing.startIfNeeded()
             return existing
         }
@@ -1175,24 +1410,50 @@ final class DSHWebSessionPool: ObservableObject {
             sessions[instance.id] = nil
             order.removeAll { $0 == instance.id }
         }
-        guard let session = DSHWebSession(instance: instance, store: store) else { return nil }
+        guard let session = DSHWebSession(instance: instance, store: store, viewportMode: store.viewportMode) else { return nil }
         sessions[instance.id] = session
         order.append(instance.id)
+        activeID = instance.id
         evictIfNeeded(keeping: instance.id)
         session.startIfNeeded()
         return session
+    }
+
+    /// Background warm-up for the active instance while the DSH hub is visible.
+    func prewarm(instance: DSHInstance, store: DSHInstanceStore) {
+        if let existing = sessions[instance.id], existing.origin.serialized == instance.origin {
+            activeID = instance.id
+            touch(instance.id)
+            return
+        }
+        _ = session(for: instance, store: store)
+    }
+
+    func session(for id: UUID) -> DSHWebSession? {
+        sessions[id]
+    }
+
+    func setActive(_ id: UUID?) {
+        activeID = id
     }
 
     func discard(_ id: UUID) {
         sessions[id]?.destroy()
         sessions[id] = nil
         order.removeAll { $0 == id }
+        if activeID == id { activeID = nil }
     }
 
     func discardAll() {
         for (_, session) in sessions { session.destroy() }
         sessions.removeAll()
         order.removeAll()
+        activeID = nil
+    }
+
+    func discardAllExceptActive() {
+        let victims = DSHMemoryPressurePolicy.victims(order: order, active: activeID)
+        for victim in victims { discard(victim) }
     }
 
     private func touch(_ id: UUID) {

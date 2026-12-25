@@ -1,11 +1,14 @@
 #if os(iOS)
 import SwiftUI
 
-/// DSH 中心页：原生 DSH Server / DSH Mac 入口 + 明确标注的 DSH 桌面版（WKWebView）。
+/// DSH 中心页：一级入口「DSH」，包含三类入口：
+/// 本机 DSH（原生）、Mac 工作台（原生）、远程桌面（DSH 控制台 / WKWebView）。
 struct DSHHubView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var store = DSHInstanceStore.shared
     @State private var showAdd = false
+    @State private var showManage = false
+    @State private var nativeServerRequested = false
 
     var body: some View {
         NavigationStack {
@@ -15,14 +18,29 @@ struct DSHHubView: View {
                         Text(CoreL10n.string("DSH"))
                             .font(NexusFont.largeTitle)
                             .foregroundStyle(Color.nexusTextPrimary)
-                        Text(CoreL10n.string("原生 DSH 能力与内嵌桌面前端控制台"))
+                        Text(CoreL10n.string("本机 DSH、Mac 工作台与远程桌面"))
                             .font(NexusFont.footnote)
                             .foregroundStyle(Color.nexusTextSecondary)
                     }
                     .padding(.top, NexusSpace.sm)
 
+                    ConnectionOverviewBar(model: model)
+
+                    if let notice = model.dshDeepLinkNotice {
+                        HStack(spacing: NexusSpace.sm) {
+                            Image(systemName: "link").foregroundStyle(Color.nexusAccent)
+                            Text(notice).font(NexusFont.caption).foregroundStyle(Color.nexusTextPrimary)
+                            Spacer(minLength: 0)
+                            Button(CoreL10n.string("知道了")) { model.dshDeepLinkNotice = nil }
+                                .font(NexusFont.caption)
+                        }
+                        .padding(.horizontal, NexusSpace.md)
+                        .padding(.vertical, NexusSpace.sm)
+                        .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusSurface))
+                    }
+
                     VStack(alignment: .leading, spacing: NexusSpace.sm) {
-                        Text(CoreL10n.string("DSH 工作台"))
+                        Text(CoreL10n.string("本机与 Mac 工作台"))
                             .font(NexusFont.headline)
                             .foregroundStyle(Color.nexusTextPrimary)
                         NavigationLink {
@@ -48,21 +66,20 @@ struct DSHHubView: View {
                     }
 
                     VStack(alignment: .leading, spacing: NexusSpace.sm) {
-                        Text(CoreL10n.string("远程桌面工作台"))
+                        Text(CoreL10n.string("远程桌面"))
                             .font(NexusFont.headline)
                             .foregroundStyle(Color.nexusTextPrimary)
-                        Text(CoreL10n.string("通过远程桌面打开电脑端完整的 DSH 工作台，支持配对、多实例、扫码、文件保存与网站数据隔离。"))
+                        Text(CoreL10n.string("通过 DSH 控制台打开电脑端界面，支持配对、多实例、扫码、文件保存与网站数据隔离。"))
                             .font(NexusFont.footnote)
                             .foregroundStyle(Color.nexusTextSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         DSHHomeCard(store: store, open: {
-                            if store.instances.isEmpty { showAdd = true } else { store.consolePresented = true }
+                            if store.instances.isEmpty { showAdd = true } else { DSHCoordinator.shared.open() }
                         })
                         if !store.instances.isEmpty {
                             ForEach(store.instances) { instance in
                                 Button {
-                                    store.setActive(instance.id)
-                                    store.consolePresented = true
+                                    DSHCoordinator.shared.open(instanceID: instance.id)
                                 } label: {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
@@ -84,6 +101,12 @@ struct DSHHubView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+                            Button {
+                                showManage = true
+                            } label: {
+                                Label(CoreL10n.string("管理 DSH 实例"), systemImage: "slider.horizontal.3")
+                                    .font(NexusFont.footnote.weight(.semibold))
+                            }
                         }
                     }
                 }
@@ -91,18 +114,42 @@ struct DSHHubView: View {
                 .padding(.bottom, NexusSpace.xl)
             }
             .background(Color.nexusBackground.ignoresSafeArea())
-            .navigationTitle(CoreL10n.string("DSH 工作台"))
+            .navigationTitle(CoreL10n.string("DSH"))
             .nexusGlobalToolbar(model)
             .sheet(isPresented: $showAdd) {
                 NavigationStack {
                     DSHAddInstanceView(store: store, onSaved: { instance in
-                        store.setActive(instance.id)
                         showAdd = false
-                        store.consolePresented = true
+                        DispatchQueue.main.async { DSHCoordinator.shared.open(instanceID: instance.id) }
                     })
                 }
             }
+            .sheet(isPresented: $showManage) {
+                DSHInstanceManagerView(store: store)
+            }
+            .task(id: store.activeID) {
+                prewarmActiveInstanceIfNeeded()
+            }
+            .navigationDestination(isPresented: $nativeServerRequested) {
+                DSHServerView(model: model)
+            }
+            .onChange(of: model.pendingNativeSessionID) { _ in consumeNativeRoute() }
+            .onChange(of: model.pendingNativeTaskID) { _ in consumeNativeRoute() }
+            .onAppear { consumeNativeRoute() }
         }
+    }
+
+    /// Keep the active instance warm while the DSH hub is visible (reuses F-17's 1-session pool).
+    private func prewarmActiveInstanceIfNeeded() {
+        guard !store.consolePresented, let active = store.activeInstance else { return }
+        DSHWebSessionPool.shared.prewarm(instance: active, store: store)
+    }
+
+    /// Native session/task deep links open the native DSH server view (session/task target).
+    private func consumeNativeRoute() {
+        guard model.pendingNativeSessionID != nil || model.pendingNativeTaskID != nil else { return }
+        // The native DSH server view consumes and clears the pending session/task route.
+        nativeServerRequested = true
     }
 
     private func nativeCardLabel(title: String, subtitle: String, systemImage: String) -> some View {
@@ -130,19 +177,15 @@ struct DSHHubView: View {
     }
 }
 
-/// 仅 iOS 17+ 呈现 DSH 控制台；iOS 16 保留 App 但 DSH 桌面版不可用。
+/// 仅 iOS 17+ 呈现 DSH 控制台；最低部署目标 17.0，无旧系统分支。
 struct DSHConsolePresenter: ViewModifier {
     @ObservedObject var store: DSHInstanceStore
 
     func body(content: Content) -> some View {
-        Group {
-            if #available(iOS 17.0, *) {
-                content.fullScreenCover(isPresented: $store.consolePresented) {
-                    DSHConsoleView(store: store)
-                }
-            } else {
-                content
-            }
+        content.fullScreenCover(isPresented: $store.consolePresented, onDismiss: {
+            store.consoleDidDismiss()
+        }) {
+            DSHConsoleView(store: store)
         }
     }
 }

@@ -66,6 +66,41 @@ struct OfflineBootView: View {
     }
 }
 
+/// Bootstrap failed with a service 5xx (not offline): keep credentials and offer retry.
+struct ServiceErrorBootView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(spacing: NexusSpace.md) {
+            Image(systemName: "exclamationmark.icloud")
+                .font(.system(size: 44))
+                .foregroundStyle(Color.nexusWarning)
+            Text(CoreL10n.string("服务暂时不可用"))
+                .font(NexusFont.title)
+                .foregroundStyle(Color.nexusTextPrimary)
+            Text(model.bootstrapError ?? CoreL10n.string("服务器暂时没有响应，请稍后重试；你的登录状态已保留。"))
+                .font(NexusFont.footnote)
+                .foregroundStyle(Color.nexusTextSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, NexusSpace.xl)
+            Button {
+                Task { await model.retryBootstrap() }
+            } label: {
+                HStack(spacing: NexusSpace.sm) {
+                    if model.booting { ProgressView().controlSize(.small) }
+                    Text(CoreL10n.string("重试连接"))
+                }
+                .padding(.horizontal, NexusSpace.xl)
+                .padding(.vertical, NexusSpace.sm)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(model.booting)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.nexusBackground.ignoresSafeArea())
+    }
+}
+
 /// 首次使用引导：一页说明 Dot / Hermes / DSH 三块定位与连接方式；可跳过并持久化。
 struct OnboardingView: View {
     let onDone: () -> Void
@@ -96,10 +131,10 @@ struct OnboardingView: View {
                         body: CoreL10n.string("个人总管：在「对话」Tab 直接使用，支持任务、审批、附件、语音与通知。首次需在连接设置填写 Hermes 网关地址与访问令牌。")
                     )
                     guideCard(
-                        title: CoreL10n.string("DSH · 工作台"),
+                        title: CoreL10n.string("DSH"),
                         systemImage: "square.grid.2x2",
                         color: Color.nexusAgentDsh,
-                        body: CoreL10n.string("「DSH」Tab 内含本机 DSH、Mac 工作台与远程桌面工作台。远程桌面需先在电脑端 DSH 生成配对二维码并扫码；需要 iOS 17 及以上。")
+                        body: CoreL10n.string("「DSH」Tab 内含本机 DSH、Mac 工作台与远程桌面。远程桌面通过 DSH 控制台打开电脑端界面，需先在电脑端 DSH 生成配对二维码并扫码。")
                     )
                     guideCard(
                         title: CoreL10n.string("连接与帮助"),
@@ -170,24 +205,26 @@ struct NexusHelpView: View {
                 Section(CoreL10n.string("三块定位")) {
                     helpRow(title: CoreL10n.string("Dot · 简报"), text: CoreL10n.string("只读总览，展示 Hermes 状态、简报与记忆；不在这里另开会话。"))
                     helpRow(title: CoreL10n.string("Hermes · 助理"), text: CoreL10n.string("个人总管；「对话」Tab 直接进入，支持会话、审批、附件、语音、通知与自动化。"))
-                    helpRow(title: CoreL10n.string("DSH · 工作台"), text: CoreL10n.string("本机 DSH、Mac 工作台与远程桌面工作台；原生能力与远程桌面统一在「DSH」Tab。"))
+                    helpRow(title: CoreL10n.string("DSH"), text: CoreL10n.string("本机 DSH、Mac 工作台与远程桌面；原生能力与远程桌面统一在「DSH」Tab。"))
                 }
                 Section(CoreL10n.string("如何连接")) {
                     helpRow(title: CoreL10n.string("Nexus 服务"), text: CoreL10n.string("在登录页输入 HTTPS 服务器地址与访问口令；登录态保存在本机 Keychain。"))
-                    helpRow(title: CoreL10n.string("Hermes 助理"), text: CoreL10n.string("在「对话」Tab 的连接设置填写 Hermes 网关地址与访问令牌；本客户端不提供 OAuth 登录，令牌需在 Hermes 服务端生成/获取。"))
-                    helpRow(title: CoreL10n.string("DSH 工作台"), text: CoreL10n.string("在电脑端 DSH 打开「移动访问」生成配对二维码，再在 DSH Tab 扫码或在控制台粘贴配对链接。远程桌面需要受信任的 HTTPS 地址。"))
+                    helpRow(title: CoreL10n.string("Hermes 助理"), text: CoreL10n.string("在「对话」Tab 的连接设置填写 Hermes 网关地址与访问令牌；网关地址默认按 Nexus 服务地址派生为同源 /hermes，可手动改。本客户端不提供 OAuth 登录，令牌需在 Hermes 服务端生成/获取。"))
+                    helpRow(title: CoreL10n.string("DSH"), text: CoreL10n.string("在电脑端 DSH 打开「移动访问」生成配对二维码，再在 DSH Tab 扫码或在 DSH 控制台粘贴配对链接。远程桌面需要受信任的 HTTPS 地址。"))
                 }
                 Section(CoreL10n.string("术语对照")) {
-                    helpRow(title: CoreL10n.string("简报 / Dot"), text: CoreL10n.string("同一块只读总览；旧版 Dot 对话入口已收敛到 Hermes 助理。"))
-                    helpRow(title: CoreL10n.string("本机 DSH"), text: CoreL10n.string("原生 DSH Server 能力：会话、任务、文件、定时与用量。"))
-                    helpRow(title: CoreL10n.string("Mac 工作台"), text: CoreL10n.string("原生 DSH Mac 能力：Mac 任务、文件、会话与模型。"))
-                    helpRow(title: CoreL10n.string("远程桌面工作台"), text: CoreL10n.string("通过 WebView 承载电脑端的完整 DSH 桌面界面；配对、多实例与文件保存由原生壳提供。"))
+                    helpRow(title: CoreL10n.string("DSH"), text: CoreL10n.string("一级入口；原生能力与远程桌面都从这里进入。"))
+                    helpRow(title: CoreL10n.string("本机 DSH"), text: CoreL10n.string("原生 DSH 能力：会话、任务、文件、定时与用量（旧版通道）。"))
+                    helpRow(title: CoreL10n.string("Mac 工作台"), text: CoreL10n.string("原生 Mac 任务、文件、会话与模型。"))
+                    helpRow(title: CoreL10n.string("远程桌面"), text: CoreL10n.string("通过 DSH 控制台（内嵌 WebView）承载电脑端 DSH 界面；配对、多实例与文件保存由原生壳提供。"))
+                    helpRow(title: CoreL10n.string("DSH 控制台"), text: CoreL10n.string("远程桌面的全屏界面；顶部可切换当前实例、桌面 1280 / 适应屏幕、横屏与重新配对，管理实例入口在实例菜单内。"))
                 }
                 Section(CoreL10n.string("常见错误")) {
                     helpRow(title: CoreL10n.string("离线启动"), text: CoreL10n.string("App 会保留本机登录凭据并显示重试页，不会要求重新输入口令。"))
+                    helpRow(title: CoreL10n.string("服务暂时不可用"), text: CoreL10n.string("服务器返回错误时不要求重新登录；点“重试连接”即可，凭据仍保留在本机。"))
                     helpRow(title: CoreL10n.string("HTTPS 证书不受信任"), text: CoreL10n.string("Nexus 不绕过证书校验。请使用受信任的公网 HTTPS 地址，或在系统设置中安装并完全信任对应 CA。"))
                     helpRow(title: CoreL10n.string("配对码过期"), text: CoreL10n.string("配对码一次性且有效期短（默认约 2 分钟）；请在电脑端重新打开配对窗口生成新二维码。"))
-                    helpRow(title: CoreL10n.string("远程桌面内容太小"), text: CoreL10n.string("远程桌面保留桌面宽度布局；建议横屏使用，必要时双指缩放。"))
+                    helpRow(title: CoreL10n.string("远程桌面内容太小"), text: CoreL10n.string("远程桌面默认保留桌面 1280 布局；可在顶部实例菜单切换“适应屏幕”，或横屏阅读、双指缩放。"))
                 }
                 Section {
                     HStack {

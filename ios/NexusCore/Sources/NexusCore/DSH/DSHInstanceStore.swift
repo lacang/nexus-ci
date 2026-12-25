@@ -140,7 +140,6 @@ public enum DSHKeychain {
 
 @MainActor
 public enum DSHWebsiteData {
-    @available(iOS 17.0, *)
     public static func store(for instance: DSHInstance) -> WKWebsiteDataStore {
         WKWebsiteDataStore(forIdentifier: instance.storeID)
     }
@@ -150,7 +149,6 @@ public enum DSHWebsiteData {
     }
 
     public static func clear(storeID: UUID) async {
-        guard #available(iOS 17.0, *) else { return }
         let store = WKWebsiteDataStore(forIdentifier: storeID)
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
@@ -160,7 +158,6 @@ public enum DSHWebsiteData {
     }
 
     public static func remove(storeID: UUID) {
-        guard #available(iOS 17.0, *) else { return }
         WKWebsiteDataStore.remove(forIdentifier: storeID) { _ in }
     }
 }
@@ -178,14 +175,63 @@ public final class DSHInstanceStore: ObservableObject {
     @Published private(set) var statuses: [UUID: DSHConnectionState] = [:]
     @Published private(set) var issues: [UUID: String] = [:]
     @Published public var lastStoreError: String?
+    /// Embedded frontend viewport: desktop 1280 (default) or fit-screen. Persisted.
+    @Published public var viewportMode: DSHViewportMode = .desktop
 
     private let defaults: UserDefaults
+    private var metadataCache: [UUID: (metadata: DSHPluginMetadata, at: Date)] = [:]
+    private let metadataTTL: TimeInterval = 60
     private let instancesKey = "nexus.dsh.instances.v1"
     private let activeKey = "nexus.dsh.active.v1"
+    private let viewportKey = "nexus.dsh.viewportMode.v1"
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         load()
+        if let raw = defaults.string(forKey: viewportKey), let mode = DSHViewportMode(rawValue: raw) {
+            viewportMode = mode
+        }
+    }
+
+    // MARK: Plugin metadata cache (60s, avoids refetching on every didFinish)
+
+    public func cachedMetadata(for id: UUID, now: Date = Date()) -> DSHPluginMetadata? {
+        guard let entry = metadataCache[id] else { return nil }
+        guard now.timeIntervalSince(entry.at) <= metadataTTL else {
+            metadataCache[id] = nil
+            return nil
+        }
+        return entry.metadata
+    }
+
+    public func storeMetadata(_ metadata: DSHPluginMetadata, for id: UUID) {
+        metadataCache[id] = (metadata, Date())
+    }
+
+    public func invalidateMetadata(for id: UUID? = nil) {
+        if let id { metadataCache[id] = nil } else { metadataCache.removeAll() }
+    }
+
+    public func setViewportMode(_ mode: DSHViewportMode) {
+        guard viewportMode != mode else { return }
+        viewportMode = mode
+        defaults.set(mode.rawValue, forKey: viewportKey)
+    }
+
+    public func toggleViewportMode() {
+        setViewportMode(viewportMode.other)
+    }
+
+    /// Aggregated DSH connectivity signal for the shared connection overview.
+    public var connectionSignal: ConnectionSignal {
+        if instances.isEmpty { return .unconfigured }
+        let states = instances.map { status(for: $0.id) }
+        if states.contains(where: { if case .offline = $0 { return true }; return false }) { return .offline }
+        if states.contains(where: { $0.isBusy }) { return .reconnecting }
+        if states.contains(where: { $0.isOnline }) {
+            return states.allSatisfy { $0.isOnline } ? .online : .degraded
+        }
+        return .unconfigured
     }
 
     // MARK: Queries
@@ -312,6 +358,7 @@ public final class DSHInstanceStore: ObservableObject {
         consolePresented = false
         statuses = [:]
         issues = [:]
+        metadataCache.removeAll()
         lastStoreError = nil
         persist()
     }
@@ -366,19 +413,31 @@ public final class DSHInstanceStore: ObservableObject {
 
     // MARK: Console presentation / deep links
 
-    public func openConsole(manage: Bool = false) {
-        if manage { manageOnOpen = true }
+    /// The single place that presents the console. All entry points
+    /// (hub, settings, devices, deep links, coordinator) go through this method.
+    public func openConsole(instanceID: UUID? = nil, manage: Bool = false) {
+        if let instanceID, instances.contains(where: { $0.id == instanceID }) {
+            setActive(instanceID)
+        }
+        manageOnOpen = manage
         consolePresented = true
     }
 
+    /// Called from the full-screen cover `onDismiss`: release the active WebView.
+    public func consoleDidDismiss() {
+        manageOnOpen = false
+        if let activeID { DSHWebSessionPool.shared.discard(activeID) }
+        DSHWebSessionPool.shared.setActive(nil)
+    }
+
     /// Handles `nexus://dsh...` URLs. Returns true when this app owns the link.
+    /// Presentation is routed through `DSHCoordinator` so DSH preflight/add stays in one place.
     @discardableResult
     public func handleDeepLink(_ url: URL) -> Bool {
-        guard #available(iOS 17.0, *) else { return false }
         guard let link = DSHDeepLink.parse(url) else { return false }
         switch link {
         case let .pair(pairing, name):
-            consolePresented = true
+            openConsole()
             Task { @MainActor in
                 do {
                     let info = try await DSHPreflight.verify(origin: pairing.origin)
@@ -386,29 +445,36 @@ public final class DSHInstanceStore: ObservableObject {
                     _ = self.add(name: finalName, pairing: pairing)
                     if let error = self.lastStoreError { self.issues[self.activeID ?? UUID()] = error }
                 } catch {
+                    let presentation = ErrorPresenter.present(error, context: .dshPairing)
+                    self.lastStoreError = presentation.title + "：" + presentation.message
                     self.manageOnOpen = true
-                    self.lastStoreError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 }
             }
         case let .open(identifier):
             if let identifier, !identifier.isEmpty {
-                let needle = identifier.lowercased()
-                if let match = instances.first(where: { instance in
-                    instance.id.uuidString.lowercased() == needle
-                        || instance.name.lowercased() == needle
-                        || instance.origin.lowercased() == needle
-                        || instance.origin.lowercased().contains(needle)
-                }) {
-                    setActive(match.id)
+                if let match = matchingInstance(identifier: identifier) {
+                    openConsole(instanceID: match.id)
                 } else {
-                    manageOnOpen = true
+                    openConsole(manage: true)
                 }
+            } else {
+                openConsole()
             }
-            consolePresented = true
         case .console:
-            consolePresented = true
+            openConsole()
         }
         return true
+    }
+
+    /// Resolves a remote-instance deep link target (id/name/origin/uuid); nil when not found.
+    public func matchingInstance(identifier: String) -> DSHInstance? {
+        let needle = identifier.lowercased()
+        return instances.first { instance in
+            instance.id.uuidString.lowercased() == needle
+                || instance.name.lowercased() == needle
+                || instance.origin.lowercased() == needle
+                || instance.origin.lowercased().contains(needle)
+        }
     }
 
     // MARK: Persistence

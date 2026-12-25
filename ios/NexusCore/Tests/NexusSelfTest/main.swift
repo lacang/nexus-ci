@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import NexusHermesKitUI
 @testable import NexusCore
 
 var failures = 0
@@ -430,6 +431,217 @@ do {
     for id in ids { four.cancel(id: id) }
 } catch {
     check(false, "DSH bridge threw: \(error)")
+}
+
+
+// MARK: DSH 生命周期纯逻辑（R2-F-17 / R2-F-18 / R2-F-19）
+do {
+    // 加载超时：12s 未 finish → timeout；finish 后不再超时
+    let t0 = Date(timeIntervalSince1970: 1000)
+    check(!DSHLoadTimeoutPolicy.timedOut(startedAt: nil, finishedAt: nil, now: t0), "加载超时：未开始不超时")
+    check(!DSHLoadTimeoutPolicy.timedOut(startedAt: t0, finishedAt: nil, now: t0.addingTimeInterval(11.9)), "加载超时：11.9s 未超时")
+    check(DSHLoadTimeoutPolicy.timedOut(startedAt: t0, finishedAt: nil, now: t0.addingTimeInterval(12)), "加载超时：12s 触发")
+    check(!DSHLoadTimeoutPolicy.timedOut(startedAt: t0, finishedAt: t0.addingTimeInterval(5), now: t0.addingTimeInterval(60)), "加载超时：已完成不触发")
+
+    // 进程被杀自动重试 1 次，成功后预算重置
+    var recovery = DSHContentProcessRecovery()
+    check(recovery.recordTermination(), "崩溃自动重试第 1 次")
+    check(!recovery.recordTermination(), "崩溃自动重试仅 1 次")
+    recovery.recordSuccess()
+    check(recovery.recordTermination(), "崩溃成功后重试预算重置")
+
+    // 内存告警：保留活跃实例，丢弃其余；无活跃时全清
+    let a = UUID(), b = UUID(), c = UUID()
+    check(DSHMemoryPressurePolicy.maxWarmSessions == 1, "DSH 预热池上限 1")
+    check(DSHMemoryPressurePolicy.victims(order: [a, b, c], active: b) == [a, c], "内存告警丢弃非活跃")
+    check(DSHMemoryPressurePolicy.victims(order: [a, b], active: nil) == [a, b], "内存告警无活跃全丢弃")
+    check(DSHMemoryPressurePolicy.victims(order: [a, b], active: UUID()) == [a, b], "内存告警活跃不在池中全丢弃")
+
+    // 登录/配对路由判定
+    check(DSHLoginRoute.isPairRoute(path: "/mobile-access/pair"), "配对页判定")
+    check(!DSHLoginRoute.isPairRoute(path: "/"), "首页不是配对页")
+    check(DSHLoginRoute.isLogin(path: "/login"), "登录页判定")
+    check(DSHLoginRoute.isLogin(path: "/mobile-access/login"), "移动访问登录页判定")
+    check(DSHLoginRoute.isLogin(path: "/mobile-access/renew"), "续期页判定")
+    check(!DSHLoginRoute.isLogin(path: "/sessions/login-history"), "普通路径不误判登录页")
+
+    // 会话 cookie 判定
+    let cookies = [
+        DSHSessionCookie(name: "session", domain: "dsh.example.test", expired: false),
+        DSHSessionCookie(name: "old", domain: ".other.test", expired: false),
+    ]
+    check(DSHSessionCookiePolicy.hasSessionCookie(host: "dsh.example.test", cookies: cookies), "会话 cookie 同域命中")
+    check(DSHSessionCookiePolicy.hasSessionCookie(host: "sub.dsh.example.test", cookies: cookies), "会话 cookie 子域命中")
+    check(!DSHSessionCookiePolicy.hasSessionCookie(host: "evil.test", cookies: cookies), "会话 cookie 跨域不命中")
+    check(!DSHSessionCookiePolicy.hasSessionCookie(host: "dsh.example.test", cookies: [DSHSessionCookie(name: "s", domain: "dsh.example.test", expired: true)]), "过期 cookie 不算会话")
+    check(!DSHSessionCookiePolicy.hasSessionCookie(host: "", cookies: cookies), "空 host 不命中")
+
+    // didFinish 判定：配对页/登录失效/空白/正常
+    let readyBase = DSHDidFinishInput(path: "/", readyState: "complete", hasRootNode: true, keyNodeCount: 3, bodyTextLength: 200, hasSessionCookie: true)
+    check(DSHDidFinishPolicy.decide(readyBase) == .ready, "didFinish：正常就绪")
+    check(DSHDidFinishPolicy.decide(DSHDidFinishInput(path: "/mobile-access/pair", readyState: "complete", hasRootNode: true, keyNodeCount: 3, bodyTextLength: 200, hasSessionCookie: false)) == .pairingPage, "didFinish：配对页不 markPaired")
+    check(DSHDidFinishPolicy.decide(DSHDidFinishInput(path: "/login", readyState: "complete", hasRootNode: true, keyNodeCount: 3, bodyTextLength: 200, hasSessionCookie: true)) == .needsRepair, "didFinish：登录页需要重新配对")
+    var noCookie = readyBase; noCookie.hasSessionCookie = false
+    check(DSHDidFinishPolicy.decide(noCookie) == .needsRepair, "didFinish：无会话 cookie 需要重新配对")
+    var unauthorized = readyBase; unauthorized.sawUnauthorized = true
+    check(DSHDidFinishPolicy.decide(unauthorized) == .needsRepair, "didFinish：401 需要重新配对")
+    check(DSHDidFinishPolicy.decide(DSHDidFinishInput(path: "/", readyState: "complete", hasRootNode: false, keyNodeCount: 0, bodyTextLength: 0, hasSessionCookie: true)) == .blank, "didFinish：空白 DOM 判定")
+    check(DSHDidFinishPolicy.decide(DSHDidFinishInput(path: "/", readyState: "loading", hasRootNode: true, keyNodeCount: 3, bodyTextLength: 200, hasSessionCookie: true)) == .blank, "didFinish：未解析完成判定空白")
+
+    // 视口模式
+    check(DSHViewportMode.desktop.other == .fit && DSHViewportMode.fit.other == .desktop, "DSH 视口模式切换")
+}
+
+// MARK: 连接状态聚合优先级（R2-F-26）
+do {
+    check(ConnectionStatusAggregator.aggregate(nexus: .online, hermes: .online, dsh: .online) == .online, "连接聚合：全在线→online")
+    check(ConnectionStatusAggregator.aggregate(nexus: .online, hermes: .degraded, dsh: .online) == .degraded, "连接聚合：degraded 优先于 online")
+    check(ConnectionStatusAggregator.aggregate(nexus: .degraded, hermes: .reconnecting, dsh: .online) == .reconnecting, "连接聚合：reconnecting 优先于 degraded")
+    check(ConnectionStatusAggregator.aggregate(nexus: .reconnecting, hermes: .unauthorized, dsh: .online) == .unauthorized, "连接聚合：401 优先于 reconnecting")
+    check(ConnectionStatusAggregator.aggregate(nexus: .unauthorized, hermes: .offline, dsh: .online) == .offline, "连接聚合：offline 优先于 401")
+    check(ConnectionStatusAggregator.aggregate(nexus: .offline, hermes: .unauthorized, dsh: .reconnecting) == .offline, "连接聚合：offline 最高优先")
+    check(ConnectionStatusAggregator.aggregate(nexus: .unconfigured, hermes: .unconfigured, dsh: .unconfigured) == .unconfigured, "连接聚合：未配置")
+    check(ConnectionStatusAggregator.aggregate(nexus: .unconfigured, hermes: .online, dsh: .unconfigured) == .online, "连接聚合：忽略未配置")
+    let overview = ConnectionOverview(nexus: .unauthorized, hermes: .offline, dsh: .unconfigured)
+    check(overview.overall == .offline && overview.nexusLabel == ConnectionStatus.unauthorized.label, "连接概览：整体与分项一致")
+}
+
+// MARK: 错误呈现（R2-F-30：断网/401/5xx/未配对/无权限）
+do {
+    let off = ErrorPresenter.present(URLError(.notConnectedToInternet))
+    check(off.kind == .offline && off.actionTitle != nil, "错误：断网→offline+重试")
+    check(!off.message.contains("NSURLError"), "错误：断网无裸错误码")
+    let un = ErrorPresenter.present(statusCode: 401, detail: "session expired for user alice", context: .general)
+    check(un.kind == .unauthorized && un.title == CoreL10n.string("登录已失效"), "错误：401→重新登录")
+    check(un.diagnostic?.contains("session expired") == true && !un.message.contains("401"), "错误：401 detail 折叠到诊断")
+    let unLogin = ErrorPresenter.present(statusCode: 401, detail: "bad password", context: .login)
+    check(unLogin.title == CoreL10n.string("口令不正确"), "错误：登录 401→口令不正确")
+    let server = ErrorPresenter.present(statusCode: 503, detail: "upstream connect error")
+    check(server.kind == .server && server.title == CoreL10n.string("服务暂时不可用"), "错误：5xx→服务不可用")
+    check(!server.message.contains("503") && !server.message.contains("upstream"), "错误：5xx 主文案不含技术细节")
+    check(server.diagnostic?.contains("HTTP 503") == true, "错误：5xx 诊断保留 HTTP 状态")
+    let unpaired = ErrorPresenter.present(statusCode: 401, detail: "pairing expired", context: .dshPairing)
+    check(unpaired.kind == .unpaired && unpaired.actionTitle == CoreL10n.string("重新配对"), "错误：DSH 未配对→重新配对")
+    let forbidden = ErrorPresenter.present(statusCode: 403, detail: "elevation_required")
+    check(forbidden.kind == .forbidden && forbidden.title == CoreL10n.string("没有权限"), "错误：403→无权限")
+    check(!forbidden.message.contains("403"), "错误：403 主文案不含状态码")
+    let api = APIError.http(500, "internal trace")
+    check(ErrorPresenter.present(apiError: api).kind == .server, "错误：APIError 5xx")
+    check(ErrorPresenter.present(APIError.noCredential).kind == .unauthorized, "错误：APIError noCredential")
+}
+
+// MARK: 深链路由表（R2-F-23 / R2-F-24 / R2-F-29）
+do {
+    // 旧 DSH 引擎枚举已移除，selectEngine 不再可能落到 Hermes fallback
+    check(ChatEngine(storageKey: "dsh") == nil && ChatEngine(storageKey: "dshmac") == nil, "ChatEngine：DSH 不再是对话引擎")
+    check(ChatEngine(storageKey: "hermes") == .hermes && ChatEngine(storageKey: "codex") == .codex, "ChatEngine：Hermes/Codex 保留")
+
+    let dshChat = URL(string: "nexus://chat?agent=dsh")!
+    if case .nexus(let link) = AppRouteParser.parse(dshChat) {
+        check(link.tab == .dsh && link.engine == nil && link.openDSHHub, "深链：agent=dsh 无 id → DSH Hub")
+        check(link.dshSessionID == nil, "深链：agent=dsh 无 id 不带会话")
+    } else { check(false, "深链：agent=dsh 路由解析") }
+
+    let dshSession = URL(string: "nexus://chat?agent=dsh&session=s-123")!
+    if case .nexus(let link) = AppRouteParser.parse(dshSession) {
+        check(link.tab == .dsh && link.dshSessionID == "s-123" && link.engine == nil, "深链：agent=dsh&session → DSH 会话")
+    } else { check(false, "深链：agent=dsh&session 路由解析") }
+
+    let dshTask = URL(string: "nexus://chat?agent=dsh&task=t-9")!
+    if case .nexus(let link) = AppRouteParser.parse(dshTask) {
+        check(link.tab == .dsh && link.dshTaskID == "t-9", "深链：agent=dsh&task → DSH 任务")
+    } else { check(false, "深链：agent=dsh&task 路由解析") }
+
+    let targetDsh = URL(string: "nexus://target?type=session&id=s-77&agent=dsh")!
+    if case .nexus(let link) = AppRouteParser.parse(targetDsh) {
+        check(link.tab == .dsh && link.dshSessionID == "s-77" && link.target == nil, "深链：DSH 通知目标 session → DSH 会话")
+    } else { check(false, "深链：DSH target 路由解析") }
+
+    let hermesURL = URL(string: "nexus-hermes://conversation?session_id=s-1")!
+    if case .hermes(let link) = AppRouteParser.parse(hermesURL) {
+        check(link == .conversation(sessionID: "s-1"), "深链：nexus-hermes 会话")
+    } else { check(false, "深链：nexus-hermes 路由解析") }
+
+    let dshPair = URL(string: "nexus://dsh/open?id=abc")!
+    if case .dsh(let link) = AppRouteParser.parse(dshPair) {
+        check(link == .open(id: "abc"), "深链：DSH open")
+    } else { check(false, "深链：DSH open 路由解析") }
+
+    let unknown = URL(string: "https://example.test/x")!
+    if case .unknown = AppRouteParser.parse(unknown) { check(true, "深链：未知 scheme 不处理") } else { check(false, "深链：未知 scheme") }
+
+    let deep = NexusDeepLink(tab: .chat, engine: .hermes)
+    check(deep.dshSessionID == nil && !deep.openDSHHub, "NexusDeepLink 默认字段")
+}
+
+// MARK: 通知未读去重（R2-F-28）
+do {
+    var agg = NotificationBadgeAggregator()
+    check(agg.upsert(BadgeNotification(id: "1", key: "k1", source: "nexus")), "通知去重：首条插入")
+    check(!agg.upsert(BadgeNotification(id: "2", key: "k1", source: "nexus")), "通知去重：同 key 更新")
+    check(agg.items.count == 1 && agg.unreadCount == 1, "通知去重：同 key 不重复计数")
+    _ = agg.upsert(BadgeNotification(id: "3", key: "k2", source: "hermes"))
+    check(agg.unreadCount == 2 && agg.unreadCount(source: "hermes") == 1, "通知未读：分源计数")
+    agg.markRead(key: "k1")
+    check(agg.unreadCount == 1 && agg.unreadCount(source: "nexus") == 0, "通知未读：标记已读")
+    agg.markAllRead()
+    check(agg.unreadCount == 0, "通知未读：全部已读")
+    check(NotificationBadgeAggregator(items: [
+        BadgeNotification(id: "a", key: "same", source: "nexus"),
+        BadgeNotification(id: "b", key: "same", source: "nexus"),
+    ]).unreadCount == 1, "通知聚合：初始化去重")
+
+    // Hermes 通知 feed 同 key 去重 + 未读计数
+    var feed = HermesNotificationFeed()
+    let first = HermesInAppNotification(id: "h1", key: "approval-1", title: "t", body: "b", kind: .approval, sessionID: "s", createdAt: Date(), isRead: false)
+    let second = HermesInAppNotification(id: "h2", key: "approval-1", title: "t2", body: "b2", kind: .approval, sessionID: "s", createdAt: Date(), isRead: false)
+    check(feed.upsert(first) && !feed.upsert(second), "Hermes 通知：同 key 去重")
+    check(feed.items.count == 1 && feed.unreadCount == 1, "Hermes 通知：未读计数")
+    feed.markRead(id: feed.items[0].id)
+    check(feed.unreadCount == 0, "Hermes 通知：已读后未读为 0")
+    let opsAgg = NotificationBadgeAggregator(items: [
+        BadgeNotification(id: "n1", key: "n1", source: "nexus", isRead: false),
+        BadgeNotification(id: "n1", key: "n1", source: "nexus", isRead: false),
+    ])
+    check(opsAgg.unreadCount == 1 && opsAgg.uniqueIDs == ["n1"], "全局未读：按 id 去重")
+}
+
+// MARK: 缓存 TTL / 网络计数（R2-F-11）
+do {
+    var cache = TimedCache<[String]>(ttl: 45)
+    let start = Date(timeIntervalSince1970: 5000)
+    cache.store(["s1"], for: "hermes", now: start)
+    check(cache.lookup("hermes", now: start.addingTimeInterval(10))?.isFresh == true, "缓存：TTL 内 fresh")
+    let stale = cache.lookup("hermes", now: start.addingTimeInterval(46))
+    check(stale?.value == ["s1"] && stale?.isFresh == false, "缓存：过 TTL 仍返回 stale 值")
+    check(cache.lookup("missing", now: start) == nil, "缓存：未命中")
+    cache.invalidate("hermes")
+    check(cache.lookup("hermes", now: start) == nil, "缓存：失效")
+    cache.store(["s2"], for: "a", now: start)
+    cache.removeAll()
+    check(cache.count == 0, "缓存：清空")
+
+    NexusNetworkMetrics.shared.reset()
+    NexusNetworkMetrics.shared.record("api/agents")
+    NexusNetworkMetrics.shared.record("api/agents?x=1")
+    NexusNetworkMetrics.shared.record("api/version")
+    check(NexusNetworkMetrics.shared.requestCount == 3, "网络计数：总请求数")
+    check(NexusNetworkMetrics.shared.count(for: "api/agents") == 2, "网络计数：按路径聚合 query")
+    check(NexusNetworkMetrics.shared.count(for: "api/version") == 1, "网络计数：单路径")
+    NexusNetworkMetrics.shared.reset()
+    check(NexusNetworkMetrics.shared.requestCount == 0, "网络计数：重置")
+}
+
+// MARK: Hermes Gateway 默认地址派生（R2-F-33）
+do {
+    check(HermesGatewayURL.derive(fromNexus: "https://120.53.91.20:8082/nexus") == "https://120.53.91.20:8082/hermes", "Gateway 派生：/nexus → /hermes")
+    check(HermesGatewayURL.derive(fromNexus: "https://120.53.91.20:8082/nexus/") == "https://120.53.91.20:8082/hermes", "Gateway 派生：尾斜杠")
+    check(HermesGatewayURL.derive(fromNexus: "https://host.test/nexus/app") == "https://host.test/nexus/app/hermes", "Gateway 派生：自定义子路径")
+    check(HermesGatewayURL.derive(fromNexus: "https://host.test/hermes") == "https://host.test/hermes", "Gateway 派生：幂等")
+    check(HermesGatewayURL.derive(fromNexus: "https://host.test") == "https://host.test/hermes", "Gateway 派生：无路径")
+    check(HermesGatewayURL.derive(fromNexus: "") == nil, "Gateway 派生：空值")
+    check(HermesGatewayURL.derive(fromNexus: "ftp://host.test") == nil, "Gateway 派生：非 HTTP")
+    check(HermesGatewayURL.derive(fromNexus: "https://120.53.91.20:8082/nexus") != "https://120.53.91.20:8082/nexus", "Gateway 派生：不再返回 Nexus URL")
 }
 
 print("NexusSelfTest: \(checks - failures)/\(checks) checks passed, failures=\(failures)")

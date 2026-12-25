@@ -20,12 +20,18 @@ struct DevicesView: View {
     @ObservedObject var model: AppModel
     #if os(iOS)
     @ObservedObject private var dshStore = DSHInstanceStore.shared
+    @State private var showDSHManage = false
     #endif
 
     private func legacy(_ id: String) -> DeviceItem? { model.devices.first { $0.id == id } }
 
     var body: some View {
         List {
+            Section {
+                ConnectionOverviewBar(model: model)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
             if let err = model.devicesError {
                 Section {
                     ErrorBanner(err) { Task { await model.refreshDevicesLegacy() } }
@@ -37,13 +43,12 @@ struct DevicesView: View {
                     Button {
                         model.selectedTab = .dsh
                     } label: {
-                        Label(CoreL10n.string("添加 DSH 实例（前往 DSH 工作台）"), systemImage: "plus.circle")
+                        Label(CoreL10n.string("添加 DSH 实例（前往 DSH Tab）"), systemImage: "plus.circle")
                     }
                 } else {
                     ForEach(dshStore.instances) { instance in
                         Button {
-                            dshStore.setActive(instance.id)
-                            dshStore.consolePresented = true
+                            DSHCoordinator.shared.open(instanceID: instance.id)
                         } label: {
                             HStack(spacing: NexusSpace.sm) {
                                 Circle()
@@ -71,11 +76,22 @@ struct DevicesView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    Button {
+                        showDSHManage = true
+                    } label: {
+                        Label(CoreL10n.string("管理 DSH 实例"), systemImage: "slider.horizontal.3")
+                    }
                 }
             } header: {
-                Text(CoreL10n.string("DSH 工作台实例"))
+                Text(CoreL10n.string("DSH 实例"))
             } footer: {
-                Text(CoreL10n.string("DSH 工作台实例只在本机保存配对与网站数据；点击打开远程桌面，或到 DSH Tab 添加/管理。"))
+                Text(CoreL10n.string("DSH 实例只在本机保存配对与网站数据；点击打开 DSH 控制台，或到 DSH Tab 添加/管理。"))
+            }
+            .sheet(isPresented: $showDSHManage) {
+                DSHInstanceManagerView(store: dshStore, onOpen: { id in
+                    showDSHManage = false
+                    DSHCoordinator.shared.open(instanceID: id)
+                }, onClose: { showDSHManage = false })
             }
             #endif
                 Section {

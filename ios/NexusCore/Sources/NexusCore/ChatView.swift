@@ -29,11 +29,8 @@ struct ChatRootView: View {
                         #if NEXUS_HERMES_UI_LEGACY
                         HermesChatView(model: model)
                         #else
-                        HermesWorkspaceView(defaultServerURL: model.serverURL)
+                        HermesWorkspaceView(defaultServerURL: HermesGatewayURL.derive(fromNexus: model.serverURL))
                         #endif
-                    case .dsh, .dshmac:
-                        // DSH 已统一收敛到 DSH 工作台 Tab；这里仅保留枚举兼容，避免引擎状态异常时空白。
-                        HermesWorkspaceView(defaultServerURL: model.serverURL)
                     case .codex:
                         CodexView(model: model)
                     }
@@ -42,7 +39,7 @@ struct ChatRootView: View {
             }
             .background(Color.nexusBackground)
             .navigationTitle(CoreL10n.string("对话"))
-            .nexusGlobalToolbar(model)
+            .nexusGlobalToolbar(model, showsNotifications: model.selectedEngine != .hermes)
             .sheet(isPresented: $showEnginePicker) {
                 EnginePickerView(model: model)
             }
@@ -81,8 +78,6 @@ struct ChatRootView: View {
         switch model.selectedEngine {
         case .provider(let id): return model.providerName(id)
         case .hermes: return "Hermes"
-        case .dsh: return "DSH Server"
-        case .dshmac: return "DSH Mac"
         case .codex: return "Codex"
         }
     }
@@ -90,15 +85,13 @@ struct ChatRootView: View {
         switch model.selectedEngine {
         case .provider: return "cpu"
         case .hermes: return "sparkles"
-        case .dsh: return "server.rack"
-        case .dshmac: return "laptopcomputer"
         case .codex: return "terminal"
         }
     }
     private var engineKindLabel: String {
         switch model.selectedEngine {
         case .provider: return CoreL10n.string("模型 API")
-        case .hermes, .dsh, .dshmac, .codex: return CoreL10n.string("智能体 · 可执行工具")
+        case .hermes, .codex: return CoreL10n.string("智能体 · 可执行工具")
         }
     }
 }

@@ -99,7 +99,7 @@ struct SettingsView: View {
                     Button {
                         showDSHManage = true
                     } label: {
-                        Label(CoreL10n.string("DSH 实例与配对"), systemImage: "server.rack")
+                        Label(CoreL10n.string("管理 DSH 实例"), systemImage: "server.rack")
                     }
                     #endif
                     Button {
@@ -115,10 +115,14 @@ struct SettingsView: View {
                 }
 
                 Section(CoreL10n.string("连接状态")) {
-                    KeyValueRow(CoreL10n.string("Nexus 服务"), model.authenticated ? CoreL10n.string("已登录") : CoreL10n.string("未登录"), missingIfEmpty: false)
-                    KeyValueRow(CoreL10n.string("Hermes 助理"), hermesStatus, missingIfEmpty: false)
+                    let overview = NexusConnectionSnapshot.current(model: model)
+                    KeyValueRow(CoreL10n.string("Nexus 服务"), overview.nexusLabel, missingIfEmpty: false)
+                    KeyValueRow(CoreL10n.string("Hermes 助理"), overview.hermesLabel, missingIfEmpty: false)
                     #if os(iOS)
-                    KeyValueRow(CoreL10n.string("DSH 工作台"), dshStore.instances.isEmpty ? CoreL10n.string("未添加实例") : CoreL10n.format("已添加 %@ 个实例", String(describing: dshStore.instances.count)), missingIfEmpty: false)
+                    KeyValueRow(CoreL10n.string("DSH"), dshStore.instances.isEmpty ? CoreL10n.string("未添加实例") : overview.dshLabel + " · " + CoreL10n.format("%@ 个实例", String(describing: dshStore.instances.count)), missingIfEmpty: false)
+                    ConnectionOverviewBar(model: model)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                     #endif
                 }
 
@@ -162,13 +166,12 @@ struct SettingsView: View {
             }
             #if os(iOS)
             .sheet(isPresented: $showDSHManage) {
-                DSHInstanceListView(
+                DSHInstanceManagerView(
                     store: dshStore,
                     onOpen: { id in
                         showDSHManage = false
-                        dshStore.setActive(id)
                         dismiss()
-                        DispatchQueue.main.async { dshStore.consolePresented = true }
+                        DispatchQueue.main.async { DSHCoordinator.shared.open(instanceID: id) }
                     },
                     onClose: { showDSHManage = false }
                 )
@@ -204,9 +207,4 @@ struct SettingsView: View {
         }
     }
 
-    private var hermesStatus: String {
-        let profiles = HermesServerStore().load()
-        if profiles.isEmpty { return CoreL10n.string("未配置") }
-        return CoreL10n.format("已配置 %@ 个服务器", String(describing: profiles.count))
-    }
 }
