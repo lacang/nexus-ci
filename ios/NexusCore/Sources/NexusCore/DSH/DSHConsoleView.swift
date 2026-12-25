@@ -621,6 +621,7 @@ struct DSHAddInstanceView: View {
             } footer: {
                 Text(CoreL10n.string("仅用于在 Nexus 中区分不同实例，不会发送给服务器。"))
             }
+            .listRowBackground(Color.clear)
 
             Section {
                 Picker(CoreL10n.string("配对方式"), selection: $mode) {
@@ -632,6 +633,7 @@ struct DSHAddInstanceView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
+            .listRowBackground(Color.clear)
 
             switch mode {
             case .scan:
@@ -653,6 +655,7 @@ struct DSHAddInstanceView: View {
                 } footer: {
                     Text(CoreL10n.string("在电脑端 DSH「移动访问」中选择当前 HTTPS 通道，点“生成配对二维码”并保持窗口打开，然后用上方按钮扫码。配对链接含一次性配对码，请勿截图或分享。"))
                 }
+                .listRowBackground(Color.clear)
             case .link:
                 Section {
                     TextField("https://…/mobile-access/pair#…", text: $linkText, axis: .vertical)
@@ -673,6 +676,7 @@ struct DSHAddInstanceView: View {
                 } footer: {
                     Text(CoreL10n.string("粘贴电脑端生成的配对链接；也可以使用 Nexus 深链。"))
                 }
+                .listRowBackground(Color.clear)
             case .manual:
                 Section {
                     TextField(CoreL10n.string("https://主机:端口"), text: $originText)
@@ -698,6 +702,7 @@ struct DSHAddInstanceView: View {
                 } footer: {
                     Text(CoreL10n.string("只接受 https:// 地址（不带路径、参数或账号密码）。8 位登录码不是配对码；留空配对码时，会打开配对页面在网页内输入。"))
                 }
+                .listRowBackground(Color.clear)
             }
 
             Section {
@@ -705,6 +710,7 @@ struct DSHAddInstanceView: View {
                     .font(NexusFont.caption2)
                     .foregroundStyle(Color.nexusTextSecondary)
             }
+            .listRowBackground(Color.clear)
 
             if isSaving {
                 Section {
@@ -713,11 +719,13 @@ struct DSHAddInstanceView: View {
                         Text(CoreL10n.string("正在验证 DSH 网关…")).font(.caption).foregroundStyle(Color.nexusTextSecondary)
                     }
                 }
+                .listRowBackground(Color.clear)
             }
             if let saveError {
                 Section {
                     ErrorBanner(saveError)
                 }
+                .listRowBackground(Color.clear)
                 .id("dsh-save-error")
             }
         }
@@ -942,6 +950,7 @@ private struct DSHEditInstanceView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
+            .listRowBackground(Color.clear)
             Section {
                 TextField(CoreL10n.string("https://主机:端口"), text: $originText)
                     .textInputAutocapitalization(.never)
@@ -953,6 +962,7 @@ private struct DSHEditInstanceView: View {
             } footer: {
                 Text(CoreL10n.string("只接受 https:// 地址（不带路径、参数或账号密码）。修改地址会清除该实例的本地网站数据与配对凭据，并需要重新配对。"))
             }
+            .listRowBackground(Color.clear)
             Section {
                 Button(role: .destructive) {
                     showResetConfirm = true
@@ -962,10 +972,12 @@ private struct DSHEditInstanceView: View {
             } footer: {
                 Text(CoreL10n.string("只清除本机数据，不会撤销电脑端的设备配对。"))
             }
+            .listRowBackground(Color.clear)
             if let errorText {
                 Section {
                     ErrorBanner(errorText)
                 }
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)

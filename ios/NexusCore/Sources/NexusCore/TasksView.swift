@@ -16,6 +16,7 @@ struct TasksView: View {
             List {
                 if let err = model.tasksV2Error {
                     Section { ErrorBanner(err) { Task { await model.refreshTasksV2() } } }
+                    .listRowBackground(Color.clear)
                 }
                 if let errs = model.tasksV2?.errors, !errs.isEmpty {
                     Section {
@@ -27,6 +28,7 @@ struct TasksView: View {
                     } header: {
                         Text(CoreL10n.string("部分来源不可达"))
                     }
+                    .listRowBackground(Color.clear)
                 }
                 Section {
                     HStack(spacing: NexusSpace.sm) {
@@ -63,6 +65,7 @@ struct TasksView: View {
                         .buttonStyle(.borderless)
                     }
                 }
+                .listRowBackground(Color.clear)
                 taskSection(CoreL10n.string("运行中"), tasks: running, emptyText: CoreL10n.string("当前没有运行中的任务"))
                 taskSection(CoreL10n.string("定时"), tasks: scheduled, emptyText: CoreL10n.string("没有可展示的定时任务"))
                 taskSection(CoreL10n.string("历史"), tasks: history, emptyText: CoreL10n.string("暂无历史任务"))
@@ -99,6 +102,7 @@ struct TasksView: View {
                 Text("\(tasks.count)").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
             }
         }
+        .listRowBackground(Color.clear)
     }
 }
 
@@ -158,9 +162,11 @@ struct TaskDetailV2View: View {
         List {
             if let err = error ?? actionError {
                 Section { ErrorBanner(err) { Task { await load() } } }
+                .listRowBackground(Color.clear)
             }
             if loading && detail == nil && cachedTask == nil {
                 Section { LoadingRow(CoreL10n.string("正在读取任务详情…")) }
+                .listRowBackground(Color.clear)
             }
             if let t = task {
                 overviewSection(t)
@@ -176,11 +182,13 @@ struct TaskDetailV2View: View {
                             Label(CoreL10n.string("停止任务"), systemImage: "stop.circle")
                         }
                     }
+                    .listRowBackground(Color.clear)
                 }
             } else if error == nil && !loading {
                 Section {
                     EmptyStateView(CoreL10n.string("任务不存在"), systemImage: "questionmark.circle", description: CoreL10n.string("服务端未返回该任务。"))
                 }
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)
@@ -238,6 +246,7 @@ struct TaskDetailV2View: View {
             KeyValueRow(CoreL10n.string("后续计划"), t.next_plan)
             KeyValueRow(CoreL10n.string("来源"), t.source)
         }
+        .listRowBackground(Color.clear)
     }
 
     private func consumptionText(_ c: TaskConsumption?) -> String {
@@ -269,6 +278,7 @@ struct TaskDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func completedSection(_ t: TaskV2) -> some View {
@@ -284,6 +294,7 @@ struct TaskDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func actionsSection(_ t: TaskV2) -> some View {
@@ -308,6 +319,7 @@ struct TaskDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func resultsSection(_ t: TaskV2) -> some View {
@@ -321,6 +333,7 @@ struct TaskDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func deliverablesSection(_ t: TaskV2) -> some View {
@@ -334,6 +347,7 @@ struct TaskDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func deliverableRow(_ r: TaskResultV2) -> some View {
@@ -394,6 +408,7 @@ struct TaskDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func isTaskActive(_ status: String?) -> Bool {

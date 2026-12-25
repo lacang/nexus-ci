@@ -26,6 +26,7 @@ public struct HermesConnectionSheet: View {
                         .font(HermesFont.footnote)
                         .foregroundStyle(HermesPalette.textSecondary)
                 }
+                .listRowBackground(Color.clear)
 
                 Section {
                     VStack(alignment: .leading, spacing: HermesSpace.xs) {
@@ -61,11 +62,13 @@ public struct HermesConnectionSheet: View {
                 } header: {
                     Text(L10n.string("servers.connectionSettings"))
                 }
+                .listRowBackground(Color.clear)
 
                 if let error = model.connectionError {
                     Section {
                         HermesInlineMessage(error, tone: .danger)
                     }
+                    .listRowBackground(Color.clear)
                 }
 
                 Section {
@@ -99,6 +102,7 @@ public struct HermesConnectionSheet: View {
                         .disabled(forgetting)
                     }
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)

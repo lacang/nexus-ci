@@ -183,6 +183,7 @@ struct EnginePickerView: View {
                 } footer: {
                     Text(CoreL10n.string("模型只负责对话与图片理解，不执行本机工具；API Key 只保存在服务端。"))
                 }
+                .listRowBackground(Color.clear)
 
                 Section {
                     ForEach(Array(agents.enumerated()), id: \.offset) { _, item in
@@ -208,6 +209,7 @@ struct EnginePickerView: View {
                 } footer: {
                     Text(CoreL10n.string("智能体具备工具执行能力；Codex 官方应用跳转见 Codex 页面。"))
                 }
+                .listRowBackground(Color.clear)
             }
             .navigationTitle(CoreL10n.string("选择引擎"))
             .toolbar {
@@ -539,10 +541,12 @@ struct ProviderSessionsView: View {
                         TextField(CoreL10n.string("搜索会话标题或模型"), text: $search).autocorrectionDisabled()
                     }
                 }
+                .listRowBackground(Color.clear)
                 if sessions.isEmpty {
                     Section {
                         EmptyStateView(CoreL10n.string("没有会话"), systemImage: "bubble.left", description: CoreL10n.string("点右上角新建一个模型对话。"))
                     }
+                    .listRowBackground(Color.clear)
                 } else {
                     Section(CoreL10n.string("会话")) {
                         ForEach(sessions) { s in
@@ -576,6 +580,7 @@ struct ProviderSessionsView: View {
                             }
                         }
                     }
+                    .listRowBackground(Color.clear)
                 }
             }
             .navigationTitle(CoreL10n.string("模型会话"))
@@ -824,10 +829,12 @@ struct HermesChatView: View {
                         Text(CoreL10n.string("显示归档")).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                     }
                 }
+                .listRowBackground(Color.clear)
                 if list.isEmpty {
                     Section {
                         EmptyStateView(CoreL10n.string("没有会话"), systemImage: "bubble.left", description: CoreL10n.string("可以新建会话，或开启“显示归档”。"))
                     }
+                    .listRowBackground(Color.clear)
                 } else {
                     Section(CoreL10n.string("会话")) {
                         ForEach(list) { s in
@@ -871,6 +878,7 @@ struct HermesChatView: View {
                             }
                         }
                     }
+                    .listRowBackground(Color.clear)
                 }
             }
             .navigationTitle(CoreL10n.string("会话历史"))

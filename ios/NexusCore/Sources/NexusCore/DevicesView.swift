@@ -33,10 +33,12 @@ struct DevicesView: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
             }
+            .listRowBackground(Color.clear)
             if let err = model.devicesError {
                 Section {
                     ErrorBanner(err) { Task { await model.refreshDevicesLegacy() } }
                 }
+                .listRowBackground(Color.clear)
             }
             #if os(iOS)
             Section {
@@ -85,6 +87,7 @@ struct DevicesView: View {
             } footer: {
                 Text(CoreL10n.string("DSH 实例只在本机保存配对与网站数据；点击打开 DSH 控制台，或到 DSH Tab 添加/管理。"))
             }
+            .listRowBackground(Color.clear)
             .sheet(isPresented: $showDSHManage) {
                 DSHInstanceManagerView(store: dshStore, onOpen: { id in
                     showDSHManage = false
@@ -119,6 +122,7 @@ struct DevicesView: View {
                 } footer: {
                     Text(CoreL10n.string("每台设备独立面板；不可用能力显示原因；白名单动作需二次确认与口令解锁并写入审计。"))
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -169,14 +173,17 @@ struct ServerPanelView: View {
         List {
             if let err = error {
                 Section { ErrorBanner(err) { Task { await load() } } }
+                .listRowBackground(Color.clear)
             }
             if loading && panel == nil {
                 Section { LoadingRow(CoreL10n.string("正在读取云服务器面板…")) }
+                .listRowBackground(Color.clear)
             }
             if let outcome {
                 Section {
                     Text(outcome).font(NexusFont.footnote).foregroundStyle(outcomeOK ? Color.nexusSuccess : Color.nexusDanger)
                 }
+                .listRowBackground(Color.clear)
             }
             if let p = panel {
                 overviewSection(p)
@@ -233,9 +240,12 @@ struct ServerPanelView: View {
                             .background(Color.nexusCodeBackground)
                             .clipShape(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous))
                         }
+                        .listRowBackground(Color.clear)
                         Section { Button(CoreL10n.string("复制日志")) { NexusPlatform.copy(logsText) } }
+                        .listRowBackground(Color.clear)
                     } else if logsError == nil {
                         Section { LoadingRow(CoreL10n.string("正在读取容器日志…")) }
+                        .listRowBackground(Color.clear)
                     }
                 }
                 .navigationTitle(CoreL10n.string("容器日志"))
@@ -311,6 +321,7 @@ struct ServerPanelView: View {
             KeyValueRow(CoreL10n.string("来源"), p.source)
             KeyValueRow(CoreL10n.string("读取时间"), nexusClock(p.fetched_at))
         }
+        .listRowBackground(Color.clear)
     }
 
     @ViewBuilder
@@ -372,6 +383,7 @@ struct ServerPanelView: View {
                 Text(CoreL10n.string("未获取到指标")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     @ViewBuilder
@@ -425,6 +437,7 @@ struct ServerPanelView: View {
                 Text(CoreL10n.string("未开放容器动作：服务端白名单为空。")).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func actionButton(_ title: String, action: String, name: String) -> some View {
@@ -474,6 +487,7 @@ struct ServerPanelView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -510,6 +524,7 @@ struct ServerPanelView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -538,6 +553,7 @@ struct ServerPanelView: View {
                     .padding(.vertical, NexusSpace.xxs)
                 }
             }
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -561,6 +577,7 @@ struct ServerPanelView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -578,6 +595,7 @@ struct ServerPanelView: View {
                     .padding(.vertical, NexusSpace.xxs)
                 }
             }
+            .listRowBackground(Color.clear)
         }
     }
 }
@@ -611,14 +629,17 @@ struct MacPanelView: View {
         List {
             if let err = error {
                 Section { ErrorBanner(err) { Task { await load() } } }
+                .listRowBackground(Color.clear)
             }
             if loading && panel == nil {
                 Section { LoadingRow(CoreL10n.string("正在读取 Mac 面板…")) }
+                .listRowBackground(Color.clear)
             }
             if let outcome {
                 Section {
                     Text(outcome).font(NexusFont.footnote).foregroundStyle(outcomeOK ? Color.nexusSuccess : Color.nexusDanger)
                 }
+                .listRowBackground(Color.clear)
             }
             if let p = panel {
                 overviewSection(p)
@@ -722,6 +743,7 @@ struct MacPanelView: View {
             KeyValueRow(CoreL10n.string("来源"), p.source)
             KeyValueRow(CoreL10n.string("读取时间"), nexusClock(p.fetched_at))
         }
+        .listRowBackground(Color.clear)
     }
 
     @ViewBuilder
@@ -749,6 +771,7 @@ struct MacPanelView: View {
                 Text(CoreL10n.string("未获取到指标")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     @ViewBuilder
@@ -774,6 +797,7 @@ struct MacPanelView: View {
                     .padding(.vertical, NexusSpace.xxs)
                 }
             }
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -784,6 +808,7 @@ struct MacPanelView: View {
             KeyValueRow("Codex", p.codex?.version)
             KeyValueRow(CoreL10n.string("Codex 认证"), p.codex?.auth == true ? CoreL10n.string("已认证") : CoreL10n.string("未认证"))
         }
+        .listRowBackground(Color.clear)
     }
 
     @ViewBuilder
@@ -819,6 +844,7 @@ struct MacPanelView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -843,6 +869,7 @@ struct MacPanelView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -868,6 +895,7 @@ struct MacPanelView: View {
             Text(CoreL10n.string("上传写入 ~/Downloads/nexus-inbox/；仅白名单根目录内可浏览与下载。"))
                 .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
         }
+        .listRowBackground(Color.clear)
     }
 
     @ViewBuilder
@@ -886,6 +914,7 @@ struct MacPanelView: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func actionLabel(_ action: String) -> String {
@@ -928,9 +957,11 @@ struct GenericDevicePanelView: View {
         List {
             if let err = error {
                 Section { ErrorBanner(err) { Task { await load() } } }
+                .listRowBackground(Color.clear)
             }
             if loading && device == nil {
                 Section { LoadingRow(CoreL10n.string("正在读取设备能力…")) }
+                .listRowBackground(Color.clear)
             }
             if let d = device {
                 Section(CoreL10n.string("概览")) {
@@ -948,6 +979,7 @@ struct GenericDevicePanelView: View {
                     KeyValueRow(CoreL10n.string("来源"), d.source)
                     KeyValueRow(CoreL10n.string("读取时间"), nexusClock(d.fetched_at))
                 }
+                .listRowBackground(Color.clear)
                 Section(CoreL10n.string("能力")) {
                     let caps = d.capabilities ?? []
                     if caps.isEmpty {
@@ -970,10 +1002,12 @@ struct GenericDevicePanelView: View {
                         }
                     }
                 }
+                .listRowBackground(Color.clear)
             } else if error == nil && !loading {
                 Section {
                     EmptyStateView(CoreL10n.string("未获取到设备面板"), systemImage: "desktopcomputer", description: CoreL10n.string("服务端未返回该设备信息。"))
                 }
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)

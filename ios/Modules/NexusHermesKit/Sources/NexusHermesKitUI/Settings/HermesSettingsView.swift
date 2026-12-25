@@ -72,6 +72,7 @@ public struct HermesSettingsView: View {
                 } header: {
                     Text(L10n.string("settings.section.connection"))
                 }
+                .listRowBackground(Color.clear)
 
                 Section {
                     NavigationLink {
@@ -86,6 +87,7 @@ public struct HermesSettingsView: View {
                 } header: {
                     Text(L10n.string("settings.section.sessions"))
                 }
+                .listRowBackground(Color.clear)
 
                 Section {
                     NavigationLink {
@@ -127,6 +129,7 @@ public struct HermesSettingsView: View {
                             .foregroundStyle(HermesPalette.textTertiary)
                     }
                 }
+                .listRowBackground(Color.clear)
 
                 Section {
                     Button {
@@ -138,6 +141,7 @@ public struct HermesSettingsView: View {
                 } header: {
                     Text(L10n.string("settings.section.about"))
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)

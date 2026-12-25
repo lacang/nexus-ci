@@ -28,6 +28,7 @@ public struct HermesServersView: View {
                         action: { showEditor = true }
                     )
                 }
+                .listRowBackground(Color.clear)
             } else {
                 Section {
                     ForEach(workspace.servers) { profile in
@@ -40,6 +41,7 @@ public struct HermesServersView: View {
                         .font(HermesFont.caption)
                         .foregroundStyle(HermesPalette.textTertiary)
                 }
+                .listRowBackground(Color.clear)
 
                 Section {
                     if workspace.hasClient {
@@ -82,6 +84,7 @@ public struct HermesServersView: View {
                 } header: {
                     Text(L10n.string("settings.connectionStatus"))
                 }
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)

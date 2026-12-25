@@ -359,6 +359,7 @@ public struct HermesNotificationCenterView: View {
                         .font(HermesFont.caption2)
                         .foregroundStyle(HermesPalette.textTertiary)
                 }
+                .listRowBackground(Color.clear)
 
                 Section {
                     if center.items.isEmpty {
@@ -387,6 +388,7 @@ public struct HermesNotificationCenterView: View {
                         }
                     }
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)

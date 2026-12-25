@@ -55,6 +55,7 @@ struct UnlockSheet: View {
                 } footer: {
                     Text(CoreL10n.string("高风险设备/运维操作需要口令二次确认，解锁 10 分钟内有效，操作写入审计。口令不会保存在客户端。"))
                 }
+                .listRowBackground(Color.clear)
                 Section {
                     Button {
                         submit()
@@ -71,6 +72,7 @@ struct UnlockSheet: View {
                     .buttonStyle(.plain)
                     .disabled(busy || password.isEmpty)
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -125,15 +127,18 @@ struct AttachmentPreviewSheet: View {
                             Text(CoreL10n.string("内容较大，仅预览前 256KB")).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                         }
                     }
+                    .listRowBackground(Color.clear)
                     Section(CoreL10n.string("预览")) {
                         previewBody(pv)
                     }
+                    .listRowBackground(Color.clear)
                     Section {
                         if let text = pv.text, !text.isEmpty {
                             Button(CoreL10n.string("复制文本")) { NexusPlatform.copy(text) }
                         }
                         Button(CoreL10n.string("删除附件"), role: .destructive) { deleting = true }
                     }
+                    .listRowBackground(Color.clear)
                 }
             }
             .navigationTitle(preview?.name ?? selection.item.name ?? CoreL10n.string("附件预览"))
@@ -224,6 +229,7 @@ struct DeliverablePreviewSheet: View {
                         CopyablePathRow(label: CoreL10n.string("链接"), path: url)
                     }
                 }
+                .listRowBackground(Color.clear)
                 Section(CoreL10n.string("内容")) {
                     if selection.text.isEmpty {
                         Text(CoreL10n.string("未获取到文本内容")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
@@ -249,10 +255,12 @@ struct DeliverablePreviewSheet: View {
                         MarkdownText(selection.text)
                     }
                 }
+                .listRowBackground(Color.clear)
                 if !selection.text.isEmpty {
                     Section {
                         Button(CoreL10n.string("复制文本")) { NexusPlatform.copy(selection.text) }
                     }
+                    .listRowBackground(Color.clear)
                 }
             }
             .navigationTitle(selection.name.isEmpty ? CoreL10n.string("交付物预览") : selection.name)
@@ -361,6 +369,7 @@ struct NotificationDetailView: View {
                     KeyValueRow(CoreL10n.string("时间"), nexusTimeAgo(n.time))
                     KeyValueRow(CoreL10n.string("状态"), n.unread == true ? CoreL10n.string("未读") : CoreL10n.string("已读"), missingIfEmpty: false)
                 }
+                .listRowBackground(Color.clear)
                 Section {
                     if n.unread == true {
                         Button(CoreL10n.string("标记已读")) { Task { await model.markRead(n.id) } }
@@ -374,6 +383,7 @@ struct NotificationDetailView: View {
                         Text(CoreL10n.string("此消息没有可跳转目标")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                     }
                 }
+                .listRowBackground(Color.clear)
             } else {
                 EmptyStateView(CoreL10n.string("未找到消息"), systemImage: "bell.slash", description: CoreL10n.string("消息可能已被清理或尚未刷新。"))
             }
@@ -486,8 +496,10 @@ struct FileBrowserView: View {
             } footer: {
                 Text(path).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
             }
+            .listRowBackground(Color.clear)
             if loading && listing == nil {
                 Section { LoadingRow(CoreL10n.string("正在读取目录…")) }
+                .listRowBackground(Color.clear)
             }
             if let listing {
                 let dirs = listing.dirs ?? []
@@ -496,6 +508,7 @@ struct FileBrowserView: View {
                     Section {
                         EmptyStateView(CoreL10n.string("空目录"), systemImage: "folder", description: CoreL10n.string("当前目录没有可展示的文件。"))
                     }
+                    .listRowBackground(Color.clear)
                 }
                 if !dirs.isEmpty {
                     Section(CoreL10n.string("目录")) {
@@ -512,6 +525,7 @@ struct FileBrowserView: View {
                             }
                         }
                     }
+                    .listRowBackground(Color.clear)
                 }
                 if !files.isEmpty {
                     Section(CoreL10n.string("文件")) {
@@ -541,6 +555,7 @@ struct FileBrowserView: View {
                             }
                         }
                     }
+                    .listRowBackground(Color.clear)
                 }
             }
         }
@@ -573,9 +588,11 @@ struct FileBrowserView: View {
                         KeyValueRow(CoreL10n.string("文件名"), file.name)
                         CopyablePathRow(label: CoreL10n.string("本机路径"), path: file.url.path)
                     }
+                    .listRowBackground(Color.clear)
                     Section {
                         ShareLink(item: file.url)
                     }
+                    .listRowBackground(Color.clear)
                 }
                 .navigationTitle(CoreL10n.string("下载完成"))
                 .toolbar { ToolbarItem(placement: .primaryAction) { Button(CoreL10n.string("关闭")) { downloaded = nil } } }
@@ -670,6 +687,7 @@ struct FileContentView: View {
                     Text(CoreL10n.string("文件较大，仅展示截断内容")).font(NexusFont.caption2).foregroundStyle(Color.nexusWarning)
                 }
             }
+            .listRowBackground(Color.clear)
             Section(CoreL10n.string("内容")) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     Text(content.content ?? "")
@@ -680,9 +698,11 @@ struct FileContentView: View {
                 .background(Color.nexusCodeBackground)
                 .clipShape(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous))
             }
+            .listRowBackground(Color.clear)
             Section {
                 Button(CoreL10n.string("复制全文")) { NexusPlatform.copy(content.content ?? "") }
             }
+            .listRowBackground(Color.clear)
         }
         .navigationTitle(content.name ?? CoreL10n.string("文件"))
     }

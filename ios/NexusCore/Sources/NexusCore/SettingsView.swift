@@ -51,6 +51,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                .listRowBackground(Color.clear)
 
                 Section(CoreL10n.string("连接与版本")) {
                     KeyValueRow(CoreL10n.string("服务器"), model.serverURL, missingIfEmpty: false)
@@ -86,6 +87,7 @@ struct SettingsView: View {
                         Label(CoreL10n.string("检查更新"), systemImage: "arrow.clockwise")
                     }
                 }
+                .listRowBackground(Color.clear)
 
                 Section(CoreL10n.string("模型")) {
                     NavigationLink {
@@ -94,6 +96,7 @@ struct SettingsView: View {
                         Label(CoreL10n.string("模型供应商"), systemImage: "cpu")
                     }
                 }
+                .listRowBackground(Color.clear)
 
                 Section {
                     Toggle(CoreL10n.string("启动时使用 Face ID / 本机密码锁定"), isOn: Binding(get: { model.biometricEnabled }, set: { model.setBiometric($0) }))
@@ -121,6 +124,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(CoreL10n.string("口令解锁用于设备白名单动作与异常解决，10 分钟内有效，所有动作写入审计。"))
                 }
+                .listRowBackground(Color.clear)
 
                 Section(CoreL10n.string("智能体与工作台")) {
                     Button {
@@ -146,6 +150,7 @@ struct SettingsView: View {
                         Label(CoreL10n.string("帮助与关于"), systemImage: "questionmark.circle")
                     }
                 }
+                .listRowBackground(Color.clear)
 
                 Section(CoreL10n.string("连接状态")) {
                     let overview = NexusConnectionSnapshot.current(model: model)
@@ -158,6 +163,7 @@ struct SettingsView: View {
                         .listRowBackground(Color.clear)
                     #endif
                 }
+                .listRowBackground(Color.clear)
 
                 Section(CoreL10n.string("SideStore 免费签名")) {
                     Text(CoreL10n.string("免费 Apple 账号签名 7 天到期：请每 5–6 天打开 SideStore 刷新应用。"))
@@ -169,6 +175,7 @@ struct SettingsView: View {
                     Text(CoreL10n.string("推送、App Groups 等能力需付费开发者账号；当前使用应用内 SSE / 轮询。"))
                         .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                 }
+                .listRowBackground(Color.clear)
 
                 Section {
                     Button(role: .destructive) {
@@ -183,6 +190,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(CoreL10n.string("将清除 Nexus 登录、Hermes 凭据与 DSH 配对/网站数据；不会撤销电脑端 DSH 设备配对。"))
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)

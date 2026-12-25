@@ -17,6 +17,7 @@ struct ProjectsView: View {
         List {
                 if let err = model.projectsV2Error {
                     Section { ErrorBanner(err) { Task { await model.refreshProjectsV2() } } }
+                    .listRowBackground(Color.clear)
                 }
                 Section {
                     HStack(spacing: NexusSpace.sm) {
@@ -50,6 +51,7 @@ struct ProjectsView: View {
                         .buttonStyle(.borderless)
                     }
                 }
+                .listRowBackground(Color.clear)
                 if model.projectsV2.isEmpty && model.projectsV2Error == nil {
                     Section {
                         if model.projectsV2Error == nil && model.booting {
@@ -58,10 +60,12 @@ struct ProjectsView: View {
                             EmptyStateView(CoreL10n.string("没有工程档案"), systemImage: "square.stack.3d.up", description: CoreL10n.string("服务端未返回工程列表，下拉刷新重试。"))
                         }
                     }
+                    .listRowBackground(Color.clear)
                 } else if projects.isEmpty {
                     Section {
                         EmptyStateView(CoreL10n.string("没有匹配的工程"), systemImage: "magnifyingglass", description: CoreL10n.string("调整搜索词或状态筛选。"))
                     }
+                    .listRowBackground(Color.clear)
                 } else {
                     Section {
                         ForEach(projects) { p in
@@ -74,6 +78,7 @@ struct ProjectsView: View {
                     } header: {
                         NexusGlassSectionHeader(CoreL10n.string("工程"), style: .compact)
                     }
+                    .listRowBackground(Color.clear)
                 }
             }
             .listStyle(.plain)
@@ -145,9 +150,11 @@ struct ProjectDetailV2View: View {
         List {
             if let err = error {
                 Section { ErrorBanner(err) { Task { await load(force: true) } } }
+                .listRowBackground(Color.clear)
             }
             if project == nil && loading {
                 Section { LoadingRow(CoreL10n.string("正在读取工程详情…")) }
+                .listRowBackground(Color.clear)
             }
             if let p = project {
                 headerSection(p)
@@ -158,6 +165,7 @@ struct ProjectDetailV2View: View {
                     Section(CoreL10n.string("工程文档（PROJECT.md）")) {
                         MarkdownText(md)
                     }
+                    .listRowBackground(Color.clear)
                 }
                 relatedSessionsSection
                 relatedTasksSection
@@ -166,11 +174,13 @@ struct ProjectDetailV2View: View {
                         KeyValueRow(CoreL10n.string("来源"), src)
                         if let f = detail?.fetched_at { KeyValueRow(CoreL10n.string("读取时间"), nexusClock(f)) }
                     }
+                    .listRowBackground(Color.clear)
                 }
             } else if error == nil && !loading {
                 Section {
                     EmptyStateView(CoreL10n.string("工程不存在"), systemImage: "questionmark.circle", description: CoreL10n.string("服务端未返回该工程。"))
                 }
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)
@@ -197,6 +207,7 @@ struct ProjectDetailV2View: View {
             KeyValueRow(CoreL10n.string("阶段"), p.stage ?? p.status)
             KeyValueRow(CoreL10n.string("更新"), p.updated)
         }
+        .listRowBackground(Color.clear)
     }
 
     @ViewBuilder
@@ -211,6 +222,7 @@ struct ProjectDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
         Section(CoreL10n.string("资产")) {
             let items = p.assets ?? []
             if items.isEmpty {
@@ -229,6 +241,7 @@ struct ProjectDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
         Section(CoreL10n.string("成果")) {
             let items = p.outcomes ?? []
             if items.isEmpty {
@@ -243,6 +256,7 @@ struct ProjectDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
         Section(CoreL10n.string("问题")) {
             let items = p.issues ?? []
             if items.isEmpty {
@@ -260,6 +274,7 @@ struct ProjectDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
         Section(CoreL10n.string("下一步")) {
             let items = p.next_actions ?? []
             if items.isEmpty {
@@ -274,6 +289,7 @@ struct ProjectDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func capabilityRow(name: String?, detail: String?, evidence: String?) -> some View {
@@ -323,6 +339,7 @@ struct ProjectDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func secondarySection(_ p: ProjectV2) -> some View {
@@ -356,6 +373,7 @@ struct ProjectDetailV2View: View {
                 Text(CoreL10n.string("未获取到")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private var relatedSessionsSection: some View {
@@ -384,6 +402,7 @@ struct ProjectDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private var relatedTasksSection: some View {
@@ -412,6 +431,7 @@ struct ProjectDetailV2View: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func parseRelatedTask(_ v: JSONValue) -> (title: String, target: NexusTarget)? {

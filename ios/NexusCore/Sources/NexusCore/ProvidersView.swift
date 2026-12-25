@@ -8,6 +8,7 @@ struct ProvidersView: View {
         List {
             if let err = model.providersError {
                 Section { ErrorBanner(err) { Task { await model.refreshProviders() } } }
+                .listRowBackground(Color.clear)
             }
             Section {
                 if model.providers.isEmpty && model.providersError == nil {
@@ -51,6 +52,7 @@ struct ProvidersView: View {
             } footer: {
                 Text(CoreL10n.string("API Key 只在服务端保存，客户端仅显示末 4 位提示，永不回显已存 Key。"))
             }
+            .listRowBackground(Color.clear)
             Section {
                 NavigationLink {
                     ProviderEditView(model: model, providerId: nil)
@@ -60,6 +62,7 @@ struct ProvidersView: View {
             } footer: {
                 Text(CoreL10n.string("自定义供应商需兼容 OpenAI Chat Completions 接口。"))
             }
+            .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -111,11 +114,13 @@ struct ProviderEditView: View {
         Form {
             if let error {
                 Section { ErrorBanner(error) }
+                .listRowBackground(Color.clear)
             }
             if let info {
                 Section {
                     Text(info).font(NexusFont.footnote).foregroundStyle(Color.nexusSuccess)
                 }
+                .listRowBackground(Color.clear)
             }
             Section(CoreL10n.string("基本信息")) {
                 if isCreate {
@@ -129,6 +134,7 @@ struct ProviderEditView: View {
                     Toggle(CoreL10n.string("启用"), isOn: $enabled)
                 }
             }
+            .listRowBackground(Color.clear)
             Section {
                 SecureField(isCreate ? CoreL10n.string("API Key（可选）") : CoreL10n.string("输入新 API Key（留空表示不修改）"), text: $apiKey)
                     .autocorrectionDisabled()
@@ -149,6 +155,7 @@ struct ProviderEditView: View {
             } footer: {
                 Text(CoreL10n.string("Key 由服务端保存在受保护状态文件中，客户端日志与界面均不输出完整 Key。"))
             }
+            .listRowBackground(Color.clear)
             Section(CoreL10n.string("模型")) {
                 TextField(CoreL10n.string("模型列表（逗号或换行分隔）"), text: $modelsText, axis: .vertical)
                     .lineLimit(2...6)
@@ -164,12 +171,14 @@ struct ProviderEditView: View {
                     Text(CoreL10n.format("已获取模型：%@ 个", String(describing: p.models?.count ?? 0))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                 }
             }
+            .listRowBackground(Color.clear)
             if let testMessage {
                 Section(CoreL10n.string("测试结果")) {
                     Text(testMessage)
                         .font(NexusFont.footnote)
                         .foregroundStyle(testOK == true ? Color.nexusSuccess : Color.nexusDanger)
                 }
+                .listRowBackground(Color.clear)
             }
             Section {
                 if isCreate {
@@ -224,6 +233,7 @@ struct ProviderEditView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
         }
         .navigationTitle(isCreate ? CoreL10n.string("新增供应商") : (provider?.name ?? CoreL10n.string("供应商")))
         .task {

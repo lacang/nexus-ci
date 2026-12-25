@@ -256,11 +256,13 @@ struct NexusHelpView: View {
                     helpRow(title: CoreL10n.string("Hermes · 助理"), text: CoreL10n.string("个人总管；「对话」Tab 直接进入，支持会话、审批、附件、语音、通知与自动化。"))
                     helpRow(title: CoreL10n.string("DSH"), text: CoreL10n.string("本机 DSH、Mac 工作台与远程桌面；原生能力与远程桌面统一在「DSH」Tab。"))
                 }
+                .listRowBackground(Color.clear)
                 Section(CoreL10n.string("如何连接")) {
                     helpRow(title: CoreL10n.string("Nexus 服务"), text: CoreL10n.string("在登录页输入 HTTPS 服务器地址与访问口令；登录态保存在本机 Keychain。"))
                     helpRow(title: CoreL10n.string("Hermes 助理"), text: CoreL10n.string("在「对话」Tab 的连接设置填写 Hermes 网关地址与访问令牌；网关地址默认按 Nexus 服务地址派生为同源 /hermes，可手动改。本客户端不提供 OAuth 登录，令牌需在 Hermes 服务端生成/获取。"))
                     helpRow(title: CoreL10n.string("DSH"), text: CoreL10n.string("在电脑端 DSH 打开「移动访问」生成配对二维码，再在 DSH Tab 扫码或在 DSH 控制台粘贴配对链接。远程桌面需要受信任的 HTTPS 地址。"))
                 }
+                .listRowBackground(Color.clear)
                 Section(CoreL10n.string("术语对照")) {
                     helpRow(title: CoreL10n.string("DSH"), text: CoreL10n.string("一级入口；原生能力与远程桌面都从这里进入。"))
                     helpRow(title: CoreL10n.string("本机 DSH"), text: CoreL10n.string("原生 DSH 能力：会话、任务、文件、定时与用量（旧版通道）。"))
@@ -268,6 +270,7 @@ struct NexusHelpView: View {
                     helpRow(title: CoreL10n.string("远程桌面"), text: CoreL10n.string("通过 DSH 控制台（内嵌 WebView）承载电脑端 DSH 界面；配对、多实例与文件保存由原生壳提供。"))
                     helpRow(title: CoreL10n.string("DSH 控制台"), text: CoreL10n.string("远程桌面的全屏界面；顶部可切换当前实例、桌面 1280 / 适应屏幕、横屏与重新配对，管理实例入口在实例菜单内。"))
                 }
+                .listRowBackground(Color.clear)
                 Section(CoreL10n.string("常见错误")) {
                     helpRow(title: CoreL10n.string("离线启动"), text: CoreL10n.string("App 会保留本机登录凭据并显示重试页，不会要求重新输入口令。"))
                     helpRow(title: CoreL10n.string("服务暂时不可用"), text: CoreL10n.string("服务器返回错误时不要求重新登录；点“重试连接”即可，凭据仍保留在本机。"))
@@ -275,6 +278,7 @@ struct NexusHelpView: View {
                     helpRow(title: CoreL10n.string("配对码过期"), text: CoreL10n.string("配对码一次性且有效期短（默认约 2 分钟）；请在电脑端重新打开配对窗口生成新二维码。"))
                     helpRow(title: CoreL10n.string("远程桌面内容太小"), text: CoreL10n.string("远程桌面默认保留桌面 1280 布局；可在顶部实例菜单切换“适应屏幕”，或横屏阅读、双指缩放。"))
                 }
+                .listRowBackground(Color.clear)
                 Section {
                     HStack {
                         Text(CoreL10n.string("版本"))
@@ -283,6 +287,7 @@ struct NexusHelpView: View {
                             .foregroundStyle(Color.nexusTextSecondary)
                     }
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)

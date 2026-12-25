@@ -54,6 +54,43 @@ public enum NexusGlassSpec {
     public static let dockButtonHeight: CGFloat = 44
     public static let dockButtonRadius: CGFloat = 17
     public static let maxLayersPerScreen: Int = 2
+
+    // MARK: Physical material (Liquid Glass style)
+    // Tinted, frosted surface with grain, specular rim, chromatic dispersion
+    // edge and a floating shadow. Legacy 0.6.1 constants above stay untouched.
+    public static let glassPhysicalTintLight: Double = 0.14
+    public static let glassPhysicalTintDark: Double = 0.10
+    public static let glassGrainOpacityLight: Double = 0.72
+    public static let glassGrainOpacityDark: Double = 0.86
+    public static let glassGrainDensity: Double = 520
+    public static let glassSpecularOpacityLight: Double = 0.58
+    public static let glassSpecularOpacityDark: Double = 0.30
+    public static let glassSheenOpacityLight: Double = 0.20
+    public static let glassSheenOpacityDark: Double = 0.11
+    public static let glassEdgeHighlightLight: Double = 0.94
+    public static let glassEdgeHighlightDark: Double = 0.62
+    public static let glassDispersionOpacityLight: Double = 0.50
+    public static let glassDispersionOpacityDark: Double = 0.38
+    public static let glassInnerShadeLight: Double = 0.12
+    public static let glassInnerShadeDark: Double = 0.34
+    public static let glassPhysicalShadowLight: Double = 0.16
+    public static let glassPhysicalShadowDark: Double = 0.42
+    public static let glassPhysicalShadowRadius: CGFloat = 16
+    public static let glassPhysicalShadowY: CGFloat = 8
+    public static let glassEdgeWidth: CGFloat = 1.1
+    public static let glassDispersionWidth: CGFloat = 2.6
+    // Stronger colour field behind the glass so light mode reads as glass on
+    // colour, not as a white card.
+    public static let backdropFieldBlur: CGFloat = 76
+    public static let backdropFieldTintLight: Double = 0.86
+    public static let backdropFieldTintDark: Double = 0.46
+    public static let backdropFieldIndigoLight: Double = 0.72
+    public static let backdropFieldIndigoDark: Double = 0.40
+    public static let backdropFieldTealLight: Double = 0.62
+    public static let backdropFieldTealDark: Double = 0.34
+    public static let backdropFieldWarmLight: Double = 0.50
+    public static let backdropFieldWarmDark: Double = 0.24
+    public static let backdropFieldSaturation: Double = 1.26
 }
 
 /// Kept for source compatibility with earlier 0.8.3 base previews. 0.6.1 uses
@@ -115,33 +152,44 @@ public struct NexusBackdrop: View {
         GeometryReader { proxy in
             let w = proxy.size.width
             let h = proxy.size.height
-            let blur = NexusGlassSpec.backdropBlobBlur
+            let blur = NexusGlassSpec.backdropFieldBlur
             ZStack {
                 NexusTokens.chatPaper
-                // Colour field: four soft blobs that the glass surfaces blur and refract.
+                // Base colour wash so every corner has something for the glass to refract.
+                LinearGradient(
+                    colors: [
+                        Self.tint(hue).opacity(isDark ? 0.22 : 0.26),
+                        Color.indigo.opacity(isDark ? 0.20 : 0.22),
+                        Color.teal.opacity(isDark ? 0.20 : 0.24)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                // Colour field: four saturated blobs that the glass surfaces blur and refract.
                 Circle()
-                    .fill(Self.tint(hue).opacity(isDark ? NexusGlassSpec.backdropTintOpacityDark : NexusGlassSpec.backdropTintOpacityLight))
+                    .fill(Self.tint(hue).opacity(isDark ? NexusGlassSpec.backdropFieldTintDark : NexusGlassSpec.backdropFieldTintLight))
                     .frame(width: w * 1.15, height: w * 1.15)
                     .blur(radius: blur)
                     .offset(x: drift ? w * 0.22 : -w * 0.34, y: drift ? -h * 0.30 : -h * 0.40)
                 Circle()
-                    .fill(Color.indigo.opacity(isDark ? NexusGlassSpec.backdropIndigoBlobDark : NexusGlassSpec.backdropIndigoBlobLight))
+                    .fill(Color.indigo.opacity(isDark ? NexusGlassSpec.backdropFieldIndigoDark : NexusGlassSpec.backdropFieldIndigoLight))
                     .frame(width: w * 1.0, height: w * 1.0)
                     .blur(radius: blur)
                     .offset(x: drift ? -w * 0.32 : w * 0.36, y: drift ? h * 0.16 : h * 0.02)
                 Circle()
-                    .fill(Color.teal.opacity(isDark ? NexusGlassSpec.backdropTealBlobDark : NexusGlassSpec.backdropTealBlobLight))
+                    .fill(Color.teal.opacity(isDark ? NexusGlassSpec.backdropFieldTealDark : NexusGlassSpec.backdropFieldTealLight))
                     .frame(width: w * 0.95, height: w * 0.95)
                     .blur(radius: blur)
                     .offset(x: drift ? w * 0.18 : -w * 0.26, y: drift ? h * 0.46 : h * 0.36)
                 Circle()
-                    .fill(Color.orange.opacity(isDark ? NexusGlassSpec.backdropWarmBlobDark : NexusGlassSpec.backdropWarmBlobLight))
+                    .fill(Color.orange.opacity(isDark ? NexusGlassSpec.backdropFieldWarmDark : NexusGlassSpec.backdropFieldWarmLight))
                     .frame(width: w * 0.7, height: w * 0.7)
                     .blur(radius: blur)
                     .offset(x: drift ? -w * 0.36 : w * 0.34, y: drift ? -h * 0.12 : h * 0.18)
             }
             .frame(width: w, height: h)
-            .saturation(1.15)
+            .saturation(NexusGlassSpec.backdropFieldSaturation)
+            .contrast(1.04)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -195,43 +243,217 @@ public struct NexusAccentStore {
 // MARK: - Glass primitive (0.6.1 NexusFeatureHub.swift:5-19)
 
 public extension View {
-    /// The one 0.6.1 glass primitive.
-    /// - iOS 26 / Swift 6.2+: `glassEffect(.regular, in: RoundedRectangle(...))`
-    /// - older SDK/runtime: `.ultraThinMaterial` + 0.75pt `Color.primary.opacity(0.09)` border.
-    /// No tint, white highlight, gradient border, shadow or second material layer.
-    @ViewBuilder
+    /// Physical glass primitive.
+    /// - iOS 26 / Swift 6.2+: Liquid Glass `glassEffect(.regular.tint(...).interactive())`
+    ///   plus grain, specular sheen, bright rim, chromatic edge dispersion and shadow.
+    /// - older SDK/runtime: `.ultraThinMaterial` + the same physical surface overlay.
     func nexusGlass(radius: CGFloat = NexusGlassSpec.glassDefaultRadius) -> some View {
-        #if compiler(>=6.2) && os(iOS)
-        if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-        } else {
-            classicGlass(radius: radius)
-        }
-        #else
-        classicGlass(radius: radius)
-        #endif
+        modifier(NexusGlassSurfaceModifier(radius: radius))
+    }
+}
+
+/// Applies the physical glass surface: native Liquid Glass (or material fallback),
+/// grain, top specular highlight, bright edge, lens dispersion rim and shadow.
+public struct NexusGlassSurfaceModifier: ViewModifier {
+    public let radius: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("accentIndex") private var accentIndex = 0
+
+    public init(radius: CGFloat) {
+        self.radius = radius
+    }
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: max(radius, 0), style: .continuous)
+    }
+    private var tintColor: Color {
+        NexusBackdrop.tint(accentIndex).opacity(isDark ? NexusGlassSpec.glassPhysicalTintDark : NexusGlassSpec.glassPhysicalTintLight)
+    }
+    private var shadowColor: Color {
+        Color.black.opacity(isDark ? NexusGlassSpec.glassPhysicalShadowDark : NexusGlassSpec.glassPhysicalShadowLight)
     }
 
     @ViewBuilder
-    private func classicGlass(radius: CGFloat) -> some View {
-        self
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(
+    public func body(content: Content) -> some View {
+        #if compiler(>=6.2) && os(iOS)
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular.tint(tintColor).interactive(), in: shape)
+                .overlay { NexusGlassSurfaceOverlay(cornerRadius: radius) }
+                .shadow(color: shadowColor, radius: NexusGlassSpec.glassPhysicalShadowRadius, x: 0, y: NexusGlassSpec.glassPhysicalShadowY)
+        } else {
+            classic(content)
+        }
+        #else
+        classic(content)
+        #endif
+    }
+
+    private func classic<Content: View>(_ content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(NexusGlassSpec.glassHighlightOpacity),
-                                Color.white.opacity(0.10),
-                                Color.primary.opacity(NexusGlassSpec.glassBorderOpacity)
+                                Color.white.opacity(isDark ? 0.05 : 0.16),
+                                tintColor.opacity(0.10),
+                                Color.white.opacity(0.04)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
-                        ),
-                        lineWidth: NexusGlassSpec.glassBorderWidth
+                        )
                     )
+                }
+            }
+            .overlay { NexusGlassSurfaceOverlay(cornerRadius: radius) }
+            .shadow(color: shadowColor, radius: NexusGlassSpec.glassPhysicalShadowRadius, x: 0, y: NexusGlassSpec.glassPhysicalShadowY)
+    }
+}
+
+/// Drawn surface details that turn a material into physical thick glass:
+/// frosted grain, top specular gradient, diagonal sheen, bright rim,
+/// chromatic dispersion edge and inner bottom shade.
+public struct NexusGlassSurfaceOverlay: View {
+    public let cornerRadius: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(cornerRadius: CGFloat) {
+        self.cornerRadius = cornerRadius
+    }
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: max(cornerRadius, 0), style: .continuous)
+    }
+
+    public var body: some View {
+        ZStack {
+            NexusGlassGrain(density: NexusGlassSpec.glassGrainDensity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .opacity(isDark ? NexusGlassSpec.glassGrainOpacityDark : NexusGlassSpec.glassGrainOpacityLight)
+                .blendMode(.overlay)
+                .clipShape(shape)
+
+            // Top specular highlight: light pools along the top edge.
+            shape.fill(
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.white.opacity(isDark ? NexusGlassSpec.glassSpecularOpacityDark : NexusGlassSpec.glassSpecularOpacityLight), location: 0.0),
+                        .init(color: Color.white.opacity(isDark ? 0.06 : 0.12), location: 0.22),
+                        .init(color: Color.clear, location: 0.52)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
             )
-            .shadow(color: Color.black.opacity(0.06), radius: 10, x: 0, y: 4)
+
+            // Diagonal light sweep across the surface.
+            shape.fill(
+                LinearGradient(
+                    colors: [
+                        Color.clear,
+                        Color.white.opacity(isDark ? NexusGlassSpec.glassSheenOpacityDark : NexusGlassSpec.glassSheenOpacityLight),
+                        Color.clear
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+
+            // Bright top/left rim (thick polished glass edge).
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(isDark ? NexusGlassSpec.glassEdgeHighlightDark : NexusGlassSpec.glassEdgeHighlightLight),
+                        Color.white.opacity(isDark ? 0.22 : 0.42),
+                        Color.white.opacity(isDark ? 0.06 : 0.12),
+                        Color.white.opacity(isDark ? 0.36 : 0.52)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: NexusGlassSpec.glassEdgeWidth
+            )
+
+            // Chromatic dispersion rim: cyan/magenta/indigo lens edge.
+            shape.strokeBorder(
+                AngularGradient(
+                    colors: [
+                        Color.cyan.opacity(0.42),
+                        Color.white.opacity(0.06),
+                        Color.pink.opacity(0.38),
+                        Color.indigo.opacity(0.32),
+                        Color.white.opacity(0.05),
+                        Color.cyan.opacity(0.42)
+                    ],
+                    center: .center
+                ),
+                lineWidth: NexusGlassSpec.glassDispersionWidth
+            )
+            .blur(radius: 0.8)
+            .opacity(isDark ? NexusGlassSpec.glassDispersionOpacityDark : NexusGlassSpec.glassDispersionOpacityLight)
+
+            // Inner bottom shade for thickness.
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [
+                        Color.clear,
+                        Color.black.opacity(isDark ? NexusGlassSpec.glassInnerShadeDark : NexusGlassSpec.glassInnerShadeLight)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: 1.3
+            )
+        }
+        .clipShape(shape)
+        .allowsHitTesting(false)
+    }
+}
+
+/// Deterministic frosted grain drawn as tiny soft white/black specks.
+struct NexusGlassGrain: View {
+    let density: Double
+
+    var body: some View {
+        Canvas { context, size in
+            let area = Double(size.width * size.height)
+            let count = Int(min(density, max(48.0, area / 48.0)))
+            var rng = NexusGlassRandom(seed: 0x9E3779B97F4A7C15)
+            for _ in 0..<count {
+                let x = rng.nextUnit() * size.width
+                let y = rng.nextUnit() * size.height
+                let diameter = 0.55 + rng.nextUnit() * 1.15
+                let alpha = 0.08 + rng.nextUnit() * 0.42
+                let bright = rng.nextUnit() > 0.44
+                let color = bright ? Color.white.opacity(alpha) : Color.black.opacity(alpha * 0.9)
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x, y: y, width: diameter, height: diameter)),
+                    with: .color(color)
+                )
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct NexusGlassRandom {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed
+    }
+
+    mutating func nextUnit() -> CGFloat {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        z = z ^ (z >> 31)
+        return CGFloat((z >> 11) & 0x1FFFFFFFFFFFFF) / CGFloat(0x1FFFFFFFFFFFFF)
     }
 }
 

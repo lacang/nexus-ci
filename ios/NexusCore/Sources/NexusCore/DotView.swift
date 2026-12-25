@@ -12,6 +12,7 @@ struct DotView: View {
                     Section {
                         ErrorBanner(err) { Task { await model.refreshDot() } }
                     }
+                    .listRowBackground(Color.clear)
                 }
                 // 0.6.1 DotView:13-18 — 130pt visual anchor directly over the backdrop.
                 Section {
@@ -81,6 +82,7 @@ struct DotView: View {
         } header: {
             Text("Hermes")
         }
+        .listRowBackground(Color.clear)
     }
 
     private var counts: DotCounts? {
@@ -120,6 +122,7 @@ struct DotView: View {
                 }
             }
         }
+        .listRowBackground(Color.clear)
     }
 
     private func briefingRow(_ item: AttentionItem) -> some View {
@@ -197,6 +200,7 @@ struct DotView: View {
         } footer: {
             Text(CoreL10n.string("来自 Hermes USER.md / MEMORY.md，仅登录后在本机展示，不写入日志。"))
         }
+        .listRowBackground(Color.clear)
     }
 
     // MARK: 对话
@@ -242,6 +246,7 @@ struct DotView: View {
                     .foregroundStyle(Color.nexusTextTertiary)
             }
         }
+        .listRowBackground(Color.clear)
     }
 
 }

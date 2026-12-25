@@ -279,6 +279,7 @@ private struct HermesAutomationEditorView: View {
                         .font(HermesFont.caption)
                         .foregroundStyle(HermesPalette.textTertiary)
                 }
+                .listRowBackground(Color.clear)
                 if !errors.isEmpty || caps.errorMessage != nil {
                     Section {
                         if let message = caps.errorMessage {
@@ -290,6 +291,7 @@ private struct HermesAutomationEditorView: View {
                                 .foregroundStyle(HermesPalette.danger)
                         }
                     }
+                    .listRowBackground(Color.clear)
                 }
             }
             .listStyle(.plain)

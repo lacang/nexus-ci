@@ -61,6 +61,7 @@ public struct HermesSessionManagementView: View {
                     .font(HermesFont.caption2)
                     .foregroundStyle(HermesPalette.textTertiary)
             }
+            .listRowBackground(Color.clear)
 
             if let error = actionError ?? workspace.errorMessage {
                 Section {
@@ -69,6 +70,7 @@ public struct HermesSessionManagementView: View {
                         workspace.clearError()
                     }
                 }
+                .listRowBackground(Color.clear)
             }
 
             if !workspace.serverSearchResults.isEmpty {
@@ -79,6 +81,7 @@ public struct HermesSessionManagementView: View {
                 } header: {
                     Text(L10n.string("sessionManage.serverResults"))
                 }
+                .listRowBackground(Color.clear)
             }
 
             Section {
@@ -94,6 +97,7 @@ public struct HermesSessionManagementView: View {
             } header: {
                 Text(L10n.string("sessionManage.local"))
             }
+            .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -376,11 +380,13 @@ public struct HermesSessionModelPickerView: View {
                         .font(HermesFont.caption)
                         .foregroundStyle(HermesPalette.textTertiary)
                 }
+                .listRowBackground(Color.clear)
 
                 if let error = localError ?? workspace.errorMessage {
                     Section {
                         HermesErrorBanner(error)
                     }
+                    .listRowBackground(Color.clear)
                 }
             }
             .listStyle(.plain)

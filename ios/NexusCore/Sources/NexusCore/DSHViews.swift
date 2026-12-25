@@ -304,10 +304,12 @@ struct DSHServerView: View {
                         TextField(CoreL10n.string("搜索会话"), text: $sessionSearch).autocorrectionDisabled()
                     }
                 }
+                .listRowBackground(Color.clear)
                 if list.isEmpty {
                     Section {
                         EmptyStateView(CoreL10n.string("没有会话"), systemImage: "server.rack", description: CoreL10n.string("新建会话时可选择工作目录。"))
                     }
+                    .listRowBackground(Color.clear)
                 } else {
                     Section(CoreL10n.string("会话")) {
                         ForEach(list) { s in
@@ -348,6 +350,7 @@ struct DSHServerView: View {
                             }
                         }
                     }
+                    .listRowBackground(Color.clear)
                 }
             }
             .navigationTitle(CoreL10n.string("DSH 会话"))
@@ -385,6 +388,7 @@ struct DSHServerView: View {
                         .font(NexusFont.monoSmall)
                         .autocorrectionDisabled()
                 }
+                .listRowBackground(Color.clear)
                 if !model.dshWorkspaces.isEmpty {
                     Section(CoreL10n.string("工作区")) {
                         ForEach(model.dshWorkspaces, id: \.stableId) { w in
@@ -398,9 +402,11 @@ struct DSHServerView: View {
                             }
                         }
                     }
+                    .listRowBackground(Color.clear)
                 }
                 if let err = model.chatError {
                     Section { ErrorBanner(err) }
+                    .listRowBackground(Color.clear)
                 }
                 Section {
                     Button {
@@ -418,6 +424,7 @@ struct DSHServerView: View {
                         Text(CoreL10n.string("创建会话")).frame(maxWidth: .infinity)
                     }
                 }
+                .listRowBackground(Color.clear)
             }
             .navigationTitle(CoreL10n.string("新建 DSH 会话"))
             .toolbar {
@@ -431,6 +438,7 @@ struct DSHServerView: View {
         List {
             if let err = model.dshErrors["workspaces"] {
                 Section { ErrorBanner(err) { Task { await model.refreshDshServer() } } }
+                .listRowBackground(Color.clear)
             }
             Section(CoreL10n.string("工作区")) {
                 if model.dshWorkspaces.isEmpty {
@@ -455,6 +463,7 @@ struct DSHServerView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
             Section {
                 Button {
                     browsePath = "/"
@@ -465,6 +474,7 @@ struct DSHServerView: View {
                 Text(CoreL10n.string("文件访问由 DSH 路径保护与 Nexus 拒绝清单共同限制；仅文本文件 ≤ 1MB 可预览。"))
                     .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
             }
+            .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -477,6 +487,7 @@ struct DSHServerView: View {
         List {
             if let err = model.dshErrors["schedules"] {
                 Section { ErrorBanner(err) { Task { await model.refreshDshServer() } } }
+                .listRowBackground(Color.clear)
             }
             Section(CoreL10n.string("定时任务")) {
                 if model.dshSchedules.isEmpty {
@@ -498,6 +509,7 @@ struct DSHServerView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -534,6 +546,7 @@ struct DSHServerView: View {
                     Text(CoreL10n.string("未选择会话")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                 }
             }
+            .listRowBackground(Color.clear)
             Section(CoreL10n.string("交付物")) {
                 let ds = sid.map { model.deliverablesForDshSession($0) } ?? []
                 if ds.isEmpty {
@@ -553,6 +566,7 @@ struct DSHServerView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
             Section(CoreL10n.string("模型目录")) {
                 if let err = model.dshErrors["models"] {
                     ErrorBanner(err) { Task { await model.refreshDshServer() } }
@@ -571,6 +585,7 @@ struct DSHServerView: View {
                     LoadingRow(CoreL10n.string("正在读取模型目录…"))
                 }
             }
+            .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -600,6 +615,7 @@ struct DshModelPickerView: View {
             List {
                 if let e = error ?? model.dshErrors["config"] {
                     Section { ErrorBanner(e) }
+                    .listRowBackground(Color.clear)
                 }
                 Section(CoreL10n.string("当前会话配置")) {
                     if let c = current {
@@ -612,8 +628,10 @@ struct DshModelPickerView: View {
                     Button(CoreL10n.string("刷新配置")) { Task { await model.loadDshSessionConfig(sid) } }
                         .font(NexusFont.caption)
                 }
+                .listRowBackground(Color.clear)
                 if let err = model.dshErrors["models"] {
                     Section { ErrorBanner(err) { Task { await model.refreshDshServer() } } }
+                    .listRowBackground(Color.clear)
                 }
                 let groups = model.dshModels?.groups ?? []
                 if groups.isEmpty {
@@ -624,6 +642,7 @@ struct DshModelPickerView: View {
                             EmptyStateView(CoreL10n.string("未获取到模型目录"), systemImage: "cpu", description: CoreL10n.string("无法读取 DSH 模型目录。"))
                         }
                     }
+                    .listRowBackground(Color.clear)
                 } else {
                     ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                         Section(group.provider) {
@@ -652,6 +671,7 @@ struct DshModelPickerView: View {
                                 }
                             }
                         }
+                        .listRowBackground(Color.clear)
                     }
                 }
             }
@@ -742,6 +762,7 @@ struct DSHMacView: View {
         List {
             if let err = model.macErrors["tasks"] {
                 Section { ErrorBanner(err) { Task { await model.refreshMacTasks() } } }
+                .listRowBackground(Color.clear)
             }
             Section(CoreL10n.string("新建任务")) {
                 TextField(CoreL10n.string("任务内容"), text: $model.macNewTaskPrompt, axis: .vertical)
@@ -794,6 +815,7 @@ struct DSHMacView: View {
                 }
                 .disabled(model.macCreatingTask || model.macNewTaskPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .listRowBackground(Color.clear)
             Section {
                 if model.macTasks.isEmpty {
                     EmptyStateView(CoreL10n.string("没有 Mac 任务"), systemImage: "laptopcomputer", description: CoreL10n.string("创建一个任务后，执行过程与实时事件会出现在这里。"))
@@ -824,6 +846,7 @@ struct DSHMacView: View {
             } header: {
                 Text(CoreL10n.string("任务"))
             }
+            .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -835,6 +858,7 @@ struct DSHMacView: View {
         List {
             if let err = model.macErrors["workspaces"] {
                 Section { ErrorBanner(err) { Task { await model.refreshDshMac() } } }
+                .listRowBackground(Color.clear)
             }
             Section(CoreL10n.string("工作空间")) {
                 if model.macWorkspaces.isEmpty {
@@ -860,10 +884,12 @@ struct DSHMacView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
             Section {
                 Text(CoreL10n.string(" Mac 文件操作仅限白名单根目录，拒绝隐藏文件与凭据目录；上传默认写入 ~/Downloads/nexus-inbox/。"))
                     .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
             }
+            .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -875,9 +901,11 @@ struct DSHMacView: View {
         List {
             if let err = model.macErrors["sessions"] {
                 Section { ErrorBanner(err) { Task { await model.refreshDshMac() } } }
+                .listRowBackground(Color.clear)
             }
             if let note = model.macNote {
                 Section { Text(note).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary) }
+                .listRowBackground(Color.clear)
             }
             Section(CoreL10n.string("Mac 工作台持久化会话（只读）")) {
                 if model.macSessions.isEmpty {
@@ -901,6 +929,7 @@ struct DSHMacView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -918,6 +947,7 @@ struct DSHMacView: View {
                 KeyValueRow("Codex", model.macStatus?.codex?.version)
                 KeyValueRow(CoreL10n.string("工作空间"), model.macStatus?.workspaces_count.map { "\($0)" } ?? CoreL10n.string("未获取到"))
             }
+            .listRowBackground(Color.clear)
             Section(CoreL10n.string("能力")) {
                 let caps = model.macStatus?.capabilities ?? []
                 if caps.isEmpty {
@@ -940,6 +970,7 @@ struct DSHMacView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
             Section(CoreL10n.string("定时任务")) {
                 if let err = model.macErrors["schedules"] {
                     ErrorBanner(err)
@@ -965,6 +996,7 @@ struct DSHMacView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
             Section(CoreL10n.string("模型")) {
                 if let err = model.macErrors["models"] {
                     ErrorBanner(err)
@@ -986,6 +1018,7 @@ struct DSHMacView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
             Section {
                 Button {
                     Task { await model.refreshDshMac() }
@@ -996,6 +1029,7 @@ struct DSHMacView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -1020,6 +1054,7 @@ struct MacTaskDetailSheet: View {
             List {
                 if let err = actionError ?? model.macErrors["task"] {
                     Section { ErrorBanner(err) }
+                    .listRowBackground(Color.clear)
                 }
                 if let t = task {
                     Section(CoreL10n.string("任务")) {
@@ -1046,15 +1081,18 @@ struct MacTaskDetailSheet: View {
                             .clipShape(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous))
                         }
                     }
+                    .listRowBackground(Color.clear)
                     if isActive(t.status) {
                         Section {
                             Button(role: .destructive) { confirmCancel = true } label: {
                                 Label(CoreL10n.string("取消任务"), systemImage: "stop.circle")
                             }
                         }
+                        .listRowBackground(Color.clear)
                     }
                 } else {
                     Section { LoadingRow(CoreL10n.string("正在读取任务…")) }
+                    .listRowBackground(Color.clear)
                 }
                 Section(CoreL10n.string("实时事件")) {
                     let events = detail?.events ?? []
@@ -1079,6 +1117,7 @@ struct MacTaskDetailSheet: View {
                         }
                     }
                 }
+                .listRowBackground(Color.clear)
             }
             .navigationTitle(CoreL10n.string("Mac 任务"))
             .toolbar { ToolbarItem(placement: .primaryAction) { Button(CoreL10n.string("关闭")) { dismiss() } } }

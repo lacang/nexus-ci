@@ -228,6 +228,7 @@ struct CodexSessionsView: View {
             List {
                 if let err = error ?? model.codexError {
                     Section { ErrorBanner(err) }
+                    .listRowBackground(Color.clear)
                 }
                 Section {
                     if model.codexSessions.isEmpty {
@@ -258,6 +259,7 @@ struct CodexSessionsView: View {
                 } header: {
                     Text(CoreL10n.string("Codex 会话"))
                 }
+                .listRowBackground(Color.clear)
             }
             .navigationTitle(CoreL10n.string("Codex 会话"))
             .toolbar {

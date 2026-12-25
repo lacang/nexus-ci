@@ -32,11 +32,13 @@ struct OpsCenterView: View {
                 List {
                     if let actionError {
                         Section { ErrorBanner(actionError) }
+                        .listRowBackground(Color.clear)
                     }
                     if let actionMessage {
                         Section {
                             Text(actionMessage).font(NexusFont.footnote).foregroundStyle(Color.nexusSuccess)
                         }
+                        .listRowBackground(Color.clear)
                     }
                     if section == .attention {
                         attentionContent
@@ -145,11 +147,13 @@ struct OpsCenterView: View {
     private var attentionContent: some View {
         if let err = model.opsError {
             Section { ErrorBanner(err) { Task { await model.refreshOpsCenter() } } }
+            .listRowBackground(Color.clear)
         }
         if model.oppsAllQuiet {
             Section {
                 EmptyStateView(CoreL10n.string("当前安静"), systemImage: "checkmark.circle", description: CoreL10n.string("没有需要处理的异常或提醒。"))
             }
+            .listRowBackground(Color.clear)
         }
         let incidents = model.incidents.sorted { a, b in
             let ar = a.resolved == true ? 1 : 0
@@ -168,6 +172,7 @@ struct OpsCenterView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
         }
         if !model.attention.isEmpty {
             Section(CoreL10n.string("关注项")) {
@@ -177,6 +182,7 @@ struct OpsCenterView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -211,6 +217,7 @@ struct OpsCenterView: View {
             Section {
                 EmptyStateView(CoreL10n.string("暂无消息"), systemImage: "bell", description: CoreL10n.string("智能体完成、失败、离线或需要处理时会出现在这里。"))
             }
+            .listRowBackground(Color.clear)
         } else {
             Section(CoreL10n.string("消息")) {
                 ForEach(list) { n in
@@ -223,6 +230,7 @@ struct OpsCenterView: View {
                     )
                 }
             }
+            .listRowBackground(Color.clear)
         }
     }
 
