@@ -48,6 +48,12 @@ s=s[:start]+'''public enum DSHKeychain {
 }
 
 '''+s[end:]
+# preview: avoid WKWebsiteDataStore.remove during App.init (needs WebKit runloop)
+s=s.replace('''    public static func remove(storeID: UUID) {
+        WKWebsiteDataStore.remove(forIdentifier: storeID) { _ in }
+    }''','''    public static func remove(storeID: UUID) {
+        // preview: no-op to avoid WebKit WebsiteDataStoreIO crash before runloop init
+    }''')
 p.write_text(s)
 
 p=Path('Modules/NexusHermesKit/Sources/NexusHermesKitUI/State/HermesWorkspaceModel.swift'); s=p.read_text()
@@ -178,6 +184,49 @@ struct PreviewApp: App {
 }
 SWIFT
 
+python3 - <<'PY2'
+from pathlib import Path
+p=Path('project.yml'); s=p.read_text()
+if 'NexusUITests:' not in s:
+    s += '''  NexusUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget:
+      iOS: "17.0"
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Nexus
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus.uitests
+        TEST_TARGET_NAME: Nexus
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        STRING_CATALOG_GENERATE_SYMBOLS: NO
+
+schemes:
+  Nexus:
+    build:
+      targets:
+        Nexus: all
+        NexusUITests: [test]
+    test:
+      targets:
+        - NexusUITests
+  NexusUITests:
+    build:
+      targets:
+        Nexus: all
+        NexusUITests: [test]
+    test:
+      targets:
+        - NexusUITests
+'''
+p.write_text(s)
+PY2
 xcodegen generate >/dev/null
 UDID=$(xcrun simctl list devices available -j | python3 -c '
 import json,sys
@@ -225,33 +274,75 @@ if [ "$FIXTURE_CODE" = "000" ]; then
   exit 1
 fi
 
+wait_new_log() {
+  local pattern="$1"; local timeout="$2"; local mark="$3"
+  local i=0
+  while [ "$i" -lt "$timeout" ]; do
+    if [ -f "$FIXTURE_LOG" ] && tail -n +"$((mark + 1))" "$FIXTURE_LOG" | grep -q -- "$pattern"; then return 0; fi
+    sleep 1; i=$((i + 1))
+  done
+  echo "WAIT_LOG_TIMEOUT $pattern"
+  return 1
+}
+
 capture() {
-  local scene="$1"; local wait="$2"
+  local scene="$1"; local wait="$2"; local pattern="${3:-}"
   xcrun simctl ui "$UDID" appearance light >/dev/null 2>&1 || true
+  local mark=0
+  [ -f "$FIXTURE_LOG" ] && mark=$(wc -l < "$FIXTURE_LOG" | tr -d ' ')
   local ok=0
   for attempt in 1 2 3; do
     if xcrun simctl launch --terminate-running-process "$UDID" com.tianshu.nexus "$scene" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN >/dev/null; then ok=1; break; fi
     sleep 2
   done
   [ "$ok" = "1" ] || echo "LAUNCH_FAILED $scene"
-  sleep "$wait"
+  if [ -n "$pattern" ]; then
+    wait_new_log "$pattern" 60 "$mark" || true
+    sleep 3
+  else
+    sleep "$wait"
+  fi
   xcrun simctl io "$UDID" screenshot "$OUT/$scene.png" >/dev/null 2>&1
   echo "CAPTURED $scene"
 }
 
 for s in native-hermes-root native-hermes-sessions native-hermes-chat native-hermes-models native-hermes-automations native-hermes-settings native-dsh-hub native-dsh-chat; do
-  capture "$s" 8
+  capture "$s" 12
 done
-capture shell-hermes-chat 22
-capture shell-hermes-e2e 24
-capture shell-dsh 22
-capture shell-dsh-restart 16
-capture shell-dsh-e2e 24
+capture shell-hermes-chat 12 "hermes auth page /hermes/chat"
+capture shell-hermes-e2e 12 "hermes send text=hello from simulator"
+capture shell-dsh 12 "dsh auth page"
+capture shell-dsh-restart 12 "dsh auth page"
+capture shell-dsh-e2e 12 "dsh send text=hello from simulator"
 # restart app for login-persistence check (same scene, persisted cookies)
-capture shell-hermes-chat-restart 18
+capture shell-hermes-chat-restart 12 "hermes auth page /hermes/chat"
 
 LOGIN_COUNT=$(grep -c "hermes login attempt" "$FIXTURE_LOG" || true)
 DSH_LOGIN_COUNT=$(grep -c "dsh token login" "$FIXTURE_LOG" || true)
+
+echo "=== UI TESTS ==="
+xcodebuild test -project Nexus.xcodeproj -scheme NexusUITests -configuration Debug \
+  -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim \
+  CODE_SIGNING_ALLOWED=NO STRING_CATALOG_GENERATE_SYMBOLS=NO > "$ROOT/ui-tests.log" 2>&1 &
+UITEST_PID=$!
+UITEST_RC=124
+for i in $(seq 1 120); do
+  if ! kill -0 "$UITEST_PID" 2>/dev/null; then
+    wait "$UITEST_PID"; UITEST_RC=$?
+    break
+  fi
+  sleep 5
+done
+if kill -0 "$UITEST_PID" 2>/dev/null; then
+  kill "$UITEST_PID" 2>/dev/null || true
+  sleep 1
+  kill -9 "$UITEST_PID" 2>/dev/null || true
+  echo "UITEST_TIMEOUT"
+fi
+echo "UITEST_RC=$UITEST_RC"
+if [ "$UITEST_RC" != "0" ]; then
+  grep -E "error:|Test Case|failed|XCTAssert" "$ROOT/ui-tests.log" | tail -40 || true
+fi
 
 echo "=== FIXTURE LOG ==="
 cat "$FIXTURE_LOG" || true
@@ -272,6 +363,7 @@ if [ "$DSH_LOGIN_COUNT" != "2" ]; then echo "E2E_DSH_LOGIN_PERSISTENCE_UNEXPECTE
 {
   echo "=== fixture.log ==="; cat "$FIXTURE_LOG" 2>/dev/null || true
   echo "=== fixture.stdout.log ==="; cat "$ROOT/fixture.stdout.log" 2>/dev/null || true
+  echo "=== ui-tests.log tail ==="; tail -120 "$ROOT/ui-tests.log" 2>/dev/null || true
   echo "=== simulator app log ==="
   xcrun simctl spawn "$UDID" log show --last 20m --style compact --predicate 'process == "Nexus"' 2>/dev/null | tail -120 || true
   echo "=== crash reports ==="

@@ -10,7 +10,7 @@ permissions:
 jobs:
   screenshots-083:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -39,7 +39,7 @@ jobs:
           test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
       - name: Run 0.8.3 synthetic screenshots
         working-directory: ios
-        timeout-minutes: 32
+        timeout-minutes: 50
         run: bash preview-083.sh
       - name: Upload 0.8.3 screenshots
         if: always()
