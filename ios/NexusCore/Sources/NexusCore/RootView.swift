@@ -70,9 +70,11 @@ public struct MainTabs: View {
             TasksView(model: model)
                 .tabItem { Label(CoreL10n.string("任务"), systemImage: "checklist") }
                 .tag(NexusTab.tasks)
+            #if os(iOS)
             DSHHubView(model: model)
                 .tabItem { Label(CoreL10n.string("DSH"), systemImage: "square.grid.2x2") }
                 .tag(NexusTab.dsh)
+            #endif
             ResourceHubView(model: model)
                 .tabItem { Label(CoreL10n.string("资源"), systemImage: "square.stack.3d.up") }
                 .tag(NexusTab.resources)
