@@ -25,3 +25,5 @@ public struct HarnessWorkspace:View {
 SWIFT
 cd - >/dev/null
 cp -R "$tmp/apps/ios/DSHm" "$dir"
+
+python3 "$(dirname "$0")/patch-dshm-probe.py"
