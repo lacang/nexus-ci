@@ -1,4 +1,5 @@
 import SwiftUI
+import Foundation
 import NexusHermesKitUI
 
 public struct RootView: View {

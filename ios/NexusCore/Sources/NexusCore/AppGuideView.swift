@@ -1,4 +1,5 @@
 import SwiftUI
+import Foundation
 
 /// 5 Tab 方案中的「资源」Tab：工程 + 设备，保留原 App 能力 ≤2 步可达。
 struct ResourceHubView: View {
