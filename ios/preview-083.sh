@@ -83,13 +83,13 @@ public struct Preview083Root: View {
         hermes.serverURL = "https://hermes.preview.invalid"
         hermes.defaultServerURL = "https://hermes.preview.invalid"
         hermes.sessions = [
-            SessionSummary(id: "preview-s1", title: "周末咖啡计划", source: "hermes", model: "deepseek-chat", preview: "手冲参数与器具建议", messageCount: 4),
-            SessionSummary(id: "preview-s2", title: "发布检查清单", source: "hermes", preview: "构建、校验与回滚", messageCount: 2)
+            SessionSummary(id: "preview-s1", title: "周末咖啡计划", source: "hermes", model: "deepseek-chat", messageCount: 4, preview: "手冲参数与器具建议"),
+            SessionSummary(id: "preview-s2", title: "发布检查清单", source: "hermes", messageCount: 2, preview: "构建、校验与回滚")
         ]
         hermes.messagesBySession = [
             "preview-s1": [
-                ChatMessage(role: .user, text: "这包曼特宁，36 克豆子怎么冲？"),
-                ChatMessage(role: .assistant, text: "先试试 **87°C、540 克水**。你的聪明杯一次放不下，分两次冲，每次用 18 克粉。\n\n**第一步，磨豆**\nC40 先用 22 格。\n\n**第二步，浸泡**\n加 270 克水，轻轻搅拌，让粉全部浸湿。等 3 分钟，打开底阀放液。")
+                NexusHermesKit.ChatMessage(role: .user, text: "这包曼特宁，36 克豆子怎么冲？"),
+                NexusHermesKit.ChatMessage(role: .assistant, text: "先试试 **87°C、540 克水**。你的聪明杯一次放不下，分两次冲，每次用 18 克粉。\n\n**第一步，磨豆**\nC40 先用 22 格。\n\n**第二步，浸泡**\n加 270 克水，轻轻搅拌，让粉全部浸湿。等 3 分钟，打开底阀放液。")
             ]
         ]
         hermes.activeSessionID = "preview-s1"
