@@ -1,0 +1,48 @@
+name: Probe macos-26 Xcode 26.2 simulators
+on:
+  push:
+    branches:
+      - probe/macos26-xcode26
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: System and Xcode inventory
+        run: |
+          set +e
+          echo "=== sw_vers ==="; sw_vers
+          echo "=== uname ==="; uname -a
+          echo "=== Applications Xcode ==="; ls -d /Applications/Xcode* 2>/dev/null
+          echo "=== xcode-select ==="; xcode-select -p
+          echo "=== xcodebuild -version (default) ==="; xcodebuild -version
+          echo "=== xcodebuild -showsdks (default) ==="; xcodebuild -showsdks
+          echo "=== swift --version ==="; swift --version
+          echo "=== simctl runtimes ==="; xcrun simctl list runtimes
+          echo "=== simctl devices available ==="; xcrun simctl list devices available
+          echo "=== simctl list devicetypes (iPhone) ==="; xcrun simctl list devicetypes | grep -iE 'iPhone.*(Pro Max|17|18|19|20|26)' | tail -20
+          echo "=== Xcode_26.2 explicit ==="
+          if [ -d /Applications/Xcode_26.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+            xcodebuild -version
+            xcodebuild -showsdks
+            xcrun simctl list runtimes
+            xcrun simctl list devices available | head -80
+          else
+            echo "Xcode_26.2.app NOT FOUND"
+          fi
+      - name: Write summary
+        if: always()
+        run: |
+          {
+            echo "## Probe macos-26 / Xcode 26.2"
+            echo "- runner: ${{ runner.name }} / ${{ runner.os }}"
+            echo "- status: ${{ job.status }}"
+            sw_vers || true
+            xcodebuild -version || true
+          } >> "$GITHUB_STEP_SUMMARY"
