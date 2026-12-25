@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "NexusCore",
     defaultLocalization: "zh-Hans",
-    platforms: [.iOS(.v18), .macOS(.v13)],
+    platforms: [.iOS("18.0"), .macOS(.v13)],
     products: [
         .library(name: "NexusCore", targets: ["NexusCore"]),
         .executable(name: "NexusSelfTest", targets: ["NexusSelfTest"]),
