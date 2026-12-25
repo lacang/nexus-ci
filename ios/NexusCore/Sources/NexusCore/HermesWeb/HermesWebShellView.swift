@@ -1,6 +1,7 @@
 #if os(iOS)
 import SwiftUI
 import UIKit
+import WebKit
 import NexusDesignTokens
 
 // MARK: - Shell model
