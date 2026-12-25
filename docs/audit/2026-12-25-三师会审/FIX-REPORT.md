@@ -75,3 +75,11 @@
 
 - nexus-ci（macos-15/Xcode 16.4）对 `ec5b1fa` 的编译报唯一错误：`HermesComposerView.swift:168 type 'Color' has no member 'nexusBackground'`。原因：`NexusHermesKitUI` 不依赖 NexusCore，不能使用 `Color.nexusBackground`。
 - 修复：`HermesComposerView.swift:168` 改为本模块 token `HermesPalette.background.opacity(0.30)`，保持 `.regularMaterial` + 顶部 0.5pt `HermesPalette.separator.opacity(0.6)` + 30% tint 的设计；全量 grep `ios/Modules/NexusHermesKit/Sources/NexusHermesKitUI/**` 与 `Sources/NexusHermesKit/**` 中 `Color.nexus|NexusSpace|NexusRadius|NexusFont|NexusBackground|nexusCard`，除该处外 0 命中；`swiftc -parse` 通过；HermesKit `swift test` 179 tests/7 skipped；l10n 1739/1739 hardcoded 0；secrets 0。
+
+
+## 五、macOS 预构建编译修复补记（0.8.1）
+
+- nexus-ci 在 `NexusCore` 预构建（`swift run NexusSelfTest`，macOS）报 `AppGuideView.swift:126: 'navigationBarTitleDisplayMode' is unavailable in macOS`。原因为该 modifier 为 iOS-only。
+- 修复：`AppGuideView.swift:126-128` 用 `#if os(iOS) ... #endif` 包裹 `.navigationBarTitleDisplayMode(.inline)`；逐项复核 AppGuideView 其余 API（NavigationStack/List/scrollContentBackground/ToolbarItem(.cancellationAction)/borderedProminent/背景）均 macOS 13 可用；不改变 iOS 行为。
+- 全量扫描 `ios/NexusCore/Sources/NexusCore/**`（排除 `DSH/`）：`navigationBarTitleDisplayMode` 仅剩该已守卫处；`DSHHubView` 整体 `#if os(iOS)`；`DesignSystem.nexusImageFromData` 的 `UIImage` 已在 `#if canImport(UIKit) && os(iOS)` 内；`ToolbarItem` 现有代码均为 macOS 可用 placement；`ToolbarItem`/`fullScreenCover`/`UIDocumentPicker` 等其余命中均在既有平台守卫或 DSH iOS 文件中。
+- 本地复验：`swiftc -parse` 通过；HermesKit 179/7 skipped；l10n 1739/1739 hardcoded 0；secrets 0。

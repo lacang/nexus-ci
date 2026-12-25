@@ -123,7 +123,9 @@ struct OnboardingView: View {
             }
             .background(Color.nexusBackground.ignoresSafeArea())
             .navigationTitle(CoreL10n.string("欢迎"))
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(CoreL10n.string("跳过")) {

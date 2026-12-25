@@ -118,3 +118,5 @@
 - 构建：Actions 计费仍阻断；未编译/未截图/未真机；`NexusSelfTest` 需 macOS 运行。版本 0.8.1(14)；`releases/*` 未改。
 
 - **0.8.1 编译修复补记**：`HermesComposerView.swift:168` 将 `Color.nexusBackground` 改为 `HermesPalette.background`（UI target 不依赖 NexusCore）；全量扫描 `NexusHermesKitUI`/`NexusHermesKit` 无其他 `Color.nexus*`/`Nexus*` 专有符号；本机 179/7 skipped、l10n 1739/1739、secrets 0 复验通过。
+
+- **macOS 预构建编译修复补记**：`AppGuideView.swift` 的 iOS-only `.navigationBarTitleDisplayMode(.inline)` 加 `#if os(iOS)` 守卫；全量扫描 NexusCore 非 DSH 代码无其他未守卫 iOS-only 命中；本机 179/7 skipped、l10n 1739/1739、secrets 0 复验通过。
