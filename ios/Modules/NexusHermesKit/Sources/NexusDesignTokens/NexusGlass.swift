@@ -1,59 +1,64 @@
 import Foundation
 
-// MARK: - Pure spec (testable on Linux/macOS/iOS without SwiftUI)
+// MARK: - Pure 0.6.1 parameters (testable without SwiftUI)
 
-/// Shared glass specification for the whole app (0.8.3 Liquid Glass base).
-/// Pages must consume these constants instead of inventing a third material/radius.
+/// 0.6.1(11)/e4ce311 glass baseline constants. This file deliberately mirrors the
+/// 0.6.1 primitives (`NexusBackdrop`, `nexusGlass(radius:)`, system material) and
+/// does not invent tint/highlight/shadow layers.
 public enum NexusGlassSpec {
-    /// Card radius default; must stay >= 16.
-    public static let cardCornerRadius: CGFloat = 20
-    public static let minCardCornerRadius: CGFloat = 16
-    public static let popoverCornerRadius: CGFloat = 20
-    public static let bannerCornerRadius: CGFloat = 18
-    /// Card tint opacity (18–30%); applied above material, never below.
-    public static let cardTintOpacity: Double = 0.24
-    /// Bar tint opacity (30%); applied above material.
-    public static let barTintOpacity: Double = 0.30
-    public static let shadowOpacity: Double = 0.12
-    public static let shadowRadius: CGFloat = 18
-    public static let shadowY: CGFloat = 6
-    public static let borderWidth: CGFloat = 1
-    public static let hairlineWidth: CGFloat = 0.5
-    /// Maximum glass layers on one screen (container + bar/banner); do not stack cards on bars.
+    // Backdrop: two very faint radial glows over chatPaper.
+    public static let backdropAccentOpacity: Double = 0.065
+    public static let backdropIndigoOpacity: Double = 0.045
+    public static let backdropAccentEndRadius: CGFloat = 440
+    public static let backdropIndigoEndRadius: CGFloat = 360
+    public static let backdropDriftDuration: Double = 14
+    // Classic fallback material border.
+    public static let glassBorderOpacity: Double = 0.09
+    public static let glassBorderWidth: CGFloat = 0.75
+    // 0.6.1 radii in use: 16/18/19/22/24/26/28/29/30/31.
+    public static let glassDefaultRadius: CGFloat = 24
+    public static let cardRadius: CGFloat = 18
+    public static let popoverRadius: CGFloat = 18
+    public static let bannerRadius: CGFloat = 18
+    public static let tileRadius: CGFloat = 18
+    public static let barRadius: CGFloat = 29
+    public static let dockRadius: CGFloat = 30
+    public static let composerRadius: CGFloat = 22
+    public static let composerWideRadius: CGFloat = 28
+    public static let smallControlRadius: CGFloat = 16
+    public static let glassButtonRadius: CGFloat = 31
+    public static let minimumRadius: CGFloat = 16
+    // Component values.
+    public static let tileMinHeight: CGFloat = 105
+    public static let tilePadding: CGFloat = 16
+    public static let statusPillOpacity: Double = 0.14
+    public static let statusPillHorizontalPadding: CGFloat = 7
+    public static let statusPillVerticalPadding: CGFloat = 3
+    public static let statusDotSize: CGFloat = 8
+    public static let buttonCornerRadius: CGFloat = 12
+    public static let errorBannerOpacity: Double = 0.10
+    public static let activeDockOpacity: Double = 0.08
+    public static let dockButtonHeight: CGFloat = 44
+    public static let dockButtonRadius: CGFloat = 17
     public static let maxLayersPerScreen: Int = 2
-    public static let highlightTopLight: Double = 0.35
-    public static let highlightBottomLight: Double = 0.08
-    public static let highlightTopDark: Double = 0.22
-    public static let highlightBottomDark: Double = 0.06
-    public static let backdropGlowBlueOpacity: Double = 0.52
-    public static let backdropGlowCyanOpacity: Double = 0.38
-    public static let backdropGlowGoldOpacity: Double = 0.24
 }
 
+/// Kept for source compatibility with earlier 0.8.3 base previews. 0.6.1 uses
+/// `.ultraThinMaterial` as the classic fallback and Liquid Glass on iOS 26;
+/// `thick` popover material is intentionally removed.
 public enum NexusGlassMaterial: String, CaseIterable, Sendable {
-    case regular
-    case thick
     case ultraThin
+    case regular
 }
 
-public enum NexusGlassIconBadgeStyle: String, CaseIterable, Sendable {
-    case gradient
-    case glass
-}
-
-/// Motion parameters for restrained spring feedback (page enter / card expand / status change).
 public enum NexusMotionSpec {
-    public static let springResponse: Double = 0.38
-    public static let springDamping: Double = 0.84
-    public static let pageEnterResponse: Double = 0.38
-    public static let pageEnterDamping: Double = 0.85
-    public static let cardExpandResponse: Double = 0.36
-    public static let cardExpandDamping: Double = 0.82
-    public static let statusChangeResponse: Double = 0.35
-    public static let statusChangeDamping: Double = 0.86
+    /// 0.6.1 only animates the drawer with easeOut 0.2; no spring library.
+    public static let easeOutDuration: Double = 0.2
+    public static let backdropDriftDuration: Double = 14
 }
 
-/// Shared semantic tones for status dots/pills/badges.
+/// Shared semantic tones for status dots/pills. Colors match 0.6.1: online green,
+/// unconfigured orange, offline gray, plus info/warning/danger.
 public enum NexusStatusTone: String, CaseIterable, Sendable {
     case online
     case unconfigured
@@ -71,290 +76,201 @@ import UIKit
 import AppKit
 #endif
 
-extension NexusGlassMaterial {
-    /// Maps to SwiftUI Material. `regular` for cards/bars, `thick` for popovers/alerts,
-    /// `ultraThin` only for a light-weight top bar with strong tint; never stack a
-    /// second material on top of this one.
-    public var material: Material {
-        switch self {
-        case .regular: return .regularMaterial
-        case .thick: return .thickMaterial
-        case .ultraThin: return .ultraThinMaterial
-        }
-    }
-}
+// MARK: - Backdrop (0.6.1 Identity.swift:9-23)
 
-/// Adaptive glass palette. Backgrounds are never pure white/black so material has
-/// content/colour to refract; highlights/shadow follow the skill's parameter ranges.
-public enum NexusGlassPalette {
-    public static let cardTint = dynamic(light: 0xFFFFFF, dark: 0x24314A)
-    public static let barTint = dynamic(light: 0xF4F8FF, dark: 0x101827)
-    public static let rowTint = dynamic(light: 0xFFFFFF, dark: 0x1A2233)
+/// 0.6.1 backdrop: `chatPaper` + two extremely faint radial glows (accent 0.065,
+/// indigo 0.045), switching corners over a 14s easeInOut drift. No LinearGradient,
+/// no strong blue/cyan/gold halos, no GeometryReader, no blur.
+public struct NexusBackdrop: View {
+    @AppStorage("accentIndex") private var hue = 0
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @State private var drift = false
 
-    public static let backdropLight = [
-        color(0xE9F2FF), color(0xF7F3EC), color(0xE6F6F2)
-    ]
-    public static let backdropDark = [
-        color(0x070C16), color(0x101827), color(0x091721)
-    ]
+    /// 0.6.1 theme palette: pink is the default.
+    public static let colors: [Color] = [.pink, .indigo, .blue, .teal, .orange, .purple, .primary]
 
-    public static let glowBlue = dynamic(light: 0x5B8DEF, dark: 0x4C7DFF)
-    public static let glowCyan = dynamic(light: 0x4FC8D8, dark: 0x2BC4D9)
-    public static let glowGold = dynamic(light: 0xE8B86B, dark: 0xD7A04A)
-
-    public static func highlightTop(for scheme: ColorScheme) -> Color {
-        Color.white.opacity(scheme == .dark ? NexusGlassSpec.highlightTopDark : NexusGlassSpec.highlightTopLight)
+    public static func tint(_ accentIndex: Int) -> Color {
+        colors.indices.contains(accentIndex) ? colors[accentIndex] : .pink
     }
 
-    public static func highlightBottom(for scheme: ColorScheme) -> Color {
-        Color.white.opacity(scheme == .dark ? NexusGlassSpec.highlightBottomDark : NexusGlassSpec.highlightBottomLight)
-    }
-
-    public static func backdropColors(for scheme: ColorScheme) -> [Color] {
-        scheme == .dark ? backdropDark : backdropLight
-    }
-
-    public static func glowBlueOpacity(for scheme: ColorScheme) -> Double {
-        scheme == .dark ? 0.40 : NexusGlassSpec.backdropGlowBlueOpacity
-    }
-
-    public static func glowCyanOpacity(for scheme: ColorScheme) -> Double {
-        scheme == .dark ? 0.30 : NexusGlassSpec.backdropGlowCyanOpacity
-    }
-
-    public static func glowGoldOpacity(for scheme: ColorScheme) -> Double {
-        scheme == .dark ? 0.18 : NexusGlassSpec.backdropGlowGoldOpacity
-    }
-
-    private static func color(_ hex: UInt32) -> Color {
-        Color(red: Double((hex >> 16) & 0xFF) / 255.0,
-              green: Double((hex >> 8) & 0xFF) / 255.0,
-              blue: Double(hex & 0xFF) / 255.0)
-    }
-
-    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
-        #if canImport(UIKit) && os(iOS)
-        return Color(UIColor { traits in
-            let value = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: CGFloat((value >> 16) & 0xFF) / 255.0,
-                           green: CGFloat((value >> 8) & 0xFF) / 255.0,
-                           blue: CGFloat(value & 0xFF) / 255.0,
-                           alpha: 1)
-        })
-        #elseif canImport(AppKit)
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let value = isDark ? dark : light
-            return NSColor(srgbRed: CGFloat((value >> 16) & 0xFF) / 255.0,
-                           green: CGFloat((value >> 8) & 0xFF) / 255.0,
-                           blue: CGFloat(value & 0xFF) / 255.0,
-                           alpha: 1)
-        })
-        #else
-        return color(light)
-        #endif
-    }
-}
-
-// MARK: - Backdrop
-
-/// Soft page backdrop: a light-to-colour gradient plus 2–3 radial glows. It is
-/// deliberately NOT `.blur` — the glows are gradients, and content/scroll views
-/// above it give the material real colour to refract. Put it behind page content
-/// and inside `.ignoresSafeArea()`.
-public struct NexusGlassBackdrop: View {
-    @Environment(\.colorScheme) private var scheme
-    public let accent: Color
-
-    public init(accent: Color = NexusTokens.accent) {
-        self.accent = accent
-    }
+    public init() {}
 
     public var body: some View {
-        GeometryReader { proxy in
-            let width = max(proxy.size.width, 1)
-            let height = max(proxy.size.height, 1)
-            let glowSize = min(width, height) * 0.95
-            ZStack {
-                LinearGradient(
-                    colors: NexusGlassPalette.backdropColors(for: scheme),
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                RadialGradient(
-                    colors: [NexusGlassPalette.glowBlue.opacity(NexusGlassPalette.glowBlueOpacity(for: scheme)), .clear],
-                    center: .center,
-                    startRadius: 0,
-                    endRadius: glowSize * 0.62
-                )
-                .frame(width: glowSize * 1.25, height: glowSize * 1.25)
-                .position(x: width * 0.16, y: height * 0.15)
-
-                RadialGradient(
-                    colors: [NexusGlassPalette.glowCyan.opacity(NexusGlassPalette.glowCyanOpacity(for: scheme)), .clear],
-                    center: .center,
-                    startRadius: 0,
-                    endRadius: glowSize * 0.58
-                )
-                .frame(width: glowSize * 1.15, height: glowSize * 1.15)
-                .position(x: width * 0.90, y: height * 0.40)
-
-                RadialGradient(
-                    colors: [NexusGlassPalette.glowGold.opacity(NexusGlassPalette.glowGoldOpacity(for: scheme)), .clear],
-                    center: .center,
-                    startRadius: 0,
-                    endRadius: glowSize * 0.55
-                )
-                .frame(width: glowSize, height: glowSize)
-                .position(x: width * 0.35, y: height * 0.95)
-
-                RadialGradient(
-                    colors: [accent.opacity(scheme == .dark ? 0.18 : 0.10), .clear],
-                    center: .center,
-                    startRadius: 0,
-                    endRadius: glowSize * 0.45
-                )
-                .frame(width: glowSize * 0.9, height: glowSize * 0.9)
-                .position(x: width * 0.78, y: height * 0.10)
-            }
-            .frame(width: width, height: height)
+        ZStack {
+            NexusTokens.chatPaper
+            RadialGradient(
+                colors: [Self.tint(hue).opacity(NexusGlassSpec.backdropAccentOpacity), .clear],
+                center: drift ? .topTrailing : .topLeading,
+                startRadius: 0,
+                endRadius: NexusGlassSpec.backdropAccentEndRadius
+            )
+            RadialGradient(
+                colors: [Color.indigo.opacity(NexusGlassSpec.backdropIndigoOpacity), .clear],
+                center: drift ? .bottomLeading : .bottomTrailing,
+                startRadius: 0,
+                endRadius: NexusGlassSpec.backdropIndigoEndRadius
+            )
         }
         .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .onAppear {
+            guard !reducedMotion else { return }
+            withAnimation(.easeInOut(duration: NexusGlassSpec.backdropDriftDuration).repeatForever(autoreverses: true)) {
+                drift = true
+            }
+        }
     }
 }
 
-/// Page-level helper: put backdrop behind content, then place glass cards/bars above it.
+/// Compatibility alias for the 0.8.3 base preview.
+public typealias NexusGlassBackdrop = NexusBackdrop
+
+/// Shared accent/appearance defaults. `@AppStorage` keys are the 0.6.1 keys:
+/// `accentIndex` (0…6) and `appearance` (0 system / 1 light / 2 dark).
+public struct NexusAccentStore {
+    @AppStorage("accentIndex") public var accentIndex: Int = 0
+    @AppStorage("appearance") public var appearance: Int = 0
+
+    public init() {}
+
+    public var tint: Color { NexusBackdrop.tint(accentIndex) }
+
+    public var preferredColorScheme: ColorScheme? {
+        switch appearance {
+        case 1: return .light
+        case 2: return .dark
+        default: return nil
+        }
+    }
+
+    public static var currentAccentIndex: Int {
+        UserDefaults.standard.integer(forKey: "accentIndex")
+    }
+
+    public static var currentTint: Color {
+        NexusBackdrop.tint(currentAccentIndex)
+    }
+
+    public static var currentColorScheme: ColorScheme? {
+        switch UserDefaults.standard.integer(forKey: "appearance") {
+        case 1: return .light
+        case 2: return .dark
+        default: return nil
+        }
+    }
+}
+
+// MARK: - Glass primitive (0.6.1 NexusFeatureHub.swift:5-19)
+
+public extension View {
+    /// The one 0.6.1 glass primitive.
+    /// - iOS 26 / Swift 6.2+: `glassEffect(.regular, in: RoundedRectangle(...))`
+    /// - older SDK/runtime: `.ultraThinMaterial` + 0.75pt `Color.primary.opacity(0.09)` border.
+    /// No tint, white highlight, gradient border, shadow or second material layer.
+    @ViewBuilder
+    func nexusGlass(radius: CGFloat = NexusGlassSpec.glassDefaultRadius) -> some View {
+        #if compiler(>=6.2) && os(iOS)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        } else {
+            classicGlass(radius: radius)
+        }
+        #else
+        classicGlass(radius: radius)
+        #endif
+    }
+
+    @ViewBuilder
+    private func classicGlass(radius: CGFloat) -> some View {
+        self
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(NexusGlassSpec.glassBorderOpacity), lineWidth: NexusGlassSpec.glassBorderWidth)
+            )
+    }
+}
+
+// MARK: - Page / card / popover / bar / row
+
+/// Page backdrop wrapper: only `NexusBackdrop` behind the content. Pages are
+/// responsible for transparent lists (`scrollContentBackground(.hidden)`), not for
+/// adding another glass container.
 public struct NexusGlassPage<Content: View>: View {
-    private let accent: Color
     private let content: Content
 
-    public init(accent: Color = NexusTokens.accent, @ViewBuilder content: () -> Content) {
-        self.accent = accent
+    public init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
     public var body: some View {
         ZStack {
-            NexusGlassBackdrop(accent: accent)
+            NexusBackdrop()
             content
         }
     }
 }
 
-// MARK: - Card / popover / banner
-
-private struct NexusGlassCardModifier: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-    let cornerRadius: CGFloat
-    let tint: Color?
-    let material: NexusGlassMaterial
-    let shadow: Bool
-    let interactive: Bool
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: max(cornerRadius, NexusGlassSpec.minCardCornerRadius), style: .continuous)
-        content
-            .background {
-                // Material below, tint above: the 24% tint must colour the glass,
-                // not be hidden behind it.
-                ZStack {
-                    shape.fill(material.material)
-                    shape.fill((tint ?? NexusGlassPalette.cardTint).opacity(NexusGlassSpec.cardTintOpacity))
-                    if interactive {
-                        shape.fill(Color.white.opacity(scheme == .dark ? 0.035 : 0.06))
-                    }
-                }
-            }
-            .overlay {
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [NexusGlassPalette.highlightTop(for: scheme), NexusGlassPalette.highlightBottom(for: scheme)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: NexusGlassSpec.borderWidth
-                )
-            }
-            .overlay(alignment: .top) {
-                // Inner top refraction highlight (1pt, fades into the glass).
-                shape
-                    .inset(by: NexusGlassSpec.borderWidth)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [Color.white.opacity(scheme == .dark ? 0.18 : 0.28), .clear],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-                    .frame(height: 18)
-                    .clipped()
-            }
-            .shadow(
-                color: shadow ? Color.black.opacity(NexusGlassSpec.shadowOpacity) : .clear,
-                radius: shadow ? NexusGlassSpec.shadowRadius : 0,
-                x: 0,
-                y: shadow ? NexusGlassSpec.shadowY : 0
-            )
-    }
-}
-
 public extension View {
-    /// Standard glass card. Default radius 20 (>=16), material below, tint above,
-    /// inner top highlight + 1pt gradient refraction border + shadow 0.12/18/6.
+    /// 0.6.1 card/tile glass: radius 18, single material, no tint/highlight/shadow.
+    /// Extra parameters are retained only for source compatibility and intentionally ignored.
     func nexusGlassCard(
-        cornerRadius: CGFloat = NexusGlassSpec.cardCornerRadius,
+        cornerRadius: CGFloat = NexusGlassSpec.cardRadius,
         tint: Color? = nil,
-        material: NexusGlassMaterial = .regular,
+        material: NexusGlassMaterial = .ultraThin,
         shadow: Bool = true,
         interactive: Bool = false
     ) -> some View {
-        modifier(NexusGlassCardModifier(
-            cornerRadius: cornerRadius,
-            tint: tint,
-            material: material,
-            shadow: shadow,
-            interactive: interactive
-        ))
+        _ = (tint, material, shadow, interactive)
+        return nexusGlass(radius: max(cornerRadius, NexusGlassSpec.minimumRadius))
     }
 
-    /// Notification banner / floating surface: regular or thick material, 16–20 radius,
-    /// 0.12/18/6 shadow and the same 1pt refraction border.
+    /// 0.6.1 floating banner/popover surface: radius 18, single material. No shadow,
+    /// no thick material, no 0.35 warning border.
     func nexusGlassBanner(
-        cornerRadius: CGFloat = NexusGlassSpec.bannerCornerRadius,
-        material: NexusGlassMaterial = .regular
+        cornerRadius: CGFloat = NexusGlassSpec.bannerRadius,
+        material: NexusGlassMaterial = .ultraThin
     ) -> some View {
-        nexusGlassCard(cornerRadius: cornerRadius, material: material, shadow: true)
+        _ = material
+        return nexusGlass(radius: max(cornerRadius, NexusGlassSpec.minimumRadius))
     }
 
-    /// Sheet presentation background. Uses `.presentationBackground(.regularMaterial)`
-    /// on iOS 16.4+/macOS 13.3+ (the app minimum is iOS 17); no extra material sits on top.
-    @ViewBuilder
+    /// 0.6.1 sheets use the system sheet material; this is intentionally a no-op
+    /// (do not force `.presentationBackground(.regularMaterial)`).
     func nexusGlassSheet() -> some View {
-        if #available(iOS 16.4, macOS 13.3, *) {
-            presentationBackground(.regularMaterial)
-        } else {
-            self
-        }
+        self
     }
 
-    /// Optional internal glass surface for sheet content when the page wants a card-like
-    /// inner layer; this is the one glass layer inside the sheet, not a second material.
-    func nexusGlassSheetSurface(cornerRadius: CGFloat = 24) -> some View {
-        self
-            .background {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(NexusGlassMaterial.regular.material)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(NexusGlassPalette.cardTint.opacity(NexusGlassSpec.cardTintOpacity))
-                    }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    /// Optional inner surface for a genuinely floating overlay card; single material.
+    func nexusGlassSheetSurface(cornerRadius: CGFloat = NexusGlassSpec.popoverRadius) -> some View {
+        nexusGlass(radius: cornerRadius)
+    }
+
+    /// Self-drawn top/bottom bar: 0.6.1 uses radius 29 glass for top bars; no tint
+    /// overlay, no hairline, no shadow. Extra arguments are compatibility no-ops.
+    func nexusGlassBar(
+        edge: VerticalEdge = .top,
+        tintOpacity: Double = NexusGlassSpec.statusPillOpacity,
+        material: NexusGlassMaterial = .ultraThin,
+        shadow: Bool = true
+    ) -> some View {
+        _ = (edge, tintOpacity, material, shadow)
+        return nexusGlass(radius: NexusGlassSpec.barRadius)
+    }
+
+    /// Composer bar (0.6.1 ChatInput/QuickChat): default radius 22, optional wide 28.
+    /// No 30% tint and no 0.5pt line; content must scroll underneath the safeAreaInset.
+    func nexusGlassComposerBar(radius: CGFloat = NexusGlassSpec.composerRadius) -> some View {
+        nexusGlass(radius: radius)
+    }
+
+    /// 0.6.1 lists are transparent over `NexusBackdrop`; no per-row material or tint.
+    func nexusGlassListRow() -> some View {
+        listRowBackground(Color.clear)
     }
 }
 
-/// Floating popover/menu surface: thick material + radius 20 + shadow + border.
+/// 0.6.1 floating popover: radius 18 single material, no thick material/shadow.
 public struct NexusGlassPopover<Content: View>: View {
     private let content: Content
 
@@ -364,208 +280,75 @@ public struct NexusGlassPopover<Content: View>: View {
 
     public var body: some View {
         content
-            .padding(16)
-            .nexusGlassCard(
-                cornerRadius: NexusGlassSpec.popoverCornerRadius,
-                material: .thick,
-                shadow: true
-            )
+            .padding(NexusGlassSpec.tilePadding)
+            .nexusGlass(radius: NexusGlassSpec.popoverRadius)
     }
 }
 
-// MARK: - Bar / composer
-
-private struct NexusGlassBarModifier: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-    let edge: VerticalEdge
-    let tintOpacity: Double
-    let material: NexusGlassMaterial
-    let shadow: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                // Material first, 30% background tint above it; no third material layer.
-                ZStack {
-                    Rectangle().fill(material.material)
-                    Rectangle().fill(NexusGlassPalette.barTint.opacity(tintOpacity))
-                }
-            }
-            .overlay(alignment: edge == .top ? Alignment.top : Alignment.bottom) {
-                Rectangle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                NexusGlassPalette.highlightTop(for: scheme).opacity(0.9),
-                                NexusGlassPalette.highlightBottom(for: scheme).opacity(0.55)
-                            ],
-                            startPoint: edge == .top ? .top : .bottom,
-                            endPoint: edge == .top ? .bottom : .top
-                        )
-                    )
-                    .frame(height: NexusGlassSpec.hairlineWidth)
-            }
-            .shadow(
-                color: shadow ? Color.black.opacity(NexusGlassSpec.shadowOpacity) : .clear,
-                radius: shadow ? 12 : 0,
-                x: 0,
-                y: shadow ? (edge == .top ? 2 : -2) : 0
-            )
-    }
-}
-
-public extension View {
-    /// Self-drawn top/bottom glass bar: material below, 30% tint above, 0.5pt hairline
-    /// on the content edge. Scroll content must pass underneath (do not clip the
-    /// scroll view to the bar). Use `.ultraThinMaterial` only for a light top bar
-    /// with strong tint; default `.regular` for bars.
-    func nexusGlassBar(
-        edge: VerticalEdge = .top,
-        tintOpacity: Double = NexusGlassSpec.barTintOpacity,
-        material: NexusGlassMaterial = .regular,
-        shadow: Bool = true
-    ) -> some View {
-        modifier(NexusGlassBarModifier(
-            edge: edge,
-            tintOpacity: tintOpacity,
-            material: material,
-            shadow: shadow
-        ))
-    }
-
-    /// Composer bar for `.safeAreaInset(edge: .bottom)`: material below, 30% tint above,
-    /// top 0.5pt hairline, no third material. The scroll view content must scroll
-    /// underneath the inset so the material has real content to refract.
-    func nexusGlassComposerBar() -> some View {
-        nexusGlassBar(edge: .top, tintOpacity: NexusGlassSpec.barTintOpacity, material: .regular, shadow: false)
-    }
-}
-
-/// Generic bar container (optional convenience): `NexusGlassBar(edge: .top) { ... }`.
+/// 0.6.1 glass bar container: text/icons only, `nexusGlass(radius: 29)`.
 public struct NexusGlassBar<Content: View>: View {
-    private let edge: VerticalEdge
-    private let tintOpacity: Double
-    private let material: NexusGlassMaterial
     private let content: Content
 
     public init(
         edge: VerticalEdge = .top,
-        tintOpacity: Double = NexusGlassSpec.barTintOpacity,
-        material: NexusGlassMaterial = .regular,
+        tintOpacity: Double = NexusGlassSpec.statusPillOpacity,
+        material: NexusGlassMaterial = .ultraThin,
         @ViewBuilder content: () -> Content
     ) {
-        self.edge = edge
-        self.tintOpacity = tintOpacity
-        self.material = material
+        _ = (edge, tintOpacity, material)
         self.content = content()
     }
 
     public var body: some View {
-        content.nexusGlassBar(edge: edge, tintOpacity: tintOpacity, material: material, shadow: true)
+        content.nexusGlass(radius: NexusGlassSpec.barRadius)
     }
 }
 
-// MARK: - List rows
-
-/// Light row background: no per-cell material/blur (performance redline). Grouped lists
-/// should prefer a card container (`nexusGlassCard`) around the whole group instead.
+/// 0.6.1 list rows are transparent; this type exists for explicit row backgrounds.
 public struct NexusGlassRowBackground: View {
-    @Environment(\.colorScheme) private var scheme
-
     public init() {}
-
-    public var body: some View {
-        ZStack {
-            Rectangle().fill(NexusGlassPalette.rowTint.opacity(scheme == .dark ? 0.10 : 0.28))
-            Rectangle().fill(Color.clear)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(NexusGlassPalette.highlightBottom(for: scheme).opacity(0.55))
-                .frame(height: NexusGlassSpec.hairlineWidth)
-        }
-    }
+    public var body: some View { Color.clear }
 }
 
-public extension View {
-    /// Transparent/light list row background (no material, no blur). For grouped lists
-    /// use a single glass card around the group; do not put glass on every cell.
-    func nexusGlassListRow() -> some View {
-        listRowBackground(NexusGlassRowBackground())
-    }
-}
-
-// MARK: - Motion
-
-public extension Animation {
-    /// Restrained spring used for page enter / card expand (response 0.35–0.40, damping 0.82–0.86).
-    static var nexusSpring: Animation {
-        .spring(response: NexusMotionSpec.springResponse, dampingFraction: NexusMotionSpec.springDamping)
-    }
-    static var nexusPageEnter: Animation {
-        .spring(response: NexusMotionSpec.pageEnterResponse, dampingFraction: NexusMotionSpec.pageEnterDamping)
-    }
-    static var nexusCardExpand: Animation {
-        .spring(response: NexusMotionSpec.cardExpandResponse, dampingFraction: NexusMotionSpec.cardExpandDamping)
-    }
-    static var nexusStatusChange: Animation {
-        .spring(response: NexusMotionSpec.statusChangeResponse, dampingFraction: NexusMotionSpec.statusChangeDamping)
-    }
-}
-
+/// Compatibility alias for earlier preview code; 0.6.1 uses a subtle easeOut only.
 public enum NexusMotion {
-    public static var spring: Animation { .nexusSpring }
-    public static var pageEnter: Animation { .nexusPageEnter }
-    public static var cardExpand: Animation { .nexusCardExpand }
-    public static var statusChange: Animation { .nexusStatusChange }
+    public static var spring: Animation { .easeOut(duration: NexusMotionSpec.easeOutDuration) }
+    public static var pageEnter: Animation { .easeOut(duration: NexusMotionSpec.easeOutDuration) }
+    public static var cardExpand: Animation { .easeOut(duration: NexusMotionSpec.easeOutDuration) }
+    public static var statusChange: Animation { .easeOut(duration: NexusMotionSpec.easeOutDuration) }
 
-    /// `NexusMotion.withSpring { ... }` is equivalent to `withAnimation(.nexusSpring) { ... }`.
     @discardableResult
     public static func withSpring<Result>(_ body: () throws -> Result) rethrows -> Result {
-        try withAnimation(.nexusSpring, body)
+        try withAnimation(.easeOut(duration: NexusMotionSpec.easeOutDuration), body)
     }
 
     @discardableResult
     public static func withPageEnter<Result>(_ body: () throws -> Result) rethrows -> Result {
-        try withAnimation(.nexusPageEnter, body)
+        try withSpring(body)
     }
 
     @discardableResult
     public static func withStatusChange<Result>(_ body: () throws -> Result) rethrows -> Result {
-        try withAnimation(.nexusStatusChange, body)
+        try withSpring(body)
     }
 }
 
-public extension View {
-    /// Entrance transition for page sections/cards: subtle opacity + 0.98 scale, never bounce.
-    func nexusPageEnterTransition() -> some View {
-        transition(.asymmetric(
-            insertion: .opacity.combined(with: .scale(scale: 0.98)),
-            removal: .opacity
-        ))
-    }
+public extension Animation {
+    /// 0.6.1 only used easeOut 0.2 (drawer); no spring elasticity is invented.
+    static var nexusSpring: Animation { .easeOut(duration: NexusMotionSpec.easeOutDuration) }
+    static var nexusPageEnter: Animation { nexusSpring }
+    static var nexusCardExpand: Animation { nexusSpring }
+    static var nexusStatusChange: Animation { nexusSpring }
 }
 
-// MARK: - Status dot / pill
+// MARK: - Status (0.6.1 StatusPill)
 
 public extension NexusStatusTone {
     var color: Color {
         switch self {
         case .online: return NexusTokens.success
         case .unconfigured: return NexusTokens.warning
-        case .offline: return NexusTokens.textSecondary
-        case .info: return NexusTokens.info
-        case .warning: return NexusTokens.warning
-        case .danger: return NexusTokens.danger
-        }
-    }
-
-    /// A slightly stronger fill for pill text/icon lets the status read at a glance.
-    var emphasis: Color {
-        switch self {
-        case .online: return NexusTokens.success
-        case .unconfigured: return NexusTokens.warning
-        case .offline: return NexusTokens.textSecondary
+        case .offline: return NexusTokens.agentNeutral
         case .info: return NexusTokens.info
         case .warning: return NexusTokens.warning
         case .danger: return NexusTokens.danger
@@ -573,12 +356,12 @@ public extension NexusStatusTone {
     }
 }
 
-/// Colored status dot with a subtle ring; use in rows/cards next to a status title.
+/// Plain colored status dot (8pt); no ring/glow/shadow.
 public struct NexusStatusDot: View {
     public let tone: NexusStatusTone
     public let size: CGFloat
 
-    public init(tone: NexusStatusTone, size: CGFloat = 9) {
+    public init(tone: NexusStatusTone, size: CGFloat = NexusGlassSpec.statusDotSize) {
         self.tone = tone
         self.size = size
     }
@@ -587,128 +370,66 @@ public struct NexusStatusDot: View {
         Circle()
             .fill(tone.color)
             .frame(width: size, height: size)
-            .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 1))
-            .shadow(color: tone.color.opacity(0.35), radius: 3, x: 0, y: 1)
             .accessibilityHidden(true)
     }
 }
 
-/// Status capsule: dot + label, tinted surface + 1pt border. Does not add another material layer.
+/// 0.6.1 StatusPill form: caption2 medium, tone foreground, padding 7/3,
+/// Capsule fill 0.14. No border, no gradient, no shadow. Dot is optional.
 public struct NexusStatusPill: View {
     public let title: String
     public let tone: NexusStatusTone
     public let showsDot: Bool
-    public let systemImage: String?
 
-    public init(_ title: String, tone: NexusStatusTone, showsDot: Bool = true, systemImage: String? = nil) {
+    public init(_ title: String, tone: NexusStatusTone, showsDot: Bool = false) {
         self.title = title
         self.tone = tone
         self.showsDot = showsDot
-        self.systemImage = systemImage
     }
 
     public var body: some View {
-        HStack(spacing: 5) {
-            if showsDot {
-                NexusStatusDot(tone: tone, size: 7)
-            } else if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(tone.emphasis)
-            }
+        HStack(spacing: 4) {
+            if showsDot { NexusStatusDot(tone: tone, size: 6) }
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(tone.emphasis)
+                .font(.system(size: 12, weight: .medium)) // caption2; 12pt is the documented readability deviation from 0.6.1 11pt
+                .foregroundStyle(tone.color)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(Capsule(style: .continuous).fill(tone.color.opacity(0.14)))
-        .overlay(Capsule(style: .continuous).strokeBorder(tone.color.opacity(0.34), lineWidth: 1))
+        .padding(.horizontal, NexusGlassSpec.statusPillHorizontalPadding)
+        .padding(.vertical, NexusGlassSpec.statusPillVerticalPadding)
+        .background(Capsule().fill(tone.color.opacity(NexusGlassSpec.statusPillOpacity)))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(title))
     }
 }
 
-// MARK: - Icon badge
+// MARK: - Shared components (0.6.1 visual language)
 
-/// Icon badge with a tinted gradient/glass rounded-square surface and inner highlight.
-/// Prefer `gradient` (no material) inside cards/lists; use `glass` when it is the page's
-/// single hero subject. Size is the badge's outer edge; default 56.
+/// Plain 0.6.1-style icon anchor (no gradient/glass/shadow); kept as a shared API.
 public struct NexusGlassIconBadge: View {
-    @Environment(\.colorScheme) private var scheme
     public let systemImage: String
     public let size: CGFloat
     public let tint: Color?
-    public let style: NexusGlassIconBadgeStyle
 
-    public init(
-        systemImage: String,
-        size: CGFloat = 56,
-        tint: Color? = nil,
-        style: NexusGlassIconBadgeStyle = .gradient
-    ) {
+    public init(systemImage: String, size: CGFloat = 44, tint: Color? = nil) {
         self.systemImage = systemImage
         self.size = size
         self.tint = tint
-        self.style = style
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: max(12, size * 0.28), style: .continuous)
-        let color = tint ?? NexusTokens.accent
-        ZStack {
-            background(shape: shape, color: color)
-            Image(systemName: systemImage)
-                .font(.system(size: size * 0.40, weight: .semibold))
-                .foregroundStyle(color)
-                .symbolRenderingMode(.hierarchical)
-        }
-        .frame(width: size, height: size)
-        .overlay {
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: [Color.white.opacity(scheme == .dark ? 0.28 : 0.55), Color.white.opacity(0.04)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 1
-            )
-        }
-        .shadow(color: Color.black.opacity(0.10), radius: 10, x: 0, y: 4)
-        .accessibilityHidden(true)
-    }
-
-    @ViewBuilder
-    private func background(shape: RoundedRectangle, color: Color) -> some View {
-        switch style {
-        case .gradient:
-            ZStack {
-                shape.fill(LinearGradient(
-                    colors: [color.opacity(scheme == .dark ? 0.34 : 0.26), color.opacity(0.08)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ))
-                shape.fill(Color.white.opacity(scheme == .dark ? 0.04 : 0.12))
-            }
-        case .glass:
-            ZStack {
-                shape.fill(NexusGlassMaterial.regular.material)
-                shape.fill(color.opacity(NexusGlassSpec.cardTintOpacity))
-            }
-        }
+        Image(systemName: systemImage)
+            .font(.system(size: size * 0.56, weight: .semibold))
+            .foregroundStyle(tint ?? NexusAccentStore.currentTint)
+            .symbolRenderingMode(.hierarchical)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
-// MARK: - Section header / entry card / empty state
-
-/// Short main title (title2/title3 bold) + one subdued subtitle line. Do not stack
-/// multiple grey explanatory paragraphs; put longer help in Help/About.
+/// 0.6.1 header: short title2/title3 bold + one footnote subtitle.
 public struct NexusGlassSectionHeader: View {
-    public enum Style: String, Sendable {
-        case large
-        case compact
-    }
+    public enum Style: String, Sendable { case large, compact }
 
     public let title: String
     public let subtitle: String?
@@ -721,15 +442,14 @@ public struct NexusGlassSectionHeader: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title)
                 .font(style == .large ? Font.title2.weight(.bold) : Font.title3.weight(.bold))
                 .foregroundStyle(NexusTokens.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
-                    .font(.subheadline)
-                    .fontWeight(.regular)
+                    .font(.footnote)
                     .foregroundStyle(NexusTokens.textSecondary)
                     .lineLimit(1)
             }
@@ -738,8 +458,8 @@ public struct NexusGlassSectionHeader: View {
     }
 }
 
-/// Tappable entry card: icon badge + bold title + one subtitle line + chevron on a
-/// glass card. Replaces system Form rows for primary entries.
+/// 0.6.1 feature tile / entry card: minHeight 105, padding 16, radius 18,
+/// `.title2` accent icon, headline title, caption subtitle, no gradient/shadow.
 public struct NexusGlassEntryCard: View {
     public let systemImage: String
     public let title: String
@@ -764,15 +484,18 @@ public struct NexusGlassEntryCard: View {
     public var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                NexusGlassIconBadge(systemImage: systemImage, size: 44, tint: tint)
-                VStack(alignment: .leading, spacing: 2) {
+                Image(systemName: systemImage)
+                    .font(.title2)
+                    .foregroundStyle(tint ?? NexusAccentStore.currentTint)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.headline.weight(.semibold))
+                        .font(.headline)
                         .foregroundStyle(NexusTokens.textPrimary)
                         .lineLimit(1)
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.subheadline)
+                            .font(.caption)
                             .foregroundStyle(NexusTokens.textSecondary)
                             .lineLimit(1)
                     }
@@ -782,17 +505,17 @@ public struct NexusGlassEntryCard: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(NexusTokens.textTertiary)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(NexusGlassSpec.tilePadding)
+            .frame(maxWidth: .infinity, minHeight: NexusGlassSpec.tileMinHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .nexusGlassCard(cornerRadius: NexusGlassSpec.cardCornerRadius, material: .regular, interactive: true)
+        .nexusGlass(radius: NexusGlassSpec.tileRadius)
     }
 }
 
-/// Empty/error state with a clear visual subject: large gradient icon badge, bold title,
-/// one explanatory sentence and one primary button, all inside a glass card.
+/// 0.6.1-style empty state: icon + title + one sentence + one solid accent button
+/// (radius 12; no system form/borderedProminent, no gradient/shadow).
 public struct NexusGlassEmptyState: View {
     public let systemImage: String
     public let title: String
@@ -818,8 +541,12 @@ public struct NexusGlassEmptyState: View {
     }
 
     public var body: some View {
-        VStack(spacing: 14) {
-            NexusGlassIconBadge(systemImage: systemImage, size: 72, tint: tint ?? NexusTokens.accent, style: .gradient)
+        let accent = tint ?? NexusAccentStore.currentTint
+        VStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.system(size: 44, weight: .semibold))
+                .foregroundStyle(accent)
+                .symbolRenderingMode(.hierarchical)
             Text(title)
                 .font(.title3.weight(.bold))
                 .foregroundStyle(NexusTokens.textPrimary)
@@ -832,15 +559,16 @@ public struct NexusGlassEmptyState: View {
             Button(action: action) {
                 Text(actionTitle)
                     .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: NexusGlassSpec.buttonCornerRadius, style: .continuous).fill(accent))
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .padding(.top, 4)
+            .buttonStyle(.plain)
+            .padding(.top, 2)
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .nexusGlassCard(cornerRadius: NexusGlassSpec.cardCornerRadius, material: .regular, shadow: true)
     }
 }
 #endif

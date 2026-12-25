@@ -12,6 +12,8 @@ import AppKit
 /// HermesKitUI 颜色别名：唯一来源是 `NexusDesignTokens.NexusTokens`（R2-F-15）。
 /// 不再在此重复定义色值；`NexusCore.DesignSystem` 的 `Color.nexus*` 同样引用该来源。
 public enum HermesPalette {
+    public static let chatPaper = NexusTokens.chatPaper
+    public static let chatFill = NexusTokens.chatFill
     public static let background = NexusTokens.background
     public static let surface = NexusTokens.surface
     public static let surfaceElevated = NexusTokens.surfaceElevated
@@ -20,7 +22,8 @@ public enum HermesPalette {
     public static let textPrimary = NexusTokens.textPrimary
     public static let textSecondary = NexusTokens.textSecondary
     public static let textTertiary = NexusTokens.textTertiary
-    public static let accent = NexusTokens.accent
+    /// 0.6.1: dynamic theme color from `accentIndex` (default pink).
+    public static var accent: Color { NexusBackdrop.tint(NexusAccentStore.currentAccentIndex) }
     public static let success = NexusTokens.success
     public static let warning = NexusTokens.warning
     public static let danger = NexusTokens.danger
@@ -31,16 +34,12 @@ public enum HermesPalette {
     public static let groupedBackground = background
 
     // 状态 tint 白名单（R2-F-14）：0.14 不透明度，配 1pt 实色语义描边。
-    public static let stateTintAccent = NexusTokens.stateTintAccent
+    public static var stateTintAccent: Color { accent.opacity(0.14) }
     public static let stateTintInfo = NexusTokens.stateTintInfo
     public static let stateTintWarning = NexusTokens.stateTintWarning
     public static let stateTintDanger = NexusTokens.stateTintDanger
     public static let stateTintSuccess = NexusTokens.stateTintSuccess
     public static let stateTintText = NexusTokens.stateTintText
-    // 0.8.3 玻璃基色别名（材质/组件见 NexusDesignTokens.NexusGlass）。
-    public static let glassCardTint = NexusGlassPalette.cardTint
-    public static let glassBarTint = NexusGlassPalette.barTint
-    public static let glassRowTint = NexusGlassPalette.rowTint
 }
 
 public enum HermesSpace {
@@ -67,6 +66,7 @@ public enum HermesFont {
     public static let callout = Font.callout
     public static let footnote = Font.footnote
     public static let caption = Font.caption
+    // 0.6.1 used Font.caption2 (11pt); 12pt is the one documented readability deviation.
     public static let caption2 = Font.system(size: 12)
     public static let mono = Font.system(.footnote, design: .monospaced)
     public static let monoSmall = Font.system(.caption, design: .monospaced)
@@ -149,10 +149,9 @@ public struct HermesErrorBanner: View {
         }
         .foregroundStyle(HermesPalette.danger)
         .padding(HermesSpace.md)
+        // 0.6.1 ErrorBanner: danger 0.10 fill, no 1pt outline.
         .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .fill(HermesPalette.stateTintDanger))
-        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .stroke(HermesPalette.danger, lineWidth: 1))
+            .fill(HermesPalette.danger.opacity(0.10)))
     }
 }
 

@@ -25,7 +25,11 @@ public extension Color {
 
 public extension Color {
     // 唯一来源：NexusDesignTokens.NexusTokens（R2-F-15）；此处仅命名别名。
+    static let chatPaper = NexusTokens.chatPaper
+    static let chatFill = NexusTokens.chatFill
     static let nexusBackground = NexusTokens.background
+    static let nexusChatPaper = NexusTokens.chatPaper
+    static let nexusChatFill = NexusTokens.chatFill
     static let nexusSurface = NexusTokens.surface
     static let nexusSurfaceElevated = NexusTokens.surfaceElevated
     static let nexusGroupedFill = NexusTokens.groupedFill
@@ -33,7 +37,8 @@ public extension Color {
     static let nexusTextPrimary = NexusTokens.textPrimary
     static let nexusTextSecondary = NexusTokens.textSecondary
     static let nexusTextTertiary = NexusTokens.textTertiary
-    static let nexusAccent = NexusTokens.accent
+    /// 0.6.1: user-selectable theme color via `accentIndex` (default pink).
+    static var nexusAccent: Color { NexusBackdrop.tint(NexusAccentStore.currentAccentIndex) }
     static let nexusSuccess = NexusTokens.success
     static let nexusWarning = NexusTokens.warning
     static let nexusDanger = NexusTokens.danger
@@ -45,11 +50,6 @@ public extension Color {
     static let nexusAgentCodex = NexusTokens.agentCodex
     static let nexusAgentZero = NexusTokens.agentZero
     static let nexusAgentNeutral = NexusTokens.agentNeutral
-    // 0.8.3 玻璃基色别名；材质/组件 API 在 NexusDesignTokens.NexusGlass。
-    static let nexusGlassCardTint = NexusGlassPalette.cardTint
-    static let nexusGlassBarTint = NexusGlassPalette.barTint
-    static let nexusGlassRowTint = NexusGlassPalette.rowTint
-
     static func nexusAgent(_ id: String) -> Color {
         switch id {
         case "hermes", "dot": return .nexusAgentHermes
@@ -65,7 +65,7 @@ public extension Color {
 /// 状态 tint 白名单（R2-F-14）：仅这些 0.14 状态底色可出现在卡片/图例/提示中。
 /// 每个 tint 容器必须配 1pt 实色语义描边；其余非材质底一律实色 token（禁止 <0.14 的半透明底）。
 public enum NexusStateTint {
-    public static let accent = NexusTokens.stateTintAccent
+    public static var accent: Color { Color.nexusAccent.opacity(0.14) }
     public static let info = NexusTokens.stateTintInfo
     public static let warning = NexusTokens.stateTintWarning
     public static let danger = NexusTokens.stateTintDanger
@@ -129,6 +129,7 @@ public enum NexusFont {
     public static let callout = Font.callout
     public static let footnote = Font.footnote
     public static let caption = Font.caption
+    // 0.6.1 used Font.caption2 (11pt); 12pt is the one documented readability deviation.
     public static let caption2 = Font.system(size: 12)
     public static let mono = Font.system(.footnote, design: .monospaced)
     public static let monoSmall = Font.system(.caption, design: .monospaced)
@@ -192,8 +193,8 @@ public struct ErrorBanner: View {
         }
         .foregroundStyle(Color.nexusDanger)
         .padding(NexusSpace.md)
-        .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(NexusStateTint.danger))
-        .overlay(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).stroke(Color.nexusDanger, lineWidth: 1))
+        // 0.6.1 ErrorBanner: danger 0.10 fill, no 1pt outline.
+        .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusDanger.opacity(0.10)))
     }
 }
 
@@ -218,15 +219,19 @@ public struct EmptyStateView: View {
         self.title = title; self.systemImage = systemImage; self.description = description
     }
     public var body: some View {
-        // 统一自绘空态，与 Hermes/DSH 保持一致；不再按 iOS 版本切换成系统 ContentUnavailableView。
-        VStack(spacing: NexusSpace.sm) {
-            Image(systemName: systemImage).font(.system(size: 30)).foregroundStyle(Color.nexusTextTertiary)
-            Text(title).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
-            Text(description).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).multilineTextAlignment(.center)
+        // 0.6.1: system ContentUnavailableView on iOS 17+/macOS 14+; keep 0.6.1 fallback.
+        if #available(iOS 17.0, macOS 14.0, *) {
+            ContentUnavailableView(title, systemImage: systemImage, description: Text(description))
+        } else {
+            VStack(spacing: NexusSpace.sm) {
+                Image(systemName: systemImage).font(.system(size: 30)).foregroundStyle(Color.nexusTextTertiary)
+                Text(title).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
+                Text(description).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+            .padding(.horizontal, NexusSpace.lg)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
-        .padding(.horizontal, NexusSpace.lg)
     }
 }
 

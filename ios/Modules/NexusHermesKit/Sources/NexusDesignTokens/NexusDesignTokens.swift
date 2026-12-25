@@ -13,14 +13,21 @@ import AppKit
 /// 不得再重复定义色值；跨 target 通过本 SwiftPM target 共享。
 public enum NexusTokens {
     // 基础动态色（浅色 / 深色各一个 sRGB hex）
+    public static let chatPaper = dynamic(light: 0xFFFFFF, dark: 0x101012)
+    public static let chatFill = dynamic(light: 0xF6EDF2, dark: 0x30272D)
     public static let background = dynamic(light: 0xF2F2F7, dark: 0x000000)
     public static let surface = dynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
     public static let surfaceElevated = dynamic(light: 0xFFFFFF, dark: 0x2C2C2E)
     public static let groupedFill = dynamic(light: 0xE5E5EA, dark: 0x2C2C2E)
     public static let separator = dynamic(light: 0xD1D1D6, dark: 0x38383A)
     public static let textPrimary = dynamic(light: 0x000000, dark: 0xFFFFFF)
+    // 0.6.1 used #6C6C70/#98989F and #8E8E93/#636366; 0.8.1 raised readability
+    // to #5E5E62/#A0A0A7 for both secondary/tertiary. Kept as the single documented
+    // readability deviation from the 0.6.1 visual baseline.
     public static let textSecondary = dynamic(light: 0x5E5E62, dark: 0xA0A0A7)
     public static let textTertiary = dynamic(light: 0x5E5E62, dark: 0xA0A0A7)
+    /// Fixed blue semantic/accent constant; user-selectable app tint lives in
+    /// `NexusBackdrop.tint(accentIndex)` (`Color.nexusAccent` / `HermesPalette.accent`).
     public static let accent = dynamic(light: 0x007AFF, dark: 0x0A84FF)
     public static let success = dynamic(light: 0x248A3D, dark: 0x30D158)
     public static let warning = dynamic(light: 0xB2500E, dark: 0xFFD60A)

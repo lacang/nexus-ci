@@ -1,9 +1,12 @@
 import SwiftUI
 import NexusHermesKitUI
+import NexusDesignTokens
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("appearance") private var appearance = 0
+    @AppStorage("accentIndex") private var accentIndex = 0
     @State private var daysSinceInstall = 0
     @State private var showUnlock = false
     @State private var showHermesSettings = false
@@ -19,6 +22,36 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                // 0.6.1 个性化：外观 + 7 色主题（立即生效；persisted in UserDefaults）。
+                Section(CoreL10n.string("个性化")) {
+                    Picker(CoreL10n.string("外观"), selection: $appearance) {
+                        Text(CoreL10n.string("跟随系统")).tag(0)
+                        Text(CoreL10n.string("浅色")).tag(1)
+                        Text(CoreL10n.string("深色")).tag(2)
+                    }
+                    HStack(spacing: 10) {
+                        ForEach(NexusBackdrop.colors.indices, id: \.self) { i in
+                            Button {
+                                accentIndex = i
+                            } label: {
+                                Circle()
+                                    .fill(NexusBackdrop.tint(i))
+                                    .frame(width: 28, height: 28)
+                                    .overlay {
+                                        if i == accentIndex {
+                                            Circle().strokeBorder(Color.primary, lineWidth: 2)
+                                                .frame(width: 34, height: 34)
+                                        }
+                                    }
+                                    .frame(width: 36, height: 36)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text(CoreL10n.format("主题色 %@", String(describing: i + 1))))
+                            .accessibilityAddTraits(i == accentIndex ? .isSelected : AccessibilityTraits())
+                        }
+                    }
+                }
+
                 Section(CoreL10n.string("连接与版本")) {
                     KeyValueRow(CoreL10n.string("服务器"), model.serverURL, missingIfEmpty: false)
                     KeyValueRow(CoreL10n.string("当前版本"), AppModel.appVersion, missingIfEmpty: false)

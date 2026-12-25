@@ -1,11 +1,14 @@
 import SwiftUI
 import Foundation
 import NexusHermesKitUI
+import NexusDesignTokens
 
 public struct RootView: View {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("nexus.onboarding.seen.v1") private var onboardingSeen = false
+    @AppStorage("appearance") private var appearance = 0
+    @AppStorage("accentIndex") private var accentIndex = 0
     @State private var showOnboarding = false
     public init() {}
 
@@ -28,6 +31,9 @@ public struct RootView: View {
                 }
             }
         }
+        // 0.6.1 global appearance/theme: system/light/dark + user-selected accent.
+        .preferredColorScheme(appearance == 0 ? nil : (appearance == 1 ? .light : .dark))
+        .tint(NexusBackdrop.tint(accentIndex))
         .task {
             #if os(iOS)
             AppCoordinator.shared.model = model
@@ -99,7 +105,6 @@ public struct MainTabs: View {
                 .tabItem { Label(CoreL10n.string("资源"), systemImage: "square.stack.3d.up") }
                 .tag(NexusTab.resources)
         }
-        .tint(Color.nexusAccent)
         .sheet(isPresented: $model.showOpsCenter) {
             OpsCenterView(model: model)
         }
