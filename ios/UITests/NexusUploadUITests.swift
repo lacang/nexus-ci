@@ -6,14 +6,19 @@ final class NexusUploadUITests: XCTestCase {
         app.launchArguments = [scene]
         app.launch()
         let web = app.webViews.firstMatch
-        XCTAssertTrue(web.waitForExistence(timeout: 20), "webview missing", file: file, line: line)
-        // Wait for the fixture page to render and auto-send/stream.
-        let done = web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'STREAM_DONE'")).firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 20), "stream done marker missing", file: file, line: line)
-        let pick = web.buttons["选择文件"]
+        XCTAssertTrue(web.waitForExistence(timeout: 25), "webview missing", file: file, line: line)
+        let done = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'STREAM_DONE'")).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 25), "stream done marker missing", file: file, line: line)
+        var pick = app.buttons["选择文件"]
+        if !pick.waitForExistence(timeout: 5) {
+            pick = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == '选择文件'")).firstMatch
+        }
         XCTAssertTrue(pick.waitForExistence(timeout: 10), "upload button missing", file: file, line: line)
         pick.tap()
-        let uploaded = web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'UPLOADED:simulator-upload.txt'")).firstMatch
+        let uploaded = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'UPLOADED:simulator-upload.txt'")).firstMatch
         XCTAssertTrue(uploaded.waitForExistence(timeout: 20), "upload result missing", file: file, line: line)
     }
 

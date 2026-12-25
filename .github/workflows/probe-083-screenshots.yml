@@ -9,8 +9,16 @@ permissions:
   actions: read
 jobs:
   screenshots-083:
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            tag: intel
+          - runner: macos-15
+            tag: arm
     steps:
       - uses: actions/checkout@v4
       - name: Select pinned Xcode 16.4 / iOS 18.5 SDK
@@ -39,7 +47,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: 083-previews
+          name: 083-previews-${{ matrix.tag }}
           path: |
             ios/previews083/*.png
             ios/toolchain.txt
