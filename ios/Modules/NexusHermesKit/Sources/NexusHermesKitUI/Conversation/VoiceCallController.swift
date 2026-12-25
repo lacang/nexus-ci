@@ -409,7 +409,7 @@ public final class VoiceCallController: NSObject, ObservableObject {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             playbackContinuation = continuation
             playerIsPlaying = true
-            player.scheduleFile(file, at: nil) { [weak self] _ in
+            player.scheduleFile(file, at: nil) { [weak self] in
                 Task { @MainActor [weak self] in self?.resumePlayback() }
             }
             player.play()

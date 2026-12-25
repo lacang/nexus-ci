@@ -292,13 +292,15 @@ public final class HermesSpeechPlayer: NSObject, ObservableObject, AVAudioPlayer
         }
     }
 
-    public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        resumePlayback()
+    nonisolated public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor [weak self] in self?.resumePlayback() }
     }
 
-    public func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        errorMessage = L10n.string("voice.speak.failed")
-        resumePlayback()
+    nonisolated public func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        Task { @MainActor [weak self] in
+            self?.errorMessage = L10n.string("voice.speak.failed")
+            self?.resumePlayback()
+        }
     }
 
     public func clearError() {

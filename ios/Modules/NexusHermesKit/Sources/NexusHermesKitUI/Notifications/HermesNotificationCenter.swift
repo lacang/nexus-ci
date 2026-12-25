@@ -23,9 +23,9 @@ private final class HermesLocalNotificationDelegate: NSObject, UNUserNotificatio
         let sessionID = response.notification.request.content.userInfo["session_id"] as? String
         Task { @MainActor in
             if let sessionID, !sessionID.isEmpty {
-                _ = HermesDeepLinkRouter.shared.handle(HermesDeepLink.conversation(sessionID: sessionID))
+                HermesDeepLinkRouter.shared.handle(HermesDeepLink.conversation(sessionID: sessionID))
             } else {
-                _ = HermesDeepLinkRouter.shared.handle(HermesDeepLink.notifications)
+                HermesDeepLinkRouter.shared.handle(HermesDeepLink.notifications)
             }
         }
         completionHandler()
