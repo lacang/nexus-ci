@@ -65,9 +65,10 @@
 
 ## 三、验证与遗留
 
-- 本机：HermesKit **179 tests/7 skipped/0 failures**（+P4Clarify 2）；DSH harness 35/35；l10n 1756/1756 hardcoded 0；secrets 0；fixtures 44；checker tests 23；`swiftc -parse` 改动文件通过；`dump-package` 正常。
-- 未验证：`NexusSelfTest`（Linux 缺 SwiftUI/Security）、Xcode 16.4/iOS 18.5 构建/打包、真机浅/深色/横屏/键盘/滚动/App Switcher/DSH 配对/插件桥/通知/Live Activity。
-- 构建阻塞：GitHub Actions 计费仍阻断；未伪造成功。
+- 本机：HermesKit **179 tests/7 skipped/0 failures**（+P4Clarify 2）；DSH harness 35/35；l10n 1756/1756 hardcoded 0；secrets 0；fixtures 44；checker tests 25（全部 tools tests 35）；`swiftc -parse` 改动文件通过；`dump-package` 正常。
+- 构建：`0.8.1(14)` 已由 nexus-ci 真实构建成功（run 51724019299，IPA SHA `f8584fb9…40d38c`，NexusSelfTest 192/192）；`0.8.1(15)` 修复后待构建 worker 重跑；`NexusSelfTest` 在 Linux 无法本地运行。
+- 真机未验证：浅/深色/横屏/键盘/滚动/App Switcher/DSH 配对/插件桥/通知/Live Activity（0 项真机）。
+- 构建通道：仅 `lacang/nexus` 原 Actions 被计费阻断；实际构建经 `lacang/nexus-ci` 免费通道完成（0.8.1(14) 成功；0.8.1(15) 待重跑）。
 - 后续优先：N-27（统一身份/OAuth）、N-29（服务端原子编辑重发）、N-09（DSH 移动适配）、N-47/N-46（剩余错误串/错误码映射）、N-38/N-39/N-40/N-42（P2 交互）。
 
 
@@ -102,3 +103,11 @@
 - **低风险 P2（已修待复验）**：M-20 `SharedViews.swift` 文件浏览器空路径禁用“前往”+ `请输入路径` help/onSubmit guard；M-18 `HermesDiagnosticsView.swift` refresh/reconnect `busy` + ProgressView + disabled；M-17 `HermesComposerView.swift` 重定向二次确认 alert（`chat.redirect.confirm/Message`）；M-16 `tool.retry` 文案改“再次发送”（hint 已说明会发新消息）。
 - **版本**：0.8.1(15)（project.yml 四处、AppModel.appBuild、NexusSelfTest、build 默认 0.8.1）；`0.8.1(14)` nexus-ci run 51724019299 success，IPA SHA f8584fb9…40d38c；15 待构建。
 - **未修/部分**：N-27（统一 OAuth）、N-29（原子 edit/resend）、N-09 移动适配、N-38/39/40/42 等 P2 及 N-47 内部错误串见 §二/§三；本轮未新增功能语义变更。
+
+
+## 八、build 15 编译补记（Section 语法）
+
+- nexus-ci 构建 `5917534` 报 `DevicesView.swift:35:20 missing argument label 'content:'`：`Section(CoreL10n.string(...)) { ... } footer: { ... }` 的 String header 与 footer 重载不匹配。
+- 修复：`DevicesView.swift:35-81` 改为 `Section { ... } header: { Text(CoreL10n.string("DSH 工作台实例")) } footer: { Text(...) }`，保留 DSH 实例分区/空态/点击打开/错误 banner/重试。
+- 全仓扫描 `Section(CoreL10n|L10n|"`：其余命中均为 `Section(CoreL10n.string(...)) { ... }` 无 footer 的已编译写法，或既有 `Section("DSH / Codex")` 字面量（合法）；同类 `Section(String)+footer` 仅此一处已修。
+- 文档旧口径更新：`RELEASE-NOTES-0.8.1.md`、`FIX-REPORT.md`、`NEXUS-MERGE-REPORT.md` 已明确 0.8.1(14) nexus-ci run 51724019299 成功、0.8.1(15) 待构建；原 `lacang/nexus` Actions 计费阻断仅指原通道；tools tests 35、checker tests 25、catalog 1756（908+848）。

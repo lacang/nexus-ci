@@ -32,7 +32,7 @@ struct DevicesView: View {
                 }
             }
             #if os(iOS)
-            Section(CoreL10n.string("DSH 工作台实例")) {
+            Section {
                 if dshStore.instances.isEmpty {
                     Button {
                         model.selectedTab = .dsh
@@ -72,6 +72,8 @@ struct DevicesView: View {
                         .buttonStyle(.plain)
                     }
                 }
+            } header: {
+                Text(CoreL10n.string("DSH 工作台实例"))
             } footer: {
                 Text(CoreL10n.string("DSH 工作台实例只在本机保存配对与网站数据；点击打开远程桌面，或到 DSH Tab 添加/管理。"))
             }

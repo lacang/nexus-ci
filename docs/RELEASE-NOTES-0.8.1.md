@@ -47,17 +47,17 @@
 ## 本地化
 
 - DSH 控制台/扫码/文件面板/实例状态等剩余 UI 原文迁移到 `CoreL10n`；全仓 catalog **1756 keys（UI 908 + Core 848）**，100% 覆盖，`hardcoded 0`。
-- `tools/check_localization.py` 增加 DSH 模块严格检查：DSH 目录内 `Text/Button/Label/...` 原始中文即使同名 key 存在于 catalog 也判定为 hardcoded（因为 NexusCore catalog 位于 `NexusCore_NexusCore.bundle`，不能靠主 bundle 同名 key）；支持三元字面量检测（不误伤 `CoreL10n.string(...)`）；`tools/tests/test_check_localization.py` 新增 2 个回归测试（23 tests 全过）。
+- `tools/check_localization.py` 增加 DSH 模块严格检查：DSH 目录内 `Text/Button/Label/...` 原始中文即使同名 key 存在于 catalog 也判定为 hardcoded（因为 NexusCore catalog 位于 `NexusCore_NexusCore.bundle`，不能靠主 bundle 同名 key）；支持三元字面量检测（不误伤 `CoreL10n.string(...)`）；`tools/tests/test_check_localization.py` 新增 2 个回归测试（25 tests 全过，全部 tools tests 35）。
 - 新增引导/帮助/设置/DSH 人话文案均入 catalog；术语“服务商”修正。DSH 首屏/空态去掉 WKWebView/stock/frontend 等术语，技术细节移入帮助/添加页。
 
 ## 版本与工程
 
-- `ios/project.yml` 四处版本 0.8.1(14) + `deploymentTarget iOS 17.0`；AppModel.appVersion、NexusSelfTest 断言、`ios/build-unsigned-ipa.sh` 默认同步；保留 knownRegions、Widget target、URL schemes、`NSSupportsLiveActivities`、权限与横屏。
+- `ios/project.yml` 四处版本 0.8.1(15) + `deploymentTarget iOS 17.0`；AppModel.appVersion、NexusSelfTest 断言、`ios/build-unsigned-ipa.sh` 默认同步；保留 knownRegions、Widget target、URL schemes、`NSSupportsLiveActivities`、权限与横屏。
 - 未改 `releases/*`；不推 master、不 force。
 
 ## 已知限制
 
-- **未编译/未截图/未真机**：GitHub Actions 仍被计费阻断；本轮仅本地静态/单测验证；Xcode 16.4/iOS 18.5 编译与真机（浅/深色、横屏、键盘、滚动、App Switcher、DSH 配对/插件桥、通知、Live Activity）待验证。
+- **构建状态**：`lacang/nexus` 原 GitHub Actions 仍被计费阻断；已通过 `lacang/nexus-ci` 免费通道真实构建 `0.8.1(14)`（run 51724019299 success，IPA SHA `f8584fb9…40d38c`，NexusSelfTest 192/192）；`0.8.1(15)` 为本轮修复后版本，待构建 worker 重跑。真机/截图（浅/深色、横屏、键盘、滚动、App Switcher、DSH 配对/插件桥、通知、Live Activity）仍待验证。
 - **身份未统一为 OAuth**：Hermes 仍需手动粘贴访问令牌（已补获取步骤/帮助），未实现 Nexus 登录换取 Hermes session 或 PKCE；DSH 仍独立配对。
 - **编辑重发非原子**：服务端无原子 edit/resend 时，失败后只能尽力重发原消息，不能保证完整分支恢复。
 - **DSH 移动适配**：仍使用桌面 stock 前端 1280px 视口；新增横屏提示/旋转/缩放，但未接入 DSH 移动响应式布局；小屏可读性需真机确认。
