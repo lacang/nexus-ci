@@ -378,6 +378,16 @@ do {
     check(DSHOrigin(input: "https://dsh.example.com")?.admits(URL(string: "https://dsh.example.com:3443/")!) == false, "DSH 端口不同不匹配")
     check(DSHSanitize.filename("../../etc/passwd") == "passwd", "DSH 文件名清洗")
     check(DSHSanitize.mime("text/html; charset=utf-8") == "text/html", "DSH MIME 清洗")
+    let webLink = try DSHPairing.parseWebLink("http://120.53.91.20/dsh/?token=\(token)")
+    check(webLink.origin.serialized == "http://120.53.91.20/dsh", "DSH 网页版启动链接 origin")
+    check(webLink.origin.scheme == "http" && webLink.origin.port == 80, "DSH 网页版启动链接 http/port")
+    check(webLink.origin.pathPrefix == "/dsh", "DSH 网页版启动链接 path")
+    check(webLink.directWebEntry && webLink.hasCode, "DSH 网页版启动链接标记")
+    check(webLink.origin.admits(URL(string: "http://120.53.91.20/dsh/assets/app.js")!), "DSH 网页版同路径前缀")
+    check(!webLink.origin.admits(URL(string: "http://120.53.91.20/other")!), "DSH 网页版外路径不留在壳内")
+    check((try? DSHPairing.parseWebLink("http://120.53.91.20/dsh/")) == nil, "DSH 网页版启动链接缺 token")
+    let tunnelLink = try DSHPairing.parseWebLink("https://abc.example.test/?token=\(token)")
+    check(tunnelLink.origin.serialized == "https://abc.example.test" && tunnelLink.directWebEntry, "DSH HTTPS 隧道启动链接")
 } catch {
     check(false, "DSH pairing threw: \(error)")
 }
