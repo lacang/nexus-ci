@@ -8,7 +8,7 @@ import WebKit
 private func dshStatusColor(_ state: DSHConnectionState) -> Color {
     switch state {
     case .online: return .nexusSuccess
-    case .connecting: return .nexusWarning
+    case .connecting, .reconnecting: return .nexusWarning
     case .offline: return .nexusDanger
     case .idle: return .nexusTextSecondary
     }

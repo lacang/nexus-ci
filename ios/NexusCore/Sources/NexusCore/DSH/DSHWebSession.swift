@@ -1111,21 +1111,27 @@ extension DSHWebSession: WKNavigationDelegate {
           }
         })();
         """
-        do {
-            let result = try await webView.evaluateJavaScript(script, in: nil, in: .page)
-            guard let json = result as? String,
-                  let data = json.data(using: .utf8),
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                return DSHPageProbe(readyState: "", hasRootNode: false, keyNodeCount: 0, bodyTextLength: 0)
-            }
-            return DSHPageProbe(
-                readyState: obj["readyState"] as? String ?? "",
-                hasRootNode: obj["hasRootNode"] as? Bool ?? false,
-                keyNodeCount: obj["keyNodeCount"] as? Int ?? 0,
-                bodyTextLength: obj["bodyTextLength"] as? Int ?? 0
-            )
-        } catch {
+        guard let result = await evaluateJavaScriptString(script),
+              let data = result.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return DSHPageProbe(readyState: "", hasRootNode: false, keyNodeCount: 0, bodyTextLength: 0)
+        }
+        return DSHPageProbe(
+            readyState: obj["readyState"] as? String ?? "",
+            hasRootNode: obj["hasRootNode"] as? Bool ?? false,
+            keyNodeCount: obj["keyNodeCount"] as? Int ?? 0,
+            bodyTextLength: obj["bodyTextLength"] as? Int ?? 0
+        )
+    }
+
+    /// Bridges the completion-handler WebKit API into async. The iOS 18 SDK async
+    /// `evaluateJavaScript(_:in:in:)` overload returns Void here, so use the
+    /// completionHandler variant explicitly and surface String results only.
+    private func evaluateJavaScriptString(_ script: String) async -> String? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
+            webView.evaluateJavaScript(script) { result, _ in
+                continuation.resume(returning: result as? String)
+            }
         }
     }
 

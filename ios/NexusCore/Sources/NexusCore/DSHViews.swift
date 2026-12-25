@@ -95,7 +95,7 @@ struct DSHServerView: View {
             }
             if model.chatSessions[agent]?.contains(where: { $0.id == sid }) == true {
                 await model.selectSession(agent, sid)
-                chatError = nil
+                model.chatError = nil
             } else {
                 model.chatError = CoreL10n.format("未找到 DSH 会话 %@，已显示会话列表。", sid)
             }

@@ -9,6 +9,8 @@ import WebKit
 public enum DSHConnectionState: Equatable, Sendable {
     case idle
     case connecting
+    /// The WebView content process was terminated and is being reloaded automatically.
+    case reconnecting
     case online
     case offline(String)
 
@@ -18,14 +20,17 @@ public enum DSHConnectionState: Equatable, Sendable {
     }
 
     public var isBusy: Bool {
-        if case .connecting = self { return true }
-        return false
+        switch self {
+        case .connecting, .reconnecting: return true
+        default: return false
+        }
     }
 
     public var label: String {
         switch self {
         case .idle: return CoreL10n.string("未连接")
         case .connecting: return CoreL10n.string("连接中…")
+        case .reconnecting: return CoreL10n.string("重连中")
         case .online: return CoreL10n.string("在线")
         case .offline(let reason): return reason.isEmpty ? CoreL10n.string("离线") : CoreL10n.format("离线 · %@", reason)
         }
@@ -35,6 +40,7 @@ public enum DSHConnectionState: Equatable, Sendable {
         switch self {
         case .idle: return CoreL10n.string("未连接")
         case .connecting: return CoreL10n.string("连接中")
+        case .reconnecting: return CoreL10n.string("重连中")
         case .online: return CoreL10n.string("在线")
         case .offline: return CoreL10n.string("离线")
         }
