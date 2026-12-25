@@ -69,3 +69,9 @@
 - 未验证：`NexusSelfTest`（Linux 缺 SwiftUI/Security）、Xcode 16.4/iOS 18.5 构建/打包、真机浅/深色/横屏/键盘/滚动/App Switcher/DSH 配对/插件桥/通知/Live Activity。
 - 构建阻塞：GitHub Actions 计费仍阻断；未伪造成功。
 - 后续优先：N-27（统一身份/OAuth）、N-29（服务端原子编辑重发）、N-09（DSH 移动适配）、N-47/N-46（剩余错误串/错误码映射）、N-38/N-39/N-40/N-42（P2 交互）。
+
+
+## 四、编译修复补记（0.8.1）
+
+- nexus-ci（macos-15/Xcode 16.4）对 `ec5b1fa` 的编译报唯一错误：`HermesComposerView.swift:168 type 'Color' has no member 'nexusBackground'`。原因：`NexusHermesKitUI` 不依赖 NexusCore，不能使用 `Color.nexusBackground`。
+- 修复：`HermesComposerView.swift:168` 改为本模块 token `HermesPalette.background.opacity(0.30)`，保持 `.regularMaterial` + 顶部 0.5pt `HermesPalette.separator.opacity(0.6)` + 30% tint 的设计；全量 grep `ios/Modules/NexusHermesKit/Sources/NexusHermesKitUI/**` 与 `Sources/NexusHermesKit/**` 中 `Color.nexus|NexusSpace|NexusRadius|NexusFont|NexusBackground|nexusCard`，除该处外 0 命中；`swiftc -parse` 通过；HermesKit `swift test` 179 tests/7 skipped；l10n 1739/1739 hardcoded 0；secrets 0。

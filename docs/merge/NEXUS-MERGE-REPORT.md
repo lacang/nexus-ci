@@ -116,3 +116,5 @@
 - 计数：P1 24 项：22 已修待复验、2 部分修复（N-27 统一 OAuth、N-29 原子编辑重发需跨服务端）；P2 24 项：9 已修待复验、7 部分修复、8 遗留（原因见 FIX-REPORT）。另修复编译前静态审查项（DSH 检查器盲区、构建安全等）。
 - 本地验证：HermesKit 179 tests/7 skipped；DSH harness 35/35；l10n 1739/1739 hardcoded 0；secrets 0；fixtures 44；checker tests 23；parse/dump 通过。
 - 构建：Actions 计费仍阻断；未编译/未截图/未真机；`NexusSelfTest` 需 macOS 运行。版本 0.8.1(14)；`releases/*` 未改。
+
+- **0.8.1 编译修复补记**：`HermesComposerView.swift:168` 将 `Color.nexusBackground` 改为 `HermesPalette.background`（UI target 不依赖 NexusCore）；全量扫描 `NexusHermesKitUI`/`NexusHermesKit` 无其他 `Color.nexus*`/`Nexus*` 专有符号；本机 179/7 skipped、l10n 1739/1739、secrets 0 复验通过。

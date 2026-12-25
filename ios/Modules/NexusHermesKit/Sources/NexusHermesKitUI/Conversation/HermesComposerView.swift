@@ -165,7 +165,7 @@ struct HermesComposerView: View {
         .padding(.bottom, HermesSpace.sm)
         .background {
             ZStack {
-                Color.nexusBackground.opacity(0.30)
+                HermesPalette.background.opacity(0.30)
                 Rectangle().fill(.regularMaterial)
             }
         }
