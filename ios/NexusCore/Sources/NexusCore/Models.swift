@@ -94,16 +94,55 @@ public enum JSONValue: Codable, Equatable {
 }
 
 // MARK: - 导航 / 引擎
+
+/// 旧 Hermes 原生会话 API（`/api/agents/hermes/sessions`）的编译门控。
+/// 默认关闭：对话 Tab 使用 NexusHermesKitUI 的 Hermes 工作区（Gateway WS）。
+public enum HermesLegacyGating {
+    public static var legacyLoadingEnabled: Bool {
+        #if NEXUS_HERMES_UI_LEGACY
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// 默认非 legacy 构建拒绝旧 Hermes 会话 API 的任何调用（列表/消息/发送/停止）。
+    public static func allowsLegacyRequest(path: String) -> Bool {
+        if path.hasPrefix("api/agents/hermes/sessions") { return legacyLoadingEnabled }
+        return true
+    }
+}
+
 public enum NexusTab: Int, CaseIterable, Hashable {
-    case dot, chat, tasks, projects, devices, dsh
+    case dot, chat, tasks, dsh, resources, projects, devices
     public var title: String {
         switch self {
-        case .dot: return "Dot"
+        case .dot: return CoreL10n.string("简报")
         case .chat: return CoreL10n.string("对话")
         case .tasks: return CoreL10n.string("任务")
+        case .dsh: return CoreL10n.string("DSH")
+        case .resources: return CoreL10n.string("资源")
         case .projects: return CoreL10n.string("工程")
         case .devices: return CoreL10n.string("设备")
-        case .dsh: return CoreL10n.string("DSH")
+        }
+    }
+
+    /// 实际可见的一级 Tab（与 RootView.MainTabs 保持一致；macOS 无 DSH 入口）。
+    public static var primaryTabs: [NexusTab] {
+        #if os(iOS)
+        return [.dot, .chat, .tasks, .dsh, .resources]
+        #else
+        return [.dot, .chat, .tasks, .resources]
+        #endif
+    }
+}
+
+public enum ResourceSection: String, CaseIterable, Hashable {
+    case projects, devices
+    public var title: String {
+        switch self {
+        case .projects: return CoreL10n.string("工程")
+        case .devices: return CoreL10n.string("设备")
         }
     }
 }
@@ -112,27 +151,22 @@ public enum OpsCenterSection: String, Equatable {
     case attention, messages
 }
 
+/// 对话页引擎。DSH 不再作为对话引擎：DSH 统一收敛到「DSH」Tab（原生入口 + DSH 控制台）。
 public enum ChatEngine: Hashable {
     case provider(String)
     case hermes
-    case dsh
-    case dshmac
     case codex
 
     public var storageKey: String {
         switch self {
         case .provider(let id): return "provider:\(id)"
         case .hermes: return "hermes"
-        case .dsh: return "dsh"
-        case .dshmac: return "dshmac"
         case .codex: return "codex"
         }
     }
     public init?(storageKey: String) {
         switch storageKey {
         case "hermes": self = .hermes
-        case "dsh": self = .dsh
-        case "dshmac": self = .dshmac
         case "codex": self = .codex
         default:
             if storageKey.hasPrefix("provider:") {
@@ -147,8 +181,6 @@ public enum ChatEngine: Hashable {
     public var agentId: String? {
         switch self {
         case .hermes: return "hermes"
-        case .dsh: return "dsh"
-        case .dshmac: return "dsh-mac"
         case .codex: return "codex"
         default: return nil
         }
@@ -1487,9 +1519,18 @@ public struct NexusDeepLink: Equatable {
     public var target: NexusTarget?
     public var openOps: Bool = false
     public var opsSection: OpsCenterSection?
-    public init(tab: NexusTab? = nil, engine: ChatEngine? = nil, target: NexusTarget? = nil, openOps: Bool = false, opsSection: OpsCenterSection? = nil) {
+    /// `agent=dsh` + session id: open the native DSH session (or matching remote instance).
+    public var dshSessionID: String?
+    /// `agent=dsh` + task id: locate the task inside the DSH tab.
+    public var dshTaskID: String?
+    /// `agent=dsh` without an id (or `nexus://dsh`): land on the DSH hub.
+    public var openDSHHub: Bool = false
+    public init(tab: NexusTab? = nil, engine: ChatEngine? = nil, target: NexusTarget? = nil, openOps: Bool = false,
+                opsSection: OpsCenterSection? = nil, dshSessionID: String? = nil, dshTaskID: String? = nil,
+                openDSHHub: Bool = false) {
         self.tab = tab; self.engine = engine; self.target = target
         self.openOps = openOps; self.opsSection = opsSection
+        self.dshSessionID = dshSessionID; self.dshTaskID = dshTaskID; self.openDSHHub = openDSHHub
     }
 }
 
@@ -1545,8 +1586,18 @@ public func parseNexusDeepLink(_ url: URL) -> NexusDeepLink? {
         if let agent = q("agent")?.lowercased() {
             switch agent {
             case "hermes": out.engine = .hermes
-            case "dsh": out.engine = .dsh
-            case "dshmac", "dsh-mac": out.engine = .dshmac
+            case "dsh", "dshmac", "dsh-mac":
+                // DSH 不是对话引擎：显式切到 DSH Tab，并按 id 定位会话/任务；无 id 落 DSH Hub。
+                out.tab = .dsh
+                if let sid = q("session") ?? q("session_id") {
+                    out.dshSessionID = sid
+                } else if let tid = q("task") ?? q("task_id") {
+                    out.dshTaskID = tid
+                } else if let id = q("id") {
+                    out.dshSessionID = id
+                } else {
+                    out.openDSHHub = true
+                }
             case "codex": out.engine = .codex
             default:
                 if agent.hasPrefix("provider:") { out.engine = .provider(String(agent.dropFirst("provider:".count))) }
@@ -1563,12 +1614,18 @@ public func parseNexusDeepLink(_ url: URL) -> NexusDeepLink? {
         out.opsSection = host == "messages" ? .messages : .attention
     case "target":
         if let type = q("type"), let id = q("id") {
-            out.target = NexusTarget(type: type, id: id, agent: q("agent"))
-            switch type {
-            case "device": out.tab = .devices
-            case "project": out.tab = .projects
-            case "task": out.tab = .tasks
-            default: break
+            let agent = q("agent")?.lowercased()
+            if agent == "dsh" || agent == "dshmac" || agent == "dsh-mac" {
+                out.tab = .dsh
+                if type == "task" { out.dshTaskID = id } else { out.dshSessionID = id }
+            } else {
+                out.target = NexusTarget(type: type, id: id, agent: q("agent"))
+                switch type {
+                case "device": out.tab = .devices
+                case "project": out.tab = .projects
+                case "task": out.tab = .tasks
+                default: break
+                }
             }
         }
     default:

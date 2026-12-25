@@ -11,13 +11,13 @@
 
 - 只移植 DSH 模块，不整仓合并 `nexus-dsh`（其 0.4.0/旧 5 Tab/旧 `Core.swift`/iOS 17/en/无 HermesKit/无 Widget 会回退 Hermes）。
 - 基线 5 Tab 扩展为 6 Tab（新增 `DSH`，iOS 17+）；保留原 Hermes 回退开关。
-- 设计层：新增 `DSHLegacyStyle.swift` 提供 `Palette` / `NexusBackground` / `.nexusCard` shim，映射到基线 `Color.nexus*` 与 `NexusSpace`，不改 Hermes 现有 `DesignSystem.swift`。
+- 设计层：合并阶段曾新增 `DSHLegacyStyle.swift` 提供 `Palette` / `NexusBackground` / `.nexusCard` shim；**第二轮审计 Fix-C 已删除该 shim**，DSH 直接使用 `Color.nexus*` / `NexusSpace` / `NexusRadius` / `NexusFont` 共享 token（唯一来源 `NexusDesignTokens`）。
 - iOS 版本：**保留 App 最低 iOS 16.0**；DSH 控制台、`WKWebsiteDataStore(forIdentifier:)` 使用 `if #available(iOS 17.0, *)` 门控；iOS 16 不显示 DSH Tab、不消费 `nexus://dsh`。未用 `.default()` 伪装隔离（iOS 16 不可达分支使用 `nonPersistent` 仅避免 failable init 早退；DSH 会话不会在此分支创建）。`runOpenPanelWith` 保持 `@available(iOS 18.4, *)`；iOS 17–18.3 回退 WebKit 文件菜单。
 - 本地化：新增 `DSH/` 用户可见 UI 字面量迁移到 `CoreL10n`，`Localizable.xcstrings` Core 724 keys（+74，含 DSH UI 64 + 待配对 + DSHHub 9 等），全仓 1620 keys，100%、hardcoded 0；WebView 内远程 DSH 桌面内容属动态内容不翻译。
 - 权限/方向：合并 `NSLocalNetworkUsageDescription`、`NSPhotoLibraryAddUsageDescription`，权限说明覆盖 Hermes 与 DSH；`UISupportedInterfaceOrientations` 增 LandscapeLeft/Right；保留 `NSSupportsLiveActivities`、URL schemes、Widget target。
 - 版本：0.8.0(13)（project.yml App/Widget 四处、AppModel、NexusSelfTest、build-unsigned-ipa.sh 默认）；未动 `releases/*`。
 - 深链优先级：`RootView` 与 `NexusApp` 的 `onOpenURL` 最前 `#if os(iOS) DSHInstanceStore.shared.handleDeepLink(url)`；命中则 `selectedTab = .dsh` 并 return；否则 `HermesDeepLinkRouter`（`nexus-hermes://`）与 `AppModel.handleDeepLink`（其他 `nexus://`）继续。`DSHDeepLink` 不消费 `nexus://chat?agent=...`。
-- 并发/构建：未改 workflow；Actions 计费阻断见 §4。
+- 并发/构建：未改 workflow；原 `lacang/nexus` Actions 计费阻断见 §4（历史阶段）；后续 `0.8.1(15)` 已通过 `lacang/nexus-ci` 免费通道构建成功（run 51729808772）；历史构建 14 已废弃。
 
 ## 2. 新增入口/功能
 
@@ -47,12 +47,12 @@
 
 - Run 1：https://github.com/lacang/nexus/actions/runs/51713007664 （`098dbfb`）attempt 1 **failure**：guard 6s，`The job was not started because recent account payments have failed or your spending limit needs to be increased`；build 未启动。
 - Run 2：https://github.com/lacang/nexus/actions/runs/51713199989 （`a084a5e`）attempt 1 **failure**：同一计费 guard；build 未启动。
-- **结论：macOS 编译/打包/XcodeGen 2.49.1/Widget 扩展未验证；不能声称 CI success。** 代码已推送；计费恢复后需重跑 `workflow_dispatch`（ref=`feat/nexus-hermes-dsh-merge`, version=`0.8.0`, force=`true`）并修复实际编译/打包错误。`8ca9512`/docs 提交同样未 CI。
+- **（0.8.0 静态阶段历史结论）** 当时 `lacang/nexus` Actions 计费阻断，macOS 构建未验证；后续已改走 `lacang/nexus-ci` 免费通道并完成 0.8.1(15) 真实构建（run 51729808772，success；历史构建 14 run 51724019299 已废弃）。`8ca9512` 等 0.8.0 早期提交未单独 CI。
 - 风险：下方 §5 的 API/类型问题需 macOS CI 首次暴露；本地仅语法解析与纯逻辑运行。
 
 ## 5. 限制/未完成项
 
-- CI 编译/打包未验证（计费阻断）；无 IPA、无 artifact/sha；未跑 NexusSelfTest（macOS）。
+- **（0.8.0 静态阶段历史）** 当时无 IPA/artifact/sha、未跑 NexusSelfTest；该缺口已由后续 nexus-ci 0.8.1(15) 构建补齐（run 51729808772；见 §7/交付说明）。
 - DSH 控制台 iOS 17+；iOS 16 无 DSH Tab/深链；`runOpenPanelWith` 原生文件面板仅 iOS 18.4+。
 - 无 APNs/远程 Live Activity；后台挂起/杀死限制不变；DSH 远程依赖 dsh-mobile 网关；云端需装 dsh-mobile（可选 dsh-mobile-nexus 插件）。
 - 插件桥 v1 只声明/实现 `files.save`；`files.pick`/`camera.capture`/`files.share`/`share`/`clipboard.*`/`notification.*` 未实现（旧 `dshNative` share/clipboard 保留）；`finish` 等待导出结果（用户取消 → 页面 toast“保存失败”，按 spec 推荐；产品语义待确认）。
@@ -62,7 +62,7 @@
 - 未做：Share Extension、Device Access、Notification Service Extension、Cloud DSH 配置、原生 Cookie 自管/native-pair、App Shortcuts 本地化；P3 既有 sheet 深链限制未改。
 - `UI.md` 未追加本次合并章节（本报告与 0.8.0 发布说明为本次记录）；后续可同步。
 
-## 6. 编译前静态审查（2026-12-25，Actions 计费阻断期间）
+## 6. 编译前静态审查（2026-12-25，0.8.0 阶段；当时原 Actions 计费阻断）
 
 ### 6.1 发现并修复的问题
 
@@ -82,7 +82,7 @@
 - 无 `Palette`/`NexusBackground`/`.nexusCard` 残留：均由 `DSHLegacyStyle.swift` 提供；基线无同名符号冲突（已 grep 确认 `DSHOrigin/DSHInstance/DSHDeepLink/DSHConsoleView/DSHFilePanel/DSHQRScanner/DSHWebSession/DSHUI/DSHLoadIssue/DSHPreflight/Palette/NexusBackground/nexusCard/DSHSanitize/DSHPairing/DSHBridge` 在基线无重复定义）。
 - `NexusTab` 新增 `.dsh` 后 `title` switch 完整；`RootView`/`MainTabs` 的 iOS 16 分支不引用 DSH Hub/控制台。
 - `NexusApp.onOpenURL` 与 `RootView.onOpenURL` 均为 DSH 优先；`nexus-hermes://` 仍由 Hermes 路由器；`parseNexusDeepLink` 对 `dsh` host 无命中。
-- DSH 去掉 `#if os(iOS)` 的纯文件仅 `DSHPairing`/`DSHBridgeSupport`；其余 DSH 文件均 `#if os(iOS)`；`DSHPreflight` 也 `#if os(iOS)`；DSHHub/DSHLegacyStyle 同理。
+- DSH 去掉 `#if os(iOS)` 的纯文件仅 `DSHPairing`/`DSHBridgeSupport`；其余 DSH 文件均 `#if os(iOS)`；`DSHPreflight` 也 `#if os(iOS)`；DSHHub 同理；`DSHLegacyStyle.swift` 已在第二轮 Fix-C 删除。
 - 桥接 JS prelude 仅 `["files.save"]`；`DSHClientScript.fixViewport` 在 `dataset.nexusDsh`/`__NEXUS_DSH_INSTALLED__` 时 early return；UA 追加 `NexusDSH/1`；旧 `dshNative` 逻辑保留。
 - 角色/隔离：`DSHInstanceStore`/`DSHWebSession`/`DSHUI`/DSHHub 均 `@MainActor` 或 SwiftUI 视图；`DSHWeakScriptMessageHandler` 弱代理避免循环；`DSHInstanceStore` 的 `WKWebsiteDataStore` 只在 iOS 17+ 可用；`runOpenPanelWith` 标 18.4。
 - `NexusSelfTest` 新增 DSH 18 项 + 桥/保存/UA/元数据断言；`DSHPairing`/`DSHBridgeSupport` 纯逻辑在 Linux harness 35/35 已实际执行。
@@ -107,4 +107,59 @@
 - secrets：errors 0 / warnings 0。
 - fixtures：44 tests passed。
 - `swiftc -parse`：全部 DSH/入口/测试文件通过；`dump-package` 两包 exit 0。
-- **Actions 仍计费阻断**：本轮未再触发成功构建；最近尝试仍 guard 失败（见 §4）。Mac 本地按 `docs/merge/MAC-BUILD.md` 构建是下一步。
+- **（0.8.0 静态审查阶段）** 当时原 Actions 仍计费阻断；后续 0.8.1(15) 已通过 nexus-ci 成功构建（run 51729808772），历史构建 14 已废弃。
+
+## 7. 三师会审修复（0.8.1，2026-12-25）
+
+- 输入：`docs/audit/2026-12-25-三师会审/{jobs,musk,altman,MASTER-ISSUE-TABLE}.md`；逐项修复见同目录 `FIX-REPORT.md`；发布摘要见 `docs/RELEASE-NOTES-0.8.1.md`。
+- 架构决定：**5 Tab**（简报/对话/任务/DSH/资源[工程+设备]）；**最低 iOS 17.0**；对话默认 Hermes；DSH 原生/桌面统一在 DSH 工作台内；Dot 只读；Hermes 模型改为共享 `shared` 保草稿；全局设置接入 Hermes/DSH/通知/帮助；清除本机连接统一清三块凭据；空态/错误态/列表/毛玻璃/三级文字统一。
+- 计数：P1 24 项：22 已修待复验、2 部分修复（N-27 统一 OAuth、N-29 原子编辑重发需跨服务端）；P2 24 项：9 已修待复验、7 部分修复、8 遗留（原因见 FIX-REPORT）。另修复编译前静态审查项（DSH 检查器盲区、构建安全等）。
+- 本地验证：HermesKit 179 tests/7 skipped；DSH harness 35/35；l10n 1756/1756 hardcoded 0（build 15）；secrets 0；fixtures 44；checker tests 25（全部 tools tests 35）；parse/dump 通过。第二轮 Fix-C 后：l10n 1759/1759、checker 28（tools tests 38）、Latin warning 0。
+- 构建：`lacang/nexus-ci` 已成功构建 0.8.1(15)（run 51729808772，IPA 8,823,447 B / SHA-256 `97c6cd1c…2ece`，NexusSelfTest 193/193）；历史构建 14（run 51724019299）已废弃；真机/截图 0 项（`deviceVerified=false`）；`releases/*` 未改。
+
+- **0.8.1 编译修复补记**：`HermesComposerView.swift:168` 将 `Color.nexusBackground` 改为 `HermesPalette.background`（UI target 不依赖 NexusCore）；全量扫描 `NexusHermesKitUI`/`NexusHermesKit` 无其他 `Color.nexus*`/`Nexus*` 专有符号；本机 179/7 skipped、l10n 1756/1756、secrets 0 复验通过。
+
+- **macOS 预构建编译修复补记**：`AppGuideView.swift` 的 iOS-only `.navigationBarTitleDisplayMode(.inline)` 加 `#if os(iOS)` 守卫；全量扫描 NexusCore 非 DSH 代码无其他未守卫 iOS-only 命中；本机 179/7 skipped、l10n 1756/1756、secrets 0 复验通过。
+
+- **NexusSelfTest 5 Tab 断言补记**：`Models.swift` 新增平台感知 `NexusTab.primaryTabs`；`NexusSelfTest` 改为断言新 5 Tab/枚举/资源分段标题，修复 0.8.1 构建 189/190；本机静态/单测复验通过，NexusSelfTest 待 macOS 重跑。
+
+- **0.8.1(15) 复验回归修复**：补齐 10 个 Hermes L10n key；检查器新增 L10n/CoreL10n 模块感知 key 完整性校验（25 tests）；`DevicesView` 实际补 DSH 实例分区+错误 banner+重试（A13）；DSH 配对步骤真实换行；M-16/17/18/20 低风险修复；版本升至 0.8.1(15)。构建 15 证据：run 51729808772 success（IPA `97c6cd1c…`）；构建 14 证据保留在 `/opt/data/nexus-release-candidates/0.8.1-hermes-dsh/`（run 51724019299，已废弃）。
+
+- **build 15 编译补记**：`DevicesView.swift:35` 的 DSH 实例 `Section` 改为显式 `header: { Text(...) } footer: { Text(...) }`（修复 String header+footer 重载不匹配）；全仓扫描无其他同类写法；文档口径同步为 nexus-ci 0.8.1(15) 成功（run 51729808772）。
+
+## 9. 第二轮 Fix-A（全双工语音/音频/TTS/回复速度，2026-12-25）
+
+- **R2-F-01/03/05/06**：新增 `VoiceCallLogic.swift`（状态机/VAD/barge-in/WAV/TTS 分句缓存/通话记录/音频生命周期 reducer/延迟统计/滚动策略）、iOS `VoiceCallController.swift`+`VoiceCallView.swift`+`AudioSessionCoordinator.swift`：`AVAudioEngine` 同采同播、`setVoiceProcessingEnabled(true)` 系统 AEC、16000Hz PCM WAV、VAD 0.02/0.06 连续 2 帧、静音约 1.2s 断句、barge-in 停播/取消 TTS/清队列/必要时 stop 当前轮、转写走当前 `HermesWorkspaceModel.send(sessionID:)`、分句 `/api/audio/speak` 流水播放、计时/静音/挂断/权限去设置/通话记录（JSON，无音频/令牌）；入口在 Hermes composer。
+- **R2-F-02**：TTS 分句流水（`。！？!?；;\n` + 长句逗号/120 字）、LRU 24 缓存（iOS SHA256(text+voice)）、首句先播、`ttsLease` 通话/朗读租约、取消在途任务、`AVAudioPlayer` delegate 替代 Timer；保留手动朗读并加自动朗读开关。
+- **R2-F-04**：`AudioSessionCoordinator` 统一 category/active/route，监听 interruption/routeChange/mediaServicesWereReset；`project.yml` 加 `UIBackgroundModes: [audio]`；通话 scenePhase 前后台与 NWPathMonitor 重连、请求 1 次重试。
+- **R2-F-08/09/10/12**：Hermes 30ms→100ms 去抖、`session.*` 200ms 合并、`message.complete` 校准、4 个 signpost、Markdown block 缓存、滚动策略仅新消息/用户消息、expiry 改为按最早过期时间调度；旧 App 发送前 `loadAttachments` 与完成后 `loadSessions` 移除；文件读取/SSE 解码移后台；SSE 共享 URLSession（max connections 5、per-task delegate 路由、取消不销毁 session）。
+- **R2-F-13**：composer 改 `ZStack { Rectangle().fill(.regularMaterial); HermesPalette.background.opacity(0.30) }`，保留 0.5pt 顶线。
+- **R2-F-20**：旧 `onChatAppear/selectEngine(.hermes)/loadSessions("hermes")` 收进 `HermesLegacyGating`（默认非 legacy 不请求 `/api/agents/hermes/sessions`）；Dot 标注状态来源；NexusSelfTest 增加非 legacy 断言。
+- **R2-F-07**：`docs/19-全双工语音实现.md` 与 `SERVICES-B.md` 更新为 voice_rt 已挂载但后端 None/AEC 降级/HTTP 非 WS；路径 A 为唯一正式语音链路，voice-live/voice_rt 标 experimental。
+- **验证（本地）**：`swift test` 189 tests/7 skipped/0 failures（+10 VoiceCallLogicTests）；l10n 1774/1774（Hermes 925 + Core 849）hardcoded 0；tools tests 35 OK；secrets 0/0；DSH harness 35/35；fixtures 44；`voice_rt` 6 tests OK；改动 Swift `swiftc -parse` 全过；dump-package 两包 exit 0。**未在 macOS/Xcode 编译，未真机**：AEC/barge-in 真机门禁、锁屏/来电/路由/网络切换、首句 <500ms 均待构建+真机验证。
+
+- **第二轮审计 Fix-C（2026-12-25）**：删除 `DSHLegacyStyle.swift` shim；新增共享 `NexusDesignTokens` target（唯一 token 来源）；DSH 顶栏合并 `DSHConsoleBar`、caption2/NexusSpace 统一、ops tint/描边与扫光清理；引导快捷动作 + 配对 2–3 页；检查器 decoded runtime key 匹配 + 回归测试；文档统一 build 15 成功口径；归档 `docs/audit/round2/`（含 TEST-EVIDENCE / SCREENSHOT-MATRIX / CONTRAST）。真机 `deviceVerified=false`。详见 `docs/audit/round2/FIX-REPORT.md`。
+
+## 10. 第二轮 Fix-B（DSH 生命周期/入口/连接与错误统一，2026-12-25）
+
+- **R2-F-17（P1）**：`DSHLifecycleLogic.swift:19-27,161-170` 定义 12s 加载超时、`maxWarmSessions=1`、内存牺牲策略；`DSHWebSession.swift:467-495,1373-1472` 超时 Timer、内存告警丢弃非活跃/全量、池单 warm；`DSHInstanceStore.swift:419-432` `consoleDidDismiss` 释放 active；`DSHHubView.swift:143,155-159` 预热活跃实例。
+- **R2-F-18**：`DSHWebSession.swift:1029-1083,1092-1142,1152-1177` didFinish 后 DOM/readyState + 会话 cookie + 401 判定（`DSHDidFinishPolicy`），不误标配对；WebContent 进程被杀自动重试 1 次（0.8s 退避），失败显示明确一键重试/草稿提示。
+- **R2-F-21/22/23/24**：`DSHCoordinator.swift` 统一 `openConsole/openTarget/handle(url:)`；`DSHInstanceManagerView` 唯一管理页；`DSHConsoleBar` 单一顶栏（菜单含实例切换/管理/视口）；术语统一；`ChatEngine` 删除 `.dsh/.dshmac`；DSH 深链/通知按 session/task 路由到原生会话或匹配远程实例。
+- **R2-F-26/30/33**：新增 `AppArchitecture.swift`（`ConnectionSignal`/`ConnectionStatusAggregator`/`ConnectionOverview`、`ErrorPresenter`、`NotificationBadgeAggregator`、`TimedCache`、`HermesGatewayURL`）与 `ConnectionOverview.swift` 共享状态条；`APIClient.swift:35-49,127` 网络计数；Hermes 默认 Gateway 由 Nexus 地址派生同源 `/hermes`。
+- **R2-F-28/29**：`HermesNotificationRouting.swift` 事件→通知路由 + `HermesNotificationFeed` 去重/clear；`AppCoordinator.swift` + `AppRoute.swift` 单点深链；`RootView.swift:61-68` 单一 `onOpenURL`，`NexusApp.swift` 删除重复处理；Hermes 深链切 Tab。
+- **R2-F-11**：会话缓存 TTL 45s（`AppModel+Chat.swift:57-98`）、DSH 元数据 TTL 60s、DSH 预热。
+- **部分/后续**：R2-F-27 三状态源未做 `SessionRepository` 重构；R2-F-31 传输栈未合并；R2-F-28 全局/ Hermes 双铃铛 UI 未完全合并；R2-F-33 OAuth/PKCE 未做；R2-F-32 大文件拆分继续。
+
+## 11. 第二轮集成与 0.8.2(16)（2026-12-25）
+
+- 合并顺序：`feat/nexus-hermes-dsh-merge` @ `56e9c4e`（Fix-A）→ merge `fix/round2-b-dsh` @ `969085b`（commit `836bfe3`）→ merge `fix/round2-c-visual` @ `700d8d7`（commit `69f55e6`）→ 版本/文档/集成提交。
+- 冲突解决：
+  - `AppModel+Chat.swift`：保留 Fix-A `HermesLegacyGating` + DSH 引擎枚举移除，叠加 Fix-B 缓存/错误映射。
+  - Core `Localizable.xcstrings`：三方语义合并（base 848 → ours 849/theirs 889 → 合并 890；保留 Fix-A 状态来源 key，吸收 Fix-B 新增 73 key、删除 32 个旧术语 key；随后本地化补充后共 893）。
+  - `HermesComposerView.swift`：Fix-A 通话/自动朗读属性 + Fix-C `@ScaledMetric` 属性并集；材质层序保持 Fix-A（material 在下、tint 在上）。
+  - `DSHConsoleView.swift`：以 Fix-C 顶栏/视觉/EmptyState/字体间距为骨架，重新应用 Fix-B 的 `DSHConsoleBar` 管理菜单、视口切换、`DSHInstanceManagerView`、`DSHCoordinator.open`、DOM/无障碍文案与错误态。
+  - `DSHHubView.swift`：保留 Fix-B `showManage`/`nativeServerRequested`/`DSHCoordinator`，吸收 Fix-C `store.addPresented` 绑定与连接概览；添加完成后延迟 `DSHCoordinator.open`。
+  - `docs/19`：合并 Fix-A 路径 A/experimental 与 Fix-C 已挂载口径；`docs/merge` 合并 Fix-A/Fix-C 段落并补本 §10/§11。
+- 版本：`project.yml` 四处、`AppModel.appVersion/appBuild`（0.8.2/16）、`NexusSelfTest` 断言、`build-unsigned-ipa.sh` 默认、workflow 默认/校验统一 **0.8.2(16)**；新增 `docs/RELEASE-NOTES-0.8.2.md`、`docs/audit/round2/FIX-REPORT-R2.md`。
+- 本机验证（Linux Swift 6.1.2）：`swift test` **189 tests / 7 skipped / 0 failures**；`tools/tests` **38 OK**；`check_localization.py` **exit 0，1818/1818（UI 925 + Core 893），hardcoded 0，warnings 0**；`check_secrets.py` **errors 0 / warnings 0**；fixtures **44/44**；DSH 纯逻辑 harness **35/35**；`swiftc -parse` 54 个改动 Swift 通过；`swift package dump-package` 两包 exit 0；YAML/JSON 合法。
+- **未运行**：`NexusSelfTest`（需 macOS/Xcode）、nexus-ci 0.8.2(16) 新构建、真机/模拟器；`deviceVerified=false`。构建 worker 需验证 macOS 预构建（新 target/iOS-only 守卫/DSHConsoleView 合并）并回填新 IPA/artifact/verification。
