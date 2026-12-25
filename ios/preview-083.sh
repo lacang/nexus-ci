@@ -297,8 +297,8 @@ capture() {
   done
   [ "$ok" = "1" ] || echo "LAUNCH_FAILED $scene"
   if [ -n "$pattern" ]; then
-    wait_new_log "$pattern" 60 "$mark" || true
-    sleep 3
+    wait_new_log "$pattern" 30 "$mark" || true
+    sleep 2
   else
     sleep "$wait"
   fi
@@ -307,7 +307,7 @@ capture() {
 }
 
 for s in native-hermes-root native-hermes-sessions native-hermes-chat native-hermes-models native-hermes-automations native-hermes-settings native-dsh-hub native-dsh-chat; do
-  capture "$s" 12
+  capture "$s" 8
 done
 capture shell-hermes-chat 12 "hermes auth page /hermes/chat"
 capture shell-hermes-e2e 12 "hermes send text=hello from simulator"
@@ -320,13 +320,32 @@ capture shell-hermes-chat-restart 12 "hermes auth page /hermes/chat"
 LOGIN_COUNT=$(grep -c "hermes login attempt" "$FIXTURE_LOG" || true)
 DSH_LOGIN_COUNT=$(grep -c "dsh token login" "$FIXTURE_LOG" || true)
 
+write_debug() {
+  {
+    echo "=== fixture.log ==="; cat "$FIXTURE_LOG" 2>/dev/null || true
+    echo "=== fixture.stdout.log ==="; cat "$ROOT/fixture.stdout.log" 2>/dev/null || true
+    echo "=== ui-tests.log tail ==="; tail -120 "$ROOT/ui-tests.log" 2>/dev/null || true
+    echo "=== simulator app log ==="
+    xcrun simctl spawn "$UDID" log show --last 30m --style compact --predicate 'process == "Nexus"' 2>/dev/null | tail -120 || true
+    echo "=== crash reports ==="
+    for d in "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Logs/CoreSimulator/$UDID"; do
+      echo "-- dir $d"
+      ls -lt "$d" 2>/dev/null | head -12 || true
+      for f in $(ls -t "$d"/Nexus*.ips "$d"/Nexus*.crash 2>/dev/null | head -4); do
+        echo "--- $f"; head -100 "$f" 2>/dev/null || true
+      done
+    done
+  } > "$OUT/zz-debug-log.png"
+}
+write_debug
+
 echo "=== UI TESTS ==="
 xcodebuild test -project Nexus.xcodeproj -scheme NexusUITests -configuration Debug \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim \
   CODE_SIGNING_ALLOWED=NO STRING_CATALOG_GENERATE_SYMBOLS=NO > "$ROOT/ui-tests.log" 2>&1 &
 UITEST_PID=$!
 UITEST_RC=124
-for i in $(seq 1 120); do
+for i in $(seq 1 84); do
   if ! kill -0 "$UITEST_PID" 2>/dev/null; then
     wait "$UITEST_PID"; UITEST_RC=$?
     break
@@ -360,21 +379,7 @@ echo "HERMES_LOGIN_COUNT=$LOGIN_COUNT"
 if [ "$LOGIN_COUNT" != "2" ]; then echo "E2E_LOGIN_PERSISTENCE_UNEXPECTED expected=2 got=$LOGIN_COUNT"; E2E_FAIL=1; else echo "E2E_OK hermes_login_persistence_restart_reused_cookie"; fi
 echo "DSH_LOGIN_COUNT=$DSH_LOGIN_COUNT"
 if [ "$DSH_LOGIN_COUNT" != "2" ]; then echo "E2E_DSH_LOGIN_PERSISTENCE_UNEXPECTED expected=2 got=$DSH_LOGIN_COUNT"; E2E_FAIL=1; else echo "E2E_OK dsh_login_persistence_restart_reused_cookie"; fi
-{
-  echo "=== fixture.log ==="; cat "$FIXTURE_LOG" 2>/dev/null || true
-  echo "=== fixture.stdout.log ==="; cat "$ROOT/fixture.stdout.log" 2>/dev/null || true
-  echo "=== ui-tests.log tail ==="; tail -120 "$ROOT/ui-tests.log" 2>/dev/null || true
-  echo "=== simulator app log ==="
-  xcrun simctl spawn "$UDID" log show --last 20m --style compact --predicate 'process == "Nexus"' 2>/dev/null | tail -120 || true
-  echo "=== crash reports ==="
-  for d in "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Logs/CoreSimulator/$UDID"; do
-    echo "-- dir $d"
-    ls -lt "$d" 2>/dev/null | head -12 || true
-    for f in $(ls -t "$d"/Nexus*.ips "$d"/Nexus*.crash 2>/dev/null | head -4); do
-      echo "--- $f"; head -100 "$f" 2>/dev/null || true
-    done
-  done
-} > "$OUT/zz-debug-log.png"
+write_debug
 echo "=== SCREENSHOTS ==="
 ls -la "$OUT"
 exit $E2E_FAIL
