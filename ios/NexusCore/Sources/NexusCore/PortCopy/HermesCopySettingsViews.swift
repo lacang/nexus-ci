@@ -996,7 +996,7 @@ struct HermesCopyModelsView: View {
                     .padding(.top, 14)
                 }
                 if let error = caps.errorMessage {
-                    HermesErrorBanner(error) { Task { await caps.loadModels() } }
+                    HermesErrorBanner(error, retry: { Task { await caps.loadModels() } })
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
                 }
@@ -1091,7 +1091,7 @@ struct HermesCopyAutomationsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let error = caps.errorMessage {
-                    HermesErrorBanner(error) { Task { await caps.loadAutomations() } }
+                    HermesErrorBanner(error, retry: { Task { await caps.loadAutomations() } })
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
                 }

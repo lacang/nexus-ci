@@ -66,9 +66,9 @@ struct HermesCopySessionsView: View {
                     )
                 }
                 if let error = model.errorMessage {
-                    HermesErrorBanner(error) {
+                    HermesErrorBanner(error, retry: {
                         Task { await model.refreshSessions() }
-                    }
+                    })
                 }
                 if filtered.isEmpty {
                     VStack(spacing: 10) {
