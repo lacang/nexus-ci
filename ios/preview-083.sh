@@ -272,6 +272,16 @@ if [ "$DSH_LOGIN_COUNT" != "2" ]; then echo "E2E_DSH_LOGIN_PERSISTENCE_UNEXPECTE
 {
   echo "=== fixture.log ==="; cat "$FIXTURE_LOG" 2>/dev/null || true
   echo "=== fixture.stdout.log ==="; cat "$ROOT/fixture.stdout.log" 2>/dev/null || true
+  echo "=== simulator app log ==="
+  xcrun simctl spawn "$UDID" log show --last 20m --style compact --predicate 'process == "Nexus"' 2>/dev/null | tail -120 || true
+  echo "=== crash reports ==="
+  for d in "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Logs/CoreSimulator/$UDID"; do
+    echo "-- dir $d"
+    ls -lt "$d" 2>/dev/null | head -12 || true
+    for f in $(ls -t "$d"/Nexus*.ips "$d"/Nexus*.crash 2>/dev/null | head -4); do
+      echo "--- $f"; head -100 "$f" 2>/dev/null || true
+    done
+  done
 } > "$OUT/zz-debug-log.png"
 echo "=== SCREENSHOTS ==="
 ls -la "$OUT"

@@ -42,6 +42,7 @@ final class HermesWebSession: NSObject, ObservableObject {
     private var scriptProxy: HermesWeakScriptMessageHandler?
     private var loadTimeoutWork: DispatchWorkItem?
     private var autoRecoveryWork: DispatchWorkItem?
+    private var autoLoginTimeoutWork: DispatchWorkItem?
     private var loadStartedAt: Date?
     private var loadFinishedAt: Date?
     private var recoveryCount = 0
@@ -215,6 +216,8 @@ final class HermesWebSession: NSObject, ObservableObject {
         pathMonitor.cancel()
         cancelLoadTimeout()
         cancelAutoRecovery()
+        autoLoginTimeoutWork?.cancel()
+        autoLoginTimeoutWork = nil
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
@@ -339,6 +342,15 @@ final class HermesWebSession: NSObject, ObservableObject {
         }
         isAutoLoggingIn = true
         loginError = nil
+        autoLoginTimeoutWork?.cancel()
+        let timeoutWork = DispatchWorkItem { [weak self] in
+            guard let self, self.requiresLogin, self.isAutoLoggingIn else { return }
+            self.isAutoLoggingIn = false
+            self.loginError = "自动登录超时，请检查网页账号密码与入口地址"
+        }
+        autoLoginTimeoutWork = timeoutWork
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: timeoutWork)
+
         let prefix = basePathPrefix
         let body: [String: Any] = [
             "username": creds.username,
@@ -352,6 +364,8 @@ final class HermesWebSession: NSObject, ObservableObject {
         } else {
             bodyString = "{}"
         }
+        let targetURL = HermesWebEndpoint.entryURL(base: baseURL, sessionID: pendingSessionID)
+        let target = targetURL.absoluteString
         var authHeader = ""
         if creds.hasBasicAuth, let raw = "\(creds.basicUsername):\(creds.basicPassword)".data(using: .utf8) {
             authHeader = "Basic " + raw.base64EncodedString()
@@ -360,20 +374,30 @@ final class HermesWebSession: NSObject, ObservableObject {
         const base = (window.location.origin || '') + (prefix || '');
         const headers = { 'Content-Type': 'application/json' };
         if (auth) headers['Authorization'] = auth;
-        const r = await fetch(base + '/auth/password-login', {
-            method: 'POST',
-            credentials: 'include',
-            headers: headers,
-            body: payload
-        });
-        const text = await r.text();
-        let parsed = '';
-        try { parsed = JSON.parse(text).next || ''; } catch (e) {}
-        return r.status + '|' + parsed;
+        let status = 0;
+        try {
+            const r = await fetch(base + '/auth/password-login', {
+                method: 'POST',
+                credentials: 'include',
+                headers: headers,
+                body: payload
+            });
+            status = r.status;
+            await r.text();
+        } catch (e) {
+            return '0|' + (e && e.message ? e.message : String(e));
+        }
+        if (status >= 200 && status < 400) {
+            try { window.location.replace(targetUrl); } catch (e) {}
+            return status + '|ok';
+        }
+        return status + '|fail';
         """
-        webView.callAsyncJavaScript(script, arguments: ["prefix": prefix, "payload": bodyString, "auth": authHeader], in: nil, in: .page) { [weak self] result in
+        webView.callAsyncJavaScript(script, arguments: ["prefix": prefix, "payload": bodyString, "auth": authHeader, "targetUrl": target], in: nil, in: .page) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.autoLoginTimeoutWork?.cancel()
+                self.autoLoginTimeoutWork = nil
                 self.isAutoLoggingIn = false
                 switch result {
                 case .failure(let error):
@@ -383,10 +407,16 @@ final class HermesWebSession: NSObject, ObservableObject {
                 case .success(let value):
                     let text = (value as? String) ?? ""
                     let status = Int(text.split(separator: "|", maxSplits: 1).first.map(String.init) ?? "") ?? 0
-                    if status == 200 || status == 302 || status == 303 {
+                    if status >= 200 && status < 400 {
                         self.loginError = nil
                         self.requiresLogin = false
-                        self.loadEntry()
+                        // JS navigated via window.location.replace; as a fallback, load the
+                        // entry once more natively if navigation did not change the URL.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                            guard let self else { return }
+                            let stillOnLogin = self.webView.url.map { HermesWebEndpoint.loginPath(in: $0, base: self.baseURL) } ?? true
+                            if stillOnLogin || !self.hasLoadedContent { self.loadEntry() }
+                        }
                     } else if status == 401 {
                         self.loginError = "网页登录失败：用户名或密码不正确（或入口认证未通过）"
                         self.requiresLogin = true
@@ -530,6 +560,9 @@ extension HermesWebSession: WKNavigationDelegate {
         }
         requiresLogin = false
         loginError = nil
+        isAutoLoggingIn = false
+        autoLoginTimeoutWork?.cancel()
+        autoLoginTimeoutWork = nil
         recoveryCount = 0
         loadIssue = nil
         hasLoadedContent = true
