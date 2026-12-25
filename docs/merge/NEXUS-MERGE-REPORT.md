@@ -61,3 +61,50 @@
 - 真机未验：扫码/相机/麦克风 Origin 权限、多实例 Cookie/localStorage 隔离、`files.save` 分片+UIDocumentPicker 导出/取消、WKDownload blob、Live Activity/通知后台、横屏、TTS/STT、深链冷/热启动、App Intents、配对页真实跳转。
 - 未做：Share Extension、Device Access、Notification Service Extension、Cloud DSH 配置、原生 Cookie 自管/native-pair、App Shortcuts 本地化；P3 既有 sheet 深链限制未改。
 - `UI.md` 未追加本次合并章节（本报告与 0.8.0 发布说明为本次记录）；后续可同步。
+
+## 6. 编译前静态审查（2026-12-25，Actions 计费阻断期间）
+
+### 6.1 发现并修复的问题
+
+1. **failable init 在存储属性初始化前 `return nil`（已修复，`a084a5e`）**：`DSHWebSession.init?` 最初在创建 config 前 `guard #available(iOS 17.0, *) else { return nil }`。Swift 对 class failable init 要求返回 nil 前所有存储属性已初始化，极易在 Xcode 16.4 编译失败。改为：iOS 17+ 使用 `WKWebsiteDataStore(forIdentifier:)`；iOS 16 不可达路径使用 `WKWebsiteDataStore.nonPersistent()`（不使用 `.default()`，DSH Tab/深链/会话在 16 不会创建）；保留 invalid origin 的正常 nil 返回。
+2. **DSH 控制台本地化重复后缀（已修复，`8ca9512`）**：自动化迁移 `"桌面版 DSH · \(status.label)"` 时同时保留了原字符串拼接里的 `" · 待配对"`，导致重复；已移除并统一走 `CoreL10n.string("待配对")`。
+3. **多行文案转义错误（已修复）**：迁移的配对步骤/说明文案最初生成 `\\n`，与 catalog 中的真实换行 key 不匹配（l10n 报 3 个 error）；已改回 `\n` 单转义，l10n 恢复 0 error、1620/1620。
+4. **`DSHPreflight` discovery.origin 不一致未校验（已补）**：`verify` 在协议版本校验后增加：若 discovery.origin 可解析为 `DSHOrigin` 且与输入 origin 不同，返回 `.notGateway`。
+5. **Linux 纯逻辑编译（已补）**：`DSHPairing.swift` 由无条件 `import Darwin` 改为 `#if canImport(Darwin) import Darwin #elseif canImport(Glibc) import Glibc #endif`，使 `DSHPairing`/`DSHBridgeSupport` 能在 Linux 独立编译跑 35 项 harness（macOS 仍走 Darwin）。
+6. **测试/桥接类型安全（已修）**：`DSHBridgeRequest` 去掉无意义的 `Sendable` 标注（含 `[String: Any]`，Swift 6 严格模式会报错）；`NexusSelfTest` 的 metadata 测试字典显式声明 `[String: Any]`，避免嵌套异构字面量推断问题；`DSHWebSession.destroy()` 先拷贝 `exportContexts.values` 再 dismiss，避免遍历中字典变化。
+7. **DSHHubView/SwiftUI 结果构建器（已修）**：`DSHConsolePresenter.body` 改为 `Group { if #available(iOS 17.0, *) { ... } else { content } }`，避免 `ViewModifier.body` 非 `@ViewBuilder` 实现差异；DSH Tab 用 `#available(iOS 17.0, *)` 包裹，`NexusTab.dsh` 保留但 iOS 16 不显示。
+8. **可用性门控补齐（已修）**：`DSHWebsiteData.store(for:)` 标 `@available(iOS 17.0, *)`；`clear(storeID:)`/`remove(storeID:)` 加 `guard #available(iOS 17.0, *)`；`DSHInstanceStore.handleDeepLink` 加 `guard #available(iOS 17.0, *)`；`DSHWebSession` 网站存储与 `isInspectable`（16.4+）、`runOpenPanelWith`（18.4+）门控保持。
+9. **本地化口径**：DSH 用户可见 UI 字面量 71 项迁 `CoreL10n`，新增/补 `dsh.console.*`、`待配对`、`DSHHub` 等 key；Core catalog 724、全仓 1620，hardcoded 0。Widget/远程 WebView 动态内容不翻译；DSH 内部错误描述/动态提示仍部分中文直出（见 §6.3）。
+10. **版本/工程配置复核**：`project.yml` App/Widget 的 CFBundleShortVersionString/CFBundleVersion/MARKETING_VERSION/CURRENT_PROJECT_VERSION 均为 0.8.0/13；AppModel、NexusSelfTest 断言、build-unsigned-ipa.sh 默认一致；`knownRegions` 保留 zh-Hans/en；URL scheme `nexus`+`nexus-hermes`；`NSSupportsLiveActivities=true`；Widget target `iOS 16.2`；权限/横屏新增完整；`releases/*` 零改动。
+
+### 6.2 静态核对通过项（仍非编译证明）
+
+- 无 `Palette`/`NexusBackground`/`.nexusCard` 残留：均由 `DSHLegacyStyle.swift` 提供；基线无同名符号冲突（已 grep 确认 `DSHOrigin/DSHInstance/DSHDeepLink/DSHConsoleView/DSHFilePanel/DSHQRScanner/DSHWebSession/DSHUI/DSHLoadIssue/DSHPreflight/Palette/NexusBackground/nexusCard/DSHSanitize/DSHPairing/DSHBridge` 在基线无重复定义）。
+- `NexusTab` 新增 `.dsh` 后 `title` switch 完整；`RootView`/`MainTabs` 的 iOS 16 分支不引用 DSH Hub/控制台。
+- `NexusApp.onOpenURL` 与 `RootView.onOpenURL` 均为 DSH 优先；`nexus-hermes://` 仍由 Hermes 路由器；`parseNexusDeepLink` 对 `dsh` host 无命中。
+- DSH 去掉 `#if os(iOS)` 的纯文件仅 `DSHPairing`/`DSHBridgeSupport`；其余 DSH 文件均 `#if os(iOS)`；`DSHPreflight` 也 `#if os(iOS)`；DSHHub/DSHLegacyStyle 同理。
+- 桥接 JS prelude 仅 `["files.save"]`；`DSHClientScript.fixViewport` 在 `dataset.nexusDsh`/`__NEXUS_DSH_INSTALLED__` 时 early return；UA 追加 `NexusDSH/1`；旧 `dshNative` 逻辑保留。
+- 角色/隔离：`DSHInstanceStore`/`DSHWebSession`/`DSHUI`/DSHHub 均 `@MainActor` 或 SwiftUI 视图；`DSHWeakScriptMessageHandler` 弱代理避免循环；`DSHInstanceStore` 的 `WKWebsiteDataStore` 只在 iOS 17+ 可用；`runOpenPanelWith` 标 18.4。
+- `NexusSelfTest` 新增 DSH 18 项 + 桥/保存/UA/元数据断言；`DSHPairing`/`DSHBridgeSupport` 纯逻辑在 Linux harness 35/35 已实际执行。
+- `Localizable.xcstrings` JSON 可解析、无重复 key（Python `json.load` 成功；checker 通过）；`project.yml` 可被 PyYAML 解析，version/keys 复核；`swift package dump-package` 两包正常。
+
+### 6.3 剩余无法本地验证的编译风险（需 Mac/CI）
+
+- **SwiftUI/UIKit/WebKit 类型检查完全未跑**：Linux 无 SwiftUI/UIKit/Security；Xcode 16.4/iOS 18.5 首次编译可能暴露：
+  - `DSHConsoleView` 自动化迁移后的 `alert(_:isPresented:presenting:actions:message:)`、`Label(CoreL10n.format(...), systemImage:)`、`Picker`/`TextField`/`Section`/`Button` 的 StringProtocol 重载选择；`Text(String)` 拼接；`CoreL10n` 返回类型；
+  - `DSHHubView` 的 `@ObservedObject var store = DSHInstanceStore.shared` 默认值在主 actor 下的属性初始化；`DSHHomeCard`/`DSHConsolePresenter` 的 memberwise init；`TabView` 内 `if #available`；
+  - `DSHWebSession` 的 `UIDocumentPickerViewController(forExporting:asCopy:)`、`UIDocumentPickerDelegate` 主 actor 隔离、`WKWebsiteDataStore.nonPersistent()`（iOS 16 不可达分支）、`WKDownloadDelegate`/`runOpenPanelWith` 在 iOS 18.5 SDK 的精确签名；
+  - `RootView`/`NexusApp` `.onOpenURL` 中主 actor 调用（虽基线已有 `AppModel` 同模式，但需真实编译确认）；
+  - `NexusSelfTest` 在 macOS 的编译与新增断言实际数量（本地未运行；Linux 缺 SwiftUI/Security）。
+- **DSH 内部错误文案**：`DSHWebSession`/`DSHPreflight`/`DSHPairing`/`DSHInstanceStore`/`DSHFilePanel`/`DSHQRScanner`/`DSHBridgeSupport` 仍有部分中文错误描述/动态详情直出，未被 `check_localization` 计入 hardcoded；如需“全部静态文案”零直出，应后续把这些错误文案也接 `CoreL10n`。
+- **运行时未验**：见 §5 与 `MAC-BUILD.md`；尤其 `files.save` 导出、插件桥真实收发、配对 POST、多实例隔离、Live Activity/通知、DK 证书/SDK 差异。
+
+### 6.4 静态审查后本地重跑结果
+
+- `NexusHermesKit`：`swift test` 177/7 skipped/0 failures（无改动核心测试）。
+- 纯 DSH harness：35/35 passed。
+- l10n：exit 0，1620/1620，hardcoded 0。
+- secrets：errors 0 / warnings 0。
+- fixtures：44 tests passed。
+- `swiftc -parse`：全部 DSH/入口/测试文件通过；`dump-package` 两包 exit 0。
+- **Actions 仍计费阻断**：本轮未再触发成功构建；最近尝试仍 guard 失败（见 §4）。Mac 本地按 `docs/merge/MAC-BUILD.md` 构建是下一步。

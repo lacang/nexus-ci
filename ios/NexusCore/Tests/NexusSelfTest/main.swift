@@ -401,10 +401,9 @@ do {
     check(DSHBridgeInput.saveBegin(["name": "x", "mime": "text/plain", "bytes": 161 * 1024 * 1024]).isFailure, "DSH begin 超 160MiB 拒绝")
     check(DSHBridgeInput.saveAppend(["id": "x", "offset": 0, "data": "!!!!"]).isFailure, "DSH append 非法 base64 拒绝")
 
-    let meta = DSHPluginMetadata.parse(
-        capabilities: ["pluginVersion": "0.1.0", "bridge": ["messageHandler": "nexusDsh"]],
-        instance: ["pluginVersion": "0.1.0", "instanceId": String(repeating: "a", count: 64), "displayName": "synthetic", "remote": ["provider": "origin"]]
-    )
+    let metaCapabilities: [String: Any] = ["pluginVersion": "0.1.0", "bridge": ["messageHandler": "nexusDsh"]]
+    let metaInstance: [String: Any] = ["pluginVersion": "0.1.0", "instanceId": String(repeating: "a", count: 64), "displayName": "synthetic", "remote": ["provider": "origin"]]
+    let meta = DSHPluginMetadata.parse(capabilities: metaCapabilities, instance: metaInstance)
     check(meta?.instanceID == String(repeating: "a", count: 64), "DSH 元数据 instance")
     check(meta?.messageHandler == "nexusDsh", "DSH 元数据 handler")
     check(meta?.remoteProvider == "origin", "DSH 元数据 remote")

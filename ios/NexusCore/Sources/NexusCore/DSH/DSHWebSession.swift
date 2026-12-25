@@ -502,7 +502,7 @@ final class DSHWebSession: NSObject, ObservableObject {
         webView.uiDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: DSHBridge.legacyHandlerName)
         webView.configuration.userContentController.removeScriptMessageHandler(forName: DSHBridge.handlerName)
-        for (_, context) in exportContexts {
+        for context in Array(exportContexts.values) {
             context.picker.dismiss(animated: false)
             saveManager.removeExport(at: context.fileURL)
         }
