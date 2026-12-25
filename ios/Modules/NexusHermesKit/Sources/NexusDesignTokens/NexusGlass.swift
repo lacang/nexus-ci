@@ -453,7 +453,7 @@ private struct NexusGlassRandom {
         z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
         z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
         z = z ^ (z >> 31)
-        return CGFloat((z >> 11) & 0x1FFFFFFFFFFFFF) / CGFloat(0x1FFFFFFFFFFFFF)
+        return CGFloat(Double((z >> 11) & 0x1FFFFFFFFFFFFF) / Double(0x1FFFFFFFFFFFFF))
     }
 }
 

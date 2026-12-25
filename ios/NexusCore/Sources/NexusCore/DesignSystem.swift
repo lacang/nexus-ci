@@ -388,8 +388,7 @@ public struct ChatMessageBubble: View {
                             .foregroundStyle(Color.nexusTextPrimary)
                             .padding(.horizontal, NexusSpace.md)
                             .padding(.vertical, NexusSpace.sm)
-                            .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(NexusStateTint.accent))
-                            .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
+                            .nexusGlass(radius: NexusRadius.lg)
                             .textSelection(.enabled)
                     }
                     ForEach(message.attachments) { a in

@@ -54,9 +54,8 @@ struct HermesMessageRow: View {
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, HermesSpace.md)
                         .padding(.vertical, HermesSpace.sm)
-                        // 0.6.1 user bubble: chatFill + radius 16, no outline.
-                        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-                            .fill(HermesPalette.chatFill))
+                        // Physical glass user bubble: tinted Liquid Glass over the colour field.
+                        .nexusGlass(radius: HermesRadius.lg)
                 }
                 HStack(spacing: HermesSpace.xs) {
                     if let status = userStatusText {
