@@ -407,7 +407,7 @@ final class DSHWebSession: NSObject, ObservableObject {
     }
 
     init?(instance: DSHInstance, store: DSHInstanceStore, viewportMode: DSHViewportMode = .desktop) {
-        guard let origin = DSHOrigin(input: instance.origin) else { return nil }
+        guard let origin = DSHOrigin(input: instance.origin) ?? DSHOrigin(webURLInput: instance.origin) else { return nil }
         let proxy = DSHWeakScriptMessageHandler()
         let config = WKWebViewConfiguration()
         // Minimum deployment target is iOS 17.0: isolated per-instance data store only.

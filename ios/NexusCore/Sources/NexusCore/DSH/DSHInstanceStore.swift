@@ -491,7 +491,7 @@ public final class DSHInstanceStore: ObservableObject {
     private func load() {
         if let data = defaults.data(forKey: instancesKey),
            let decoded = try? JSONDecoder().decode([DSHInstance].self, from: data) {
-            instances = decoded.filter { DSHOrigin(input: $0.origin) != nil }
+            instances = decoded.filter { DSHOrigin(input: $0.origin) != nil || DSHOrigin(webURLInput: $0.origin) != nil }
         }
         if let raw = defaults.string(forKey: activeKey), let id = UUID(uuidString: raw),
            instances.contains(where: { $0.id == id }) {
