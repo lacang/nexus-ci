@@ -1,0 +1,71 @@
+# Nexus 0.8.1 三师会审修复报告（FIX-REPORT）
+
+- 分支：`feat/nexus-hermes-dsh-merge`；基线 `3c9ae17`；目标版本 `0.8.1 (14)`。
+- 输入：`jobs.md`、`musk.md`、`altman.md`、`MASTER-ISSUE-TABLE.md`（原样归档于同目录）。
+- 状态说明：`已修待复验`=代码已改且本地可验证项通过，需构建/真机复验；`部分修复`=主路径已修但仍有明确遗留；`遗留`=本轮未修并写明原因。所有状态均未标记“已验证”（无构建/真机）。
+- 统计：统一表 P1 24 项：已修待复验 22、部分修复 2（N-27/N-29）、遗留 0；P2 24 项：已修待复验 9、部分修复 7、遗留 8。P0 = 0。
+
+## 一、P1（24 项）
+
+| N | 原编号 | 状态 | 修改文件（关键行） | 说明/遗留 |
+|---|---|---|---|---|
+| N-01 | J-01/M-01/A-02/A-06 | 已修待复验 | `RootView.swift:59-82`（5 Tab：简报/对话/任务/DSH/资源）；`AppGuideView.swift:4-31`（ResourceHubView 工程+设备）；`DSHHubView.swift:23-87`（DSH 内直接 NavigationLink 本机 DSH/Mac）；`ChatView.swift:34-38,112-116`（移除 DSH 引擎）；`DSHInstanceStore` 深链 | DSH 一级可见；原生 DSH 不再跳对话 Tab；6→5 Tab；真机确认 5 项首屏 |
+| N-02 | A-07/M-21 | 已修待复验 | `ios/project.yml:5`（iOS 17.0）；`AppModel.swift`/`NexusSelfTest`/`build-unsigned-ipa.sh` 0.8.1；`DSHHubView` 不再按 16/17 条件隐藏；发布说明更新 | iOS16 不再受支持；消除无入口/深链静默 |
+| N-03 | M-02 | 已修待复验 | `DotView.swift:1-27,80-101,186-225`（只读、移除 composer/新会话/按钮，加「进入 Hermes 对话」）；`AppModel+Chat.swift:14-21`（DDH 引擎映射到 DSH Tab） | Dot 不再是第二套聊天；旧 dot API 只读展示 |
+| N-04 | A-03 | 已修待复验 | `AppModel.swift:159-165`（默认 Hermes，旧 dsh/dshmac 引擎迁移）；`ChatView.swift:15-40,112-116` | 对话 Tab 默认直达 Hermes；模型 API/Codex 仍可切换 |
+| N-05 | A-05 | 已修待复验 | `AppModel.swift:246-263`（logoutAllLocal）；`HermesWorkspaceModel.swift:287-330`（clearAllStoredCredentials/reset）；`DSHInstanceStore.swift:306-322`（clearAll）；`SettingsView.swift:91-100`；`RootView.swift:197` LockView | 清 Nexus + Hermes 全部 profile/Keychain + DSH 配对/Keychain/网站数据；显示三块状态；真机确认 DSH Web 数据清空 |
+| N-06 | M-03/A-10 | 已修待复验 | `SettingsView.swift:47-98`（智能体与工作台：Hermes 设置、DSH 实例与配对、通知、帮助）；`DSHHubView.swift:94-95`（.nexusGlobalToolbar）；删除 `DSHSettingsCard` | 死代码删除；DSH 控制台仍保留关闭/实例管理 |
+| N-07 | A-01/A-20 | 已修待复验 | `AppGuideView.swift:66-225`（OnboardingView + NexusHelpView）；`RootView.swift:7-26,30-35`（首次 sheet + @AppStorage 持久化） | 首次欢迎可跳过；帮助含三块定位/连接/术语/常见错误；真机确认首次 flow |
+| N-08 | A-13 | 已修待复验 | `DevicesView.swift:22-77`（DSH 实例分区/错误 banner）；`AppModel.swift:28,408-423`（devicesError/重试） | DSH 实例进设备页；失败显示错误+重试 |
+| N-09 | A-09 | 已修待复验 | `DSHConsoleView.swift:288-330`（竖屏提示+旋转）；`DSHWebSession.swift:192-205`（原生 fallback 加 user-scalable/min/max-scale） | 静态缓解；未接 DSH 移动响应式前端；SE/Pro Max 横竖屏真机重点验证 |
+| N-13 | J-02/A-14 | 已修待复验 | `HermesSettingsView.swift:146-150`、`HermesNotificationCenter.swift:482-486`、`HermesServersView.swift:72-74`、`HermesSessionManagementView.swift:97-99`（plain+背景）；`DSHConsoleView.swift:601,707,902,934`（Form→List plain）；`DSHLegacyStyle.swift:33-36`（去渐变）；`DSHHubView` 工具栏 | DSH 控制台仍自定义顶部栏（关闭/实例管理必须保留）；真机浅/深色复核 |
+| N-14 | J-03 | 已修待复验 | `DotView.swift:276-289`、`HermesComposerView.swift:167-180`（regularMaterial+0.5pt+tint）；`ChatView.swift:461/780`、`CodexView.swift:208`、`DSHViews.swift:239`（纯色去材质） | 真机滚动/键盘/亮内容对比复核 |
+| N-15 | J-04 | 已修待复验 | `DesignSystem.swift:62`、`HermesTheme.swift:21`（#6C6C70/#98989F）；`caption2` 见 N-23 | 对比度计算：4.69:1/7.33:1（原 2.92/3.51）；真机小字复核 |
+| N-16 | J-05 | 已修待复验 | `DSHConsoleView.swift:61-68`（实色 nexusBackground 遮罩） | 真机 App Switcher 快照验证不可读 |
+| N-17 | J-06 | 已修待复验 | `DSHLegacyStyle.swift:16,33-48`（accent=nexusAccent，去渐变，卡片 16/12）；`DSHConsoleView.swift` 半径/间距归一（18/14/10→16/12）；`DSHHubView.swift` 卡片 16/16 | 仍保留 Palette shim（命名兼容）；真机 DSH 视觉复核 |
+| N-25 | M-04 | 已修待复验 | `HermesWorkspaceModel.swift:1079-1095`（answerClarify outcome cancelled，返回错误）；`HermesInteractionViews.swift:275-288`（submitting/局部错误）；`P4ClarifyTests.swift`（2 tests） | fake/live 验证待真机；取消后服务端行为需网关确认 |
+| N-26 | M-05 | 已修待复验 | `SettingsView.swift:80-100,146-160`；`RootView.swift:197-220`；`HermesConnectionSheet.swift`（确认/forgetting）；`HermesServersView.swift`（断开/清除确认+busy）；`HermesNotificationCenter.swift`（全部清除确认）；`HermesWorkspaceModel.swift:259-285`（错误返回） | 单条通知清除撤销未做（见 N-37）；真机确认弹窗 |
+| N-27 | A-04/M-07 | 部分修复 | `HermesConnectionSheet.swift:60-64`（令牌获取步骤）；6 个能力页 `HermesEmptyState` 加「去连接」动作（`HermesAutomationsView` 等）；`HermesSettingsView` 连接 sheet | 未做 Nexus 登录换 Hermes session/PKCE（跨服务端架构）；令牌仍需手动获取；真机连接路径待验 |
+| N-28 | M-08 | 已修待复验 | `AppModel+Chat.swift:232-333`、`AppModel+Providers.swift:159-243`（返回 Bool）；`ChatView.swift:438-443,756-760,857-863`；`DSHViews.swift:218-223` | 仅成功后清空附件；发送中禁用/loading 未全补；真机失败场景验证 |
+| N-29 | M-09 | 部分修复 | `HermesWorkspaceModel.swift:978-1020`（失败时尝试重发原消息并刷新+明确提示） | 非服务端原子事务，无法保证完整分支恢复；需后端 edit/resend 或更强回滚；真机弱网验证 |
+| N-30 | M-10 | 已修待复验 | `HermesConversationView.swift:47-74,192-210`（speech 真重试、会话错误改刷新）；`HermesComposerView.swift:63-65`（语音错误无假重试）；`HermesMessageViews.swift:135`（assistant 重试）；`HermesTheme.swift:133-160`（retryTitle）；`HermesAudioSupport.swift:143-160`（lastText） | assistant “重试”实质发继续请求；真机弱网/错误验证 |
+| N-31 | M-06 | 已修待复验 | `HermesSettingsView.swift:115-125`（移除记忆 NavigationLink） | 记忆 API 可用后再恢复 |
+| N-32 | A-12 | 已修待复验 | `HermesWorkspaceView.swift:21-26`（HermesWorkspaceModel.shared）；`HermesWorkspaceModel.swift:57-59` | 切 Tab/引擎/深链 sheet 共享草稿；重启 App 不持久化（切 Tab 不丢已满足） |
+| N-44 | A-08 | 已修待复验 | `DSHConsoleView.swift:253-265,684,712,793-800`（人话：远程桌面工作台/配对码/自建证书）；`DSHHubView.swift:46-57` | 技术细节移入帮助/添加页提示；真机首次配对文案复核 |
+| N-45 | A-11 | 已修待复验 | `AppModel.swift:24,214-246`（bootstrapOffline/retryBootstrap）；`RootView.swift:14-18,30`（OfflineBootView）；`AppGuideView.swift:34-64` | 有 cookie 离线保留会话；真机断网/飞行模式验证 |
+
+## 二、P2（24 项）
+
+| N | 原编号 | 状态 | 修改/说明 |
+|---|---|---|---|
+| N-10 | A-18 | 已修待复验 | `AppModel.swift:25-34`（selectedTab/resourceSection UserDefaults）；冷启动真机验证 |
+| N-11 | A-17 | 已修待复验 | `DSHHubView.swift` 无实例直接 sheet 添加实例；真机验证 sheet→fullScreen 时序 |
+| N-12 | A-19/M-21 | 部分修复 | `HermesRootView` 加关闭按钮；DSH pair 先 preflight；移除 NexusApp 重复 DSH URL 处理；Hermes 深链仍以 sheet 打开，未改为切 Tab |
+| N-18 | J-07 | 已修待复验 | `DSHLegacyStyle.swift:16` accent 改 blue；空态 CTA 黑字对比 5.2/6.7:1；真机浅/深色验证 |
+| N-19 | J-08 | 已修待复验 | `HermesNotificationCenter.swift:239-241` regularMaterial/radius16/shadow 18/6/警告 0.35；真机顶部安全区验证 |
+| N-20 | J-09 | 已修待复验 | `DSHConsoleView.swift` 顶栏 44×44、icons body/caption；`DSHHubView` Mac 用 laptopcomputer、桌面卡 macwindow；真机横屏/小屏验证 |
+| N-21 | J-10 | 已修待复验 | `DesignSystem.swift:224-245` EmptyStateView 统一自绘；DSH 错误改 `ErrorBanner`；真机空/错态复核 |
+| N-22 | J-11 | 已修待复验 | `HermesConversationView.swift:162-168` 描边+阴影；真机白气泡上边界验证 |
+| N-23 | J-12 | 已修待复验 | `DesignSystem.swift:144`、`HermesTheme.swift:92` caption2→12pt；动态字号真机复核 |
+| N-24 | J-13 | 已修待复验 | `DSHConsoleView.swift:190-193,220-223` 顶栏改实色+0.5pt 线；两条顶栏仍重复实现（未抽共享） |
+| N-33 | M-11 | 已修待复验 | `SharedViews.swift:622-626` 上传成功 await load()；真机验证 |
+| N-34 | M-12 | 部分修复 | `HermesWorkspaceModel.isCreatingSession` + `HermesSessionsView` 头部/空态 busy/disabled；DSH/Codex/ModelChat/旧 Hermes 新建未全部加 busy |
+| N-35 | M-13 | 已修待复验 | `DSHConsoleView.swift:732-734,758-760` canSave 禁用；错误仍位于表单底部（未自动滚屏/聚焦） |
+| N-36 | M-14 | 部分修复 | 移除顶栏菜单重复横屏项；400ms sleep 与重命名静默未改 |
+| N-37 | M-15 | 部分修复 | 全部清除加确认；无 session 行仍可点无反应、单条清除无撤销未改 |
+| N-38 | M-16 | 遗留 | 工具“重试”仍发送新消息；未改文案/确认（需确认产品语义） |
+| N-39 | M-17 | 遗留 | 重定向确认/空草稿原因未改 |
+| N-40 | M-18 | 遗留 | 诊断重连 loading/文字未改 |
+| N-41 | M-19 | 部分修复 | 能力页未连接 CTA 已加；其他禁用理由未全补 |
+| N-42 | M-20 | 遗留 | 文件路径空“前往”未禁用/提示 |
+| N-43 | M-23 | 已修待复验 | `HermesServersView.swift` 重连/断开/清除 busy+确认；替代 activation 真机验证 |
+| N-46 | A-16 | 部分修复 | DSH 部分错误仍直出 HTTP/detail；未建立完整错误码→人话映射 |
+| N-47 | A-15 | 部分修复 | DSH 控制台/扫码/文件面板/实例状态迁移 CoreL10n；检查器加 DSH 模块严格校验+2 回归测试；`DSHWebSession`/`DSHPairing`/`DSHPreflight` 内部错误串仍未全迁 |
+| N-48 | M-22 | 部分修复 | 高优先按钮文案已补本地化/确认；全量“取消/关闭/完成/删除/清除/断开”规范未逐页统一 |
+
+## 三、验证与遗留
+
+- 本机：HermesKit **179 tests/7 skipped/0 failures**（+P4Clarify 2）；DSH harness 35/35；l10n 1739/1739 hardcoded 0；secrets 0；fixtures 44；checker tests 23；`swiftc -parse` 改动文件通过；`dump-package` 正常。
+- 未验证：`NexusSelfTest`（Linux 缺 SwiftUI/Security）、Xcode 16.4/iOS 18.5 构建/打包、真机浅/深色/横屏/键盘/滚动/App Switcher/DSH 配对/插件桥/通知/Live Activity。
+- 构建阻塞：GitHub Actions 计费仍阻断；未伪造成功。
+- 后续优先：N-27（统一身份/OAuth）、N-29（服务端原子编辑重发）、N-09（DSH 移动适配）、N-47/N-46（剩余错误串/错误码映射）、N-38/N-39/N-40/N-42（P2 交互）。

@@ -605,6 +605,7 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
             continue
         stripped = strip_comments(raw)
         rel = str(path.relative_to(root))
+        strict_dsh = rel.startswith("ios/NexusCore/Sources/NexusCore/DSH/")
         for kind, pattern in USER_VISIBLE_PATTERNS:
             for m in pattern.finditer(stripped):
                 literal = m.group(1)
@@ -648,7 +649,22 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
                 # SwiftUI / format implicit localization key.
                 candidates = {literal, decoded, normalize_interpolation(literal), normalize_interpolation(decoded)}
                 if candidates & catalog_keys:
-                    localized_hits += 1
+                    if strict_dsh and kind in ("swiftui", "modifier") and not glossary.is_technical_allowed(decoded) and (has_cjk(decoded) or glossary.is_unexplained_english(decoded)):
+                        # DSH files must call CoreL10n explicitly: a same-named key in the catalog is not
+                        # enough because NexusCore's catalog lives in NexusCore_NexusCore.bundle, not main.
+                        is_cjk = has_cjk(decoded)
+                        occurrences.append({
+                            "file": rel, "line": line, "literal": literal,
+                            "kind": "hardcoded_cjk" if is_cjk else "hardcoded_english",
+                            "severity": "warning" if is_cjk else "error",
+                        })
+                        msg = f"{rel}:{line}: raw UI literal {literal[:100]!r} in DSH must use CoreL10n (catalog key exists but module bundle differs)"
+                        if is_cjk:
+                            warnings.append(msg)
+                        else:
+                            errors.append(msg)
+                    else:
+                        localized_hits += 1
                     continue
                 if glossary.is_technical_allowed(decoded):
                     continue
@@ -687,6 +703,31 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
                         f"{rel}:{line}: hardcoded English user-visible literal {literal[:100]!r} "
                         "(not in String Catalog)"
                     )
+        if strict_dsh:
+            ternary = re.compile(
+                r'(?:Text|Button|Label|Section|TextField|Toggle|Picker|accessibilityLabel|navigationTitle)'
+                r'\s*\([^\n]*?\?\s*"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"'
+            )
+            for tm in ternary.finditer(stripped):
+                if "CoreL10n." in tm.group(0) or "L10n." in tm.group(0):
+                    continue
+                for literal in tm.groups():
+                    decoded = decode_swift_literal(literal)
+                    if not literal.strip() or glossary.is_technical_allowed(decoded):
+                        continue
+                    if not has_cjk(decoded) and not glossary.is_unexplained_english(decoded):
+                        continue
+                    line = stripped.count("\n", 0, tm.start()) + 1
+                    occurrences.append({
+                        "file": rel, "line": line, "literal": literal,
+                        "kind": "hardcoded_cjk" if has_cjk(decoded) else "hardcoded_english",
+                        "severity": "warning" if has_cjk(decoded) else "error",
+                    })
+                    msg = f"{rel}:{line}: raw ternary UI literal {literal[:100]!r} in DSH must use CoreL10n"
+                    if has_cjk(decoded):
+                        warnings.append(msg)
+                    else:
+                        errors.append(msg)
     return {
         "occurrences": occurrences,
         "errors": errors,

@@ -19,7 +19,9 @@ public struct HermesAutomationsView: View {
                     HermesEmptyState(
                         L10n.string("servers.needConnection"),
                         systemImage: "clock.arrow.circlepath",
-                        description: L10n.string("servers.connect.description")
+                        description: L10n.string("servers.connect.description"),
+                        actionTitle: L10n.string("servers.connectAction"),
+                        action: { HermesWorkspaceModel.shared.showConnectionSheet = true }
                     )
                 } else if caps.isLoadingJobs && caps.jobs.isEmpty {
                     HermesLoadingRow(L10n.string("automations.loading"))

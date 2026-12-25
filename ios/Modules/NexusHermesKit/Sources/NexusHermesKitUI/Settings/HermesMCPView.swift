@@ -18,7 +18,9 @@ public struct HermesMCPView: View {
                     HermesEmptyState(
                         L10n.string("servers.needConnection"),
                         systemImage: "wrench.and.screwdriver",
-                        description: L10n.string("servers.connect.description")
+                        description: L10n.string("servers.connect.description"),
+                        actionTitle: L10n.string("servers.connectAction"),
+                        action: { HermesWorkspaceModel.shared.showConnectionSheet = true }
                     )
                 } else if caps.isLoadingMCP && caps.mcpServers.isEmpty {
                     HermesLoadingRow(L10n.string("mcp.loading"))
