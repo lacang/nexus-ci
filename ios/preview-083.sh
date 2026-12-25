@@ -240,15 +240,15 @@ capture() {
 }
 
 for s in native-hermes-root native-hermes-sessions native-hermes-chat native-hermes-models native-hermes-automations native-hermes-settings native-dsh-hub native-dsh-chat; do
-  capture "$s" 2.5
+  capture "$s" 8
 done
-capture shell-hermes-chat 8
-capture shell-hermes-e2e 10
-capture shell-dsh 8
-capture shell-dsh-restart 8
-capture shell-dsh-e2e 11
+capture shell-hermes-chat 15
+capture shell-hermes-e2e 16
+capture shell-dsh 15
+capture shell-dsh-restart 13
+capture shell-dsh-e2e 16
 # restart app for login-persistence check (same scene, persisted cookies)
-capture shell-hermes-chat-restart 8
+capture shell-hermes-chat-restart 13
 
 LOGIN_COUNT=$(grep -c "hermes login attempt" "$FIXTURE_LOG" || true)
 DSH_LOGIN_COUNT=$(grep -c "dsh token login" "$FIXTURE_LOG" || true)
