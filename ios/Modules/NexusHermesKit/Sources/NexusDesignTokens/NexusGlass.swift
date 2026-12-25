@@ -15,6 +15,19 @@ public enum NexusGlassSpec {
     // Classic fallback material border.
     public static let glassBorderOpacity: Double = 0.09
     public static let glassBorderWidth: CGFloat = 0.75
+    // Visible colour field behind the glass. A material over a flat white paper
+    // blurs nothing and reads as plain white; real frosted glass needs colour
+    // and light behind it to refract.
+    public static let backdropBlobBlur: CGFloat = 90
+    public static let backdropTintOpacityLight: Double = 0.40
+    public static let backdropTintOpacityDark: Double = 0.34
+    public static let backdropIndigoBlobLight: Double = 0.32
+    public static let backdropIndigoBlobDark: Double = 0.30
+    public static let backdropTealBlobLight: Double = 0.24
+    public static let backdropTealBlobDark: Double = 0.22
+    public static let backdropWarmBlobLight: Double = 0.18
+    public static let backdropWarmBlobDark: Double = 0.14
+    public static let glassHighlightOpacity: Double = 0.55
     // 0.6.1 radii in use: 16/18/19/22/24/26/28/29/30/31.
     public static let glassDefaultRadius: CGFloat = 24
     public static let cardRadius: CGFloat = 18
@@ -83,6 +96,7 @@ import AppKit
 /// no strong blue/cyan/gold halos, no GeometryReader, no blur.
 public struct NexusBackdrop: View {
     @AppStorage("accentIndex") private var hue = 0
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @State private var drift = false
 
@@ -95,21 +109,38 @@ public struct NexusBackdrop: View {
 
     public init() {}
 
+    private var isDark: Bool { colorScheme == .dark }
+
     public var body: some View {
-        ZStack {
-            NexusTokens.chatPaper
-            RadialGradient(
-                colors: [Self.tint(hue).opacity(NexusGlassSpec.backdropAccentOpacity), .clear],
-                center: drift ? .topTrailing : .topLeading,
-                startRadius: 0,
-                endRadius: NexusGlassSpec.backdropAccentEndRadius
-            )
-            RadialGradient(
-                colors: [Color.indigo.opacity(NexusGlassSpec.backdropIndigoOpacity), .clear],
-                center: drift ? .bottomLeading : .bottomTrailing,
-                startRadius: 0,
-                endRadius: NexusGlassSpec.backdropIndigoEndRadius
-            )
+        GeometryReader { proxy in
+            let w = proxy.size.width
+            let h = proxy.size.height
+            let blur = NexusGlassSpec.backdropBlobBlur
+            ZStack {
+                NexusTokens.chatPaper
+                // Colour field: four soft blobs that the glass surfaces blur and refract.
+                Circle()
+                    .fill(Self.tint(hue).opacity(isDark ? NexusGlassSpec.backdropTintOpacityDark : NexusGlassSpec.backdropTintOpacityLight))
+                    .frame(width: w * 1.15, height: w * 1.15)
+                    .blur(radius: blur)
+                    .offset(x: drift ? w * 0.22 : -w * 0.34, y: drift ? -h * 0.30 : -h * 0.40)
+                Circle()
+                    .fill(Color.indigo.opacity(isDark ? NexusGlassSpec.backdropIndigoBlobDark : NexusGlassSpec.backdropIndigoBlobLight))
+                    .frame(width: w * 1.0, height: w * 1.0)
+                    .blur(radius: blur)
+                    .offset(x: drift ? -w * 0.32 : w * 0.36, y: drift ? h * 0.16 : h * 0.02)
+                Circle()
+                    .fill(Color.teal.opacity(isDark ? NexusGlassSpec.backdropTealBlobDark : NexusGlassSpec.backdropTealBlobLight))
+                    .frame(width: w * 0.95, height: w * 0.95)
+                    .blur(radius: blur)
+                    .offset(x: drift ? w * 0.18 : -w * 0.26, y: drift ? h * 0.46 : h * 0.36)
+                Circle()
+                    .fill(Color.orange.opacity(isDark ? NexusGlassSpec.backdropWarmBlobDark : NexusGlassSpec.backdropWarmBlobLight))
+                    .frame(width: w * 0.7, height: w * 0.7)
+                    .blur(radius: blur)
+                    .offset(x: drift ? -w * 0.36 : w * 0.34, y: drift ? -h * 0.12 : h * 0.18)
+            }
+            .frame(width: w, height: h)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -186,8 +217,20 @@ public extension View {
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(NexusGlassSpec.glassBorderOpacity), lineWidth: NexusGlassSpec.glassBorderWidth)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(NexusGlassSpec.glassHighlightOpacity),
+                                Color.white.opacity(0.10),
+                                Color.primary.opacity(NexusGlassSpec.glassBorderOpacity)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: NexusGlassSpec.glassBorderWidth
+                    )
             )
+            .shadow(color: Color.black.opacity(0.06), radius: 10, x: 0, y: 4)
     }
 }
 
