@@ -1,0 +1,48 @@
+name: Probe 0.8.3 simulator screenshots (macos-26 / Xcode 26.2)
+on:
+  push:
+    branches:
+      - probe/083-screenshots
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  screenshots-083:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version | tee toolchain.txt
+          xcodebuild -showsdks | tee -a toolchain.txt
+          swift --version | tee -a toolchain.txt
+          sw_vers | tee -a toolchain.txt
+          xcrun simctl list runtimes | tee -a toolchain.txt
+      - name: Install XcodeGen (pinned 2.49.1)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
+          xcodegen --version | tee xcodegen-version.txt
+          test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
+      - name: Run 0.8.3 synthetic screenshots
+        working-directory: ios
+        timeout-minutes: 18
+        run: bash preview-083.sh
+      - name: Upload 0.8.3 screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 083-previews
+          path: |
+            ios/previews083/*.png
+            ios/toolchain.txt
+            ios/xcodegen-version.txt
+          if-no-files-found: warn
+          retention-days: 30
