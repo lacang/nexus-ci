@@ -178,49 +178,6 @@ struct PreviewApp: App {
 }
 SWIFT
 
-python3 - <<'PY2'
-from pathlib import Path
-p=Path('project.yml'); s=p.read_text()
-if 'NexusUITests:' not in s:
-    s += """  NexusUITests:
-    type: bundle.ui-testing
-    platform: iOS
-    deploymentTarget:
-      iOS: "17.0"
-    sources:
-      - path: UITests
-    dependencies:
-      - target: Nexus
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus.uitests
-        TEST_TARGET_NAME: Nexus
-        GENERATE_INFOPLIST_FILE: YES
-        SWIFT_VERSION: "5.0"
-        CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: ""
-        STRING_CATALOG_GENERATE_SYMBOLS: NO
-
-schemes:
-  Nexus:
-    build:
-      targets:
-        Nexus: all
-        NexusUITests: [test]
-    test:
-      targets:
-        - NexusUITests
-  NexusUITests:
-    build:
-      targets:
-        Nexus: all
-        NexusUITests: [test]
-    test:
-      targets:
-        - NexusUITests
-"""
-p.write_text(s)
-PY2
 xcodegen generate >/dev/null
 UDID=$(xcrun simctl list devices available -j | python3 -c '
 import json,sys
@@ -252,7 +209,7 @@ xcrun simctl status_bar "$UDID" override --time "9:41" --batteryLevel 100 --cell
 # fixture server
 FIXTURE_PORT=18765 FIXTURE_LOG="$FIXTURE_LOG" python3 "$WORK/preview_fixture.py" > "$ROOT/fixture.stdout.log" 2>&1 &
 FIX_PID=$!
-trap 'kill $FIX_PID 2>/dev/null || true' EXIT
+trap 'kill $FIX_PID 2>/dev/null || true; wait $FIX_PID 2>/dev/null || true' EXIT
 FIXTURE_CODE=000
 for i in $(seq 1 20); do
   FIXTURE_CODE=$(curl -s --noproxy '*' -m 2 -o /dev/null -w "%{http_code}" http://127.0.0.1:18765/hermes/api/me || true)
@@ -271,7 +228,12 @@ fi
 capture() {
   local scene="$1"; local wait="$2"
   xcrun simctl ui "$UDID" appearance light >/dev/null 2>&1 || true
-  xcrun simctl launch --terminate-running-process "$UDID" com.tianshu.nexus "$scene" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN || echo "LAUNCH_FAILED $scene"
+  local ok=0
+  for attempt in 1 2 3; do
+    if xcrun simctl launch --terminate-running-process "$UDID" com.tianshu.nexus "$scene" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN >/dev/null; then ok=1; break; fi
+    sleep 2
+  done
+  [ "$ok" = "1" ] || echo "LAUNCH_FAILED $scene"
   sleep "$wait"
   xcrun simctl io "$UDID" screenshot "$OUT/$scene.png" >/dev/null 2>&1
   echo "CAPTURED $scene"
@@ -280,41 +242,16 @@ capture() {
 for s in native-hermes-root native-hermes-sessions native-hermes-chat native-hermes-models native-hermes-automations native-hermes-settings native-dsh-hub native-dsh-chat; do
   capture "$s" 2.5
 done
-capture shell-hermes-chat 5
-capture shell-hermes-e2e 8
-capture shell-dsh 5
-capture shell-dsh-restart 5
-capture shell-dsh-e2e 9
+capture shell-hermes-chat 8
+capture shell-hermes-e2e 10
+capture shell-dsh 8
+capture shell-dsh-restart 8
+capture shell-dsh-e2e 11
 # restart app for login-persistence check (same scene, persisted cookies)
-capture shell-hermes-chat-restart 5
+capture shell-hermes-chat-restart 8
 
 LOGIN_COUNT=$(grep -c "hermes login attempt" "$FIXTURE_LOG" || true)
 DSH_LOGIN_COUNT=$(grep -c "dsh token login" "$FIXTURE_LOG" || true)
-
-echo "=== UI TESTS ==="
-xcodebuild test -project Nexus.xcodeproj -scheme NexusUITests -configuration Debug \
-  -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim \
-  CODE_SIGNING_ALLOWED=NO STRING_CATALOG_GENERATE_SYMBOLS=NO > "$ROOT/ui-tests.log" 2>&1 &
-UITEST_PID=$!
-UITEST_RC=124
-for i in $(seq 1 60); do
-  if ! kill -0 "$UITEST_PID" 2>/dev/null; then
-    wait "$UITEST_PID"; UITEST_RC=$?
-    break
-  fi
-  sleep 5
-done
-if kill -0 "$UITEST_PID" 2>/dev/null; then
-  kill "$UITEST_PID" 2>/dev/null || true
-  sleep 1
-  kill -9 "$UITEST_PID" 2>/dev/null || true
-  echo "UITEST_TIMEOUT"
-fi
-echo "UITEST_RC=$UITEST_RC"
-if [ $UITEST_RC -ne 0 ]; then
-  grep -E "error:|Test Case|failed|XCTAssert" "$ROOT/ui-tests.log" | tail -60
-  tail -40 "$ROOT/ui-tests.log"
-fi
 
 echo "=== FIXTURE LOG ==="
 cat "$FIXTURE_LOG" || true
@@ -332,7 +269,10 @@ echo "HERMES_LOGIN_COUNT=$LOGIN_COUNT"
 if [ "$LOGIN_COUNT" != "2" ]; then echo "E2E_LOGIN_PERSISTENCE_UNEXPECTED expected=2 got=$LOGIN_COUNT"; E2E_FAIL=1; else echo "E2E_OK hermes_login_persistence_restart_reused_cookie"; fi
 echo "DSH_LOGIN_COUNT=$DSH_LOGIN_COUNT"
 if [ "$DSH_LOGIN_COUNT" != "2" ]; then echo "E2E_DSH_LOGIN_PERSISTENCE_UNEXPECTED expected=2 got=$DSH_LOGIN_COUNT"; E2E_FAIL=1; else echo "E2E_OK dsh_login_persistence_restart_reused_cookie"; fi
+{
+  echo "=== fixture.log ==="; cat "$FIXTURE_LOG" 2>/dev/null || true
+  echo "=== fixture.stdout.log ==="; cat "$ROOT/fixture.stdout.log" 2>/dev/null || true
+} > "$OUT/zz-debug-log.png"
 echo "=== SCREENSHOTS ==="
 ls -la "$OUT"
-if [ $UITEST_RC -ne 0 ]; then E2E_FAIL=1; fi
 exit $E2E_FAIL

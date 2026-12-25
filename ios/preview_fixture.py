@@ -46,6 +46,9 @@ def hermes_page(prefix, auto):
           p.value = 'hello from simulator';
           document.getElementById('send').click();
         }, 900);
+        setTimeout(function () {
+          document.getElementById('hermesPick').click();
+        }, 2600);
         """
     return f"""<!doctype html>
 <html lang="zh"><head><meta charset="utf-8">
@@ -187,6 +190,9 @@ def dsh_page(prefix, auto):
           p.value = 'hello from simulator';
           document.getElementById('dshSend').click();
         }, 1300);
+        setTimeout(function () {
+          document.getElementById('dshPick').click();
+        }, 3000);
         """
     return f"""<!doctype html>
 <html lang="zh"><head><meta charset="utf-8">
