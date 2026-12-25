@@ -9,6 +9,8 @@ import WebKit
 public enum DSHConnectionState: Equatable, Sendable {
     case idle
     case connecting
+    /// The WebView content process was terminated and is being reloaded automatically.
+    case reconnecting
     case online
     case offline(String)
 
@@ -18,25 +20,29 @@ public enum DSHConnectionState: Equatable, Sendable {
     }
 
     public var isBusy: Bool {
-        if case .connecting = self { return true }
-        return false
+        switch self {
+        case .connecting, .reconnecting: return true
+        default: return false
+        }
     }
 
     public var label: String {
         switch self {
-        case .idle: return "未连接"
-        case .connecting: return "连接中…"
-        case .online: return "在线"
-        case .offline(let reason): return reason.isEmpty ? "离线" : "离线 · \(reason)"
+        case .idle: return CoreL10n.string("未连接")
+        case .connecting: return CoreL10n.string("dsh.connecting.ellipsis")
+        case .reconnecting: return CoreL10n.string("重连中")
+        case .online: return CoreL10n.string("在线")
+        case .offline(let reason): return reason.isEmpty ? CoreL10n.string("离线") : CoreL10n.format("离线 · %@", reason)
         }
     }
 
     public var shortLabel: String {
         switch self {
-        case .idle: return "未连接"
-        case .connecting: return "连接中"
-        case .online: return "在线"
-        case .offline: return "离线"
+        case .idle: return CoreL10n.string("未连接")
+        case .connecting: return CoreL10n.string("连接中")
+        case .reconnecting: return CoreL10n.string("重连中")
+        case .online: return CoreL10n.string("在线")
+        case .offline: return CoreL10n.string("离线")
         }
     }
 }
@@ -140,7 +146,6 @@ public enum DSHKeychain {
 
 @MainActor
 public enum DSHWebsiteData {
-    @available(iOS 17.0, *)
     public static func store(for instance: DSHInstance) -> WKWebsiteDataStore {
         WKWebsiteDataStore(forIdentifier: instance.storeID)
     }
@@ -150,7 +155,6 @@ public enum DSHWebsiteData {
     }
 
     public static func clear(storeID: UUID) async {
-        guard #available(iOS 17.0, *) else { return }
         let store = WKWebsiteDataStore(forIdentifier: storeID)
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
@@ -160,7 +164,6 @@ public enum DSHWebsiteData {
     }
 
     public static func remove(storeID: UUID) {
-        guard #available(iOS 17.0, *) else { return }
         WKWebsiteDataStore.remove(forIdentifier: storeID) { _ in }
     }
 }
@@ -174,18 +177,68 @@ public final class DSHInstanceStore: ObservableObject {
     @Published public private(set) var instances: [DSHInstance] = []
     @Published public private(set) var activeID: UUID?
     @Published public var consolePresented = false
+    @Published public var addPresented = false
     @Published public var manageOnOpen = false
     @Published private(set) var statuses: [UUID: DSHConnectionState] = [:]
     @Published private(set) var issues: [UUID: String] = [:]
     @Published public var lastStoreError: String?
+    /// Embedded frontend viewport: desktop 1280 (default) or fit-screen. Persisted.
+    @Published public var viewportMode: DSHViewportMode = .desktop
 
     private let defaults: UserDefaults
+    private var metadataCache: [UUID: (metadata: DSHPluginMetadata, at: Date)] = [:]
+    private let metadataTTL: TimeInterval = 60
     private let instancesKey = "nexus.dsh.instances.v1"
     private let activeKey = "nexus.dsh.active.v1"
+    private let viewportKey = "nexus.dsh.viewportMode.v1"
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         load()
+        if let raw = defaults.string(forKey: viewportKey), let mode = DSHViewportMode(rawValue: raw) {
+            viewportMode = mode
+        }
+    }
+
+    // MARK: Plugin metadata cache (60s, avoids refetching on every didFinish)
+
+    public func cachedMetadata(for id: UUID, now: Date = Date()) -> DSHPluginMetadata? {
+        guard let entry = metadataCache[id] else { return nil }
+        guard now.timeIntervalSince(entry.at) <= metadataTTL else {
+            metadataCache[id] = nil
+            return nil
+        }
+        return entry.metadata
+    }
+
+    public func storeMetadata(_ metadata: DSHPluginMetadata, for id: UUID) {
+        metadataCache[id] = (metadata, Date())
+    }
+
+    public func invalidateMetadata(for id: UUID? = nil) {
+        if let id { metadataCache[id] = nil } else { metadataCache.removeAll() }
+    }
+
+    public func setViewportMode(_ mode: DSHViewportMode) {
+        guard viewportMode != mode else { return }
+        viewportMode = mode
+        defaults.set(mode.rawValue, forKey: viewportKey)
+    }
+
+    public func toggleViewportMode() {
+        setViewportMode(viewportMode.other)
+    }
+
+    /// Aggregated DSH connectivity signal for the shared connection overview.
+    public var connectionSignal: ConnectionSignal {
+        if instances.isEmpty { return .unconfigured }
+        let states = instances.map { status(for: $0.id) }
+        if states.contains(where: { if case .offline = $0 { return true }; return false }) { return .offline }
+        if states.contains(where: { $0.isBusy }) { return .reconnecting }
+        if states.contains(where: { $0.isOnline }) {
+            return states.allSatisfy { $0.isOnline } ? .online : .degraded
+        }
+        return .unconfigured
     }
 
     // MARK: Queries
@@ -227,7 +280,7 @@ public final class DSHInstanceStore: ObservableObject {
                 DSHKeychain.delete(for: instances[index].id)
                 instances[index].needsPairing = true
                 if !DSHKeychain.savePairURL(pairURL, for: instances[index].id) {
-                    lastStoreError = "无法将配对凭据写入钥匙串；请重试或在 DSH 网页内手动输入配对码。"
+                    lastStoreError = CoreL10n.string("无法将配对凭据写入钥匙串；请重试或在 DSH 网页内手动输入配对码。")
                 }
             }
             let instance = instances[index]
@@ -248,7 +301,7 @@ public final class DSHInstanceStore: ObservableObject {
         instances.append(instance)
         if let pairURL = pairing.pairURL {
             if !DSHKeychain.savePairURL(pairURL, for: instance.id) {
-                lastStoreError = "无法将配对凭据写入钥匙串；请重试或在 DSH 网页内手动输入配对码。"
+                lastStoreError = CoreL10n.string("无法将配对凭据写入钥匙串；请重试或在 DSH 网页内手动输入配对码。")
             }
         }
         activeID = instance.id
@@ -302,6 +355,21 @@ public final class DSHInstanceStore: ObservableObject {
         persist()
     }
 
+    /// Logout-all helper: remove all instances, Keychain pair URLs, and isolated website data.
+    public func clearAll() {
+        for instance in instances { delete(id: instance.id) }
+        DSHKeychain.deleteAll()
+        DSHWebSessionPool.shared.discardAll()
+        instances = []
+        activeID = nil
+        consolePresented = false
+        statuses = [:]
+        issues = [:]
+        metadataCache.removeAll()
+        lastStoreError = nil
+        persist()
+    }
+
     public func setActive(_ id: UUID) {
         guard let index = instances.firstIndex(where: { $0.id == id }) else { return }
         activeID = id
@@ -352,39 +420,68 @@ public final class DSHInstanceStore: ObservableObject {
 
     // MARK: Console presentation / deep links
 
-    public func openConsole(manage: Bool = false) {
-        if manage { manageOnOpen = true }
+    /// The single place that presents the console. All entry points
+    /// (hub, settings, devices, deep links, coordinator) go through this method.
+    public func openConsole(instanceID: UUID? = nil, manage: Bool = false) {
+        if let instanceID, instances.contains(where: { $0.id == instanceID }) {
+            setActive(instanceID)
+        }
+        manageOnOpen = manage
         consolePresented = true
     }
 
+    /// Called from the full-screen cover `onDismiss`: release the active WebView.
+    public func consoleDidDismiss() {
+        manageOnOpen = false
+        if let activeID { DSHWebSessionPool.shared.discard(activeID) }
+        DSHWebSessionPool.shared.setActive(nil)
+    }
+
     /// Handles `nexus://dsh...` URLs. Returns true when this app owns the link.
+    /// Presentation is routed through `DSHCoordinator` so DSH preflight/add stays in one place.
     @discardableResult
     public func handleDeepLink(_ url: URL) -> Bool {
-        guard #available(iOS 17.0, *) else { return false }
         guard let link = DSHDeepLink.parse(url) else { return false }
         switch link {
         case let .pair(pairing, name):
-            _ = add(name: name, pairing: pairing)
-            consolePresented = true
-        case let .open(identifier):
-            if let identifier, !identifier.isEmpty {
-                let needle = identifier.lowercased()
-                if let match = instances.first(where: { instance in
-                    instance.id.uuidString.lowercased() == needle
-                        || instance.name.lowercased() == needle
-                        || instance.origin.lowercased() == needle
-                        || instance.origin.lowercased().contains(needle)
-                }) {
-                    setActive(match.id)
-                } else {
-                    manageOnOpen = true
+            openConsole()
+            Task { @MainActor in
+                do {
+                    let info = try await DSHPreflight.verify(origin: pairing.origin)
+                    let finalName = name ?? info.deviceName
+                    _ = self.add(name: finalName, pairing: pairing)
+                    if let error = self.lastStoreError { self.issues[self.activeID ?? UUID()] = error }
+                } catch {
+                    let presentation = ErrorPresenter.present(error, context: .dshPairing)
+                    self.lastStoreError = presentation.title + "：" + presentation.message
+                    self.manageOnOpen = true
                 }
             }
-            consolePresented = true
+        case let .open(identifier):
+            if let identifier, !identifier.isEmpty {
+                if let match = matchingInstance(identifier: identifier) {
+                    openConsole(instanceID: match.id)
+                } else {
+                    openConsole(manage: true)
+                }
+            } else {
+                openConsole()
+            }
         case .console:
-            consolePresented = true
+            openConsole()
         }
         return true
+    }
+
+    /// Resolves a remote-instance deep link target (id/name/origin/uuid); nil when not found.
+    public func matchingInstance(identifier: String) -> DSHInstance? {
+        let needle = identifier.lowercased()
+        return instances.first { instance in
+            instance.id.uuidString.lowercased() == needle
+                || instance.name.lowercased() == needle
+                || instance.origin.lowercased() == needle
+                || instance.origin.lowercased().contains(needle)
+        }
     }
 
     // MARK: Persistence
@@ -407,7 +504,7 @@ public final class DSHInstanceStore: ObservableObject {
             let data = try JSONEncoder().encode(instances)
             defaults.set(data, forKey: instancesKey)
         } catch {
-            lastStoreError = "无法保存 DSH 实例列表：\(error.localizedDescription)"
+            lastStoreError = CoreL10n.format("无法保存 DSH 实例列表：%@", error.localizedDescription)
         }
         if let activeID {
             defaults.set(activeID.uuidString, forKey: activeKey)
@@ -425,7 +522,7 @@ public final class DSHInstanceStore: ObservableObject {
     }
 
     private static func defaultName(for origin: DSHOrigin) -> String {
-        "DSH · \(origin.displayHost)"
+        CoreL10n.format("DSH · %@", origin.displayHost)
     }
 }
 #endif

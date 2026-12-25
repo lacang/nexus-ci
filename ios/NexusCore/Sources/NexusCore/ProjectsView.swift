@@ -1,4 +1,5 @@
 import SwiftUI
+import NexusDesignTokens
 
 struct ProjectsView: View {
     @ObservedObject var model: AppModel
@@ -13,8 +14,7 @@ struct ProjectsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 if let err = model.projectsV2Error {
                     Section { ErrorBanner(err) { Task { await model.refreshProjectsV2() } } }
                 }
@@ -63,7 +63,7 @@ struct ProjectsView: View {
                         EmptyStateView(CoreL10n.string("没有匹配的工程"), systemImage: "magnifyingglass", description: CoreL10n.string("调整搜索词或状态筛选。"))
                     }
                 } else {
-                    Section(CoreL10n.string("工程")) {
+                    Section {
                         ForEach(projects) { p in
                             NavigationLink {
                                 ProjectDetailV2View(model: model, projectId: p.id)
@@ -71,17 +71,18 @@ struct ProjectsView: View {
                                 ProjectV2Row(project: p)
                             }
                         }
+                    } header: {
+                        NexusGlassSectionHeader(CoreL10n.string("工程"), style: .compact)
                     }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.nexusBackground)
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("工程"))
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshProjectsV2() }
             .task { await model.refreshProjectsV2() }
-        }
     }
 }
 
@@ -174,7 +175,7 @@ struct ProjectDetailV2View: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle(project?.displayName ?? projectId)
         .refreshable { await load(force: true) }
         .task { await load(force: false) }
@@ -334,7 +335,7 @@ struct ProjectDetailV2View: View {
                         Text(c.subject ?? CoreL10n.string("提交")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
                         HStack(spacing: NexusSpace.xs) {
                             Text(c.hash ?? CoreL10n.string("未获取到")).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary)
-                            Text(CoreL10n.format("· %@", String(describing: nexusTimeAgoValue(c.at)))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
+                            Text(CoreL10n.format("fmt.middleDot", String(describing: nexusTimeAgoValue(c.at)))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
                         }
                     }
                     .padding(.vertical, NexusSpace.xxs)

@@ -4,6 +4,7 @@ import Foundation
 import Combine
 import UserNotifications
 import NexusHermesKit
+import NexusDesignTokens
 
 private final class HermesLocalNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(
@@ -23,9 +24,9 @@ private final class HermesLocalNotificationDelegate: NSObject, UNUserNotificatio
         let sessionID = response.notification.request.content.userInfo["session_id"] as? String
         Task { @MainActor in
             if let sessionID, !sessionID.isEmpty {
-                _ = HermesDeepLinkRouter.shared.handle(HermesDeepLink.conversation(sessionID: sessionID))
+                HermesDeepLinkRouter.shared.handle(HermesDeepLink.conversation(sessionID: sessionID))
             } else {
-                _ = HermesDeepLinkRouter.shared.handle(HermesDeepLink.notifications)
+                HermesDeepLinkRouter.shared.handle(HermesDeepLink.notifications)
             }
         }
         completionHandler()
@@ -236,9 +237,7 @@ public struct HermesNotificationBanner: View {
             .accessibilityLabel(Text(L10n.string("common.close")))
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous).fill(HermesPalette.surface))
-        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous).stroke(HermesPalette.warning.opacity(0.4), lineWidth: 1))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        .nexusGlass(radius: 18)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
         .accessibilityElement(children: .combine)
@@ -315,6 +314,7 @@ public struct HermesNotificationCenterView: View {
     @ObservedObject var center: HermesNotificationCenter
     var onOpenSession: ((String) -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @State private var showClearAllConfirm = false
 
     public init(center: HermesNotificationCenter, onOpenSession: ((String) -> Void)? = nil) {
         self.center = center
@@ -388,6 +388,9 @@ public struct HermesNotificationCenterView: View {
                     }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(NexusBackdrop())
             .navigationTitle(Text(L10n.string("notifications.title")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -399,12 +402,18 @@ public struct HermesNotificationCenterView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button(role: .destructive) {
-                        center.clearAll()
+                        showClearAllConfirm = true
                     } label: {
                         Text(L10n.string("notifications.clearAll"))
                     }
                     .disabled(center.items.isEmpty)
                 }
+            }
+            .alert(L10n.string("notifications.clearAll.confirm"), isPresented: $showClearAllConfirm) {
+                Button(L10n.string("notifications.clearAll"), role: .destructive) { center.clearAll() }
+                Button(L10n.string("common.cancel"), role: .cancel) {}
+            } message: {
+                Text(L10n.string("notifications.clearAll.confirmMessage"))
             }
             .task {
                 await center.refreshAuthorizationStatus()

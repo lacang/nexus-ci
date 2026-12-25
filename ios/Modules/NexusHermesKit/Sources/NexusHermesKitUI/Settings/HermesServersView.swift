@@ -1,12 +1,16 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesServersView: View {
     @ObservedObject var workspace: HermesWorkspaceModel
     @State private var showEditor = false
     @State private var deleteTarget: HermesServerProfile?
     @State private var busyServerID: String?
+    @State private var actionBusy = false
+    @State private var showDisconnectConfirm = false
+    @State private var showForgetConfirm = false
 
     public init(workspace: HermesWorkspaceModel) {
         self.workspace = workspace
@@ -40,20 +44,31 @@ public struct HermesServersView: View {
                 Section {
                     if workspace.hasClient {
                         Button {
-                            Task { await workspace.reconnect() }
+                            guard !actionBusy else { return }
+                            actionBusy = true
+                            Task {
+                                await workspace.reconnect()
+                                actionBusy = false
+                            }
                         } label: {
-                            Text(L10n.string("diagnostics.reconnect"))
+                            HStack {
+                                if actionBusy { ProgressView().controlSize(.small) }
+                                Text(L10n.string("diagnostics.reconnect"))
+                            }
                         }
+                        .disabled(actionBusy)
                         Button(role: .destructive) {
-                            Task { await workspace.disconnect() }
+                            showDisconnectConfirm = true
                         } label: {
                             Text(L10n.string("servers.disconnect"))
                         }
+                        .disabled(actionBusy)
                         Button(role: .destructive) {
-                            Task { await workspace.forgetActiveCredentials() }
+                            showForgetConfirm = true
                         } label: {
                             Text(L10n.string("servers.forget"))
                         }
+                        .disabled(actionBusy)
                     } else if let activeID = workspace.activeServerID {
                         Button {
                             Task { _ = await workspace.switchServer(activeID) }
@@ -69,7 +84,10 @@ public struct HermesServersView: View {
                 }
             }
         }
-        .navigationTitle(Text(L10n.string("servers.title")))
+        .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(NexusBackdrop())
+            .navigationTitle(Text(L10n.string("servers.title")))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -82,6 +100,26 @@ public struct HermesServersView: View {
         }
         .sheet(isPresented: $showEditor) {
             HermesConnectionSheet(model: workspace)
+        }
+        .alert(L10n.string("servers.disconnect.confirm"), isPresented: $showDisconnectConfirm) {
+            Button(L10n.string("servers.disconnect"), role: .destructive) {
+                actionBusy = true
+                Task {
+                    await workspace.disconnect()
+                    actionBusy = false
+                }
+            }
+            Button(L10n.string("common.cancel"), role: .cancel) {}
+        }
+        .alert(L10n.string("servers.forget.confirm"), isPresented: $showForgetConfirm) {
+            Button(L10n.string("servers.forget"), role: .destructive) {
+                actionBusy = true
+                Task {
+                    _ = await workspace.forgetActiveCredentials()
+                    actionBusy = false
+                }
+            }
+            Button(L10n.string("common.cancel"), role: .cancel) {}
         }
         .alert(
             Text(L10n.string("servers.delete")),

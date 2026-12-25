@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "NexusCore",
     defaultLocalization: "zh-Hans",
-    platforms: [.iOS(.v16), .macOS(.v13)],
+    platforms: [.iOS(.v17), .macOS(.v13)],
     products: [
         .library(name: "NexusCore", targets: ["NexusCore"]),
         .executable(name: "NexusSelfTest", targets: ["NexusSelfTest"]),
@@ -17,13 +17,21 @@ let package = Package(
             name: "NexusCore",
             dependencies: [
                 .product(name: "NexusHermesKitUI", package: "NexusHermesKit"),
+                .product(name: "NexusDesignTokens", package: "NexusHermesKit"),
             ],
             path: "Sources/NexusCore",
             resources: [
                 .process("Resources"),
             ]
         ),
-        .executableTarget(name: "NexusSelfTest", dependencies: ["NexusCore"], path: "Tests/NexusSelfTest"),
+        .executableTarget(
+            name: "NexusSelfTest",
+            dependencies: [
+                "NexusCore",
+                .product(name: "NexusHermesKitUI", package: "NexusHermesKit"),
+            ],
+            path: "Tests/NexusSelfTest"
+        ),
     ],
     swiftLanguageVersions: [.v5]
 )

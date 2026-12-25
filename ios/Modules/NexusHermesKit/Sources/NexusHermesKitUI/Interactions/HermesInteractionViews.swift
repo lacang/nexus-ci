@@ -2,6 +2,7 @@
 import SwiftUI
 import Foundation
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesApprovalCard: View {
     @ObservedObject var model: HermesWorkspaceModel
@@ -126,10 +127,7 @@ public struct HermesApprovalCard: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-            .fill(HermesPalette.warning.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-            .stroke(HermesPalette.warning.opacity(0.35), lineWidth: 1))
+        .nexusGlass(radius: 18)
         .padding(.horizontal, HermesSpace.xs)
     }
 
@@ -273,7 +271,14 @@ public struct HermesClarifyCard: View {
                 .disabled(submitting || item.state == .answering)
                 Spacer()
                 Button {
-                    Task { await model.cancelInteraction(id: item.id) }
+                    guard !submitting else { return }
+                    submitting = true
+                    localError = nil
+                    Task { @MainActor in
+                        let error = await model.cancelInteraction(id: item.id)
+                        submitting = false
+                        localError = error
+                    }
                 } label: {
                     Text(L10n.string("clarify.cancel"))
                         .font(HermesFont.footnote)
@@ -287,10 +292,7 @@ public struct HermesClarifyCard: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-            .fill(HermesPalette.info.opacity(0.07)))
-        .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-            .stroke(HermesPalette.info.opacity(0.30), lineWidth: 1))
+        .nexusGlass(radius: 18)
         .padding(.horizontal, HermesSpace.xs)
     }
 
@@ -319,7 +321,9 @@ public struct HermesClarifyCard: View {
                     .padding(.horizontal, HermesSpace.sm)
                     .padding(.vertical, 6)
                     .background(RoundedRectangle(cornerRadius: HermesRadius.sm, style: .continuous)
-                        .fill(isSelected(question, choice: choice) ? HermesPalette.accent.opacity(0.10) : HermesPalette.surface))
+                        .fill(isSelected(question, choice: choice) ? HermesPalette.stateTintAccent : HermesPalette.chatFill))
+                    .overlay(RoundedRectangle(cornerRadius: HermesRadius.sm, style: .continuous)
+                        .stroke(isSelected(question, choice: choice) ? HermesPalette.accent : HermesPalette.separator, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
             }
@@ -343,8 +347,7 @@ public struct HermesClarifyCard: View {
             .accessibilityLabel(Text(L10n.string("clarify.answer")))
         }
         .padding(HermesSpace.sm)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.sm, style: .continuous)
-            .fill(HermesPalette.surface))
+        .nexusGlass(radius: 16)
     }
 
     private var questions: [HermesQuestion] {
@@ -453,10 +456,7 @@ public struct HermesEditResendSheet: View {
                     .font(HermesFont.body)
                     .frame(minHeight: 120)
                     .padding(HermesSpace.xs)
-                    .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-                        .fill(HermesPalette.surface))
-                    .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-                        .stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
+                    .nexusGlass(radius: 16)
                 if let error = model.errorMessage {
                     HermesErrorBanner(error)
                 }

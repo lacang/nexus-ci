@@ -42,11 +42,17 @@ extension AppModel {
         } catch {
             if dotMemory == nil { dotMemory = dotStatus?.memory }
         }
+        #if NEXUS_HERMES_UI_LEGACY
         if let sid = dotSessionId, !sid.isEmpty {
             await loadDotMessages(sid)
         } else {
             dotMessages = []
         }
+        #else
+        // 非 legacy：Dot 只展示 /api/dot/* 的只读快照；会话内容属于对话 Tab 的
+        // HermesWorkspaceModel（Gateway），不再请求旧 /api/agents/hermes/sessions。
+        dotMessages = []
+        #endif
         dotLoaded = true
         dotError = errors.isEmpty ? nil : errors.joined(separator: "；")
     }
@@ -62,6 +68,7 @@ extension AppModel {
         }
     }
 
+    #if NEXUS_HERMES_UI_LEGACY
     public func loadDotMessages(_ sid: String) async {
         guard !sid.isEmpty else { return }
         do {
@@ -73,8 +80,10 @@ extension AppModel {
                 return ChatMessage(role: role, text: text, ts: row.ts ?? 0)
             }
         } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() }
-        } catch {}
+            if e.statusCode == 401 { handleUnauthorized() } else { dotError = ErrorPresenter.humanMessage(e) }
+        } catch {
+            dotError = CoreL10n.string("消息读取失败，请检查网络后重试。")
+        }
     }
 
     @discardableResult
@@ -173,4 +182,5 @@ extension AppModel {
         dotPendingStatus = CoreL10n.string("正在请求停止…")
         _ = try? await client.raw("api/agents/hermes/sessions/\(enc(sid))/stop", method: "POST", body: Data("{}".utf8))
     }
+    #endif
 }

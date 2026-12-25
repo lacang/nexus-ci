@@ -1,4 +1,5 @@
 import SwiftUI
+import NexusDesignTokens
 
 private struct DeviceCatalogEntry: Identifiable {
     let id: String
@@ -18,12 +19,79 @@ private let deviceCatalog: [DeviceCatalogEntry] = [
 
 struct DevicesView: View {
     @ObservedObject var model: AppModel
+    #if os(iOS)
+    @ObservedObject private var dshStore = DSHInstanceStore.shared
+    @State private var showDSHManage = false
+    #endif
 
     private func legacy(_ id: String) -> DeviceItem? { model.devices.first { $0.id == id } }
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
+            Section {
+                ConnectionOverviewBar(model: model)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+            if let err = model.devicesError {
+                Section {
+                    ErrorBanner(err) { Task { await model.refreshDevicesLegacy() } }
+                }
+            }
+            #if os(iOS)
+            Section {
+                if dshStore.instances.isEmpty {
+                    Button {
+                        model.selectedTab = .dsh
+                    } label: {
+                        Label(CoreL10n.string("添加 DSH 实例（前往 DSH Tab）"), systemImage: "plus.circle")
+                    }
+                } else {
+                    // One glass group card for the instance section (not per-cell blur).
+                    VStack(alignment: .leading, spacing: NexusSpace.sm) {
+                        ForEach(dshStore.instances) { instance in
+                            Button {
+                                DSHCoordinator.shared.open(instanceID: instance.id)
+                            } label: {
+                                HStack(spacing: NexusSpace.sm) {
+                                    NexusStatusDot(tone: dshStore.status(for: instance.id).isOnline ? .online : .offline)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(instance.name)
+                                            .font(NexusFont.footnote.weight(.semibold))
+                                            .foregroundStyle(Color.nexusTextPrimary)
+                                        Text(instance.origin)
+                                            .font(NexusFont.caption2)
+                                            .foregroundStyle(Color.nexusTextSecondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                    NexusStatusPill(dshStore.status(for: instance.id).shortLabel, tone: dshStore.status(for: instance.id).isOnline ? .online : .offline)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Button {
+                            showDSHManage = true
+                        } label: {
+                            Label(CoreL10n.string("管理 DSH 实例"), systemImage: "slider.horizontal.3")
+                        }
+                    }
+                    .padding(NexusSpace.md)
+                    .nexusGlass(radius: 18)
+                    .listRowBackground(Color.clear)
+                }
+            } header: {
+                NexusGlassSectionHeader(CoreL10n.string("DSH 实例"), style: .compact)
+            } footer: {
+                Text(CoreL10n.string("DSH 实例只在本机保存配对与网站数据；点击打开 DSH 控制台，或到 DSH Tab 添加/管理。"))
+            }
+            .sheet(isPresented: $showDSHManage) {
+                DSHInstanceManagerView(store: dshStore, onOpen: { id in
+                    showDSHManage = false
+                    DSHCoordinator.shared.open(instanceID: id)
+                }, onClose: { showDSHManage = false })
+            }
+            #endif
                 Section {
                     ForEach(deviceCatalog) { d in
                         NavigationLink {
@@ -54,12 +122,11 @@ struct DevicesView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color.nexusBackground)
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("设备"))
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshDevicesLegacy() }
             .task { await model.refreshDevicesLegacy() }
-        }
     }
 }
 
@@ -126,7 +193,7 @@ struct ServerPanelView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle(CoreL10n.string("云服务器"))
         .refreshable { await load() }
         .task { await load() }
@@ -271,7 +338,7 @@ struct ServerPanelView: View {
                         HStack {
                             Text(CoreL10n.string("内存")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                             Spacer()
-                            Text(CoreL10n.format("%@ / %@", String(describing: nexusBytes(mem.used)), String(describing: nexusBytes(mem.total)))).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
+                            Text(CoreL10n.format("fmt.slashPair", String(describing: nexusBytes(mem.used)), String(describing: nexusBytes(mem.total)))).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
                         }
                         if let total = mem.total, total > 0, let used = mem.used {
                             ProgressView(value: min(max(used / total, 0), 1))
@@ -377,7 +444,7 @@ struct ServerPanelView: View {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, img in
                     HStack(spacing: NexusSpace.sm) {
                         VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                            Text(CoreL10n.format("%@:%@", String(describing: img.repo ?? CoreL10n.string("镜像")), String(describing: img.tag ?? ""))).font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary)
+                            Text(CoreL10n.format("fmt.pairColon", String(describing: img.repo ?? CoreL10n.string("镜像")), String(describing: img.tag ?? ""))).font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary)
                             if let id = img.id, !id.isEmpty {
                                 Text(id).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                             }
@@ -417,7 +484,7 @@ struct ServerPanelView: View {
             DisclosureGroup(CoreL10n.format("定时任务（%@）", String(describing: list.count))) {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, c in
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                        Text(CoreL10n.format("%@ · %@", String(describing: c.user ?? CoreL10n.string("用户")), String(describing: c.schedule ?? "—"))).font(NexusFont.caption).foregroundStyle(Color.nexusTextPrimary)
+                        Text(CoreL10n.format("fmt.middleDotPair", String(describing: c.user ?? CoreL10n.string("用户")), String(describing: c.schedule ?? "—"))).font(NexusFont.caption).foregroundStyle(Color.nexusTextPrimary)
                         Text(c.command ?? "").font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary).lineLimit(3)
                     }
                     .padding(.vertical, NexusSpace.xxs)
@@ -505,7 +572,7 @@ struct ServerPanelView: View {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, b in
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                         if let path = b.path, !path.isEmpty { CopyablePathRow(path: path) }
-                        Text(CoreL10n.format("%@ · %@", String(describing: nexusBytes(b.size)), String(describing: nexusTimeAgoValue(b.mtime))))
+                        Text(CoreL10n.format("fmt.middleDotPair", String(describing: nexusBytes(b.size)), String(describing: nexusTimeAgoValue(b.mtime))))
                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                     }
                     .padding(.vertical, NexusSpace.xxs)
@@ -567,7 +634,7 @@ struct MacPanelView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle("Mac")
         .refreshable { await load() }
         .task { await load() }
@@ -911,7 +978,7 @@ struct GenericDevicePanelView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .navigationTitle(title)
         .refreshable { await load() }
         .task { await load() }

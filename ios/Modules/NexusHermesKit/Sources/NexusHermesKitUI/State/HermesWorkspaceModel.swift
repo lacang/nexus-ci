@@ -54,6 +54,9 @@ public struct HermesTransientNotice: Identifiable, Equatable {
 /// P0 工作区模型。数据来自 `HermesClient`/stores；UI 只保留草稿、滚动、展开、sheet 等展示态。
 @MainActor
 public final class HermesWorkspaceModel: ObservableObject {
+    /// Shared across Chat/DSH tabs and sheets so drafts/sessions survive tab/engine switches.
+    public static let shared = HermesWorkspaceModel()
+
     @Published public var status = HermesStatusSnapshot()
     @Published public var diagnostics: HermesDiagnostics?
     @Published public var sessions: [SessionSummary] = []
@@ -64,6 +67,7 @@ public final class HermesWorkspaceModel: ObservableObject {
     @Published public var backgroundBySession: [String: [BackgroundCompletion]] = [:]
     @Published public var draftsBySession: [String: String] = [:]
     @Published public var sendingBySession: [String: Bool] = [:]
+    @Published public var isCreatingSession = false
     @Published public var loadingBySession: [String: Bool] = [:]
     @Published public var hasOlderBySession: [String: Bool] = [:]
     @Published public var cursorsBySession: [String: String] = [:]
@@ -94,6 +98,8 @@ public final class HermesWorkspaceModel: ObservableObject {
     private let serverStore = HermesServerStore()
     private var tasks: [Task<Void, Never>] = []
     private var refreshTasks: [String: Task<Void, Never>] = [:]
+    private var sessionsRefreshTask: Task<Void, Never>?
+    private var expiryTask: Task<Void, Never>?
     private var hasConfigured = false
     private var pathMonitor: NWPathMonitor?
     private let pathQueue = DispatchQueue(label: "com.tianshu.nexus.hermes.network")
@@ -252,25 +258,73 @@ public final class HermesWorkspaceModel: ObservableObject {
         }
     }
 
-    public func forgetActiveCredentials() async {
+    @discardableResult
+    public func forgetActiveCredentials() async -> String? {
+        var deleteError: String?
         if let activeServerID {
             #if canImport(Security)
             let store = KeychainCredentialStore(
                 service: HermesServerCredentialAccount.service,
                 account: HermesServerCredentialAccount.account(for: activeServerID)
             )
-            try? await store.deleteCredentials()
+            do {
+                try await store.deleteCredentials()
+            } catch {
+                deleteError = HermesErrorPresenter.message(for: error)
+            }
             #endif
         }
         await disconnect()
         authExpired = false
         connectionBanner = .none
-        connectionError = nil
+        connectionError = deleteError
         if let activeServerID, let profile = servers.first(where: { $0.id == activeServerID }) {
             serverURL = profile.serverURL
         } else {
             serverURL = defaultServerURL
         }
+        return deleteError
+    }
+
+    /// Logout-all: remove every saved Hermes profile + Keychain credential (not only the active one).
+    public static func clearAllStoredCredentials() async {
+        let store = HermesServerStore()
+        let profiles = store.load()
+        #if canImport(Security)
+        for profile in profiles {
+            let keychain = KeychainCredentialStore(
+                service: HermesServerCredentialAccount.service,
+                account: HermesServerCredentialAccount.account(for: profile.id)
+            )
+            try? await keychain.deleteCredentials()
+        }
+        let legacy = KeychainCredentialStore()
+        try? await legacy.deleteCredentials()
+        #endif
+        store.save([])
+        store.setActiveID(nil)
+        UserDefaults.standard.removeObject(forKey: "nexus.hermes.servers.v1")
+    }
+
+    /// Reset the shared in-memory workspace after logout-all; Keychain/UserDefaults are cleared separately.
+    public func resetLocalStateAfterCredentialClear() async {
+        await disconnect()
+        servers = []
+        activeServerID = nil
+        serverURL = ""
+        defaultServerURL = ""
+        errorMessage = nil
+        connectionError = nil
+        connectionBanner = .none
+        authExpired = false
+        hasConfigured = false
+        draftsBySession = [:]
+        isCreatingSession = false
+        pendingAttachmentsBySession = [:]
+        localAttachmentPreviews = [:]
+        sessions = []
+        serverSearchResults = []
+        notifications.clearAll()
     }
 
     private func loadToken(for profileID: String) async -> String? {
@@ -308,6 +362,10 @@ public final class HermesWorkspaceModel: ObservableObject {
     }
 
     public func disconnect() async {
+        sessionsRefreshTask?.cancel()
+        sessionsRefreshTask = nil
+        expiryTask?.cancel()
+        expiryTask = nil
         tasks.forEach { $0.cancel() }
         tasks.removeAll()
         refreshTasks.values.forEach { $0.cancel() }
@@ -390,24 +448,7 @@ public final class HermesWorkspaceModel: ObservableObject {
                 self?.handle(event)
             }
         }
-        let expiryTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard !Task.isCancelled, let self, let client = self.client else { continue }
-                let expired = await client.expireInteractions()
-                if !expired.isEmpty {
-                    await self.refreshSessions()
-                    if let active = self.activeSessionID {
-                        await self.refreshSession(active)
-                    }
-                    self.transientNotice = HermesTransientNotice(
-                        message: L10n.string("approval.timeout.description"),
-                        tone: .warning
-                    )
-                }
-            }
-        }
-        tasks = [statusTask, eventTask, expiryTask]
+        tasks = [statusTask, eventTask]
         startNetworkMonitor(for: client)
     }
 
@@ -451,12 +492,15 @@ public final class HermesWorkspaceModel: ObservableObject {
 
     private func handle(_ event: GatewayEvent) {
         notifications.handle(event: event)
+        if event.type.hasPrefix("message.delta") || event.type == "message.delta" {
+            #if canImport(os) && (os(iOS) || os(macOS))
+            HermesSignposts.emit("hermes.first_delta")
+            #endif
+        }
         if event.type.hasPrefix("session.") || event.type == "gateway.ready" || event.type == "error" {
-            Task { @MainActor [weak self] in
-                await self?.refreshSessions()
-                if let sid = event.sessionID {
-                    self?.scheduleRefresh(sessionID: sid)
-                }
+            scheduleSessionsRefresh()
+            if let sid = event.sessionID, event.type != "gateway.ready" {
+                scheduleRefresh(sessionID: sid)
             }
         } else if let sid = event.sessionID {
             scheduleRefresh(sessionID: sid)
@@ -468,10 +512,21 @@ public final class HermesWorkspaceModel: ObservableObject {
         }
     }
 
+    private func scheduleSessionsRefresh() {
+        sessionsRefreshTask?.cancel()
+        sessionsRefreshTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.refreshSessions()
+        }
+    }
+
     private func scheduleRefresh(sessionID: String) {
         refreshTasks[sessionID]?.cancel()
         refreshTasks[sessionID] = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 30_000_000)
+            // Coalesce rapid token deltas; message.complete/error still performs an
+            // authoritative refresh below.
+            try? await Task.sleep(nanoseconds: 100_000_000)
             guard !Task.isCancelled else { return }
             await self?.refreshSession(sessionID)
         }
@@ -538,6 +593,7 @@ public final class HermesWorkspaceModel: ObservableObject {
             pendingBySession = pending
             backgroundBySession = backgrounds
             errorMessage = nil
+            scheduleExpiryCheck()
         } catch {
             errorMessage = HermesErrorPresenter.message(for: error)
             if let hermesError = error as? NexusHermesError, case .unauthorized = hermesError { authExpired = true }
@@ -556,7 +612,34 @@ public final class HermesWorkspaceModel: ObservableObject {
         turnStatesBySession[sessionID] = turn
         pendingBySession[sessionID] = pending
         backgroundBySession[sessionID] = background
+        scheduleExpiryCheck()
         await syncLiveActivity(sessionID: sessionID)
+    }
+
+    /// Event-driven expiry: sleep until the earliest pending interaction expiry
+    /// instead of waking every second when there is no approval/clarify pending.
+    private func scheduleExpiryCheck() {
+        expiryTask?.cancel()
+        expiryTask = nil
+        let dates = pendingBySession.values.flatMap { $0 }.compactMap { $0.expiresAt }
+        guard let next = dates.min() else { return }
+        expiryTask = Task { @MainActor [weak self] in
+            let delay = max(0.2, next.timeIntervalSinceNow + 0.2)
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self, let client = self.client else { return }
+            let expired = await client.expireInteractions()
+            if !expired.isEmpty {
+                await self.refreshSessions()
+                if let active = self.activeSessionID {
+                    await self.refreshSession(active)
+                }
+                self.transientNotice = HermesTransientNotice(
+                    message: L10n.string("approval.timeout.description"),
+                    tone: .warning
+                )
+            }
+            self.scheduleExpiryCheck()
+        }
     }
 
     private func syncLiveActivity(sessionID: String) async {
@@ -667,7 +750,9 @@ public final class HermesWorkspaceModel: ObservableObject {
 
     @discardableResult
     public func createSession() async -> SessionSummary? {
-        guard let client else { return nil }
+        guard let client, !isCreatingSession else { return nil }
+        isCreatingSession = true
+        defer { isCreatingSession = false }
         errorMessage = nil
         do {
             // 不传固定/重复 title：实测 Hermes 1.1.0 相同 title 的 session.create 会复用旧会话并返回历史；
@@ -903,6 +988,9 @@ public final class HermesWorkspaceModel: ObservableObject {
         defer { sendingBySession[sessionID] = nil }
         do {
             let attachments = pending.isEmpty ? [] : try await uploadPendingAttachments(sessionID: sessionID)
+            #if canImport(os) && (os(iOS) || os(macOS))
+            HermesSignposts.emit("hermes.send")
+            #endif
             _ = try await client.send(sessionID: sessionID, text: trimmed, attachments: attachments, queued: queued)
             draftsBySession[sessionID] = ""
             pendingAttachmentsBySession[sessionID] = []
@@ -979,6 +1067,7 @@ public final class HermesWorkspaceModel: ObservableObject {
         guard let client else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
+        let original = messagesBySession[sessionID]?.first(where: { $0.id == messageID || $0.serverMessageID == messageID })
         errorMessage = nil
         do {
             _ = try await client.mutateSession(
@@ -993,7 +1082,21 @@ public final class HermesWorkspaceModel: ObservableObject {
             await refreshSession(sessionID)
             return true
         } catch {
-            errorMessage = L10n.format("chat.editResend.failed", HermesErrorPresenter.message(for: error))
+            // rewind 已改变服务端分支；尽量重新发送原消息，避免用户内容丢失，同时保留明确错误。
+            var restored = false
+            if let original, !original.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if (try? await client.send(sessionID: sessionID, text: original.text)) != nil {
+                    restored = true
+                }
+            }
+            let base = L10n.format("chat.editResend.failed", HermesErrorPresenter.message(for: error))
+            errorMessage = restored ? base + L10n.string("chat.editResend.restoredOriginal") : base + L10n.string("chat.editResend.originalLost")
+            let page = try? await client.loadTranscript(sessionID: sessionID)
+            if let page {
+                hasOlderBySession[sessionID] = page.hasMore
+                cursorsBySession[sessionID] = page.nextCursor ?? ""
+            }
+            await refreshSession(sessionID)
             return false
         }
     }
@@ -1026,10 +1129,19 @@ public final class HermesWorkspaceModel: ObservableObject {
         }
     }
 
-    public func cancelInteraction(id: String) async {
-        guard let client else { return }
-        await client.cancelInteraction(id: id)
-        if let sid = activeSessionID { await refreshSession(sid) }
+    @discardableResult
+    public func cancelInteraction(id: String) async -> String? {
+        guard let client else { return L10n.string("error.notConnected") }
+        do {
+            // 必须通知服务端取消当前追问，而不是只移除本地卡片。
+            try await client.answerClarify(id: id, answers: nil, outcome: "cancelled")
+            if let sid = activeSessionID { await refreshSession(sid) }
+            return nil
+        } catch {
+            let message = HermesErrorPresenter.message(for: error)
+            if let sid = activeSessionID { await refreshSession(sid) }
+            return message
+        }
     }
 
     // MARK: - 诊断

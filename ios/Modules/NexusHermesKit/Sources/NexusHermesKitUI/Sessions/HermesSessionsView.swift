@@ -2,6 +2,7 @@
 import SwiftUI
 import Foundation
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesSessionsView: View {
     @ObservedObject var model: HermesWorkspaceModel
@@ -106,7 +107,7 @@ public struct HermesSessionsView: View {
             .padding(.horizontal, HermesSpace.md)
             .padding(.vertical, HermesSpace.sm)
         }
-        .background(HermesPalette.background.ignoresSafeArea())
+        .background(NexusBackdrop())
         .refreshable {
             await model.refreshSessions()
         }
@@ -162,11 +163,15 @@ public struct HermesSessionsView: View {
                     }
                 }
             } label: {
-                Image(systemName: "square.and.pencil")
-                    .font(.title3)
-                    .frame(width: 34, height: 34)
+                if model.isCreatingSession {
+                    ProgressView().controlSize(.small).frame(width: 44, height: 44)
+                } else {
+                    Image(systemName: "square.and.pencil")
+                        .font(.title3)
+                        .frame(width: 44, height: 44)
+                }
             }
-            .disabled(!model.hasClient)
+            .disabled(!model.hasClient || model.isCreatingSession)
             .accessibilityLabel(Text(L10n.string("a11y.newSession")))
             Menu {
                 Button {
@@ -192,11 +197,14 @@ public struct HermesSessionsView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.title3)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 44, height: 44)
             }
             .accessibilityLabel(Text(L10n.string("a11y.more")))
         }
-        .padding(.top, HermesSpace.xs)
+        .padding(.horizontal, 9)
+        .frame(minHeight: 54)
+        .nexusGlass(radius: 29)
+        .padding(.vertical, 4)
     }
 
     private var searchField: some View {
@@ -226,12 +234,9 @@ public struct HermesSessionsView: View {
                     .allowsHitTesting(false)
             }
         }
-        .padding(.horizontal, HermesSpace.sm)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .fill(HermesPalette.surface))
-        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .nexusGlass(radius: 18)
     }
 
     private var pendingBanner: some View {
@@ -251,7 +256,9 @@ public struct HermesSessionsView: View {
         .foregroundStyle(HermesPalette.warning)
         .padding(HermesSpace.sm)
         .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .fill(HermesPalette.warning.opacity(0.09)))
+            .fill(HermesPalette.stateTintWarning))
+        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
+            .stroke(HermesPalette.warning, lineWidth: 1))
     }
 
     @ViewBuilder
@@ -278,6 +285,7 @@ public struct HermesSessionsView: View {
                 description: L10n.string("sessions.empty.description"),
                 actionTitle: L10n.string("sessions.new.title"),
                 action: {
+                    guard !model.isCreatingSession else { return }
                     Task {
                         if let summary = await model.createSession() {
                             newSessionID = summary.id
@@ -304,8 +312,8 @@ private struct HermesServerChip: View {
         }
         .padding(.horizontal, HermesSpace.sm)
         .padding(.vertical, 6)
-        .background(Capsule().fill(HermesPalette.surface))
-        .overlay(Capsule().stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
+        // 0.6.1 engine pill: chatFill capsule inside the glass top bar, no second material.
+        .background(Capsule().fill(HermesPalette.chatFill))
     }
 
     private var host: String {
@@ -400,10 +408,7 @@ private struct HermesSessionRow: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-            .fill(HermesPalette.surface))
-        .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-            .stroke(HermesPalette.separator.opacity(0.5), lineWidth: 1))
+        .nexusGlass(radius: 18)
         .contentShape(Rectangle())
         .contextMenu {
             Button(action: onRename) {

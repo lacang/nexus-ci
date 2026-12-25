@@ -1,5 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
+import NexusDesignTokens
 import Foundation
 
 /// 轻量 Markdown：段落/粗体/行内代码/链接、围栏代码块、管道表格。
@@ -13,7 +14,7 @@ public struct HermesMarkdownText: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: HermesSpace.sm) {
-            ForEach(Array(Self.parse(text).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(Self.parseCached(text).enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .prose(let string):
                     prose(string)
@@ -50,6 +51,26 @@ public struct HermesMarkdownText: View {
         case prose(String)
         case code(String, String)
         case table([String], [[String]])
+    }
+
+    private static let cacheLock = NSLock()
+    private static var parseCache: [String: [Block]] = [:]
+
+    /// Block-level cache keyed by the full text; streaming updates reuse unchanged
+    /// blocks and avoid re-parsing the whole message on every token.
+    private static func parseCached(_ input: String) -> [Block] {
+        cacheLock.lock()
+        if let cached = parseCache[input] {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+        let blocks = parse(input)
+        cacheLock.lock()
+        if parseCache.count >= 64 { parseCache.removeAll(keepingCapacity: true) }
+        parseCache[input] = blocks
+        cacheLock.unlock()
+        return blocks
     }
 
     private static func parse(_ input: String) -> [Block] {
@@ -150,7 +171,7 @@ private struct HermesCodeBlock: View {
             }
             .padding(.horizontal, HermesSpace.md)
             .padding(.vertical, HermesSpace.xs)
-            .background(HermesPalette.groupedFill.opacity(0.6))
+            .background(HermesPalette.groupedFill)
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(code)
                     .font(HermesFont.monoSmall)
@@ -175,14 +196,11 @@ private struct HermesTableView: View {
             VStack(alignment: .leading, spacing: 0) {
                 tableRow(header, isHeader: true)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    Divider().overlay(HermesPalette.separator.opacity(0.5))
+                    Divider().overlay(HermesPalette.separator)
                     tableRow(row, isHeader: false)
                 }
             }
-            .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-                .fill(HermesPalette.surface))
-            .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-                .stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
+            .nexusGlass(radius: 16)
         }
     }
 
@@ -198,7 +216,7 @@ private struct HermesTableView: View {
                     .padding(.vertical, HermesSpace.xs)
             }
         }
-        .background(isHeader ? HermesPalette.groupedFill.opacity(0.5) : Color.clear)
+        .background(isHeader ? HermesPalette.groupedFill : Color.clear)
     }
 }
 #endif

@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import NexusHermesKitUI
+import NexusDesignTokens
 
 struct PendingImage: Identifiable, Equatable {
     let id = UUID()
@@ -12,13 +13,13 @@ struct PendingImage: Identifiable, Equatable {
 // MARK: - 对话首页（引擎切换）
 struct ChatRootView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var hermes = HermesWorkspaceModel.shared
     @State private var showEnginePicker = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 engineBar
-                Divider()
                 Group {
                     switch model.selectedEngine {
                     case .provider(let id):
@@ -29,28 +30,41 @@ struct ChatRootView: View {
                         #if NEXUS_HERMES_UI_LEGACY
                         HermesChatView(model: model)
                         #else
-                        HermesWorkspaceView(defaultServerURL: model.serverURL)
+                        if hermes.hasClient {
+                            HermesWorkspaceView(defaultServerURL: HermesGatewayURL.derive(fromNexus: model.serverURL))
+                        } else {
+                            // 0.6.1: one main action + one sentence over the light-spot backdrop.
+                            NexusGlassEmptyState(
+                                systemImage: "bubble.left.and.bubble.right",
+                                title: CoreL10n.string("未连接 Hermes 服务器"),
+                                message: CoreL10n.string("连接 Hermes 后即可开始对话，语音与文字消息都会进入当前会话。"),
+                                actionTitle: CoreL10n.string("连接 Hermes"),
+                                action: { hermes.showConnectionSheet = true }
+                            )
+                            .padding(.horizontal, NexusSpace.xl)
+                        }
                         #endif
-                    case .dsh:
-                        DSHServerView(model: model)
-                    case .dshmac:
-                        DSHMacView(model: model)
                     case .codex:
                         CodexView(model: model)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(Color.nexusBackground)
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("对话"))
-            .nexusGlobalToolbar(model)
+            .nexusGlobalToolbar(model, showsNotifications: model.selectedEngine != .hermes)
             .sheet(isPresented: $showEnginePicker) {
                 EnginePickerView(model: model)
+            }
+            .sheet(isPresented: $hermes.showConnectionSheet) {
+                HermesConnectionSheet(model: hermes)
             }
             .task { await model.onChatAppear() }
         }
     }
 
+    /// 0.6.1 ChatShell:208-209 — one glass capsule bar (radius 29, minHeight 54)
+    /// carrying the short title, one subdued subtitle and a real status pill.
     private var engineBar: some View {
         HStack(spacing: NexusSpace.sm) {
             Button {
@@ -59,47 +73,56 @@ struct ChatRootView: View {
                 HStack(spacing: NexusSpace.sm) {
                     Image(systemName: engineIcon)
                         .foregroundStyle(Color.nexusAccent)
-                    Text(engineTitle).font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
+                    Text(CoreL10n.string("对话"))
+                        .font(NexusFont.body.weight(.semibold))
+                        .foregroundStyle(Color.nexusTextPrimary)
                     Image(systemName: "chevron.down").font(.caption2).foregroundStyle(Color.nexusTextTertiary)
                 }
-                .padding(.horizontal, NexusSpace.md)
-                .padding(.vertical, NexusSpace.xs)
-                .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusSurface))
-                .overlay(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).stroke(Color.nexusSeparator.opacity(0.5), lineWidth: 1))
             }
             .buttonStyle(.plain)
-            Spacer()
-            Text(engineKindLabel)
-                .font(NexusFont.caption2)
-                .foregroundStyle(Color.nexusTextTertiary)
+            Text(engineSubtitle)
+                .font(NexusFont.footnote)
+                .foregroundStyle(Color.nexusTextSecondary)
+                .lineLimit(1)
+            Spacer(minLength: NexusSpace.xs)
+            if model.selectedEngine == .hermes {
+                NexusStatusPill(hermesStatusTitle, tone: hermesStatusTone)
+            }
         }
         .padding(.horizontal, NexusSpace.md)
         .padding(.vertical, NexusSpace.sm)
-        .background(Color.nexusBackground)
+        .frame(minHeight: 54)
+        .nexusGlass(radius: 29)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
     }
 
-    private var engineTitle: String {
+    private var engineSubtitle: String {
         switch model.selectedEngine {
-        case .provider(let id): return model.providerName(id)
-        case .hermes: return "Hermes"
-        case .dsh: return "DSH Server"
-        case .dshmac: return "DSH Mac"
+        case .provider: return CoreL10n.string("模型 API")
+        case .hermes: return CoreL10n.string("Hermes 助理")
         case .codex: return "Codex"
         }
     }
+
+    private var hermesStatusTitle: String {
+        ConnectionStatus.from(hermes.nexusConnectionSignal).label
+    }
+
+    private var hermesStatusTone: NexusStatusTone {
+        switch hermes.nexusConnectionSignal {
+        case .online: return .online
+        case .unconfigured: return .unconfigured
+        case .degraded, .reconnecting: return .warning
+        case .offline, .unauthorized: return .danger
+        }
+    }
+
     private var engineIcon: String {
         switch model.selectedEngine {
         case .provider: return "cpu"
         case .hermes: return "sparkles"
-        case .dsh: return "server.rack"
-        case .dshmac: return "laptopcomputer"
         case .codex: return "terminal"
-        }
-    }
-    private var engineKindLabel: String {
-        switch model.selectedEngine {
-        case .provider: return CoreL10n.string("模型 API")
-        case .hermes, .dsh, .dshmac, .codex: return CoreL10n.string("智能体 · 可执行工具")
         }
     }
 }
@@ -110,9 +133,7 @@ struct EnginePickerView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let agents: [(ChatEngine, String, String, String)] = [
-        (.hermes, "Hermes", "sparkles", CoreL10n.string("个人大总管（Dot 复用同一会话与记忆）")),
-        (.dsh, "DSH Server", "server.rack", CoreL10n.string("本机 DSH，工具执行、工作目录、定时与用量")),
-        (.dshmac, "DSH Mac", "laptopcomputer", CoreL10n.string("Mac 桌面 DSH，任务流、文件、定时与模型")),
+        (.hermes, CoreL10n.string("Hermes 助理"), "sparkles", CoreL10n.string("个人总管：任务、审批、附件、语音与通知")),
         (.codex, "Codex", "terminal", CoreL10n.string("SSH Codex Agent，独立入口与记录")),
     ]
 
@@ -239,11 +260,11 @@ struct ModelChatView: View {
                 }
                 .padding(.horizontal, NexusSpace.lg)
                 .padding(.vertical, NexusSpace.sm)
-                .background(Color.nexusWarning.opacity(0.08))
+                .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusWarning.opacity(0.10)))
             }
             messagesView
-            composer
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .task(id: providerId) {
             if model.providers.isEmpty { await model.refreshProviders() }
             if model.providerSessions[providerId] == nil { await model.loadProviderSessions(providerId) }
@@ -252,10 +273,10 @@ struct ModelChatView: View {
             ProviderSessionsView(model: model, providerId: providerId)
         }
         .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
-            handleImagePick(result)
+            Task { await handleImagePick(result) }
         }
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item]) { result in
-            handleFilePick(result)
+            Task { await handleFilePick(result) }
         }
     }
 
@@ -430,8 +451,6 @@ struct ModelChatView: View {
                     .textFieldStyle(.plain)
                     .padding(.horizontal, NexusSpace.md)
                     .padding(.vertical, NexusSpace.sm)
-                    .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-                    .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator.opacity(0.6), lineWidth: 1))
                 Button {
                     if streaming {
                         Task { await model.stopProvider(providerId) }
@@ -440,9 +459,8 @@ struct ModelChatView: View {
                         let imgs = pendingImages.map { ChatImagePayload(media_type: $0.mime, data: $0.data.base64EncodedString()) }
                         let files = pendingFiles
                         Task {
-                            await model.sendProvider(providerId, text: text, images: imgs, files: files)
-                            pendingImages = []
-                            pendingFiles = []
+                            let ok = await model.sendProvider(providerId, text: text, images: imgs, files: files)
+                            if ok { pendingImages = []; pendingFiles = [] }
                         }
                     }
                 } label: {
@@ -457,16 +475,18 @@ struct ModelChatView: View {
             }
             .padding(.horizontal, NexusSpace.md)
             .padding(.vertical, NexusSpace.sm)
+            .nexusGlass(radius: 22)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
         }
-        .background(.ultraThinMaterial)
     }
 
-    private func handleImagePick(_ result: Result<URL, Error>) {
+    private func handleImagePick(_ result: Result<URL, Error>) async {
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = CoreL10n.string("图片读取失败"); return }
+            guard let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value else { pickerError = CoreL10n.string("图片读取失败"); return }
             guard data.count <= 8_000_000 else { pickerError = CoreL10n.string("单张图片不能超过 8MB"); return }
             pendingImages.append(PendingImage(name: url.lastPathComponent, mime: nexusImageMimeType(forFileName: url.lastPathComponent), data: data))
             pickerError = nil
@@ -475,12 +495,12 @@ struct ModelChatView: View {
         }
     }
 
-    private func handleFilePick(_ result: Result<URL, Error>) {
+    private func handleFilePick(_ result: Result<URL, Error>) async {
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = CoreL10n.string("文件读取失败"); return }
+            guard let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value else { pickerError = CoreL10n.string("文件读取失败"); return }
             guard data.count <= 10_000_000 else { pickerError = CoreL10n.string("单个文件不能超过 10MB"); return }
             pendingFiles.append(PendingAttachment(name: url.lastPathComponent, mimeType: nexusMimeType(forFileName: url.lastPathComponent), data: data))
             pickerError = nil
@@ -533,7 +553,7 @@ struct ProviderSessionsView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                                         Text(s.title ?? CoreL10n.string("新对话")).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
-                                        Text(CoreL10n.format("%@ · %@%@", String(describing: s.model ?? CoreL10n.string("未获取到模型")), String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.message_count.map { CoreL10n.format(" · %@ 条", String(describing: $0)) } ?? "")))
+                                        Text(CoreL10n.format("fmt.middleDotConcat3", String(describing: s.model ?? CoreL10n.string("未获取到模型")), String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.message_count.map { CoreL10n.format(" · %@ 条", String(describing: $0)) } ?? "")))
                                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                                     }
                                     Spacer()
@@ -599,6 +619,7 @@ struct ProviderSessionsView: View {
     }
 }
 
+#if NEXUS_HERMES_UI_LEGACY
 // MARK: - Hermes 对话（保留附件/覆盖层/搜索/排序）
 struct HermesChatView: View {
     @ObservedObject var model: AppModel
@@ -640,10 +661,10 @@ struct HermesChatView: View {
             AttachmentPreviewSheet(model: model, selection: sel)
         }
         .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
-            handlePick(result, imageOnly: true)
+            Task { await handlePick(result, imageOnly: true) }
         }
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item]) { result in
-            handlePick(result, imageOnly: false)
+            Task { await handlePick(result, imageOnly: false) }
         }
     }
 
@@ -759,9 +780,8 @@ struct HermesChatView: View {
                         let imgs = pickerImages
                         let files = pickerFiles
                         Task {
-                            await model.send(agent, text: text, images: imgs, files: files)
-                            pickerImages = []
-                            pickerFiles = []
+                            let ok = await model.send(agent, text: text, images: imgs, files: files)
+                            if ok { pickerImages = []; pickerFiles = [] }
                         }
                     }
                 } label: {
@@ -823,7 +843,7 @@ struct HermesChatView: View {
                                             if archived { StatusPill(CoreL10n.string("已归档"), tone: .neutral) }
                                             if s.live == true { StatusPill(CoreL10n.string("运行中"), tone: .warning) }
                                         }
-                                        Text(CoreL10n.format("%@%@", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.message_count.map { CoreL10n.format(" · %@ 条消息", String(describing: $0)) } ?? "")))
+                                        Text(CoreL10n.format("fmt.concat2", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.message_count.map { CoreL10n.format(" · %@ 条消息", String(describing: $0)) } ?? "")))
                                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                                     }
                                     Spacer()
@@ -858,10 +878,12 @@ struct HermesChatView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         Task {
-                            _ = await model.newSession(agent)
-                            pickerImages = []
-                            pickerFiles = []
-                            showSessions = false
+                            let sid = await model.newSession(agent)
+                            if sid != nil {
+                                pickerImages = []
+                                pickerFiles = []
+                                showSessions = false
+                            }
                         }
                     } label: { Label(CoreL10n.string("新建"), systemImage: "plus") }
                 }
@@ -884,12 +906,12 @@ struct HermesChatView: View {
         }
     }
 
-    private func handlePick(_ result: Result<URL, Error>, imageOnly: Bool) {
+    private func handlePick(_ result: Result<URL, Error>, imageOnly: Bool) async {
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = CoreL10n.string("文件读取失败"); return }
+            guard let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value else { pickerError = CoreL10n.string("文件读取失败"); return }
             if imageOnly {
                 guard data.count <= 8_000_000 else { pickerError = CoreL10n.string("图片不能超过 8MB"); return }
                 pickerImages.append(data)
@@ -903,3 +925,4 @@ struct HermesChatView: View {
         }
     }
 }
+#endif

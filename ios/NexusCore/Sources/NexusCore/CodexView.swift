@@ -1,4 +1,5 @@
 import SwiftUI
+import NexusDesignTokens
 
 struct CodexView: View {
     @ObservedObject var model: AppModel
@@ -117,7 +118,7 @@ struct CodexView: View {
         }
         .padding(.horizontal, NexusSpace.md)
         .padding(.vertical, NexusSpace.xs)
-        .background(Color.nexusSurface.opacity(0.6))
+        .background(Color.nexusSurface)
     }
 
     private var content: some View {
@@ -243,7 +244,7 @@ struct CodexSessionsView: View {
                                             Text(s.title ?? s.id).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
                                             if s.live == true { StatusPill(CoreL10n.string("活跃"), tone: .accent) }
                                         }
-                                        Text(CoreL10n.format("%@ · %@", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.id))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
+                                        Text(CoreL10n.format("fmt.middleDotPair", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.id))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                                     }
                                     Spacer()
                                     if s.id == model.codexCurrentSessionId {
