@@ -244,7 +244,7 @@ do {
     let chat = parseNexusDeepLink(URL(string: "nexus://chat?agent=hermes")!)
     check(chat?.tab == .chat && chat?.engine == .hermes, "深链 chat hermes")
     let dsh = parseNexusDeepLink(URL(string: "nexus://chat?agent=dsh")!)
-    check(dsh?.engine == .dsh, "深链 chat dsh")
+    check(dsh?.tab == .dsh && dsh?.engine == nil && dsh?.openDSHHub == true, "深链 chat dsh")
     let codex = parseNexusDeepLink(URL(string: "nexus://codex")!)
     check(codex?.tab == .chat && codex?.engine == .codex, "深链 codex")
     let ops = parseNexusDeepLink(URL(string: "nexus://ops")!)
