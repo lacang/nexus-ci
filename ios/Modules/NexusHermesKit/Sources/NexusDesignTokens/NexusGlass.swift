@@ -19,13 +19,13 @@ public enum NexusGlassSpec {
     // blurs nothing and reads as plain white; real frosted glass needs colour
     // and light behind it to refract.
     public static let backdropBlobBlur: CGFloat = 90
-    public static let backdropTintOpacityLight: Double = 0.40
+    public static let backdropTintOpacityLight: Double = 0.62
     public static let backdropTintOpacityDark: Double = 0.34
-    public static let backdropIndigoBlobLight: Double = 0.32
+    public static let backdropIndigoBlobLight: Double = 0.52
     public static let backdropIndigoBlobDark: Double = 0.30
-    public static let backdropTealBlobLight: Double = 0.24
+    public static let backdropTealBlobLight: Double = 0.42
     public static let backdropTealBlobDark: Double = 0.22
-    public static let backdropWarmBlobLight: Double = 0.18
+    public static let backdropWarmBlobLight: Double = 0.30
     public static let backdropWarmBlobDark: Double = 0.14
     public static let glassHighlightOpacity: Double = 0.55
     // 0.6.1 radii in use: 16/18/19/22/24/26/28/29/30/31.
@@ -141,6 +141,7 @@ public struct NexusBackdrop: View {
                     .offset(x: drift ? -w * 0.36 : w * 0.34, y: drift ? -h * 0.12 : h * 0.18)
             }
             .frame(width: w, height: h)
+            .saturation(1.15)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
