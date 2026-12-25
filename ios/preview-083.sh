@@ -242,8 +242,8 @@ echo "SIM_UDID=$UDID"
 test -n "$UDID"
 xcrun simctl boot "$UDID" || true
 xcrun simctl bootstatus "$UDID" -b || true
-xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
-    -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim CODE_SIGNING_ALLOWED=NO STRING_CATALOG_GENERATE_SYMBOLS=NO build > "$BUILD_LOG" 2>&1
+xcodebuild -project Nexus.xcodeproj -scheme NexusUITests -configuration Debug \
+    -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim CODE_SIGNING_ALLOWED=NO STRING_CATALOG_GENERATE_SYMBOLS=NO build-for-testing > "$BUILD_LOG" 2>&1
 RC=$?
 if [ $RC -ne 0 ]; then
   echo "BUILD_FAILED"
@@ -340,7 +340,7 @@ write_debug() {
 write_debug
 
 echo "=== UI TESTS ==="
-xcodebuild test -project Nexus.xcodeproj -scheme NexusUITests -configuration Debug \
+xcodebuild test-without-building -project Nexus.xcodeproj -scheme NexusUITests -configuration Debug \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim \
   CODE_SIGNING_ALLOWED=NO STRING_CATALOG_GENERATE_SYMBOLS=NO > "$ROOT/ui-tests.log" 2>&1 &
 UITEST_PID=$!
