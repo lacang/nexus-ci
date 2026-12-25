@@ -60,8 +60,8 @@ enum HermesCopyPreviewData {
         Added all four sessions to your Training calendar.
         """
         hermes.messagesBySession["preview-fitness"] = [
-            ChatMessage(id: "fit-user", role: .user, text: fitnessText, createdAt: fixed, updatedAt: fixed, status: .completed),
-            ChatMessage(id: "fit-assistant", role: .assistant, text: fitnessAssistant, createdAt: fixed.addingTimeInterval(20), updatedAt: fixed.addingTimeInterval(20), status: .completed, toolCalls: fitnessTools)
+            NexusHermesKit.ChatMessage(id: "fit-user", role: .user, text: fitnessText, createdAt: fixed, updatedAt: fixed, status: .completed),
+            NexusHermesKit.ChatMessage(id: "fit-assistant", role: .assistant, text: fitnessAssistant, createdAt: fixed.addingTimeInterval(20), updatedAt: fixed.addingTimeInterval(20), status: .completed, toolCalls: fitnessTools)
         ]
 
         let briefTools = [
@@ -83,8 +83,8 @@ enum HermesCopyPreviewData {
         Your first brief arrives tomorrow morning at 7:00 AM.
         """
         hermes.messagesBySession["preview-brief"] = [
-            ChatMessage(id: "br-user", role: .user, text: briefText, createdAt: fixedBrief, updatedAt: fixedBrief, status: .completed),
-            ChatMessage(id: "br-assistant", role: .assistant, text: briefAssistant, createdAt: fixedBrief.addingTimeInterval(20), updatedAt: fixedBrief.addingTimeInterval(20), status: .completed, toolCalls: briefTools)
+            NexusHermesKit.ChatMessage(id: "br-user", role: .user, text: briefText, createdAt: fixedBrief, updatedAt: fixedBrief, status: .completed),
+            NexusHermesKit.ChatMessage(id: "br-assistant", role: .assistant, text: briefAssistant, createdAt: fixedBrief.addingTimeInterval(20), updatedAt: fixedBrief.addingTimeInterval(20), status: .completed, toolCalls: briefTools)
         ]
 
         machines = [

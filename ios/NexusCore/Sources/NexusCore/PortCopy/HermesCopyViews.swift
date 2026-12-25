@@ -261,7 +261,7 @@ struct HermesCopyConversationView: View {
     @State private var showModelPicker = false
     @FocusState private var inputFocused: Bool
 
-    private var messages: [ChatMessage] { model.messages(for: sessionID) }
+    private var messages: [NexusHermesKit.ChatMessage] { model.messages(for: sessionID) }
     private var pending: [PendingInteraction] { model.pending(for: sessionID) }
     private var title: String { model.title(for: sessionID) }
     private var turnState: TurnState { model.turnState(for: sessionID) }
@@ -429,7 +429,7 @@ struct HermesCopyConversationView: View {
     }
 
     @ViewBuilder
-    private func messageView(_ message: ChatMessage) -> some View {
+    private func messageView(_ message: NexusHermesKit.ChatMessage) -> some View {
         switch message.role {
         case .user:
             VStack(alignment: .trailing, spacing: 10) {
@@ -497,7 +497,7 @@ struct HermesCopyConversationView: View {
         }
     }
 
-    private func toolActivity(_ message: ChatMessage) -> some View {
+    private func toolActivity(_ message: NexusHermesKit.ChatMessage) -> some View {
         let tools = message.toolCalls
         let seconds = Int(tools.compactMap { $0.durationS }.reduce(0, +).rounded())
         let summary = seconds > 0 ? "Worked for \(seconds) sec • \(tools.count) tools ⌄" : "Worked • \(tools.count) tools ⌄"

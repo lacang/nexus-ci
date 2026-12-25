@@ -142,6 +142,10 @@ struct DSHCopyWorkspaceView: View {
                             await model.selectSession("dsh", sid)
                             page = .chat
                         }
+                    },
+                    onSettings: {
+                        sidebarOpen = false
+                        showSettings = true
                     }
                 )
                 .transition(.move(edge: .leading))
@@ -647,6 +651,7 @@ struct DSHCopySidebarPanel: View {
     var onNewSession: () -> Void
     var onSelectPage: (DSHCopyPage) -> Void
     var onSelectSession: (String) -> Void
+    var onSettings: () -> Void
 
     private var sessions: [SessionItem] {
         (model.chatSessions["dsh"] ?? []).filter { !($0.archived ?? false) }
@@ -785,7 +790,7 @@ struct DSHCopySidebarPanel: View {
             }
             Spacer(minLength: 0)
             Button {
-                // account menu; 设置由根视图的更多入口提供
+                onSettings()
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "ellipsis.circle")
