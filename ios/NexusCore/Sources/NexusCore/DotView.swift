@@ -182,7 +182,7 @@ struct DotView: View {
                             Text(CoreL10n.string("未获取到条目")).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                         } else {
                             ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
-                                Text(CoreL10n.format("• %@", String(describing: fact)))
+                                Text(CoreL10n.format("fmt.bullet", String(describing: fact)))
                                     .font(NexusFont.caption)
                                     .foregroundStyle(Color.nexusTextSecondary)
                                     .frame(maxWidth: .infinity, alignment: .leading)

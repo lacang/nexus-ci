@@ -8,6 +8,12 @@ options:
     - zh-Hans
     - en
   createIntermediateGroups: true
+# 运行时本地化走 CoreL10n/L10n（NSLocalizedString），不依赖 Xcode 26 生成的 String
+# Catalog Swift 符号；关闭符号生成以避免纯格式 key/省略号差异 key 在 Xcode 26.2
+# GenerateStringSymbols 阶段失败（iOS 项目与本地 SwiftPM 包目标共享命令行设置）。
+settings:
+  base:
+    STRING_CATALOG_GENERATE_SYMBOLS: NO
 packages:
   NexusCore:
     path: NexusCore
@@ -84,6 +90,7 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        STRING_CATALOG_GENERATE_SYMBOLS: NO
 
   NexusHermesWidgets:
     type: app-extension
@@ -115,3 +122,4 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
+        STRING_CATALOG_GENERATE_SYMBOLS: NO

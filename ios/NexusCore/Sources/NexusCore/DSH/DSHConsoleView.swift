@@ -157,8 +157,8 @@ private struct DSHConsoleBar: View {
                         }
                     }
                     Divider()
-                    Button { onAdd() } label: { Label(CoreL10n.string("添加 DSH 实例…"), systemImage: "plus.circle") }
-                    Button { onManage() } label: { Label(CoreL10n.string("管理 DSH 实例…"), systemImage: "slider.horizontal.3") }
+                    Button { onAdd() } label: { Label(CoreL10n.string("dsh.addInstance.menu"), systemImage: "plus.circle") }
+                    Button { onManage() } label: { Label(CoreL10n.string("dsh.manageInstances.menu"), systemImage: "slider.horizontal.3") }
                     Divider()
                     Button { store.setViewportMode(.desktop) } label: {
                         Label(CoreL10n.string("桌面 1280（默认）"), systemImage: store.viewportMode == .desktop ? "checkmark" : "rectangle")

@@ -553,7 +553,7 @@ struct ProviderSessionsView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                                         Text(s.title ?? CoreL10n.string("新对话")).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
-                                        Text(CoreL10n.format("%@ · %@%@", String(describing: s.model ?? CoreL10n.string("未获取到模型")), String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.message_count.map { CoreL10n.format(" · %@ 条", String(describing: $0)) } ?? "")))
+                                        Text(CoreL10n.format("fmt.middleDotConcat3", String(describing: s.model ?? CoreL10n.string("未获取到模型")), String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.message_count.map { CoreL10n.format(" · %@ 条", String(describing: $0)) } ?? "")))
                                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                                     }
                                     Spacer()
@@ -843,7 +843,7 @@ struct HermesChatView: View {
                                             if archived { StatusPill(CoreL10n.string("已归档"), tone: .neutral) }
                                             if s.live == true { StatusPill(CoreL10n.string("运行中"), tone: .warning) }
                                         }
-                                        Text(CoreL10n.format("%@%@", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.message_count.map { CoreL10n.format(" · %@ 条消息", String(describing: $0)) } ?? "")))
+                                        Text(CoreL10n.format("fmt.concat2", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.message_count.map { CoreL10n.format(" · %@ 条消息", String(describing: $0)) } ?? "")))
                                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                                     }
                                     Spacer()

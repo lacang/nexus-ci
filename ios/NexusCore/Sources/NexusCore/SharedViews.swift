@@ -524,7 +524,7 @@ struct FileBrowserView: View {
                                         Image(systemName: "doc.text").foregroundStyle(Color.nexusTextSecondary)
                                         VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                                             Text(f.name ?? f.path ?? CoreL10n.string("文件")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
-                                            Text(CoreL10n.format("%@ · %@", String(describing: nexusBytes(f.size.map { Double($0) })), String(describing: nexusTimeAgo(f.mtime_ms)))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                                            Text(CoreL10n.format("fmt.middleDotPair", String(describing: nexusBytes(f.size.map { Double($0) })), String(describing: nexusTimeAgo(f.mtime_ms)))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                                         }
                                         Spacer()
                                     }

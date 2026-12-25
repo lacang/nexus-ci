@@ -29,7 +29,7 @@ public enum DSHConnectionState: Equatable, Sendable {
     public var label: String {
         switch self {
         case .idle: return CoreL10n.string("未连接")
-        case .connecting: return CoreL10n.string("连接中…")
+        case .connecting: return CoreL10n.string("dsh.connecting.ellipsis")
         case .reconnecting: return CoreL10n.string("重连中")
         case .online: return CoreL10n.string("在线")
         case .offline(let reason): return reason.isEmpty ? CoreL10n.string("离线") : CoreL10n.format("离线 · %@", reason)

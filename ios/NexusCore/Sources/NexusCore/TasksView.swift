@@ -21,7 +21,7 @@ struct TasksView: View {
                     Section {
                         ForEach(Array(errs.keys.sorted()), id: \.self) { key in
                             if let msg = errs[key], !msg.isEmpty {
-                                Text(CoreL10n.format("%@：%@", String(describing: key), String(describing: msg))).font(NexusFont.caption).foregroundStyle(Color.nexusWarning)
+                                Text(CoreL10n.format("fmt.fullwidthColonPair", String(describing: key), String(describing: msg))).font(NexusFont.caption).foregroundStyle(Color.nexusWarning)
                             }
                         }
                     } header: {
@@ -124,7 +124,7 @@ struct TaskV2Row: View {
                 StatusPill(model.agentName(task.agent ?? ""), tone: .neutral)
                 if let d = task.device, !d.isEmpty { Text(d).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary) }
                 if let stage = task.stage, !stage.isEmpty {
-                    Text(CoreL10n.format("· %@", String(describing: stage))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
+                    Text(CoreL10n.format("fmt.middleDot", String(describing: stage))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                 }
                 Spacer()
                 Text(nexusTimeAgo(task.updated_at ?? task.started_at)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
@@ -219,7 +219,7 @@ struct TaskDetailV2View: View {
             KeyValueRow(CoreL10n.string("目标"), t.goal)
             HStack(alignment: .top, spacing: NexusSpace.md) {
                 Text(CoreL10n.string("负责智能体")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).frame(width: 76, alignment: .leading)
-                Text(CoreL10n.format("%@（%@）", String(describing: model.agentName(t.agent ?? agent)), String(describing: t.agent ?? agent))).font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary)
+                Text(CoreL10n.format("fmt.parenPair", String(describing: model.agentName(t.agent ?? agent)), String(describing: t.agent ?? agent))).font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary)
                 Spacer()
             }
             KeyValueRow(CoreL10n.string("执行设备"), t.device)
@@ -368,7 +368,7 @@ struct TaskDetailV2View: View {
                 ForEach(Array(events.enumerated()), id: \.offset) { _, ev in
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                         HStack(spacing: NexusSpace.xs) {
-                            if let seq = ev.seq { Text(CoreL10n.format("#%@", String(describing: seq))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
+                            if let seq = ev.seq { Text(CoreL10n.format("fmt.hashNumber", String(describing: seq))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
                             Text(ev.type ?? CoreL10n.string("事件")).font(NexusFont.caption.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
                             Spacer()
                             Text(nexusTimeAgo(ev.ts)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)

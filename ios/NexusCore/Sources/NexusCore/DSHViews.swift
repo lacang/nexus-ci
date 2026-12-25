@@ -323,7 +323,7 @@ struct DSHServerView: View {
                                             if archived { StatusPill(CoreL10n.string("已归档"), tone: .neutral) }
                                             if s.live == true { StatusPill(CoreL10n.string("运行中"), tone: .warning) }
                                         }
-                                        Text(CoreL10n.format("%@%@", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.cwd.map { " · \($0)" } ?? "")))
+                                        Text(CoreL10n.format("fmt.concat2", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.cwd.map { " · \($0)" } ?? "")))
                                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                                     }
                                     Spacer()
@@ -812,7 +812,7 @@ struct DSHMacView: View {
                             if let p = t.prompt, !p.isEmpty {
                                 Text(p).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).lineLimit(2)
                             }
-                            Text(CoreL10n.format("%@%@%@", String(describing: nexusTimeAgo(t.created_at)), String(describing: t.cwd.map { " · \($0)" } ?? ""), String(describing: t.exit_code.map { CoreL10n.format(" · 退出码 %@", String(describing: $0)) } ?? "")))
+                            Text(CoreL10n.format("fmt.concat3", String(describing: nexusTimeAgo(t.created_at)), String(describing: t.cwd.map { " · \($0)" } ?? ""), String(describing: t.exit_code.map { CoreL10n.format(" · 退出码 %@", String(describing: $0)) } ?? "")))
                                 .font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary).lineLimit(1)
                             if let e = t.error, !e.isEmpty {
                                 Text(e).font(NexusFont.caption2).foregroundStyle(Color.nexusDanger).lineLimit(2)
@@ -895,7 +895,7 @@ struct DSHMacView: View {
                                 }
                                 .font(NexusFont.caption)
                             }
-                            Text(CoreL10n.format("%@%@%@", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.cwd.map { " · \($0)" } ?? ""), String(describing: s.source.map { " · \($0)" } ?? "")))
+                            Text(CoreL10n.format("fmt.concat3", String(describing: nexusTimeAgo(s.updated_at)), String(describing: s.cwd.map { " · \($0)" } ?? ""), String(describing: s.source.map { " · \($0)" } ?? "")))
                                 .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                         }
                     }
@@ -1065,7 +1065,7 @@ struct MacTaskDetailSheet: View {
                             VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                                 HStack(spacing: NexusSpace.xs) {
                                     if let seq = ev.seq {
-                                        Text(CoreL10n.format("#%@", String(describing: seq))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
+                                        Text(CoreL10n.format("fmt.hashNumber", String(describing: seq))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
                                     }
                                     Text(ev.type ?? CoreL10n.string("事件")).font(NexusFont.caption.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
                                     Spacer()

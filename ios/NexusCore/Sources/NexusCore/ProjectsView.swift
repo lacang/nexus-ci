@@ -335,7 +335,7 @@ struct ProjectDetailV2View: View {
                         Text(c.subject ?? CoreL10n.string("提交")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
                         HStack(spacing: NexusSpace.xs) {
                             Text(c.hash ?? CoreL10n.string("未获取到")).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary)
-                            Text(CoreL10n.format("· %@", String(describing: nexusTimeAgoValue(c.at)))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
+                            Text(CoreL10n.format("fmt.middleDot", String(describing: nexusTimeAgoValue(c.at)))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
                         }
                     }
                     .padding(.vertical, NexusSpace.xxs)

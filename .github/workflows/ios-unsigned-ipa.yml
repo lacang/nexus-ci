@@ -86,6 +86,7 @@ jobs:
           xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Release \
             -sdk iphoneos -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            STRING_CATALOG_GENERATE_SYMBOLS=NO \
             build | tee build.log | tail -60
           echo "BUILD_SECONDS=$(( $(date +%s) - START ))" | tee build-meta.txt
       - name: Validate app bundle and package IPA

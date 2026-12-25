@@ -338,7 +338,7 @@ struct ServerPanelView: View {
                         HStack {
                             Text(CoreL10n.string("内存")).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                             Spacer()
-                            Text(CoreL10n.format("%@ / %@", String(describing: nexusBytes(mem.used)), String(describing: nexusBytes(mem.total)))).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
+                            Text(CoreL10n.format("fmt.slashPair", String(describing: nexusBytes(mem.used)), String(describing: nexusBytes(mem.total)))).font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
                         }
                         if let total = mem.total, total > 0, let used = mem.used {
                             ProgressView(value: min(max(used / total, 0), 1))
@@ -444,7 +444,7 @@ struct ServerPanelView: View {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, img in
                     HStack(spacing: NexusSpace.sm) {
                         VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                            Text(CoreL10n.format("%@:%@", String(describing: img.repo ?? CoreL10n.string("镜像")), String(describing: img.tag ?? ""))).font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary)
+                            Text(CoreL10n.format("fmt.pairColon", String(describing: img.repo ?? CoreL10n.string("镜像")), String(describing: img.tag ?? ""))).font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary)
                             if let id = img.id, !id.isEmpty {
                                 Text(id).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                             }
@@ -484,7 +484,7 @@ struct ServerPanelView: View {
             DisclosureGroup(CoreL10n.format("定时任务（%@）", String(describing: list.count))) {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, c in
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                        Text(CoreL10n.format("%@ · %@", String(describing: c.user ?? CoreL10n.string("用户")), String(describing: c.schedule ?? "—"))).font(NexusFont.caption).foregroundStyle(Color.nexusTextPrimary)
+                        Text(CoreL10n.format("fmt.middleDotPair", String(describing: c.user ?? CoreL10n.string("用户")), String(describing: c.schedule ?? "—"))).font(NexusFont.caption).foregroundStyle(Color.nexusTextPrimary)
                         Text(c.command ?? "").font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary).lineLimit(3)
                     }
                     .padding(.vertical, NexusSpace.xxs)
@@ -572,7 +572,7 @@ struct ServerPanelView: View {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, b in
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                         if let path = b.path, !path.isEmpty { CopyablePathRow(path: path) }
-                        Text(CoreL10n.format("%@ · %@", String(describing: nexusBytes(b.size)), String(describing: nexusTimeAgoValue(b.mtime))))
+                        Text(CoreL10n.format("fmt.middleDotPair", String(describing: nexusBytes(b.size)), String(describing: nexusTimeAgoValue(b.mtime))))
                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                     }
                     .padding(.vertical, NexusSpace.xxs)
