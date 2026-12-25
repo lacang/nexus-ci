@@ -162,11 +162,15 @@ public struct HermesSessionsView: View {
                     }
                 }
             } label: {
-                Image(systemName: "square.and.pencil")
-                    .font(.title3)
-                    .frame(width: 34, height: 34)
+                if model.isCreatingSession {
+                    ProgressView().controlSize(.small).frame(width: 34, height: 34)
+                } else {
+                    Image(systemName: "square.and.pencil")
+                        .font(.title3)
+                        .frame(width: 34, height: 34)
+                }
             }
-            .disabled(!model.hasClient)
+            .disabled(!model.hasClient || model.isCreatingSession)
             .accessibilityLabel(Text(L10n.string("a11y.newSession")))
             Menu {
                 Button {
@@ -251,7 +255,9 @@ public struct HermesSessionsView: View {
         .foregroundStyle(HermesPalette.warning)
         .padding(HermesSpace.sm)
         .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .fill(HermesPalette.warning.opacity(0.09)))
+            .fill(HermesPalette.stateTintWarning))
+        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
+            .stroke(HermesPalette.warning, lineWidth: 1))
     }
 
     @ViewBuilder
@@ -278,6 +284,7 @@ public struct HermesSessionsView: View {
                 description: L10n.string("sessions.empty.description"),
                 actionTitle: L10n.string("sessions.new.title"),
                 action: {
+                    guard !model.isCreatingSession else { return }
                     Task {
                         if let summary = await model.createSession() {
                             newSessionID = summary.id

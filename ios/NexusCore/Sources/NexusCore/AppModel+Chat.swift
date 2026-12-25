@@ -7,11 +7,18 @@ extension AppModel {
 
     // MARK: 引擎切换
     public func onChatAppear() async {
-        if providers.isEmpty { await fetchProviders() }
-        await selectEngine(selectedEngine)
+        if HermesLegacyGating.legacyLoadingEnabled {
+            if providers.isEmpty { await fetchProviders() }
+            await selectEngine(selectedEngine)
+        } else if providers.isEmpty {
+            // 新 Hermes 工作区负责 Gateway 连接/会话；这里只补必要数据，
+            // 不再触发旧 /api/agents/hermes/sessions 加载。
+            await fetchProviders()
+        }
     }
 
     public func selectEngine(_ engine: ChatEngine) async {
+        // DSH 已从对话引擎枚举移除：这里只处理 Hermes / 模型 API / Codex，绝不回落 Hermes。
         selectedEngine = engine
         UserDefaults.standard.set(engine.storageKey, forKey: "nexus.selectedEngine")
         chatError = nil
@@ -20,13 +27,9 @@ extension AppModel {
         case .provider(let id):
             await loadProviderSessions(id)
         case .hermes:
-            await loadSessions("hermes")
-        case .dsh:
-            await loadSessions("dsh")
-            await refreshDshServer()
-            if let sid = currentSessionId["dsh"] { await refreshDshSessionExtras(sid) }
-        case .dshmac:
-            await refreshDshMac()
+            if HermesLegacyGating.legacyLoadingEnabled {
+                await loadSessions("hermes")
+            }
         case .codex:
             await refreshCodex()
         }
@@ -41,25 +44,40 @@ extension AppModel {
             let data = try await bytes.reduce(into: Data()) { $0.append($1) }
             throw APIError.http(http.statusCode, APIClient.errorMessage(data, status: http.statusCode))
         }
-        var parser = SSEParser()
+        let decoder = SSEStreamWorker()
         for try await line in bytes.lines {
             if Task.isCancelled { break }
-            guard let frame = parser.feed(line: line) else { continue }
-            guard let data = frame.data.data(using: .utf8) else { continue }
-            if let ev = try? JSONDecoder().decode(StreamEvent.self, from: data) {
+            if let ev = await decoder.decode(line) {
                 onEvent(ev)
             }
         }
     }
 
-    // MARK: 旧版智能体会话（Hermes / DSH）
+    // MARK: 旧版智能体会话（Hermes / DSH；DSH 原生会话走 DSH Tab 的「旧版通道」）
     public func loadSessions(_ agent: String) async {
         guard agent == "hermes" || agent == "dsh" else { return }
+        if agent == "hermes" && !HermesLegacyGating.legacyLoadingEnabled { return }
+        // Cache first (TTL 45s): fresh entry skips the request entirely; stale entry is
+        // rendered immediately and revalidated in the background (stale-while-revalidate).
+        if let cached = sessionCache.lookup(agent) {
+            chatSessions[agent] = cached.value
+            if cached.isFresh {
+                if currentSessionId[agent] == nil || !cached.value.contains(where: { $0.id == currentSessionId[agent] }) {
+                    let pick = cached.value.first(where: { !sessionArchived(agent, $0) }) ?? cached.value.first
+                    currentSessionId[agent] = pick?.id
+                }
+                if let sid = currentSessionId[agent], (messages[agent] ?? []).isEmpty {
+                    await loadMessages(agent, sid: sid)
+                }
+                return
+            }
+        }
         do {
             let r: SessionsResponse = try await client.decode(SessionsResponse.self, path: "api/agents/\(agent)/sessions")
             let list = r.sessions ?? []
             await loadOverlay(agent)
             chatSessions[agent] = list
+            sessionCache.store(list, for: agent)
             if currentSessionId[agent] == nil || !list.contains(where: { $0.id == currentSessionId[agent] }) {
                 let pick = list.first(where: { !sessionArchived(agent, $0) }) ?? list.first
                 currentSessionId[agent] = pick?.id
@@ -71,11 +89,17 @@ extension AppModel {
             }
             chatError = nil
         } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() } else { chatError = e.errorDescription }
-        } catch { chatError = CoreL10n.string("会话列表读取失败") }
+            if e.statusCode == 401 { handleUnauthorized() }
+            else if chatSessions[agent] == nil { chatError = ErrorPresenter.humanMessage(e) }
+        } catch {
+            if chatSessions[agent] == nil {
+                chatError = CoreL10n.string("会话列表读取失败，请检查网络后重试。")
+            }
+        }
     }
 
     public func loadMessages(_ agent: String, sid: String) async {
+        if agent == "hermes" && !HermesLegacyGating.legacyLoadingEnabled { return }
         do {
             let r: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/\(agent)/sessions/\(enc(sid))/messages")
             messages[agent] = (r.messages ?? []).compactMap { row in
@@ -86,13 +110,22 @@ extension AppModel {
             }
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-        } catch {}
+            else { chatError = ErrorPresenter.humanMessage(e) }
+        } catch {
+            chatError = CoreL10n.string("消息读取失败，请检查网络后重试。")
+        }
     }
 
     public func loadOverlay(_ agent: String) async {
-        guard let r: SessionOverlayListResponse = try? await client.decode(SessionOverlayListResponse.self, path: "api/sessions/overlay?agent=\(agent)") else { return }
-        for item in (r.items ?? []) {
-            if let sid = item.session_id { sessionOverlay["\(agent):\(sid)"] = item }
+        do {
+            let r: SessionOverlayListResponse = try await client.decode(SessionOverlayListResponse.self, path: "api/sessions/overlay?agent=\(agent)")
+            for item in (r.items ?? []) {
+                if let sid = item.session_id { sessionOverlay["\(agent):\(sid)"] = item }
+            }
+        } catch let e as APIError {
+            if e.statusCode == 401 { handleUnauthorized() }
+        } catch {
+            // Overlay is cosmetic; keep the previous titles rather than clearing the list.
         }
     }
 
@@ -157,7 +190,9 @@ extension AppModel {
             attachments[attachmentsKey(agent, sid)] = r.items ?? []
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-        } catch {}
+        } catch {
+            chatError = CoreL10n.string("附件列表读取失败，请检查网络后重试。")
+        }
     }
 
     public func attachmentPreview(agent: String, sid: String, id: String) async throws -> AttachmentPreview {
@@ -173,8 +208,7 @@ extension AppModel {
     public func deleteAttachment(agent: String, sid: String, id: String) async -> String? {
         do {
             _ = try await client.raw("api/agents/\(agent)/sessions/\(enc(sid))/attachments/\(enc(id))", method: "DELETE")
-            await loadAttachments(agent, sid)
-            return nil
+                return nil
         } catch {
             return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -203,6 +237,7 @@ extension AppModel {
                 var list = chatSessions[agent] ?? []
                 list.insert(s, at: 0)
                 chatSessions[agent] = list
+                sessionCache.store(list, for: agent)
                 currentSessionId[agent] = s.id
                 messages[agent] = []
                 chatError = nil
@@ -211,7 +246,7 @@ extension AppModel {
             chatError = CoreL10n.string("服务端未返回会话")
             return nil
         } catch {
-            chatError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            chatError = ErrorPresenter.humanMessage(error)
             return nil
         }
     }
@@ -222,14 +257,16 @@ extension AppModel {
         UserDefaults.standard.set(text, forKey: "nexus.draft.\(agent)")
     }
 
-    public func send(_ agent: String, text: String, images: [Data] = [], files: [PendingAttachment] = []) async {
+    @discardableResult
+    public func send(_ agent: String, text: String, images: [Data] = [], files: [PendingAttachment] = []) async -> Bool {
+        if agent == "hermes" && !HermesLegacyGating.legacyLoadingEnabled { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
-        guard streaming[agent] != true else { return }
+        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return false }
+        guard streaming[agent] != true else { return false }
         if currentSessionId[agent] == nil || currentSessionId[agent]?.isEmpty == true {
             _ = await newSession(agent)
         }
-        guard let sid = currentSessionId[agent], !sid.isEmpty else { return }
+        guard let sid = currentSessionId[agent], !sid.isEmpty else { return false }
         chatError = nil
         var uploaded: [AttachmentItem] = []
         for f in files {
@@ -238,7 +275,7 @@ extension AppModel {
                 uploaded.append(item)
             } catch {
                 chatError = CoreL10n.format("附件上传失败：%@", String(describing: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription))
-                return
+                return false
             }
         }
         let refs = uploaded.compactMap { $0.ref }.joined(separator: "\n")
@@ -251,7 +288,6 @@ extension AppModel {
         pendingText[agent] = ""
         pendingStatus[agent] = CoreL10n.string("正在连接…")
         Haptics.impact()
-        await loadAttachments(agent, sid)
         var payload: [String: Any] = ["text": sendText]
         if !images.isEmpty {
             payload["images"] = images.enumerated().map { idx, data in
@@ -318,7 +354,9 @@ extension AppModel {
         pendingText[agent] = ""; pendingStatus[agent] = ""
         streaming[agent] = false
         Haptics.success()
-        await loadSessions(agent)
+        // Session list/catalog is refreshed by the event stream; avoid a redundant
+        // blocking GET after every send on the legacy chain.
+        return finished && streamError == nil && chatError == nil
     }
 
     public func stop(_ agent: String) async {
@@ -338,7 +376,7 @@ extension AppModel {
             if let e = r.error, !e.isEmpty { errs["status"] = e }
         } catch {
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
-            errs["status"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("DSH Server 状态读取失败")
+            errs["status"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("本机 DSH 状态读取失败")
         }
         do {
             let r: WorkspacesResponse = try await client.decode(WorkspacesResponse.self, path: "api/dsh-server/workspaces")
@@ -670,5 +708,18 @@ extension AppModel {
             let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             codexError = msg
         }
+    }
+}
+
+
+/// Decodes SSE frames off the main actor; only the decoded event crosses back.
+private actor SSEStreamWorker {
+    private var parser = SSEParser()
+    private let decoder = JSONDecoder()
+
+    func decode(_ line: String) -> StreamEvent? {
+        guard let frame = parser.feed(line: line),
+              let data = frame.data.data(using: .utf8) else { return nil }
+        return try? decoder.decode(StreamEvent.self, from: data)
     }
 }

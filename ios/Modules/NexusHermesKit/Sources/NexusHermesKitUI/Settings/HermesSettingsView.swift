@@ -117,11 +117,6 @@ public struct HermesSettingsView: View {
                     } label: {
                         HermesSettingsRow(title: L10n.string("settings.configEnv"), subtitle: nil, systemImage: "slider.horizontal.3")
                     }
-                    NavigationLink {
-                        HermesMemoryView()
-                    } label: {
-                        HermesSettingsRow(title: L10n.string("settings.memory"), subtitle: nil, systemImage: "brain.head.profile")
-                    }
                 } header: {
                     Text(L10n.string("settings.section.capabilities"))
                 } footer: {
@@ -143,6 +138,9 @@ public struct HermesSettingsView: View {
                     Text(L10n.string("settings.section.about"))
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(HermesPalette.background.ignoresSafeArea())
             .navigationTitle(Text(L10n.string("settings.title")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -161,6 +159,9 @@ public struct HermesSettingsView: View {
             }
             .onChange(of: workspace.activeServerID) { _ in
                 caps.configure(http: workspace.currentHTTPClient)
+            }
+            .sheet(isPresented: $workspace.showConnectionSheet) {
+                HermesConnectionSheet(model: workspace)
             }
             .sheet(isPresented: $showDiagnostics) {
                 HermesDiagnosticsView(model: workspace)

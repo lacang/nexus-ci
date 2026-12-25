@@ -3,6 +3,9 @@ import SwiftUI
 import Foundation
 import PhotosUI
 import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#endif
 import NexusHermesKit
 
 struct HermesComposerView: View {
@@ -13,6 +16,19 @@ struct HermesComposerView: View {
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showFileImporter = false
     @State private var showCamera = false
+    @State private var showRedirectConfirm = false
+    @State private var showVoiceCall = false
+    @AppStorage("hermes.autoRead") private var autoRead = false
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    // R2-F-15：大字号/常规宽度适配，触控与输入区随 Dynamic Type 放大。
+    @ScaledMetric(relativeTo: .body) private var editorMinHeight: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var editorMaxHeight: CGFloat = 120
+    @ScaledMetric(relativeTo: .body) private var composerControlSize: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var toolbarIconWidth: CGFloat = 32
+    @ScaledMetric(relativeTo: .body) private var toolbarIconHeight: CGFloat = 30
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var draft: Binding<String> {
         Binding(
@@ -60,8 +76,18 @@ struct HermesComposerView: View {
                 }
             }
             if let error = voice.errorMessage {
-                HermesErrorBanner(error) {
-                    voice.clearError()
+                HStack(alignment: .top, spacing: HermesSpace.xs) {
+                    HermesErrorBanner(error)
+                    if voice.permissionDenied {
+                        #if os(iOS) && canImport(UIKit)
+                        Button(L10n.string("voice.call.openSettings")) {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        }
+                        .font(HermesFont.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .accessibilityHint(Text(L10n.string("voice.call.openSettingsHint")))
+                        #endif
+                    }
                 }
             }
             if !queuedMessages.isEmpty {
@@ -74,13 +100,13 @@ struct HermesComposerView: View {
                         .font(HermesFont.body)
                         .foregroundStyle(HermesPalette.textPrimary)
                         .scrollContentBackground(.hidden)
-                        .frame(minHeight: 40, maxHeight: 120)
+                        .frame(minHeight: editorMinHeight, maxHeight: dynamicTypeSize.isAccessibilitySize ? editorMaxHeight * 1.6 : editorMaxHeight)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
                             .fill(HermesPalette.surface))
                         .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-                            .stroke(HermesPalette.separator.opacity(0.7), lineWidth: 1))
+                            .stroke(HermesPalette.separator, lineWidth: 1))
                         .accessibilityLabel(Text(L10n.string("chat.placeholder")))
                     if draft.wrappedValue.isEmpty {
                         Text(L10n.string("chat.placeholder"))
@@ -101,15 +127,14 @@ struct HermesComposerView: View {
                             Text(L10n.string("chat.steer"))
                         }
                         Button(role: .destructive) {
-                            let text = model.draft(for: sessionID)
-                            Task { await model.redirect(sessionID: sessionID, text: text) }
+                            showRedirectConfirm = true
                         } label: {
                             Text(L10n.string("chat.redirect"))
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                             .font(.title3)
-                            .frame(width: 34, height: 34)
+                            .frame(width: composerControlSize, height: composerControlSize)
                             .foregroundStyle(HermesPalette.textSecondary)
                     }
                     .disabled(!model.hasClient || draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -119,6 +144,7 @@ struct HermesComposerView: View {
                     } label: {
                         Image(systemName: "stop.circle.fill")
                             .font(.title2)
+                            .frame(width: composerControlSize, height: composerControlSize)
                             .foregroundStyle(turnState == .stopping ? HermesPalette.textTertiary : HermesPalette.danger)
                     }
                     .disabled(turnState == .stopping)
@@ -130,6 +156,7 @@ struct HermesComposerView: View {
                     } label: {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.title2)
+                            .frame(width: composerControlSize, height: composerControlSize)
                             .foregroundStyle(canSend ? HermesPalette.accent : HermesPalette.textTertiary)
                     }
                     .disabled(!canSend)
@@ -143,6 +170,7 @@ struct HermesComposerView: View {
                     } label: {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.title2)
+                            .frame(width: composerControlSize, height: composerControlSize)
                             .foregroundStyle(canSend ? HermesPalette.accent : HermesPalette.textTertiary)
                     }
                     .disabled(!canSend)
@@ -165,7 +193,16 @@ struct HermesComposerView: View {
         .padding(.horizontal, HermesSpace.md)
         .padding(.top, HermesSpace.xs)
         .padding(.bottom, HermesSpace.sm)
-        .background(.thinMaterial)
+        .background {
+            ZStack {
+                Rectangle().fill(.regularMaterial)
+                HermesPalette.background.opacity(0.30)
+            }
+        }
+        .overlay(alignment: .top) {
+            Rectangle().fill(HermesPalette.separator.opacity(0.6)).frame(height: 0.5)
+        }
+        .frame(maxWidth: horizontalSizeClass == .regular ? 760 : .infinity)
         .fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: [.item],
@@ -173,6 +210,20 @@ struct HermesComposerView: View {
         ) { result in
             handleFileImport(result)
         }
+        .alert(L10n.string("chat.redirect.confirm"), isPresented: $showRedirectConfirm) {
+            Button(L10n.string("chat.redirect"), role: .destructive) {
+                let text = model.draft(for: sessionID)
+                Task { await model.redirect(sessionID: sessionID, text: text) }
+            }
+            Button(L10n.string("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(L10n.string("chat.redirect.confirmMessage"))
+        }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showVoiceCall) {
+            VoiceCallView(model: model, sessionID: sessionID)
+        }
+        #endif
         .sheet(isPresented: $showCamera) {
             HermesCameraPicker(
                 onImage: { data in
@@ -197,6 +248,11 @@ struct HermesComposerView: View {
             photoItems = []
             Task { await importPhotos(items) }
         }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                voice.refreshPermissionAfterReturn()
+            }
+        }
     }
 
     private var attachmentToolbar: some View {
@@ -204,7 +260,7 @@ struct HermesComposerView: View {
             PhotosPicker(selection: $photoItems, maxSelectionCount: 4, matching: .images) {
                 Image(systemName: "photo.on.rectangle")
                     .font(.body)
-                    .frame(width: 32, height: 30)
+                    .frame(width: toolbarIconWidth, height: toolbarIconHeight)
             }
             .disabled(!model.hasClient)
             .accessibilityLabel(Text(L10n.string("attachments.picker.photoLibrary")))
@@ -215,7 +271,7 @@ struct HermesComposerView: View {
             } label: {
                 Image(systemName: "camera.fill")
                     .font(.body)
-                    .frame(width: 32, height: 30)
+                    .frame(width: toolbarIconWidth, height: toolbarIconHeight)
             }
             .buttonStyle(.borderless)
             .disabled(!model.hasClient)
@@ -227,11 +283,37 @@ struct HermesComposerView: View {
             } label: {
                 Image(systemName: "paperclip")
                     .font(.body)
-                    .frame(width: 32, height: 30)
+                    .frame(width: toolbarIconWidth, height: toolbarIconHeight)
             }
             .buttonStyle(.borderless)
             .disabled(!model.hasClient)
             .accessibilityLabel(Text(L10n.string("attachments.picker.files")))
+
+            Button {
+                autoRead.toggle()
+            } label: {
+                Image(systemName: autoRead ? "speaker.wave.2.fill" : "speaker.slash")
+                    .font(.body)
+                    .foregroundStyle(autoRead ? HermesPalette.accent : HermesPalette.textSecondary)
+                    .frame(width: 32, height: 30)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text(L10n.string("voice.settings.autoTTS")))
+            .accessibilityValue(Text(autoRead ? L10n.string("common.on") : L10n.string("common.off")))
+
+            #if os(iOS)
+            Button {
+                showVoiceCall = true
+            } label: {
+                Image(systemName: "phone.fill")
+                    .font(.body)
+                    .foregroundStyle(HermesPalette.accent)
+                    .frame(width: 32, height: 30)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!model.hasClient)
+            .accessibilityLabel(Text(L10n.string("voice.call.start")))
+            #endif
 
             Button {
                 Task { await toggleDictation() }
@@ -239,7 +321,7 @@ struct HermesComposerView: View {
                 Image(systemName: voice.isRecording ? "stop.circle.fill" : "mic.fill")
                     .font(.body)
                     .foregroundStyle(voice.isRecording ? HermesPalette.danger : HermesPalette.accent)
-                    .frame(width: 32, height: 30)
+                    .frame(width: toolbarIconWidth, height: toolbarIconHeight)
             }
             .buttonStyle(.borderless)
             .disabled(!model.hasClient || voice.isTranscribing)
@@ -293,12 +375,19 @@ struct HermesComposerView: View {
             guard let url = urls.first else { return }
             let accessed = url.startAccessingSecurityScopedResource()
             defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let data = try Data(contentsOf: url)
-                let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-                model.addAttachment(sessionID: sessionID, data: data, filename: url.lastPathComponent, mimeType: mime)
-            } catch {
-                model.transientNotice = HermesTransientNotice(message: HermesErrorPresenter.message(for: error), tone: .danger)
+            Task {
+                let accessed = url.startAccessingSecurityScopedResource()
+                do {
+                    let data = try await Task.detached(priority: .userInitiated) {
+                        try Data(contentsOf: url)
+                    }.value
+                    if accessed { url.stopAccessingSecurityScopedResource() }
+                    let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                    model.addAttachment(sessionID: sessionID, data: data, filename: url.lastPathComponent, mimeType: mime)
+                } catch {
+                    if accessed { url.stopAccessingSecurityScopedResource() }
+                    model.transientNotice = HermesTransientNotice(message: HermesErrorPresenter.message(for: error), tone: .danger)
+                }
             }
         case .failure(let error):
             model.transientNotice = HermesTransientNotice(message: HermesErrorPresenter.message(for: error), tone: .danger)
@@ -347,7 +436,9 @@ struct HermesQueuePanel: View {
         }
         .padding(HermesSpace.sm)
         .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .fill(HermesPalette.accent.opacity(0.07)))
+            .fill(HermesPalette.stateTintAccent))
+        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
+            .stroke(HermesPalette.accent, lineWidth: 1))
     }
 }
 #endif

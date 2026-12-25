@@ -16,11 +16,11 @@ extension AppModel {
             return (providers, nil)
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            let msg = e.errorDescription ?? CoreL10n.string("供应商读取失败")
+            let msg = ErrorPresenter.humanMessage(e)
             providersError = msg
             return (providers, msg)
         } catch {
-            let msg = CoreL10n.string("供应商读取失败")
+            let msg = CoreL10n.string("服务商读取失败，请检查网络后重试。")
             providersError = msg
             return (providers, msg)
         }
@@ -47,8 +47,8 @@ extension AppModel {
             }
             providerError = nil
         } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() } else { providerError = e.errorDescription }
-        } catch { providerError = CoreL10n.string("模型会话读取失败") }
+            if e.statusCode == 401 { handleUnauthorized() } else { providerError = ErrorPresenter.humanMessage(e) }
+        } catch { providerError = CoreL10n.string("模型会话读取失败，请检查网络后重试。") }
     }
 
     public func loadProviderMessages(_ providerId: String, sid: String) async {
@@ -64,8 +64,10 @@ extension AppModel {
                 providerSessions[providerId] = list
             }
         } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() }
-        } catch {}
+            if e.statusCode == 401 { handleUnauthorized() } else { providerError = ErrorPresenter.humanMessage(e) }
+        } catch {
+            providerError = CoreL10n.string("消息读取失败，请检查网络后重试。")
+        }
     }
 
     public func providerCurrentSessionInfo(_ providerId: String) -> ChatSessionInfo? {
@@ -90,7 +92,7 @@ extension AppModel {
             providerError = nil
             return s.id
         } catch {
-            providerError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            providerError = ErrorPresenter.humanMessage(error)
             return nil
         }
     }
@@ -156,14 +158,15 @@ extension AppModel {
     public func setProviderDraft(_ text: String, for providerId: String) { providerDrafts[providerId] = text }
 
     // MARK: 模型对话发送
-    public func sendProvider(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = []) async {
+    @discardableResult
+    public func sendProvider(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = []) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
-        guard providerStreaming[providerId] != true else { return }
+        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return false }
+        guard providerStreaming[providerId] != true else { return false }
         if providerCurrentSession[providerId] == nil || providerCurrentSession[providerId]?.isEmpty == true {
-            guard await newProviderSession(providerId) != nil else { return }
+            guard await newProviderSession(providerId) != nil else { return false }
         }
-        guard let sid = providerCurrentSession[providerId], !sid.isEmpty else { return }
+        guard let sid = providerCurrentSession[providerId], !sid.isEmpty else { return false }
         providerError = nil
         var sendText = trimmed
         for f in files {
@@ -242,6 +245,7 @@ extension AppModel {
             await loadProviderMessages(providerId, sid: sid)
             await loadProviderSessions(providerId)
         }
+        return finished && streamError == nil && providerError == nil
     }
 
     public func stopProvider(_ providerId: String) async {
