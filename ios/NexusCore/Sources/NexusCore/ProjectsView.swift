@@ -13,8 +13,7 @@ struct ProjectsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 if let err = model.projectsV2Error {
                     Section { ErrorBanner(err) { Task { await model.refreshProjectsV2() } } }
                 }
@@ -81,7 +80,6 @@ struct ProjectsView: View {
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshProjectsV2() }
             .task { await model.refreshProjectsV2() }
-        }
     }
 }
 

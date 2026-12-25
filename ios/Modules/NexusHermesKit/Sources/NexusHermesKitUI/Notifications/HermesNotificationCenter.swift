@@ -236,9 +236,9 @@ public struct HermesNotificationBanner: View {
             .accessibilityLabel(Text(L10n.string("common.close")))
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous).fill(HermesPalette.surface))
-        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous).stroke(HermesPalette.warning.opacity(0.4), lineWidth: 1))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).stroke(HermesPalette.warning.opacity(0.35), lineWidth: 1))
+        .shadow(color: .black.opacity(0.12), radius: 18, y: 6)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
         .accessibilityElement(children: .combine)
@@ -315,6 +315,7 @@ public struct HermesNotificationCenterView: View {
     @ObservedObject var center: HermesNotificationCenter
     var onOpenSession: ((String) -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @State private var showClearAllConfirm = false
 
     public init(center: HermesNotificationCenter, onOpenSession: ((String) -> Void)? = nil) {
         self.center = center
@@ -388,6 +389,9 @@ public struct HermesNotificationCenterView: View {
                     }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(HermesPalette.background.ignoresSafeArea())
             .navigationTitle(Text(L10n.string("notifications.title")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -399,12 +403,18 @@ public struct HermesNotificationCenterView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button(role: .destructive) {
-                        center.clearAll()
+                        showClearAllConfirm = true
                     } label: {
                         Text(L10n.string("notifications.clearAll"))
                     }
                     .disabled(center.items.isEmpty)
                 }
+            }
+            .alert(L10n.string("notifications.clearAll.confirm"), isPresented: $showClearAllConfirm) {
+                Button(L10n.string("notifications.clearAll"), role: .destructive) { center.clearAll() }
+                Button(L10n.string("common.cancel"), role: .cancel) {}
+            } message: {
+                Text(L10n.string("notifications.clearAll.confirmMessage"))
             }
             .task {
                 await center.refreshAuthorizationStatus()

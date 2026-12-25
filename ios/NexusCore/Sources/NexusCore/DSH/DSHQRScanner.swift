@@ -142,12 +142,12 @@ final class DSHQRScannerController: UIViewController, AVCaptureMetadataOutputObj
                     if granted {
                         self?.setupSession()
                     } else {
-                        self?.onError?("未授予相机权限。请在 iPhone「设置 → 隐私与安全性 → 相机」中允许天枢使用相机，或改用粘贴配对链接/手动输入。")
+                        self?.onError?(CoreL10n.string("未授予相机权限。请在 iPhone「设置 → 隐私与安全性 → 相机」中允许天枢使用相机，或改用粘贴配对链接/手动输入。"))
                     }
                 }
             }
         default:
-            onError?("相机权限被拒绝。请在 iPhone「设置 → 隐私与安全性 → 相机」中允许天枢使用相机，或改用粘贴配对链接/手动输入。")
+            onError?(CoreL10n.string("相机权限被拒绝。请在 iPhone「设置 → 隐私与安全性 → 相机」中允许天枢使用相机，或改用粘贴配对链接/手动输入。"))
         }
     }
 
@@ -155,7 +155,7 @@ final class DSHQRScannerController: UIViewController, AVCaptureMetadataOutputObj
         guard !configured else { return }
         guard let device = AVCaptureDevice.default(for: .video),
               let input = try? AVCaptureDeviceInput(device: device) else {
-            onError?("此设备没有可用相机（模拟器不支持扫码）。请改用粘贴配对链接或手动输入。")
+            onError?(CoreL10n.string("此设备没有可用相机（模拟器不支持扫码）。请改用粘贴配对链接或手动输入。"))
             return
         }
         session.beginConfiguration()

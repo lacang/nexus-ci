@@ -143,6 +143,7 @@ public final class HermesVoiceController: ObservableObject {
 public final class HermesSpeechPlayer: ObservableObject {
     @Published public private(set) var isSpeaking = false
     @Published public private(set) var errorMessage: String?
+    public private(set) var lastText: String?
 
     private var player: AVAudioPlayer?
     private var pollTimer: Timer?
@@ -151,6 +152,7 @@ public final class HermesSpeechPlayer: ObservableObject {
 
     public func speak(text: String, http: HTTPClient?) async {
         stop()
+        lastText = text
         errorMessage = nil
         guard let http else {
             errorMessage = L10n.string("error.notConnected")

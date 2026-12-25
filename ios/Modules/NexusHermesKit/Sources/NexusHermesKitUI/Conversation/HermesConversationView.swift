@@ -45,16 +45,20 @@ public struct HermesConversationView: View {
                 .padding(.top, HermesSpace.xs)
             }
             if let error = model.errorMessage {
-                HermesErrorBanner(error) {
+                HermesErrorBanner(error, retry: {
                     Task { await model.openSession(sessionID) }
-                }
+                }, retryTitle: L10n.string("common.refresh"))
                 .padding(.horizontal, HermesSpace.md)
                 .padding(.top, HermesSpace.xs)
             }
             if let error = speech.errorMessage {
-                HermesErrorBanner(error) {
-                    speech.clearError()
-                }
+                HermesErrorBanner(error, retry: {
+                    if let text = speech.lastText {
+                        Task { await speech.speak(text: text, http: model.currentHTTPClient) }
+                    } else {
+                        speech.clearError()
+                    }
+                })
                 .padding(.horizontal, HermesSpace.md)
                 .padding(.top, HermesSpace.xs)
             }
@@ -163,6 +167,8 @@ public struct HermesConversationView: View {
                                 .font(.title2)
                                 .foregroundStyle(HermesPalette.accent)
                                 .background(Circle().fill(HermesPalette.surface))
+                                .overlay(Circle().stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
+                                .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
                         }
                         .padding(.trailing, HermesSpace.md)
                         .padding(.bottom, 150)
@@ -190,10 +196,18 @@ public struct HermesConversationView: View {
     }
 
     private func retryAction(for message: ChatMessage) -> (() -> Void)? {
-        guard message.role == .user, message.status == .failed, let clientID = message.clientMessageID else { return nil }
-        return {
-            Task { await model.retrySend(sessionID: sessionID, clientMessageID: clientID) }
+        if message.role == .user, message.status == .failed, let clientID = message.clientMessageID {
+            return {
+                Task { await model.retrySend(sessionID: sessionID, clientMessageID: clientID) }
+            }
         }
+        if message.role == .assistant, let error = message.error, !error.isEmpty {
+            return {
+                // assistant 失败没有原客户端消息 ID：发送“继续”请求作为真实重试/继续。
+                Task { await model.send(sessionID: sessionID, text: L10n.string("chat.retry.continuePrompt")) }
+            }
+        }
+        return nil
     }
 
     private func editAction(for message: ChatMessage) -> (() -> Void)? {

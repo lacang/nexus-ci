@@ -10,6 +10,8 @@ public struct HermesConnectionSheet: View {
     @State private var serverURL: String = ""
     @State private var token: String = ""
     @State private var didLoad = false
+    @State private var showForgetConfirm = false
+    @State private var forgetting = false
 
     public init(model: HermesWorkspaceModel) {
         self.model = model
@@ -50,7 +52,10 @@ public struct HermesConnectionSheet: View {
                             .accessibilityLabel(Text(L10n.string("servers.token")))
                         Text(L10n.string("servers.tokenHelp"))
                             .font(HermesFont.caption2)
-                            .foregroundStyle(HermesPalette.textTertiary)
+                            .foregroundStyle(HermesPalette.textSecondary)
+                        Text(L10n.string("servers.tokenHelpSteps"))
+                            .font(HermesFont.caption2)
+                            .foregroundStyle(HermesPalette.textSecondary)
                     }
                 } header: {
                     Text(L10n.string("servers.connectionSettings"))
@@ -83,14 +88,14 @@ public struct HermesConnectionSheet: View {
 
                     if model.hasClient {
                         Button(role: .destructive) {
-                            Task {
-                                await model.forgetConnection()
-                                token = ""
-                                dismiss()
-                            }
+                            showForgetConfirm = true
                         } label: {
-                            Text(L10n.string("servers.forget"))
+                            HStack {
+                                if forgetting { ProgressView().controlSize(.small) }
+                                Text(L10n.string("servers.forget"))
+                            }
                         }
+                        .disabled(forgetting)
                     }
                 }
             }
@@ -103,6 +108,20 @@ public struct HermesConnectionSheet: View {
                         Text(L10n.string("common.cancel"))
                     }
                 }
+            }
+            .alert(L10n.string("servers.forget.confirm"), isPresented: $showForgetConfirm) {
+                Button(L10n.string("servers.forget"), role: .destructive) {
+                    forgetting = true
+                    Task {
+                        _ = await model.forgetConnection()
+                        forgetting = false
+                        token = ""
+                        dismiss()
+                    }
+                }
+                Button(L10n.string("common.cancel"), role: .cancel) {}
+            } message: {
+                Text(L10n.string("servers.forget.confirmMessage"))
             }
             .onAppear {
                 guard !didLoad else { return }
