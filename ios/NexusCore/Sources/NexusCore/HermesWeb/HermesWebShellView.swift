@@ -2,6 +2,7 @@
 import SwiftUI
 import UIKit
 import WebKit
+import Combine
 import NexusDesignTokens
 
 // MARK: - Shell model
@@ -11,6 +12,7 @@ final class HermesWebShellModel: ObservableObject {
     @Published private(set) var session: HermesWebSession
     @Published var credentials: HermesWebCredentials
     let nexusServerURL: String
+    private var sessionCancellable: AnyCancellable?
 
     init(initialSessionID: String?, nexusServerURL: String) {
         self.nexusServerURL = nexusServerURL
@@ -22,7 +24,15 @@ final class HermesWebShellModel: ObservableObject {
         if creds.basicUsername.isEmpty, (creds.baseURL.contains("120.53.91.20/hermes")) { creds.basicUsername = "wb" }
         self.credentials = creds
         let base = HermesWebEndpoint.resolveBaseURL(credentials: creds, nexusServerURL: nexusServerURL)
-        self.session = HermesWebSession(baseURL: base, initialSessionID: initialSessionID, credentials: creds)
+        let created = HermesWebSession(baseURL: base, initialSessionID: initialSessionID, credentials: creds)
+        self.session = created
+        bind(created)
+    }
+
+    private func bind(_ session: HermesWebSession) {
+        sessionCancellable = session.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
     }
 
     @discardableResult
@@ -40,6 +50,7 @@ final class HermesWebShellModel: ObservableObject {
             session.destroy()
             let newSession = HermesWebSession(baseURL: base, initialSessionID: initialSessionID, credentials: creds)
             session = newSession
+            bind(newSession)
             newSession.startIfNeeded()
         } else {
             session.updateCredentials(creds)
