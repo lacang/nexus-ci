@@ -108,3 +108,11 @@
 - fixtures：44 tests passed。
 - `swiftc -parse`：全部 DSH/入口/测试文件通过；`dump-package` 两包 exit 0。
 - **Actions 仍计费阻断**：本轮未再触发成功构建；最近尝试仍 guard 失败（见 §4）。Mac 本地按 `docs/merge/MAC-BUILD.md` 构建是下一步。
+
+## 7. 三师会审修复（0.8.1，2026-12-25）
+
+- 输入：`docs/audit/2026-12-25-三师会审/{jobs,musk,altman,MASTER-ISSUE-TABLE}.md`；逐项修复见同目录 `FIX-REPORT.md`；发布摘要见 `docs/RELEASE-NOTES-0.8.1.md`。
+- 架构决定：**5 Tab**（简报/对话/任务/DSH/资源[工程+设备]）；**最低 iOS 17.0**；对话默认 Hermes；DSH 原生/桌面统一在 DSH 工作台内；Dot 只读；Hermes 模型改为共享 `shared` 保草稿；全局设置接入 Hermes/DSH/通知/帮助；清除本机连接统一清三块凭据；空态/错误态/列表/毛玻璃/三级文字统一。
+- 计数：P1 24 项：22 已修待复验、2 部分修复（N-27 统一 OAuth、N-29 原子编辑重发需跨服务端）；P2 24 项：9 已修待复验、7 部分修复、8 遗留（原因见 FIX-REPORT）。另修复编译前静态审查项（DSH 检查器盲区、构建安全等）。
+- 本地验证：HermesKit 179 tests/7 skipped；DSH harness 35/35；l10n 1739/1739 hardcoded 0；secrets 0；fixtures 44；checker tests 23；parse/dump 通过。
+- 构建：Actions 计费仍阻断；未编译/未截图/未真机；`NexusSelfTest` 需 macOS 运行。版本 0.8.1(14)；`releases/*` 未改。

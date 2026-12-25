@@ -18,7 +18,7 @@ public enum HermesPalette {
     public static let separator = dynamic(light: 0xD1D1D6, dark: 0x38383A)
     public static let textPrimary = dynamic(light: 0x000000, dark: 0xFFFFFF)
     public static let textSecondary = dynamic(light: 0x6C6C70, dark: 0x98989F)
-    public static let textTertiary = dynamic(light: 0x8E8E93, dark: 0x636366)
+    public static let textTertiary = dynamic(light: 0x6C6C70, dark: 0x98989F)
     public static let accent = dynamic(light: 0x007AFF, dark: 0x0A84FF)
     public static let success = dynamic(light: 0x248A3D, dark: 0x30D158)
     public static let warning = dynamic(light: 0xB2500E, dark: 0xFFD60A)
@@ -89,7 +89,7 @@ public enum HermesFont {
     public static let callout = Font.callout
     public static let footnote = Font.footnote
     public static let caption = Font.caption
-    public static let caption2 = Font.caption2
+    public static let caption2 = Font.system(size: 12)
     public static let mono = Font.system(.footnote, design: .monospaced)
     public static let monoSmall = Font.system(.caption, design: .monospaced)
     public static let numeric = Font.system(.title3, design: .rounded).weight(.semibold)
@@ -133,10 +133,12 @@ public struct HermesStatusPill: View {
 public struct HermesErrorBanner: View {
     public let message: String
     public var retry: (() -> Void)?
+    public var retryTitle: String
 
-    public init(_ message: String, retry: (() -> Void)? = nil) {
+    public init(_ message: String, retry: (() -> Void)? = nil, retryTitle: String? = nil) {
         self.message = message
         self.retry = retry
+        self.retryTitle = retryTitle ?? L10n.string("common.retry")
     }
 
     public var body: some View {
@@ -149,7 +151,7 @@ public struct HermesErrorBanner: View {
             Spacer(minLength: 0)
             if let retry {
                 Button(action: retry) {
-                    Text(L10n.string("common.retry"))
+                    Text(retryTitle)
                         .font(HermesFont.footnote.weight(.medium))
                 }
                 .buttonStyle(.borderless)

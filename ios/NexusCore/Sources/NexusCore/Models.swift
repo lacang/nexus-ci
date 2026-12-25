@@ -95,15 +95,26 @@ public enum JSONValue: Codable, Equatable {
 
 // MARK: - 导航 / 引擎
 public enum NexusTab: Int, CaseIterable, Hashable {
-    case dot, chat, tasks, projects, devices, dsh
+    case dot, chat, tasks, dsh, resources, projects, devices
     public var title: String {
         switch self {
-        case .dot: return "Dot"
+        case .dot: return CoreL10n.string("简报")
         case .chat: return CoreL10n.string("对话")
         case .tasks: return CoreL10n.string("任务")
+        case .dsh: return CoreL10n.string("DSH")
+        case .resources: return CoreL10n.string("资源")
         case .projects: return CoreL10n.string("工程")
         case .devices: return CoreL10n.string("设备")
-        case .dsh: return CoreL10n.string("DSH")
+        }
+    }
+}
+
+public enum ResourceSection: String, CaseIterable, Hashable {
+    case projects, devices
+    public var title: String {
+        switch self {
+        case .projects: return CoreL10n.string("工程")
+        case .devices: return CoreL10n.string("设备")
         }
     }
 }

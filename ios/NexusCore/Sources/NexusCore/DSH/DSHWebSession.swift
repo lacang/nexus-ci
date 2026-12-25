@@ -196,7 +196,7 @@ enum DSHClientScript {
           if (document.head) {
             var m = document.createElement('meta');
             m.name = 'viewport';
-            m.content = 'width=' + DESKTOP_WIDTH;
+            m.content = 'width=' + DESKTOP_WIDTH + ', minimum-scale=0.2, maximum-scale=5, user-scalable=yes, viewport-fit=cover';
             m.setAttribute('data-nexus-desktop', '1');
             document.head.appendChild(m);
           }
@@ -205,7 +205,7 @@ enum DSHClientScript {
         for (var i = 0; i < metas.length; i++) {
           var meta = metas[i];
           if (meta.getAttribute('data-nexus-desktop') === '1') continue;
-          meta.setAttribute('content', 'width=' + DESKTOP_WIDTH);
+          meta.setAttribute('content', 'width=' + DESKTOP_WIDTH + ', minimum-scale=0.2, maximum-scale=5, user-scalable=yes, viewport-fit=cover');
           meta.setAttribute('data-nexus-desktop', '1');
         }
       }

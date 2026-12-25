@@ -61,7 +61,7 @@ struct DSHConsoleView: View {
             if scenePhase != .active {
                 // Privacy mask for the app switcher / background snapshot (contract §4.1).
                 ZStack {
-                    Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+                    Rectangle().fill(Color.nexusBackground).ignoresSafeArea()
                     VStack(spacing: 8) {
                         Image(systemName: "lock.shield.fill").font(.system(size: 34, weight: .semibold)).foregroundStyle(Color.accentColor)
                         Text(CoreL10n.string("天枢已隐藏 DSH 页面")).font(.subheadline.weight(.semibold))
@@ -126,7 +126,7 @@ private struct DSHConsoleTopBar: View {
             Button(action: onClose) {
                 Image(systemName: "chevron.down")
                     .font(.subheadline.weight(.semibold))
-                    .frame(width: 34, height: 36)
+                    .frame(width: 44, height: 44)
             }
             .accessibilityLabel(CoreL10n.string("关闭 DSH"))
 
@@ -143,8 +143,6 @@ private struct DSHConsoleTopBar: View {
                 Button { onAdd() } label: { Label(CoreL10n.string("添加 DSH 实例…"), systemImage: "plus.circle") }
                 Button { onManage() } label: { Label(CoreL10n.string("管理 DSH 实例…"), systemImage: "slider.horizontal.3") }
                 Divider()
-                Button { DSHUI.rotate(.landscapeRight) } label: { Label(CoreL10n.string("横屏显示（更宽的桌面布局）"), systemImage: "iphone.landscape") }
-                Button { DSHUI.rotate(.portrait) } label: { Label(CoreL10n.string("竖屏显示"), systemImage: "iphone") }
             } label: {
                 HStack(spacing: 7) {
                     Circle().fill(dshStatusColor(session.connection, p)).frame(width: 8, height: 8)
@@ -153,33 +151,33 @@ private struct DSHConsoleTopBar: View {
                         .foregroundStyle(p.text)
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.caption)
                         .foregroundStyle(p.muted)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(p.card))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(p.border, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.card))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(p.border, lineWidth: 1))
             }
 
             Spacer(minLength: 4)
 
             if session.canGoBack {
                 Button { session.goBack() } label: {
-                    Image(systemName: "chevron.left").frame(width: 32, height: 36)
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(CoreL10n.string("后退"))
             }
             Button { session.reload() } label: {
-                Image(systemName: "arrow.clockwise").frame(width: 32, height: 36)
+                Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
             }
             .accessibilityLabel(CoreL10n.string("重新加载"))
             Button { DSHUI.toggleLandscape() } label: {
-                Image(systemName: "iphone.landscape").frame(width: 34, height: 36)
+                Image(systemName: "iphone.landscape").frame(width: 44, height: 44)
             }
             .accessibilityLabel(CoreL10n.string("横屏 / 竖屏"))
             Button(action: onManage) {
-                Image(systemName: "ellipsis.circle").frame(width: 34, height: 36)
+                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
             }
             .accessibilityLabel(CoreL10n.string("管理实例"))
         }
@@ -187,7 +185,7 @@ private struct DSHConsoleTopBar: View {
         .foregroundStyle(p.text)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(p.bg.opacity(0.98))
+        .background(Color.nexusBackground)
         .overlay(alignment: .bottom) {
             Rectangle().fill(p.border).frame(height: 0.5)
         }
@@ -203,9 +201,9 @@ private struct DSHConsoleEmptyTopBar: View {
         let p = Palette(scheme)
         HStack(spacing: 8) {
             Button(action: onClose) {
-                Image(systemName: "chevron.down").font(.subheadline.weight(.semibold)).frame(width: 34, height: 36)
+                Image(systemName: "chevron.down").font(.body).frame(width: 44, height: 44)
             }
-            .accessibilityLabel("关闭")
+            .accessibilityLabel(CoreL10n.string("关闭"))
             Text(CoreL10n.string("DSH 桌面版")).font(.subheadline.weight(.semibold)).foregroundStyle(p.text)
             Spacer()
             Button(action: onAdd) {
@@ -217,7 +215,7 @@ private struct DSHConsoleEmptyTopBar: View {
         .foregroundStyle(p.text)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .background(p.bg.opacity(0.98))
+        .background(Color.nexusBackground)
         .overlay(alignment: .bottom) {
             Rectangle().fill(p.border).frame(height: 0.5)
         }
@@ -250,15 +248,15 @@ private struct DSHConsoleEmptyState: View {
                 .padding(.top, 20)
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(CoreL10n.string("这里没有精简界面")).font(.subheadline.weight(.semibold)).foregroundStyle(p.text)
-                    Text(CoreL10n.string("Nexus 的 DSH 控制台用原生 WKWebView 承载完整桌面 stock 前端（/?frontend=stock）：会话、工作区、终端、插件市场、设置、面板、新对话等全部来自同一套 DSH Web 页面；默认使用桌面宽度布局，横屏更易读。"))
+                    Text(CoreL10n.string("远程桌面工作台")).font(.subheadline.weight(.semibold)).foregroundStyle(p.text)
+                    Text(CoreL10n.string("在手机上打开电脑端完整的 DSH 工作台：会话、工作区、终端、插件市场、设置与面板都在同一套桌面界面里。首次使用请先扫码或粘贴配对链接；横屏阅读更佳。"))
                         .font(.footnote).foregroundStyle(p.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }.nexusCard(p)
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text(CoreL10n.string("先配对，再连接")).font(.subheadline.weight(.semibold)).foregroundStyle(p.text)
-                    Text(CoreL10n.string("1. 电脑端打开 DSH →「移动访问」→ 选择当前 HTTPS 通道 → 生成配对二维码（窗口保持开启）。\n2. 点下方按钮，扫描二维码或粘贴配对链接。\n3. 也支持手动填写 https 地址 + 43 位配对码。"))
+                    Text(CoreL10n.string("1. 在电脑端打开 DSH 的「移动访问」，生成配对二维码并保持窗口开启。\n2. 点下方按钮扫码，或粘贴配对链接。\n3. 也可以手动填写作用域地址与配对码。"))
                         .font(.footnote).foregroundStyle(p.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }.nexusCard(p)
@@ -271,13 +269,13 @@ private struct DSHConsoleEmptyState: View {
                         Image(systemName: "chevron.right").font(.caption)
                     }
                     .foregroundStyle(Color.black)
-                    .padding(14)
+                    .padding(12)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(p.accent))
                 }
                 .buttonStyle(.plain)
 
                 if let error = store.lastStoreError {
-                    Text(error).font(.caption).foregroundStyle(p.bad)
+                    ErrorBanner(error)
                 }
             }
             .padding(16)
@@ -292,16 +290,33 @@ private struct DSHWebSurface: View {
     @ObservedObject var session: DSHWebSession
     let onManage: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         let p = Palette(scheme)
-        ZStack {
+        ZStack(alignment: .top) {
             DSHWebHost(session: session)
                 .background(Color(uiColor: .systemBackground))
             if let issue = session.loadIssue {
                 DSHLoadIssueOverlay(issue: issue, session: session, onManage: onManage, p: p)
             } else if session.connection.isBusy || session.connection == .idle {
                 DSHLoadingOverlay(p: p)
+            } else if verticalSizeClass != .compact {
+                HStack(spacing: 8) {
+                    Image(systemName: "iphone.landscape")
+                    Text(CoreL10n.string("横屏阅读更完整"))
+                        .font(.caption)
+                    Spacer(minLength: 0)
+                    Button(CoreL10n.string("旋转")) { DSHUI.rotate(.landscapeRight) }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderless)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.nexusSurface))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.nexusSeparator.opacity(0.6), lineWidth: 1))
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -359,7 +374,7 @@ private struct DSHLoadIssueOverlay: View {
                         Button {
                             session.retry()
                         } label: {
-                            Label("重试", systemImage: "arrow.clockwise").font(.footnote.weight(.semibold))
+                            Label(CoreL10n.string("重试"), systemImage: "arrow.clockwise").font(.footnote.weight(.semibold))
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(p.accent)
@@ -379,8 +394,8 @@ private struct DSHLoadIssueOverlay: View {
                     .font(.footnote)
                 }
                 .padding(16)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(p.card))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(p.border, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(p.card))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.border, lineWidth: 1))
                 .padding(16)
             }
         }
@@ -398,7 +413,7 @@ private struct DSHLoadIssueOverlay: View {
 
 // MARK: - Instance list
 
-private struct DSHInstanceListView: View {
+struct DSHInstanceListView: View {
     @ObservedObject var store: DSHInstanceStore
     let onOpen: (UUID) -> Void
     let onClose: () -> Void
@@ -432,14 +447,14 @@ private struct DSHInstanceListView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(p.accent)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
+                            .padding(12)
                             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(p.accent.opacity(0.10)))
                             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.accent.opacity(0.35), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
 
                     if let error = store.lastStoreError {
-                        Text(error).font(.caption).foregroundStyle(p.bad)
+                        ErrorBanner(error)
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
@@ -470,20 +485,20 @@ private struct DSHInstanceListView: View {
                 }
             }
             .alert(CoreL10n.string("删除 DSH 实例？"), isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), presenting: deleteTarget) { instance in
-                Button("删除", role: .destructive) {
+                Button(CoreL10n.string("删除"), role: .destructive) {
                     store.delete(id: instance.id)
                     deleteTarget = nil
                 }
-                Button("取消", role: .cancel) { deleteTarget = nil }
+                Button(CoreL10n.string("取消"), role: .cancel) { deleteTarget = nil }
             } message: { instance in
                 Text(CoreL10n.format("dsh.console.delete_message", instance.name))
             }
             .alert(CoreL10n.string("清除登录与缓存？"), isPresented: Binding(get: { clearTarget != nil }, set: { if !$0 { clearTarget = nil } }), presenting: clearTarget) { instance in
-                Button("清除", role: .destructive) {
+                Button(CoreL10n.string("清除"), role: .destructive) {
                     clearTarget = nil
                     Task { await store.clearWebsiteData(id: instance.id) }
                 }
-                Button("取消", role: .cancel) { clearTarget = nil }
+                Button(CoreL10n.string("取消"), role: .cancel) { clearTarget = nil }
             } message: { instance in
                 Text(CoreL10n.format("dsh.console.clear_message", instance.name))
             }
@@ -552,9 +567,9 @@ private struct DSHInstanceListView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body)
                     .foregroundStyle(p.muted)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
         }
@@ -566,7 +581,7 @@ private struct DSHInstanceListView: View {
 
 // MARK: - Add instance
 
-private struct DSHAddInstanceView: View {
+struct DSHAddInstanceView: View {
     @ObservedObject var store: DSHInstanceStore
     var onSaved: (DSHInstance) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
@@ -577,9 +592,9 @@ private struct DSHAddInstanceView: View {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .scan: return "扫码"
-            case .link: return "配对链接"
-            case .manual: return "手动"
+            case .scan: return CoreL10n.string("扫码")
+            case .link: return CoreL10n.string("配对链接")
+            case .manual: return CoreL10n.string("手动")
             }
         }
     }
@@ -598,7 +613,7 @@ private struct DSHAddInstanceView: View {
 
     var body: some View {
         let p = Palette(scheme)
-        Form {
+        List {
             Section {
                 TextField(CoreL10n.string("例如：家里 Mac / 云端服务器"), text: $name)
                     .textInputAutocapitalization(.never)
@@ -633,7 +648,7 @@ private struct DSHAddInstanceView: View {
                         pairingSummary(pairing, p)
                     }
                     if let scanError {
-                        Text(scanError).font(.caption).foregroundStyle(p.bad)
+                        ErrorBanner(scanError)
                     }
                 } header: {
                     Text(CoreL10n.string("扫码配对"))
@@ -652,21 +667,21 @@ private struct DSHAddInstanceView: View {
                         pairingSummary(pairing, p)
                     }
                     if let liveError {
-                        Text(liveError).font(.caption).foregroundStyle(p.bad)
+                        ErrorBanner(liveError)
                     }
                 } header: {
                     Text(CoreL10n.string("粘贴配对链接"))
                 } footer: {
-                    Text("支持电脑端生成的配对链接（https://…/mobile-access/pair#…），也支持 nexus://dsh/pair?url=… 深链。")
+                    Text(CoreL10n.string("粘贴电脑端生成的配对链接；也可以使用 Nexus 深链。"))
                 }
             case .manual:
                 Section {
-                    TextField("https://主机:端口", text: $originText)
+                    TextField(CoreL10n.string("https://主机:端口"), text: $originText)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                         .font(.system(.footnote, design: .monospaced))
-                    TextField(CoreL10n.string("43 位配对码（可留空）"), text: $codeText)
+                    TextField(CoreL10n.string("配对码（可留空）"), text: $codeText)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.system(.footnote, design: .monospaced))
@@ -675,12 +690,12 @@ private struct DSHAddInstanceView: View {
                         pairingSummary(pairing, p)
                     }
                     if let liveError {
-                        Text(liveError).font(.caption).foregroundStyle(p.bad)
+                        ErrorBanner(liveError)
                     }
                 } header: {
                     Text(CoreL10n.string("地址 + 配对码"))
                 } footer: {
-                    Text("只接受 https:// 地址（不带路径、参数或账号密码）。8 位登录码不是配对码；配对码是 43 位随机字符。留空配对码时，会打开 DSH 配对页面，在网页内输入配对码完成配对。")
+                    Text(CoreL10n.string("只接受 https:// 地址（不带路径、参数或账号密码）。8 位登录码不是配对码；留空配对码时，会打开配对页面在网页内输入。"))
                 }
             }
 
@@ -694,7 +709,7 @@ private struct DSHAddInstanceView: View {
                 Section {
                     HStack(spacing: 10) {
                         ProgressView()
-                        Text(CoreL10n.string("正在验证 DSH 网关（/mobile-access/discovery）…")).font(.caption).foregroundStyle(p.muted)
+                        Text(CoreL10n.string("正在验证 DSH 网关…")).font(.caption).foregroundStyle(p.muted)
                     }
                 }
             }
@@ -704,17 +719,19 @@ private struct DSHAddInstanceView: View {
                 }
             }
         }
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(NexusBackground())
         .navigationTitle(CoreL10n.string("添加 DSH 实例"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("取消") { dismiss() }
+                Button(CoreL10n.string("取消")) { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button(isSaving ? "验证中…" : "保存") { save() }
+                Button(CoreL10n.string(isSaving ? "验证中…" : "保存")) { save() }
                     .fontWeight(.semibold)
+                    .disabled(!canSave)
                     .disabled(isSaving)
             }
         }
@@ -736,6 +753,10 @@ private struct DSHAddInstanceView: View {
         case .manual:
             return try? DSHPairing.parseManual(originInput: originText, code: codeText)
         }
+    }
+
+    private var canSave: Bool {
+        !isSaving && preview != nil
     }
 
     private var liveError: String? {
@@ -769,11 +790,11 @@ private struct DSHAddInstanceView: View {
             Text(CoreL10n.format("dsh.console.pair_instance", pairing.origin.serialized))
                 .font(.caption.weight(.medium))
                 .foregroundStyle(p.text)
-            Text(pairing.hasCode ? "配对码已就绪（一次性，只保存到 Keychain）" : "未提供配对码（将在 DSH 页面内配对）")
+            Text(CoreL10n.string(pairing.hasCode ? "配对码已就绪（一次性，只保存到 Keychain）" : "未提供配对码（将在 DSH 页面内配对）"))
                 .font(.caption2)
                 .foregroundStyle(p.muted)
             if pairing.requiresRemoteCA {
-                Text(CoreL10n.string("该配对码来自私有 CA 远程通道（dsh2）。iPhone 必须已安装并完全信任对应 CA 证书，否则 WebView 不会加载（不会绕过校验）。"))
+                Text(CoreL10n.string("该配对码来自自建证书通道。请先安装并完全信任对应证书，否则无法加载远程桌面。"))
                     .font(.caption2)
                     .foregroundStyle(p.warn)
             }
@@ -802,7 +823,7 @@ private struct DSHAddInstanceView: View {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if let url = URL(string: trimmed), url.scheme?.lowercased() == "nexus" {
             guard let link = DSHDeepLink.parse(url) else {
-                scanError = "二维码不是有效的 DSH 配对链接。"
+                scanError = CoreL10n.string("二维码不是有效的 DSH 配对链接。")
                 scannedPairing = nil
                 return
             }
@@ -815,7 +836,7 @@ private struct DSHAddInstanceView: View {
                 }
                 scanError = nil
             default:
-                scanError = "二维码是 Nexus 深链但不是配对链接。请在电脑端 DSH「移动访问」重新生成配对二维码。"
+                scanError = CoreL10n.string("二维码是 Nexus 深链但不是配对链接。请在电脑端 DSH「移动访问」重新生成配对二维码。")
                 scannedPairing = nil
             }
             return
@@ -825,7 +846,7 @@ private struct DSHAddInstanceView: View {
             scanError = nil
         } catch {
             scannedPairing = nil
-            scanError = "二维码不是有效的 DSH 配对链接。请确认扫描的是电脑端 DSH「移动访问」当前生成的配对二维码。"
+            scanError = CoreL10n.string("二维码不是有效的 DSH 配对链接。请确认扫描的是电脑端 DSH「移动访问」当前生成的配对二维码。")
         }
     }
 
@@ -898,14 +919,14 @@ private struct DSHEditInstanceView: View {
 
     var body: some View {
         let p = Palette(scheme)
-        Form {
+        List {
             Section(CoreL10n.string("实例名称")) {
                 TextField(CoreL10n.string("实例名称"), text: $name)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
             Section {
-                TextField("https://主机:端口", text: $originText)
+                TextField(CoreL10n.string("https://主机:端口"), text: $originText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -913,7 +934,7 @@ private struct DSHEditInstanceView: View {
             } header: {
                 Text(CoreL10n.string("实例地址"))
             } footer: {
-                Text("只接受 https:// 地址（不带路径、参数或账号密码）。修改地址会清除该实例的本地网站数据与配对凭据，并需要重新配对。")
+                Text(CoreL10n.string("只接受 https:// 地址（不带路径、参数或账号密码）。修改地址会清除该实例的本地网站数据与配对凭据，并需要重新配对。"))
             }
             Section {
                 Button(role: .destructive) {
@@ -926,31 +947,32 @@ private struct DSHEditInstanceView: View {
             }
             if let errorText {
                 Section {
-                    Text(errorText).font(.caption).foregroundStyle(p.bad)
+                    ErrorBanner(errorText)
                 }
             }
         }
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(NexusBackground())
         .navigationTitle(CoreL10n.string("编辑实例"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("取消") { dismiss() }
+                Button(CoreL10n.string("取消")) { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("保存") { save() }.fontWeight(.semibold)
+                Button(CoreL10n.string("保存")) { save() }.fontWeight(.semibold)
             }
         }
         .alert(CoreL10n.string("清除登录与缓存？"), isPresented: $showResetConfirm) {
-            Button("清除", role: .destructive) {
+            Button(CoreL10n.string("清除"), role: .destructive) {
                 Task {
                     await store.clearWebsiteData(id: instance.id)
                     dismiss()
                     onSaved(instance)
                 }
             }
-            Button("取消", role: .cancel) {}
+            Button(CoreL10n.string("取消"), role: .cancel) {}
         } message: {
             Text(CoreL10n.format("dsh.console.clear_reset_message", instance.name))
         }
@@ -982,7 +1004,7 @@ struct DSHHomeCard: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(p.accent)
                     .frame(width: 44, height: 44)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(p.accent.opacity(0.12)))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.accent.opacity(0.12)))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(CoreL10n.string("DSH 桌面版控制台"))
                         .font(.subheadline.weight(.semibold))
@@ -998,9 +1020,9 @@ struct DSHHomeCard: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(p.muted)
             }
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(p.card))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(p.border, lineWidth: 1))
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(p.card))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(CoreL10n.string("打开 DSH 桌面版控制台"))
@@ -1008,35 +1030,12 @@ struct DSHHomeCard: View {
 
     private var subtitle: String {
         if store.instances.isEmpty {
-            return "未添加实例 · 扫码 / 配对链接 / 手动配对，承载完整桌面 DSH 前端"
+            return CoreL10n.string("未添加实例 · 扫码 / 配对链接 / 手动配对，打开远程桌面工作台")
         }
         if let active = store.activeInstance {
-            return "\(store.instances.count) 个实例 · 当前 \(active.name)（\(store.status(for: active.id).shortLabel)） · 完整桌面布局，可横屏"
+            return CoreL10n.format("%@ 个实例 · 当前 %@（%@） · 横屏更易读", String(describing: store.instances.count), active.name, store.status(for: active.id).shortLabel)
         }
-        return "\(store.instances.count) 个实例 · 完整桌面布局，可横屏"
-    }
-}
-
-struct DSHSettingsCard: View {
-    @ObservedObject var store: DSHInstanceStore
-    let open: () -> Void
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let p = Palette(scheme)
-        VStack(alignment: .leading, spacing: 6) {
-            Text(CoreL10n.string("DSH 桌面版")).font(.headline).foregroundStyle(p.text)
-            Text(CoreL10n.string("在 Nexus 内打开完整桌面版 DSH（WKWebView 承载 /?frontend=stock）：会话、工作区、终端、插件市场、设置、面板、新对话全部来自同一套桌面前端；支持多实例、独立数据存储、Keychain 配对、文件上传/下载/分享、相机/麦克风与横屏。"))
-                .font(.caption)
-                .foregroundStyle(p.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(action: open) {
-                Label(store.instances.isEmpty ? "添加 DSH 实例" : "打开 DSH 控制台（\(store.instances.count) 个实例）", systemImage: "desktopcomputer")
-                    .font(.caption.weight(.semibold))
-            }
-            .buttonStyle(.bordered)
-        }
-        .nexusCard(p)
+        return CoreL10n.format("%@ 个实例 · 横屏更易读", String(describing: store.instances.count))
     }
 }
 

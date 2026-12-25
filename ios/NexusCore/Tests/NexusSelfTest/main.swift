@@ -11,6 +11,10 @@ func check(_ cond: Bool, _ name: String) {
 func decode<T: Decodable>(_ type: T.Type, _ json: String) -> T? {
     try? JSONDecoder().decode(T.self, from: Data(json.utf8))
 }
+func isFailure<T, E: Error>(_ result: Result<T, E>) -> Bool {
+    if case .failure = result { return true }
+    return false
+}
 
 // MARK: SSE 解析
 do {
@@ -100,7 +104,7 @@ do {
     check(DotMemorySearch.filter(mem, query: "不存在").isEmpty, "记忆无匹配")
     let dotSess = decode(DotSessionResponse.self, "{\"session\":{\"id\":\"api_dot_2\",\"title\":\"Dot\"}}")
     check(dotSess?.session?.id == "api_dot_2", "DotSessionResponse 解码")
-    check(AppModel.appVersion == "0.8.0", "客户端版本 0.8.0")
+    check(AppModel.appVersion == "0.8.1", "客户端版本 0.8.1")
 }
 
 // MARK: DSH Server
@@ -380,13 +384,13 @@ do {
     if case .success(let id) = manager.begin(name: "../../etc/a.txt", mime: "text/plain; charset=utf-8", bytes: 3) {
         let append = manager.append(id: id, offset: 0, data: Data("abc".utf8))
         check((try? append.get()) == 3, "DSH 保存 append 返回 nextOffset")
-        check(manager.append(id: id, offset: 1, data: Data("x".utf8)).isFailure, "DSH 保存 offset 不连续拒绝")
+        check(isFailure(manager.append(id: id, offset: 1, data: Data("x".utf8))), "DSH 保存 offset 不连续拒绝")
         if case .success(let url) = manager.finish(id: id) {
             check((try? Data(contentsOf: url)) == Data("abc".utf8), "DSH 保存落盘内容")
             check(url.lastPathComponent == "a.txt", "DSH 保存文件名清洗")
             manager.removeExport(at: url)
         } else { check(false, "DSH 保存 finish") }
-        check(manager.append(id: id, offset: 3, data: Data("x".utf8)).isFailure, "DSH 保存完成后不可 append")
+        check(isFailure(manager.append(id: id, offset: 3, data: Data("x".utf8))), "DSH 保存完成后不可 append")
     } else { check(false, "DSH 保存 begin") }
     if case .success(let id) = manager.begin(name: "empty.bin", mime: "application/octet-stream", bytes: 0) {
         check((try? manager.finish(id: id).get()) != nil, "DSH 零字节保存")
@@ -394,12 +398,12 @@ do {
     if case .success(let id) = manager.begin(name: "too.bin", mime: "application/octet-stream", bytes: 1) {
         let big = Data(repeating: 1, count: DSHBridge.maxChunkBytes + 1)
         _ = manager.append(id: id, offset: 0, data: big)
-        check(manager.append(id: id, offset: 0, data: Data(repeating: 1, count: DSHBridge.maxChunkBytes + 1)).isFailure, "DSH 分片超 256KiB 拒绝")
+        check(isFailure(manager.append(id: id, offset: 0, data: Data(repeating: 1, count: DSHBridge.maxChunkBytes + 1))), "DSH 分片超 256KiB 拒绝")
         manager.cancel(id: id)
-        check(manager.append(id: id, offset: 0, data: Data([1])).isFailure, "DSH cancel 后不可用")
+        check(isFailure(manager.append(id: id, offset: 0, data: Data([1]))), "DSH cancel 后不可用")
     } else { check(false, "DSH 超限 begin") }
-    check(DSHBridgeInput.saveBegin(["name": "x", "mime": "text/plain", "bytes": 161 * 1024 * 1024]).isFailure, "DSH begin 超 160MiB 拒绝")
-    check(DSHBridgeInput.saveAppend(["id": "x", "offset": 0, "data": "!!!!"]).isFailure, "DSH append 非法 base64 拒绝")
+    check(isFailure(DSHBridgeInput.saveBegin(["name": "x", "mime": "text/plain", "bytes": 161 * 1024 * 1024])), "DSH begin 超 160MiB 拒绝")
+    check(isFailure(DSHBridgeInput.saveAppend(["id": "x", "offset": 0, "data": "!!!!"])), "DSH append 非法 base64 拒绝")
 
     let metaCapabilities: [String: Any] = ["pluginVersion": "0.1.0", "bridge": ["messageHandler": "nexusDsh"]]
     let metaInstance: [String: Any] = ["pluginVersion": "0.1.0", "instanceId": String(repeating: "a", count: 64), "displayName": "synthetic", "remote": ["provider": "origin"]]
