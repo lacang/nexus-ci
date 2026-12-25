@@ -225,8 +225,8 @@ xcodegen generate >/dev/null
 UDID=$(xcrun simctl list devices available -j | python3 -c '
 import json,sys
 d=json.load(sys.stdin)["devices"]
-allp=[x for r,l in d.items() if "iOS-26" in r for x in l if "iPhone" in x["name"]]
-for want in ["iPhone 16 Pro","iPhone 16","iPhone 17 Pro","iPhone 16 Pro Max"]:
+allp=[x for r,l in d.items() if "iOS" in r for x in l if "iPhone" in x["name"]]
+for want in ["iPhone 16 Pro","iPhone 16","iPhone 17 Pro","iPhone 16 Pro Max","iPhone 15 Pro"]:
     for x in allp:
         if x["name"]==want:
             print(x["udid"]); sys.exit(0)

@@ -1,4 +1,4 @@
-name: Probe 0.8.3 simulator screenshots (macos-26 / Xcode 26.2)
+name: Probe 0.8.3 simulator screenshots (macos-15 / Xcode 16.4)
 on:
   push:
     branches:
@@ -9,15 +9,15 @@ permissions:
   actions: read
 jobs:
   screenshots-083:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
+      - name: Select pinned Xcode 16.4 / iOS 18.5 SDK
         run: |
           set -euo pipefail
-          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer" >> "$GITHUB_ENV"
           xcodebuild -version | tee toolchain.txt
           xcodebuild -showsdks | tee -a toolchain.txt
           swift --version | tee -a toolchain.txt
