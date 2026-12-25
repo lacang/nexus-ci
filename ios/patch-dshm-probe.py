@@ -1,47 +1,22 @@
 from pathlib import Path
 p = Path("NexusCore/Sources/DSHm/Session/SessionViewModel.swift")
-s = p.read_text()
-old = """        historyFillProbeValue = "state=" + historyFillState.rawValue
-            + ";pages=" + String(historyFillPages)
-            + ";oldest=" + String(journal.oldestSeq ?? -1)
-            + ";bytes=" + String(historyFillBytes)
-            + ";ms=" + String(elapsedMs)
-            + ";rows=" + String(rows.count)
-            + ";holes=" + String(holes)
-            + ";hasMore=" + (journal.hasMoreOlder ? "1" : "0")
-            + ";failures=" + String(historyFillFailures)
-            + ";retries=" + String(historyFillTransientRetries)
-            + ";gen=" + String(link?.generation ?? -1)
-            + ";lastProgressAt=" + String(lastProgressMilliseconds)
-            + ";watchdogRestarts=" + String(historyFillWatchdogRestarts)
-            + ";firstReqMs=" + Self.timelineMsString(historyLoadTimeline.detailEnterToFirstPageRequestMs)
-            + ";cursorToFirstMs=" + Self.timelineMsString(historyLoadTimeline.cursorArriveToFirstPageRequestMs)
-            + ";enterToCursorMs=" + Self.timelineMsString(historyLoadTimeline.detailEnterToCursorArriveMs)
-            + ";pageToNextMs=" + Self.timelineMsString(historyLoadTimeline.pageArriveToNextPageRequestMs)
-            + ";fillDoneMs=" + Self.timelineMsString(historyLoadTimeline.detailEnterToFillCompleteMs)
-"""
-new = """        var probeValue: String = "state=" + historyFillState.rawValue
-        probeValue += ";pages=" + String(historyFillPages)
-        probeValue += ";oldest=" + String(journal.oldestSeq ?? -1)
-        probeValue += ";bytes=" + String(historyFillBytes)
-        probeValue += ";ms=" + String(elapsedMs)
-        probeValue += ";rows=" + String(rows.count)
-        probeValue += ";holes=" + String(holes)
-        probeValue += ";hasMore=" + (journal.hasMoreOlder ? "1" : "0")
-        probeValue += ";failures=" + String(historyFillFailures)
-        probeValue += ";retries=" + String(historyFillTransientRetries)
-        probeValue += ";gen=" + String(link?.generation ?? -1)
-        probeValue += ";lastProgressAt=" + String(lastProgressMilliseconds)
-        probeValue += ";watchdogRestarts=" + String(historyFillWatchdogRestarts)
-        probeValue += ";firstReqMs=" + Self.timelineMsString(historyLoadTimeline.detailEnterToFirstPageRequestMs)
-        probeValue += ";cursorToFirstMs=" + Self.timelineMsString(historyLoadTimeline.cursorArriveToFirstPageRequestMs)
-        probeValue += ";enterToCursorMs=" + Self.timelineMsString(historyLoadTimeline.detailEnterToCursorArriveMs)
-        probeValue += ";pageToNextMs=" + Self.timelineMsString(historyLoadTimeline.pageArriveToNextPageRequestMs)
-        probeValue += ";fillDoneMs=" + Self.timelineMsString(historyLoadTimeline.detailEnterToFillCompleteMs)
-        historyFillProbeValue = probeValue
-"""
-if old in s:
-    p.write_text(s.replace(old, new))
-    print("patched SessionViewModel historyFillProbeValue")
-else:
+lines = p.read_text().splitlines(keepends=True)
+start = next((i for i, l in enumerate(lines) if 'historyFillProbeValue = "state="' in l), None)
+end = next((i for i, l in enumerate(lines) if '";fillDoneMs="' in l and i > (start or 0)), None)
+if start is None or end is None:
     print("WARNING: historyFillProbeValue block not found")
+else:
+    out = lines[:start]
+    out.append('        var probeValue: String = "state=" + historyFillState.rawValue\n')
+    for l in lines[start+1:end+1]:
+        stripped = l.lstrip()
+        if stripped.startswith('//'):
+            out.append('        ' + stripped)
+        elif stripped.startswith('+'):
+            out.append('        probeValue += ' + stripped[1:].lstrip())
+        else:
+            out.append(l)
+    out.append('        historyFillProbeValue = probeValue\n')
+    out.extend(lines[end+1:])
+    p.write_text(''.join(out))
+    print("patched SessionViewModel historyFillProbeValue")
