@@ -120,3 +120,5 @@
 - **0.8.1 编译修复补记**：`HermesComposerView.swift:168` 将 `Color.nexusBackground` 改为 `HermesPalette.background`（UI target 不依赖 NexusCore）；全量扫描 `NexusHermesKitUI`/`NexusHermesKit` 无其他 `Color.nexus*`/`Nexus*` 专有符号；本机 179/7 skipped、l10n 1739/1739、secrets 0 复验通过。
 
 - **macOS 预构建编译修复补记**：`AppGuideView.swift` 的 iOS-only `.navigationBarTitleDisplayMode(.inline)` 加 `#if os(iOS)` 守卫；全量扫描 NexusCore 非 DSH 代码无其他未守卫 iOS-only 命中；本机 179/7 skipped、l10n 1739/1739、secrets 0 复验通过。
+
+- **NexusSelfTest 5 Tab 断言补记**：`Models.swift` 新增平台感知 `NexusTab.primaryTabs`；`NexusSelfTest` 改为断言新 5 Tab/枚举/资源分段标题，修复 0.8.1 构建 189/190；本机静态/单测复验通过，NexusSelfTest 待 macOS 重跑。

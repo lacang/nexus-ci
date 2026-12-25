@@ -83,3 +83,11 @@
 - 修复：`AppGuideView.swift:126-128` 用 `#if os(iOS) ... #endif` 包裹 `.navigationBarTitleDisplayMode(.inline)`；逐项复核 AppGuideView 其余 API（NavigationStack/List/scrollContentBackground/ToolbarItem(.cancellationAction)/borderedProminent/背景）均 macOS 13 可用；不改变 iOS 行为。
 - 全量扫描 `ios/NexusCore/Sources/NexusCore/**`（排除 `DSH/`）：`navigationBarTitleDisplayMode` 仅剩该已守卫处；`DSHHubView` 整体 `#if os(iOS)`；`DesignSystem.nexusImageFromData` 的 `UIImage` 已在 `#if canImport(UIKit) && os(iOS)` 内；`ToolbarItem` 现有代码均为 macOS 可用 placement；`ToolbarItem`/`fullScreenCover`/`UIDocumentPicker` 等其余命中均在既有平台守卫或 DSH iOS 文件中。
 - 本地复验：`swiftc -parse` 通过；HermesKit 179/7 skipped；l10n 1739/1739 hardcoded 0；secrets 0。
+
+
+## 六、NexusSelfTest 5 Tab 断言修复补记（0.8.1）
+
+- nexus-ci 在 `7edd02b` 编译与 HermesKit 测试通过，`NexusSelfTest` 189/190，唯一失败为 `main.swift:269` 仍断言旧 5 Tab `["Dot","对话","任务","工程","设备"]`。
+- 修复：`Models.swift:112-118` 新增平台感知 `NexusTab.primaryTabs`（iOS：简报/对话/任务/DSH/资源；macOS：简报/对话/任务/资源，与 `RootView.MainTabs` 的 iOS-only DSH 守卫一致）；`NexusSelfTest/main.swift:269-277` 改为断言 `primaryTabs` 标题、完整枚举标题（简报/对话/任务/DSH/资源/工程/设备）及 `ResourceSection` 标题（工程/设备）。
+- 复核：`RootView` 可见 Tab 标签与 `primaryTabs.title` 一致；`ResourceHubView` 分段标题使用 `ResourceSection.title`；`AppGuideView` 三块命名（Dot·简报/Hermes·助理/DSH·工作台）一致；未改 UI 行为。
+- 本机复验：`swiftc -parse` 通过；HermesKit 179/7 skipped；l10n 1739/1739 hardcoded 0；secrets 0；`dump-package` 两包正常；`NexusSelfTest` 需 macOS 运行。

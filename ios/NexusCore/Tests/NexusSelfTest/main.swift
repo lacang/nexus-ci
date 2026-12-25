@@ -266,7 +266,15 @@ do {
     check(CodexOpenTarget.url(chatGPTInstalled: false).absoluteString == "https://chatgpt.com/codex", "ChatGPT 未安装走网页")
     let eng = ChatEngine(storageKey: "provider:doubao")
     check(eng == .provider("doubao") && eng?.storageKey == "provider:doubao", "引擎存储键往返")
-    check(NexusTab.allCases.map { $0.title } == ["Dot", "对话", "任务", "工程", "设备"], "5 个主 Tab")
+    let expectedPrimaryTabs: [String]
+    #if os(iOS)
+    expectedPrimaryTabs = ["简报", "对话", "任务", "DSH", "资源"]
+    #else
+    expectedPrimaryTabs = ["简报", "对话", "任务", "资源"]
+    #endif
+    check(NexusTab.primaryTabs.map { $0.title } == expectedPrimaryTabs, "可见一级 Tab 与 5 Tab 信息架构一致")
+    check(NexusTab.allCases.map { $0.title } == ["简报", "对话", "任务", "DSH", "资源", "工程", "设备"], "Tab 枚举标题完整")
+    check(ResourceSection.allCases.map { $0.title } == ["工程", "设备"], "资源页分段标题")
 }
 
 // MARK: 附件 / Markdown / 请求头 / 设计系统
