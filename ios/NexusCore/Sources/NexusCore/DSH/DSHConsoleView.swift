@@ -408,12 +408,14 @@ private struct DSHLoadIssueOverlay: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(Color.nexusAccent)
-                        Button {
-                            session.clearPendingPairingAndOpenPairPage()
-                        } label: {
-                            Label(CoreL10n.string("重新配对"), systemImage: "qrcode").font(.footnote.weight(.semibold))
+                        if !session.isDirectWebEntry {
+                            Button {
+                                session.clearPendingPairingAndOpenPairPage()
+                            } label: {
+                                Label(CoreL10n.string("重新配对"), systemImage: "qrcode").font(.footnote.weight(.semibold))
+                            }
+                            .buttonStyle(.bordered)
                         }
-                        .buttonStyle(.bordered)
                     }
                     .font(.footnote)
                 }

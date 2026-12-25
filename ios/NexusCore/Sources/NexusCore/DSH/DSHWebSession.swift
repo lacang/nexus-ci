@@ -402,6 +402,10 @@ final class DSHWebSession: NSObject, ObservableObject {
         URL(string: "\(origin.serialized)/?frontend=stock")
     }
 
+    var isDirectWebEntry: Bool {
+        origin.scheme == "http" || !origin.pathPrefix.isEmpty
+    }
+
     var pairPageURL: URL? {
         URL(string: "\(origin.serialized)/mobile-access/pair")
     }

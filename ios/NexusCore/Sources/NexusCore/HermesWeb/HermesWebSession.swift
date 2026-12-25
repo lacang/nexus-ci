@@ -591,7 +591,7 @@ extension HermesWebSession: WKNavigationDelegate {
         let host = challenge.protectionSpace.host.lowercased()
         if method == NSURLAuthenticationMethodHTTPBasic || method == NSURLAuthenticationMethodDefault || method == NSURLAuthenticationMethodHTTPDigest {
             if let creds = credentials, creds.hasBasicAuth, host == (baseURL.host?.lowercased() ?? "") {
-                let credential = URLCredential(user: creds.basicUsername, password: creds.basicPassword, persistence: .persistent)
+                let credential = URLCredential(user: creds.basicUsername, password: creds.basicPassword, persistence: .forSession)
                 completionHandler(.useCredential, credential)
             } else {
                 pendingAuthFailure = true

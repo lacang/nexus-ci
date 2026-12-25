@@ -63,6 +63,8 @@ patches=[
  ('Modules/NexusHermesKit/Sources/NexusHermesKitUI/Conversation/HermesConversationView.swift', '.task {\n            guard !didOpen else { return }\n            didOpen = true\n            await model.openSession(sessionID)\n        }', '.task { }'),
  ('NexusCore/Sources/NexusCore/DSHHubView.swift', '.task(id: store.activeID) {\n                prewarmActiveInstanceIfNeeded()\n            }', '.task { }'),
  ('Modules/NexusHermesKit/Sources/NexusHermesKitUI/Settings/HermesAutomationsView.swift', '.task { await caps.loadAutomations() }', '.task { }'),
+ ('Modules/NexusHermesKit/Sources/NexusHermesKitUI/Settings/HermesModelSettingsView.swift', '.task {\n            await caps.loadModels()\n            initializeSelection()\n        }', '.task { initializeSelection() }'),
+ ('Modules/NexusHermesKit/Sources/NexusHermesKitUI/Settings/HermesSettingsView.swift', '.task {\n                caps.configure(http: workspace.currentHTTPClient)\n            }', '.task { }'),
 ]
 for rel,old,new in patches:
     p=Path(rel); s=p.read_text()
@@ -195,6 +197,14 @@ if 'NexusUITests:' not in s:
         STRING_CATALOG_GENERATE_SYMBOLS: NO
 
 schemes:
+  Nexus:
+    build:
+      targets:
+        Nexus: all
+        NexusUITests: [test]
+    test:
+      targets:
+        - NexusUITests
   NexusUITests:
     build:
       targets:
@@ -256,6 +266,7 @@ done
 capture shell-hermes-chat 5
 capture shell-hermes-e2e 8
 capture shell-dsh 5
+capture shell-dsh-restart 5
 capture shell-dsh-e2e 9
 # restart app for login-persistence check (same scene, persisted cookies)
 capture shell-hermes-chat-restart 5
@@ -285,7 +296,10 @@ assert_log "dsh upload simulator-upload.txt"
 assert_log "dsh event name=pick"
 LOGIN_COUNT=$(grep -c "hermes login attempt" "$FIXTURE_LOG" || true)
 echo "HERMES_LOGIN_COUNT=$LOGIN_COUNT"
-if [ "$LOGIN_COUNT" != "2" ]; then echo "E2E_LOGIN_PERSISTENCE_UNEXPECTED expected=2 got=$LOGIN_COUNT"; E2E_FAIL=1; else echo "E2E_OK login_persistence_restart_reused_cookie"; fi
+if [ "$LOGIN_COUNT" != "2" ]; then echo "E2E_LOGIN_PERSISTENCE_UNEXPECTED expected=2 got=$LOGIN_COUNT"; E2E_FAIL=1; else echo "E2E_OK hermes_login_persistence_restart_reused_cookie"; fi
+DSH_LOGIN_COUNT=$(grep -c "dsh token login" "$FIXTURE_LOG" || true)
+echo "DSH_LOGIN_COUNT=$DSH_LOGIN_COUNT"
+if [ "$DSH_LOGIN_COUNT" != "2" ]; then echo "E2E_DSH_LOGIN_PERSISTENCE_UNEXPECTED expected=2 got=$DSH_LOGIN_COUNT"; E2E_FAIL=1; else echo "E2E_OK dsh_login_persistence_restart_reused_cookie"; fi
 echo "=== SCREENSHOTS ==="
 ls -la "$OUT"
 if [ $UITEST_RC -ne 0 ]; then E2E_FAIL=1; fi

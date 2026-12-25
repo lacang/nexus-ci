@@ -39,6 +39,7 @@ final class HermesWebShellModel: ObservableObject {
             session.destroy()
             let newSession = HermesWebSession(baseURL: base, initialSessionID: initialSessionID, credentials: creds)
             session = newSession
+            newSession.startIfNeeded()
         } else {
             session.updateCredentials(creds)
         }

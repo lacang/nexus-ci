@@ -39,7 +39,7 @@ public struct PreviewShellRoot: View {
                 HermesWebShellView(initialSessionID: "preview-fitness", nexusServerURL: "http://127.0.0.1:8765/hermes/") { _ in }
             case "shell-hermes-e2e":
                 HermesWebShellView(initialSessionID: "preview-fitness", nexusServerURL: "http://127.0.0.1:8765/hermes-auto/") { _ in }
-            case "shell-dsh":
+            case "shell-dsh", "shell-dsh-restart":
                 DSHConsoleView(store: DSHInstanceStore.shared)
             case "shell-dsh-e2e":
                 DSHConsoleView(store: DSHInstanceStore.shared)
@@ -137,16 +137,19 @@ public struct PreviewShellRoot: View {
                 }
             }
         } else if scene.hasPrefix("shell-dsh") {
-            store.clearAll()
-            let link = scene == "shell-dsh-e2e"
-                ? "http://127.0.0.1:8765/dsh-auto/?token=fixturetoken"
-                : "http://127.0.0.1:8765/dsh/?token=fixturetoken"
-            if let pairing = try? DSHPairing.parseWebLink(link) {
-                _ = store.add(name: "DSH 测试实例", pairing: pairing)
+            if scene != "shell-dsh-restart" {
+                store.clearAll()
+                let link = scene == "shell-dsh-e2e"
+                    ? "http://127.0.0.1:8765/dsh-auto/?token=fixturetoken"
+                    : "http://127.0.0.1:8765/dsh/?token=fixturetoken"
+                if let pairing = try? DSHPairing.parseWebLink(link) {
+                    _ = store.add(name: "DSH 测试实例", pairing: pairing)
+                }
+                if scene == "shell-dsh-e2e" {
+                    store.pendingOpenSessionID = "preview-dsh-s2"
+                }
             }
-            if scene == "shell-dsh-e2e" {
-                store.pendingOpenSessionID = "preview-dsh-s2"
-            }
+            store.setViewportMode(.fit)
         }
 
         // Shell credentials for fixture (test-only values)
