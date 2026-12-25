@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import math
 import os
 import re
 import sqlite3
@@ -215,39 +216,94 @@ def load_task_events(agent: str, task_id: str) -> list[dict[str, Any]]:
     return out
 
 
-def _to_epoch_seconds(value: Any) -> float | None:
+def _iso_to_epoch_ms(text: str) -> int | None:
+    """Parse an ISO-8601-like string into epoch milliseconds; never raises."""
+    raw = text.strip()
+    if not raw:
+        return None
+    normalized = raw
+    if len(normalized) > 10 and normalized[10] == " ":
+        normalized = normalized[:10] + "T" + normalized[11:]
+    if normalized.endswith(("Z", "z")):
+        normalized = normalized[:-1] + "+00:00"
+    # Allow +0800 (no colon) and arbitrary fractional-second digits.
+    normalized = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", normalized)
+    m = re.match(r"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})(\.\d+)(.*)$", normalized)
+    if m:
+        frac = (m.group(2)[1:] + "000000")[:6]
+        normalized = f"{m.group(1)}.{frac}{m.group(3)}"
+    dt: datetime | None = None
+    try:
+        dt = datetime.fromisoformat(normalized)
+    except Exception:
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+            try:
+                dt = datetime.strptime(raw, fmt)
+                break
+            except Exception:
+                dt = None
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    try:
+        return int(round(dt.timestamp() * 1000))
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _to_epoch_ms(value: Any) -> int | None:
+    """Normalize any task time value to epoch milliseconds (int) or None.
+
+    - int/float: values with abs < 1e11 are treated as seconds (existing server
+      contract) and multiplied by 1000; larger values are already milliseconds.
+    - numeric strings follow the same rule.
+    - ISO-8601 strings (fractional seconds, Z / +08:00, space or T separator)
+      are parsed to UTC epoch milliseconds.
+    - None / bool / empty / invalid values become None; never raises.
+    """
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
         x = float(value)
-        if x != x:  # NaN
+        if not math.isfinite(x):
             return None
-        return x / 1000.0 if abs(x) > 1e11 else x
+        ms = x * 1000.0 if abs(x) < 1e11 else x
+        try:
+            return int(round(ms))
+        except (OverflowError, ValueError):
+            return None
     if isinstance(value, str):
         s = value.strip()
         if not s:
             return None
         try:
             x = float(s)
-            return x / 1000.0 if abs(x) > 1e11 else x
         except ValueError:
-            pass
-        try:
-            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            return dt.timestamp()
-        except Exception:
-            return None
+            x = None
+        if x is not None:
+            if not math.isfinite(x):
+                return None
+            ms = x * 1000.0 if abs(x) < 1e11 else x
+            try:
+                return int(round(ms))
+            except (OverflowError, ValueError):
+                return None
+        return _iso_to_epoch_ms(s)
     return None
 
 
+def _to_epoch_seconds(value: Any) -> float | None:
+    ms = _to_epoch_ms(value)
+    return None if ms is None else ms / 1000.0
+
+
 def _elapsed_sec(started_at: Any, finished_at: Any) -> int | None:
-    s = _to_epoch_seconds(started_at)
-    f = _to_epoch_seconds(finished_at)
+    s = _to_epoch_ms(started_at)
+    f = _to_epoch_ms(finished_at)
     if s is None or f is None:
         return None
-    return max(0, int(round(f - s)))
+    return max(0, int(round((f - s) / 1000.0)))
 
 
 def _num_or_none(value: Any) -> int | float | None:
@@ -327,8 +383,9 @@ def _clean_action(item: Any) -> dict[str, Any] | None:
     name = item.get("name") or item.get("tool") or item.get("label")
     if not name:
         return None
+    raw_ts = item.get("ts") if item.get("ts") is not None else item.get("time")
     out: dict[str, Any] = {
-        "ts": item.get("ts") if item.get("ts") is not None else item.get("time"),
+        "ts": _to_epoch_ms(raw_ts),
         "name": str(name),
         "detail": str(item.get("detail") or "") if item.get("detail") is not None else "",
     }
@@ -446,7 +503,7 @@ def _normalize_task(
         if not name:
             continue
         act: dict[str, Any] = {
-            "ts": ev.get("ts"),
+            "ts": _to_epoch_ms(ev.get("ts")),
             "name": str(name),
             "detail": str(d.get("detail")) if d.get("detail") is not None else str(d.get("phase") or ""),
         }
@@ -509,6 +566,10 @@ def _normalize_task(
     can_stop = bool(raw.get("can_stop")) if isinstance(raw.get("can_stop"), bool) else False
     source = raw.get("source") if isinstance(raw.get("source"), str) and raw.get("source") else source_default
 
+    started_ms = _to_epoch_ms(started_at)
+    updated_ms = _to_epoch_ms(updated_at)
+    finished_ms = _to_epoch_ms(finished_at)
+
     task = {
         "id": task_id,
         "agent": agent,
@@ -518,10 +579,10 @@ def _normalize_task(
         "goal": goal,
         "stage": stage,
         "status": status,
-        "started_at": started_at,
-        "updated_at": updated_at,
-        "finished_at": finished_at,
-        "elapsed_sec": _elapsed_sec(started_at, finished_at),
+        "started_at": started_ms,
+        "updated_at": updated_ms,
+        "finished_at": finished_ms,
+        "elapsed_sec": _elapsed_sec(started_ms, finished_ms),
         "actions": actions,
         "completed": completed,
         "results": results,
@@ -819,12 +880,32 @@ async def build_task_detail(
         events=events,
         source_default=origin_source if origin_source != "server._tasks_cached + get_task_detail" else "get_task_detail",
     )
+    normalized_events: list[Any] = []
+    for ev in events:
+        if isinstance(ev, dict):
+            item = dict(ev)
+            item["ts"] = _to_epoch_ms(item.get("ts"))
+            normalized_events.append(item)
+        else:
+            normalized_events.append(ev)
     payload: dict[str, Any] = {
         "task": task,
-        "events": events,
+        "events": normalized_events,
     }
     if timeline_extra is not None:
-        payload["timeline"] = timeline_extra
+        if isinstance(timeline_extra, list):
+            timeline_out: list[Any] = []
+            for entry in timeline_extra:
+                if isinstance(entry, dict):
+                    item = dict(entry)
+                    if "ts" in item:
+                        item["ts"] = _to_epoch_ms(item.get("ts"))
+                    timeline_out.append(item)
+                else:
+                    timeline_out.append(entry)
+            payload["timeline"] = timeline_out
+        else:
+            payload["timeline"] = timeline_extra
     return payload, errors
 
 

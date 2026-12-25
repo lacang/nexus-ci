@@ -496,5 +496,142 @@ class TasksRoutesTest(_Base):
         self.assertEqual(miss2.status_code, 404)
 
 
+class TaskTimeNormalizationTest(_Base):
+    ISO_MS = 1798189037533  # 2026-12-25T16:57:17.532933+08:00
+
+    def test_to_epoch_ms_variants(self):
+        self.assertEqual(api._to_epoch_ms("2026-12-25T16:57:17.532933+08:00"), self.ISO_MS)
+        self.assertEqual(api._to_epoch_ms("2026-12-25T08:57:17Z"), 1798189037000)
+        self.assertEqual(api._to_epoch_ms("2026-12-25T08:57:17z"), 1798189037000)
+        self.assertEqual(api._to_epoch_ms("2026-12-25T16:57:17+0800"), 1798189037000)
+        self.assertEqual(api._to_epoch_ms("2026-12-25 08:57:17"), 1798189037000)
+        self.assertEqual(api._to_epoch_ms("2026-12-25T16:57:17.5+08:00"), 1798189037500)
+        self.assertEqual(api._to_epoch_ms("2026-12-25T16:57:17.532933999+08:00"), self.ISO_MS)
+        self.assertEqual(api._to_epoch_ms(1700000000000), 1700000000000)
+        self.assertEqual(api._to_epoch_ms(1700000000123.0), 1700000000123)
+        self.assertEqual(api._to_epoch_ms(1700000000), 1700000000000)
+        self.assertEqual(api._to_epoch_ms(1700000000.5), 1700000000500)
+        self.assertEqual(api._to_epoch_ms("1700000000000"), 1700000000000)
+        self.assertEqual(api._to_epoch_ms("1700000000"), 1700000000000)
+        self.assertEqual(api._to_epoch_ms(" 1700000000.5 "), 1700000000500)
+        for bad in (None, True, False, "", "   ", "not-a-time", "NaN", "inf", [], {}, object()):
+            self.assertIsNone(api._to_epoch_ms(bad), repr(bad))
+
+    def test_normalize_task_iso_strings_and_actions_to_ms(self):
+        task = api._normalize_task({
+            "id": "iso1", "agent": "hermes", "title": "定时任务",
+            "started_at": "2026-12-25T16:57:17.532933+08:00",
+            "updated_at": "2026-12-25T08:57:20Z",
+            "finished_at": "2026-12-25T16:57:27.532933+08:00",
+            "actions": [{"ts": "2026-12-25T16:57:18+08:00", "name": "bash"}],
+        }, container="scheduled")
+        self.assertEqual(task["started_at"], self.ISO_MS)
+        self.assertEqual(task["updated_at"], 1798189040000)
+        self.assertEqual(task["finished_at"], self.ISO_MS + 10000)
+        self.assertEqual(task["elapsed_sec"], 10)
+        self.assertEqual(task["actions"][0]["ts"], 1798189038000)
+
+    def test_normalize_task_missing_and_invalid_times(self):
+        task = api._normalize_task({
+            "id": "bad1", "agent": "hermes", "title": "坏时间",
+            "started_at": "not-a-time", "updated_at": None,
+            "finished_at": "also bad", "actions": [{"ts": "bad", "name": "bash"}],
+        }, container="history")
+        self.assertIsNone(task["started_at"])
+        self.assertIsNone(task["updated_at"])
+        self.assertIsNone(task["finished_at"])
+        self.assertIsNone(task["elapsed_sec"])
+        self.assertIsNone(task["actions"][0]["ts"])
+
+    def test_tasks_v2_response_has_only_int_or_null_times(self):
+        async def get_tasks():
+            return {
+                "active": [{
+                    "id": "a1", "agent": "hermes", "title": "A",
+                    "started_at": "2026-12-25T16:57:17.532933+08:00",
+                    "updated_at": "2026-12-25T08:57:20Z",
+                    "actions": [{"ts": "2026-12-25T16:57:18+08:00", "name": "bash"}],
+                }],
+                "scheduled": [
+                    {
+                        "id": "s1", "agent": "hermes", "kind": "job", "title": "定时",
+                        "created_at": "2026-12-25T16:57:17.532933+08:00",
+                        "last_run_at": "2026-12-25T16:57:17.532933+08:00",
+                    },
+                    {
+                        "id": "s2", "agent": "hermes", "kind": "job", "title": "坏时间定时",
+                        "started_at": "bad-time", "updated_at": 1700000000,
+                    },
+                ],
+                "history": [{
+                    "id": "h1", "agent": "hermes", "title": "历史",
+                    "started_at": 1700000000000, "finished_at": "1700000065000",
+                }],
+            }
+
+        c = self._client(api.build_router(get_tasks=get_tasks))
+        body = c.get("/api/tasks/v2").json()
+        self.assertIsInstance(body["fetched_at"], int)
+        for task in body["tasks"] + body["scheduled"] + body["history"]:
+            for key in ("started_at", "updated_at", "finished_at"):
+                value = task[key]
+                self.assertTrue(
+                    value is None or (isinstance(value, int) and not isinstance(value, bool)),
+                    f"{task['id']}.{key}={value!r}",
+                )
+            self.assertTrue(task["elapsed_sec"] is None or isinstance(task["elapsed_sec"], int))
+            for action in task["actions"]:
+                self.assertTrue(action["ts"] is None or isinstance(action["ts"], int))
+        scheduled = {t["id"]: t for t in body["scheduled"]}
+        self.assertEqual(scheduled["s1"]["started_at"], self.ISO_MS)
+        self.assertIsNone(scheduled["s2"]["started_at"])
+        self.assertEqual(scheduled["s2"]["updated_at"], 1700000000000)
+        history = body["history"][0]
+        self.assertEqual(history["finished_at"], 1700000065000)
+        self.assertEqual(history["elapsed_sec"], 65)
+
+    def test_detail_events_and_timeline_times_are_ms(self):
+        con = sqlite3.connect(self.db_path)
+        con.execute(
+            "insert into task_events(seq,ts,type,agent,task_id,data) values (?,?,?,?,?,?)",
+            (101, "2026-12-25T16:57:18.250000+08:00", "task.tool", "dsh", "d1",
+             json.dumps({"phase": "started", "name": "bash"})),
+        )
+        con.commit()
+        con.close()
+
+        async def detail(agent, tid):
+            return {
+                "agent": agent, "id": tid, "title": "详情",
+                "timeline": [
+                    {"type": "assistant", "label": "回复", "ts": "2026-12-25T16:57:17.532933+08:00"},
+                    {"type": "note", "label": "无时间"},
+                    {"type": "tool", "label": "秒值", "ts": 1700000000},
+                ],
+            }
+
+        async def get_tasks():
+            return {
+                "active": [{
+                    "id": "d1", "agent": "dsh", "title": "详情",
+                    "started_at": "2026-12-25T16:57:17.532933+08:00",
+                    "finished_at": "not-a-time",
+                }],
+                "scheduled": [], "history": [],
+            }
+
+        c = self._client(api.build_router(get_tasks=get_tasks, get_task_detail=detail))
+        body = c.get("/api/tasks/v2/dsh/d1").json()
+        self.assertEqual(body["task"]["started_at"], self.ISO_MS)
+        self.assertIsNone(body["task"]["finished_at"])
+        for ev in body["events"]:
+            self.assertTrue(ev["ts"] is None or isinstance(ev["ts"], int), repr(ev["ts"]))
+        self.assertEqual(body["events"][-1]["ts"], 1798189038250)
+        timeline = body["timeline"]
+        self.assertEqual(timeline[0]["ts"], self.ISO_MS)
+        self.assertNotIn("ts", timeline[1])
+        self.assertEqual(timeline[2]["ts"], 1700000000000)
+
+
 if __name__ == "__main__":
     unittest.main()
