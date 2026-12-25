@@ -523,7 +523,7 @@ private struct DSHInstanceListView: View {
                             .foregroundStyle(p.muted)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        Text(CoreL10n.format("dsh.console.instance_status", status.label) + (instance.needsPairing ? " · " + CoreL10n.string("待配对") : "") + (instance.needsPairing ? " · 待配对" : ""))
+                        Text(CoreL10n.format("dsh.console.instance_status", status.label) + (instance.needsPairing ? " · " + CoreL10n.string("待配对") : ""))
                             .font(.caption2)
                             .foregroundStyle(p.muted)
                             .lineLimit(1)
