@@ -4,7 +4,7 @@
 - 分支：`feat/nexus-hermes-dsh-merge`（基线 `6814539`/0.8.1(15)；Fix-A `56e9c4e` → Fix-B `969085b`（merge `836bfe3`）→ Fix-C `700d8d7`（merge `69f55e6`）→ 本文档/集成提交）
 - 版本：**`0.8.2 (16)`**；App 与 `NexusHermesWidgets` 同步；最低系统 **iOS 17.0**（不变）。
 - 主题：第二轮全量审计（R2-F-01..37）修复集成：全双工语音通话（路径 A）、TTS 分句流水/缓存、AEC/VAD/barge-in、音频生命周期/后台/中断/重连、通话记录落库、DSH 生命周期/内存/超时/登录检测/术语/入口、Hermes 启动门控/通知/深链/错误映射、视觉/毛玻璃/本地化检查器/文档与证据链。
-- 状态：**候选；尚未新构建、尚未真机**（`deviceVerified=false`）。历史 0.8.1(15) 的 IPA/run 51729808772 对应旧 commit `9e155bc`，不代表本版本。未改 `releases/*`、未推 `master`、未 force。
+- 状态：**候选已构建并通过独立复核（代码+单测+构建口径）；尚未真机验收**（`deviceVerified=false`）。0.8.2(16) 构建：nexus-ci run `51747880760`（attempt 1 success；源码 `372c157`，镜像 `mirror/0.8.2-372c157` @ `a92e612`）；IPA 9,301,195 bytes / SHA-256 `56bd024bd25550ade336c36a8795b6b1b9b1e55296760ccc6de653521bf9094b`；预发布 **`hermeskit-0.8.2-rc`**（prerelease、非 latest）：https://github.com/lacang/nexus/releases/tag/hermeskit-0.8.2-rc 。独立复核：`docs/audit/round2/VERIFY-R2.md` v2 **7/7 通过**（R2-F-01/02/03/04/05/17/20；真机 0 项）；`NexusSelfTest 287/287`、`swift test 189/7 skipped`、catalog 1818、`UIBackgroundModes=[audio]` 实测。未改 `releases/*`、未推 `master`、未 force。历史 0.8.1(15) IPA/run 51729808772 对应旧 commit `9e155bc`，不代表本版本。
 
 ## 一、Fix-A：全双工语音/音频/TTS 与回复速度
 
@@ -52,7 +52,8 @@
 - `bash tests/hermes-compatibility/run_selftest.sh`：**44 tests, ALL SELFTESTS PASSED**。
 - DSH 纯逻辑 harness：**35/35 passed**。
 - `swiftc -parse`：54 个改动/新增 Swift 全部通过；`swift package dump-package` 两包 exit 0；`project.yml` YAML 与两个 `Localizable.xcstrings` JSON 合法。
-- **未运行**：`NexusSelfTest`（需 macOS/Xcode；本轮新增断言待构建校验）、nexus-ci 新构建、真机/模拟器/截图。`deviceVerified=false`。
+- **已运行（2026-12-25 后续）**：`NexusSelfTest 287/287 checks passed, failures=0`、nexus-ci run `51747880760` success（`BUILD_SECONDS=390`）、IPA 9,301,195 bytes / `56bd024b…`、Widget 0.8.2(16)、catalog 893+925=1818、`UIBackgroundModes=[audio]`；独立复核 `VERIFY-R2.md` v2 7/7 通过（代码+单测+构建口径）。
+- **仍未运行**：真机/模拟器/截图（0 项）；D-01..D-05 与 `SCREENSHOT-MATRIX.md` 待真机。`deviceVerified=false`。
 
 ## 六、已知限制与真机门禁
 
@@ -60,5 +61,5 @@
 2. **DSH**：SE 3 实例切换内存差 <10%、内存告警后 warm ≤1、进程被杀 3s 内自动恢复、空白 DOM/登录页重配对、深链冷热落到会话/任务，待真机；默认仍桌面 1280（可切“适应屏幕”）。
 3. **视觉**：浅/深色 × 竖/横 × 键盘 × 滚动 × App Switcher × 大字号截图矩阵待真机；对比度为静态计算。
 4. **未做/后续**：OAuth/PKCE（Hermes 仍手填令牌，但默认网关已派生）、三状态源单一事实源重构（`SessionRepository`）、三套传输栈统一、DSH 双铃铛 UI 完全合并、`DSHWebSession`/`AppModel` 大文件拆分；`voice_rt`/`voice-live` 仍 experimental、后端未注入、非实时 WS；`prototype/server.py` 未改。
-5. **构建**：0.8.2(16) 需 nexus-ci 新构建并回填 artifact/verification/IPA SHA；nexus-ci 镜像需同步本轮 workflow 的完整 build.log 保留；历史 run 51729808772 日志缺口仍需镜像侧回补。
+5. **构建**：0.8.2(16) 已由 nexus-ci run `51747880760` 构建成功并校验（IPA 9,301,195 bytes / `56bd024b…`；artifact `17834053303`；verification/toolchain 已归档）；镜像分支 `mirror/0.8.2-372c157` @ `a92e612` 保留 nexus-ci main `7baf1ca` 完整日志 workflow（源 workflow 的 0.8.2 默认值/构建号校验/build.log 上传因 token 无 workflow scope 未入镜像，构建号已人工校验 0.8.2/16；完整日志见 `/opt/data/merge-recon/nexus-ci-run-51747880760.log`）；历史 run 51729808772 日志缺口仍待镜像侧回补。
 6. **编辑重发仍非服务端原子**；远程 Live Activity/APNs 等沿用 0.8.1 限制。
