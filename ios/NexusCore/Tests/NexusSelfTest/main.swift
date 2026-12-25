@@ -108,6 +108,8 @@ do {
     check(AppModel.appVersion == "0.8.2", "客户端版本 0.8.2")
     check(AppModel.appBuild == "16", "客户端构建 16")
     check(!HermesLegacyGating.legacyLoadingEnabled, "非 legacy 构建不加载旧 Hermes 会话 API")
+    check(!HermesLegacyGating.allowsLegacyRequest(path: "api/agents/hermes/sessions/s1/messages"), "非 legacy 拒绝旧 Hermes 消息 API")
+    check(HermesLegacyGating.allowsLegacyRequest(path: "api/dot/status"), "非 legacy 仍允许 Dot 自身接口")
 }
 
 // MARK: DSH Server

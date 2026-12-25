@@ -56,6 +56,7 @@ extension AppModel {
     // MARK: 旧版智能体会话（Hermes / DSH；DSH 原生会话走 DSH Tab 的「旧版通道」）
     public func loadSessions(_ agent: String) async {
         guard agent == "hermes" || agent == "dsh" else { return }
+        if agent == "hermes" && !HermesLegacyGating.legacyLoadingEnabled { return }
         // Cache first (TTL 45s): fresh entry skips the request entirely; stale entry is
         // rendered immediately and revalidated in the background (stale-while-revalidate).
         if let cached = sessionCache.lookup(agent) {
@@ -98,6 +99,7 @@ extension AppModel {
     }
 
     public func loadMessages(_ agent: String, sid: String) async {
+        if agent == "hermes" && !HermesLegacyGating.legacyLoadingEnabled { return }
         do {
             let r: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/\(agent)/sessions/\(enc(sid))/messages")
             messages[agent] = (r.messages ?? []).compactMap { row in
@@ -257,6 +259,7 @@ extension AppModel {
 
     @discardableResult
     public func send(_ agent: String, text: String, images: [Data] = [], files: [PendingAttachment] = []) async -> Bool {
+        if agent == "hermes" && !HermesLegacyGating.legacyLoadingEnabled { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return false }
         guard streaming[agent] != true else { return false }

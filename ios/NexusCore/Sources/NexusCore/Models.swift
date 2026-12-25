@@ -105,6 +105,12 @@ public enum HermesLegacyGating {
         return false
         #endif
     }
+
+    /// 默认非 legacy 构建拒绝旧 Hermes 会话 API 的任何调用（列表/消息/发送/停止）。
+    public static func allowsLegacyRequest(path: String) -> Bool {
+        if path.hasPrefix("api/agents/hermes/sessions") { return legacyLoadingEnabled }
+        return true
+    }
 }
 
 public enum NexusTab: Int, CaseIterable, Hashable {

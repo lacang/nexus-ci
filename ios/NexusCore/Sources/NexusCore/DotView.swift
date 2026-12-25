@@ -196,10 +196,17 @@ struct DotView: View {
     private var chatSection: some View {
         Section {
             if model.dotMessages.isEmpty && !model.dotStreaming {
-                Text(CoreL10n.string("还没有会话记录。进入 Hermes 助理开始对话。"))
-                    .font(NexusFont.footnote)
-                    .foregroundStyle(Color.nexusTextSecondary)
-                    .padding(.vertical, NexusSpace.sm)
+                if HermesLegacyGating.legacyLoadingEnabled {
+                    Text(CoreL10n.string("还没有会话记录。进入 Hermes 助理开始对话。"))
+                        .font(NexusFont.footnote)
+                        .foregroundStyle(Color.nexusTextSecondary)
+                        .padding(.vertical, NexusSpace.sm)
+                } else {
+                    Text(CoreL10n.string("Dot 仅显示只读简报；需要继续会话请进入 Hermes 助理。"))
+                        .font(NexusFont.footnote)
+                        .foregroundStyle(Color.nexusTextSecondary)
+                        .padding(.vertical, NexusSpace.sm)
+                }
             }
             ForEach(model.dotMessages) { msg in
                 ChatMessageBubble(message: msg)

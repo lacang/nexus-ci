@@ -589,6 +589,7 @@ struct ProviderSessionsView: View {
     }
 }
 
+#if NEXUS_HERMES_UI_LEGACY
 // MARK: - Hermes 对话（保留附件/覆盖层/搜索/排序）
 struct HermesChatView: View {
     @ObservedObject var model: AppModel
@@ -894,3 +895,4 @@ struct HermesChatView: View {
         }
     }
 }
+#endif
