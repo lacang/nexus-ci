@@ -58,6 +58,9 @@ struct DotView: View {
                 Text(CoreL10n.string("Dot 仅显示只读简报；需要继续会话请进入 Hermes 助理。"))
                     .font(NexusFont.caption2)
                     .foregroundStyle(Color.nexusTextSecondary)
+                Text(CoreL10n.string("状态来源：Nexus 服务端 Dot 快照；Hermes 在线状态以对话 Tab 的 Hermes 工作区为准。"))
+                    .font(NexusFont.caption2)
+                    .foregroundStyle(Color.nexusTextTertiary)
                 if s.online != true {
                     Text(CoreL10n.string("Hermes 离线时状态与记忆仍可查看，对话暂不可用。"))
                         .font(NexusFont.caption2)

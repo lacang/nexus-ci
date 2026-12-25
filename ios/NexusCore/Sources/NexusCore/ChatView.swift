@@ -249,10 +249,10 @@ struct ModelChatView: View {
             ProviderSessionsView(model: model, providerId: providerId)
         }
         .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
-            handleImagePick(result)
+            Task { await handleImagePick(result) }
         }
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item]) { result in
-            handleFilePick(result)
+            Task { await handleFilePick(result) }
         }
     }
 
@@ -457,12 +457,12 @@ struct ModelChatView: View {
         .background(Color.nexusBackground)
     }
 
-    private func handleImagePick(_ result: Result<URL, Error>) {
+    private func handleImagePick(_ result: Result<URL, Error>) async {
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = CoreL10n.string("图片读取失败"); return }
+            guard let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value else { pickerError = CoreL10n.string("图片读取失败"); return }
             guard data.count <= 8_000_000 else { pickerError = CoreL10n.string("单张图片不能超过 8MB"); return }
             pendingImages.append(PendingImage(name: url.lastPathComponent, mime: nexusImageMimeType(forFileName: url.lastPathComponent), data: data))
             pickerError = nil
@@ -471,12 +471,12 @@ struct ModelChatView: View {
         }
     }
 
-    private func handleFilePick(_ result: Result<URL, Error>) {
+    private func handleFilePick(_ result: Result<URL, Error>) async {
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = CoreL10n.string("文件读取失败"); return }
+            guard let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value else { pickerError = CoreL10n.string("文件读取失败"); return }
             guard data.count <= 10_000_000 else { pickerError = CoreL10n.string("单个文件不能超过 10MB"); return }
             pendingFiles.append(PendingAttachment(name: url.lastPathComponent, mimeType: nexusMimeType(forFileName: url.lastPathComponent), data: data))
             pickerError = nil
@@ -636,10 +636,10 @@ struct HermesChatView: View {
             AttachmentPreviewSheet(model: model, selection: sel)
         }
         .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
-            handlePick(result, imageOnly: true)
+            Task { await handlePick(result, imageOnly: true) }
         }
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item]) { result in
-            handlePick(result, imageOnly: false)
+            Task { await handlePick(result, imageOnly: false) }
         }
     }
 
@@ -881,12 +881,12 @@ struct HermesChatView: View {
         }
     }
 
-    private func handlePick(_ result: Result<URL, Error>, imageOnly: Bool) {
+    private func handlePick(_ result: Result<URL, Error>, imageOnly: Bool) async {
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = CoreL10n.string("文件读取失败"); return }
+            guard let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value else { pickerError = CoreL10n.string("文件读取失败"); return }
             if imageOnly {
                 guard data.count <= 8_000_000 else { pickerError = CoreL10n.string("图片不能超过 8MB"); return }
                 pickerImages.append(data)

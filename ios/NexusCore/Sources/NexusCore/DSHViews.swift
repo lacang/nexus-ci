@@ -74,7 +74,7 @@ struct DSHServerView: View {
             }
         }
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item]) { result in
-            handlePick(result)
+            Task { await handlePick(result) }
         }
     }
 
@@ -239,12 +239,12 @@ struct DSHServerView: View {
         .background(Color.nexusBackground)
     }
 
-    private func handlePick(_ result: Result<URL, Error>) {
+    private func handlePick(_ result: Result<URL, Error>) async {
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = CoreL10n.string("文件读取失败"); return }
+            guard let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value else { pickerError = CoreL10n.string("文件读取失败"); return }
             guard data.count <= 10_000_000 else { pickerError = CoreL10n.string("单个附件不能超过 10MB"); return }
             pickerFiles.append(PendingAttachment(name: url.lastPathComponent, mimeType: nexusMimeType(forFileName: url.lastPathComponent), data: data))
             pickerError = nil

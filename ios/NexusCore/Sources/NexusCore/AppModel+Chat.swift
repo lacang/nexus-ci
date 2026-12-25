@@ -7,8 +7,14 @@ extension AppModel {
 
     // MARK: 引擎切换
     public func onChatAppear() async {
-        if providers.isEmpty { await fetchProviders() }
-        await selectEngine(selectedEngine)
+        if HermesLegacyGating.legacyLoadingEnabled {
+            if providers.isEmpty { await fetchProviders() }
+            await selectEngine(selectedEngine)
+        } else if providers.isEmpty {
+            // 新 Hermes 工作区负责 Gateway 连接/会话；这里只补必要数据，
+            // 不再触发旧 /api/agents/hermes/sessions 加载。
+            await fetchProviders()
+        }
     }
 
     public func selectEngine(_ engine: ChatEngine) async {
@@ -27,7 +33,9 @@ extension AppModel {
         case .provider(let id):
             await loadProviderSessions(id)
         case .hermes:
-            await loadSessions("hermes")
+            if HermesLegacyGating.legacyLoadingEnabled {
+                await loadSessions("hermes")
+            }
         case .dsh:
             await loadSessions("dsh")
             await refreshDshServer()
@@ -48,12 +56,10 @@ extension AppModel {
             let data = try await bytes.reduce(into: Data()) { $0.append($1) }
             throw APIError.http(http.statusCode, APIClient.errorMessage(data, status: http.statusCode))
         }
-        var parser = SSEParser()
+        let decoder = SSEStreamWorker()
         for try await line in bytes.lines {
             if Task.isCancelled { break }
-            guard let frame = parser.feed(line: line) else { continue }
-            guard let data = frame.data.data(using: .utf8) else { continue }
-            if let ev = try? JSONDecoder().decode(StreamEvent.self, from: data) {
+            if let ev = await decoder.decode(line) {
                 onEvent(ev)
             }
         }
@@ -180,8 +186,7 @@ extension AppModel {
     public func deleteAttachment(agent: String, sid: String, id: String) async -> String? {
         do {
             _ = try await client.raw("api/agents/\(agent)/sessions/\(enc(sid))/attachments/\(enc(id))", method: "DELETE")
-            await loadAttachments(agent, sid)
-            return nil
+                return nil
         } catch {
             return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
@@ -259,7 +264,6 @@ extension AppModel {
         pendingText[agent] = ""
         pendingStatus[agent] = CoreL10n.string("正在连接…")
         Haptics.impact()
-        await loadAttachments(agent, sid)
         var payload: [String: Any] = ["text": sendText]
         if !images.isEmpty {
             payload["images"] = images.enumerated().map { idx, data in
@@ -326,7 +330,8 @@ extension AppModel {
         pendingText[agent] = ""; pendingStatus[agent] = ""
         streaming[agent] = false
         Haptics.success()
-        await loadSessions(agent)
+        // Session list/catalog is refreshed by the event stream; avoid a redundant
+        // blocking GET after every send on the legacy chain.
         return finished && streamError == nil && chatError == nil
     }
 
@@ -679,5 +684,18 @@ extension AppModel {
             let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             codexError = msg
         }
+    }
+}
+
+
+/// Decodes SSE frames off the main actor; only the decoded event crosses back.
+private actor SSEStreamWorker {
+    private var parser = SSEParser()
+    private let decoder = JSONDecoder()
+
+    func decode(_ line: String) -> StreamEvent? {
+        guard let frame = parser.feed(line: line),
+              let data = frame.data.data(using: .utf8) else { return nil }
+        return try? decoder.decode(StreamEvent.self, from: data)
     }
 }

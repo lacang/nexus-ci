@@ -13,7 +13,7 @@ public struct HermesMarkdownText: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: HermesSpace.sm) {
-            ForEach(Array(Self.parse(text).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(Self.parseCached(text).enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .prose(let string):
                     prose(string)
@@ -50,6 +50,26 @@ public struct HermesMarkdownText: View {
         case prose(String)
         case code(String, String)
         case table([String], [[String]])
+    }
+
+    private static let cacheLock = NSLock()
+    private static var parseCache: [String: [Block]] = [:]
+
+    /// Block-level cache keyed by the full text; streaming updates reuse unchanged
+    /// blocks and avoid re-parsing the whole message on every token.
+    private static func parseCached(_ input: String) -> [Block] {
+        cacheLock.lock()
+        if let cached = parseCache[input] {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+        let blocks = parse(input)
+        cacheLock.lock()
+        if parseCache.count >= 64 { parseCache.removeAll(keepingCapacity: true) }
+        parseCache[input] = blocks
+        cacheLock.unlock()
+        return blocks
     }
 
     private static func parse(_ input: String) -> [Block] {

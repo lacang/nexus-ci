@@ -163,3 +163,9 @@ swift test
 - 公共类型均使用本批次前缀（`HermesAttachmentService`/`HermesVoiceService`/`HermesPushPairingService`/`HermesMobileDeviceService`、`Attachment*`/`Voice*`/`MobileDevice*`/`PushPair*`），与批次 1 的 `HTTPClient`/`HermesAuthClient` 不冲突；合并后若其他批次有同名类型，需按集成者约定重命名。
 - 服务只依赖 `Foundation` 与既有 `HTTPClient`/`HTTPAuth`/`NexusHermesError`/`MultipartFormData`/`JSONValue`；不引入新依赖，不依赖 AVFoundation/UIKit。
 - 集成到 Xcode/CI 时无需改 `Package.swift`（新文件会被包目标自动包含）；如后续要接入 `ios/project.yml` 与 app target，由 M4 集成任务处理。
+
+
+## 路径 A（0.8.1 正式语音）与 experimental 边界
+
+- App 正式语音链路：`HermesVoiceService` 的 `/api/audio/transcribe`、`/api/audio/speak`、`/api/audio/tts-lease` + `HermesWorkspaceModel` 当前会话；客户端全双工由 `AVAudioEngine` + voice processing 提供（系统 AEC/VAD），录音/播放/生命周期归 App UI 层，服务端不提供 AEC。
+- `voice-live/*`（`/api/audio/voice-live/*`）与 `/api/webapp` 音频 WS 仅保留 API/路径/消息模型，UI 无入口，属 experimental/Phase 2；音频流式 WS 仍为 TODO（第 147 行限制未变）。

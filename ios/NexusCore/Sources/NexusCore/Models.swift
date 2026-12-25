@@ -94,6 +94,19 @@ public enum JSONValue: Codable, Equatable {
 }
 
 // MARK: - 导航 / 引擎
+
+/// 旧 Hermes 原生会话 API（`/api/agents/hermes/sessions`）的编译门控。
+/// 默认关闭：对话 Tab 使用 NexusHermesKitUI 的 Hermes 工作区（Gateway WS）。
+public enum HermesLegacyGating {
+    public static var legacyLoadingEnabled: Bool {
+        #if NEXUS_HERMES_UI_LEGACY
+        return true
+        #else
+        return false
+        #endif
+    }
+}
+
 public enum NexusTab: Int, CaseIterable, Hashable {
     case dot, chat, tasks, dsh, resources, projects, devices
     public var title: String {

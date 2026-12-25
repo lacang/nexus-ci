@@ -19,6 +19,8 @@ public struct HermesConversationView: View {
     @State private var didOpen = false
     @StateObject private var speech = HermesSpeechPlayer()
     @State private var speakingMessageID: String?
+    @State private var lastSpokenMessageID: String?
+    @AppStorage("hermes.autoRead") private var autoRead = false
 
     public init(model: HermesWorkspaceModel, sessionID: String) {
         self.model = model
@@ -147,10 +149,18 @@ public struct HermesConversationView: View {
                     if near != isNearBottom { isNearBottom = near }
                 }
                 .onChange(of: messages.count) { _ in
-                    if isNearBottom || messages.last?.role == .user { scrollToBottom(proxy) }
+                    if HermesScrollPolicy.shouldAutoScroll(isNearBottom: isNearBottom, isNewMessage: true, lastRoleIsUser: messages.last?.role == .user, isStreamingTextChange: false) {
+                        scrollToBottom(proxy)
+                    }
+                    autoSpeakIfNeeded()
+                }
+                .onChange(of: turnState) { _ in
+                    autoSpeakIfNeeded()
                 }
                 .onChange(of: messages.last?.text ?? "") { _ in
-                    if isNearBottom { scrollToBottom(proxy) }
+                    #if canImport(os) && (os(iOS) || os(macOS))
+                    HermesSignposts.emit("hermes.first_frame")
+                    #endif
                 }
                 .onChange(of: pending.count) { _ in
                     if isNearBottom { scrollToBottom(proxy) }
@@ -208,6 +218,20 @@ public struct HermesConversationView: View {
             }
         }
         return nil
+    }
+
+    private func autoSpeakIfNeeded() {
+        guard autoRead, !turnState.isRunning else { return }
+        guard let last = messages.last, last.role == .assistant, !last.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard last.id != lastSpokenMessageID else { return }
+        lastSpokenMessageID = last.id
+        speakingMessageID = last.id
+        let text = last.text
+        let http = model.currentHTTPClient
+        Task {
+            await speech.speak(text: text, http: http)
+            if !speech.isSpeaking, speakingMessageID == last.id { speakingMessageID = nil }
+        }
     }
 
     private func editAction(for message: ChatMessage) -> (() -> Void)? {

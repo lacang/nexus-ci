@@ -60,6 +60,8 @@ targets:
         NSLocalNetworkUsageDescription: 连接局域网或 Tailscale 内的 DSH 实例
         NSMicrophoneUsageDescription: 录制语音消息/在 DSH 页面使用语音输入
         NSSupportsLiveActivities: true
+        UIBackgroundModes:
+          - audio
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
           - CFBundleURLName: com.tianshu.nexus

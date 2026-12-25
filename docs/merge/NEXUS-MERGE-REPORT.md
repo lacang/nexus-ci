@@ -126,3 +126,14 @@
 - **0.8.1(15) 复验回归修复**：补齐 10 个 Hermes L10n key；检查器新增 L10n/CoreL10n 模块感知 key 完整性校验（25 tests）；`DevicesView` 实际补 DSH 实例分区+错误 banner+重试（A13）；DSH 配对步骤真实换行；M-16/17/18/20 低风险修复；版本升至 0.8.1(15)。构建 14 证据在 `/opt/data/nexus-release-candidates/0.8.1-hermes-dsh/`（run 51724019299，IPA SHA f8584fb9…40d38c）；15 待构建 worker 重跑。
 
 - **build 15 编译补记**：`DevicesView.swift:35` 的 DSH 实例 `Section` 改为显式 `header: { Text(...) } footer: { Text(...) }`（修复 String header+footer 重载不匹配）；全仓扫描无其他同类写法；文档口径同步为 nexus-ci 0.8.1(14) 成功、0.8.1(15) 待构建。
+
+## 9. 第二轮 Fix-A（全双工语音/音频/TTS/回复速度，2026-12-25）
+
+- **R2-F-01/03/05/06**：新增 `VoiceCallLogic.swift`（状态机/VAD/barge-in/WAV/TTS 分句缓存/通话记录/音频生命周期 reducer/延迟统计/滚动策略）、iOS `VoiceCallController.swift`+`VoiceCallView.swift`+`AudioSessionCoordinator.swift`：`AVAudioEngine` 同采同播、`setVoiceProcessingEnabled(true)` 系统 AEC、16000Hz PCM WAV、VAD 0.02/0.06 连续 2 帧、静音约 1.2s 断句、barge-in 停播/取消 TTS/清队列/必要时 stop 当前轮、转写走当前 `HermesWorkspaceModel.send(sessionID:)`、分句 `/api/audio/speak` 流水播放、计时/静音/挂断/权限去设置/通话记录（JSON，无音频/令牌）；入口在 Hermes composer。
+- **R2-F-02**：TTS 分句流水（`。！？!?；;\n` + 长句逗号/120 字）、LRU 24 缓存（iOS SHA256(text+voice)）、首句先播、`ttsLease` 通话/朗读租约、取消在途任务、`AVAudioPlayer` delegate 替代 Timer；保留手动朗读并加自动朗读开关。
+- **R2-F-04**：`AudioSessionCoordinator` 统一 category/active/route，监听 interruption/routeChange/mediaServicesWereReset；`project.yml` 加 `UIBackgroundModes: [audio]`；通话 scenePhase 前后台与 NWPathMonitor 重连、请求 1 次重试。
+- **R2-F-08/09/10/12**：Hermes 30ms→100ms 去抖、`session.*` 200ms 合并、`message.complete` 校准、4 个 signpost、Markdown block 缓存、滚动策略仅新消息/用户消息、expiry 改为按最早过期时间调度；旧 App 发送前 `loadAttachments` 与完成后 `loadSessions` 移除；文件读取/SSE 解码移后台；SSE 共享 URLSession（max connections 5、per-task delegate 路由、取消不销毁 session）。
+- **R2-F-13**：composer 改 `ZStack { Rectangle().fill(.regularMaterial); HermesPalette.background.opacity(0.30) }`，保留 0.5pt 顶线。
+- **R2-F-20**：旧 `onChatAppear/selectEngine(.hermes)/loadSessions("hermes")` 收进 `HermesLegacyGating`（默认非 legacy 不请求 `/api/agents/hermes/sessions`）；Dot 标注状态来源；NexusSelfTest 增加非 legacy 断言。
+- **R2-F-07**：`docs/19-全双工语音实现.md` 与 `SERVICES-B.md` 更新为 voice_rt 已挂载但后端 None/AEC 降级/HTTP 非 WS；路径 A 为唯一正式语音链路，voice-live/voice_rt 标 experimental。
+- **验证（本地）**：`swift test` 189 tests/7 skipped/0 failures（+10 VoiceCallLogicTests）；l10n 1774/1774（Hermes 925 + Core 849）hardcoded 0；tools tests 35 OK；secrets 0/0；DSH harness 35/35；fixtures 44；`voice_rt` 6 tests OK；改动 Swift `swiftc -parse` 全过；dump-package 两包 exit 0。**未在 macOS/Xcode 编译，未真机**：AEC/barge-in 真机门禁、锁屏/来电/路由/网络切换、首句 <500ms 均待构建+真机验证。

@@ -626,7 +626,7 @@ struct FileBrowserView: View {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { uploadError = CoreL10n.string("文件读取失败"); return }
+            guard let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value else { uploadError = CoreL10n.string("文件读取失败"); return }
             let payload: [String: Any] = ["name": url.lastPathComponent, "content_base64": data.base64EncodedString()]
             do {
                 guard let body = model.jsonBody(payload) else { uploadError = CoreL10n.string("请求构造失败"); return }

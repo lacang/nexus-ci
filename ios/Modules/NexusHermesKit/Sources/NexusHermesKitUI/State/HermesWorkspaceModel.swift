@@ -98,6 +98,8 @@ public final class HermesWorkspaceModel: ObservableObject {
     private let serverStore = HermesServerStore()
     private var tasks: [Task<Void, Never>] = []
     private var refreshTasks: [String: Task<Void, Never>] = [:]
+    private var sessionsRefreshTask: Task<Void, Never>?
+    private var expiryTask: Task<Void, Never>?
     private var hasConfigured = false
     private var pathMonitor: NWPathMonitor?
     private let pathQueue = DispatchQueue(label: "com.tianshu.nexus.hermes.network")
@@ -360,6 +362,10 @@ public final class HermesWorkspaceModel: ObservableObject {
     }
 
     public func disconnect() async {
+        sessionsRefreshTask?.cancel()
+        sessionsRefreshTask = nil
+        expiryTask?.cancel()
+        expiryTask = nil
         tasks.forEach { $0.cancel() }
         tasks.removeAll()
         refreshTasks.values.forEach { $0.cancel() }
@@ -442,24 +448,7 @@ public final class HermesWorkspaceModel: ObservableObject {
                 self?.handle(event)
             }
         }
-        let expiryTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard !Task.isCancelled, let self, let client = self.client else { continue }
-                let expired = await client.expireInteractions()
-                if !expired.isEmpty {
-                    await self.refreshSessions()
-                    if let active = self.activeSessionID {
-                        await self.refreshSession(active)
-                    }
-                    self.transientNotice = HermesTransientNotice(
-                        message: L10n.string("approval.timeout.description"),
-                        tone: .warning
-                    )
-                }
-            }
-        }
-        tasks = [statusTask, eventTask, expiryTask]
+        tasks = [statusTask, eventTask]
         startNetworkMonitor(for: client)
     }
 
@@ -503,12 +492,15 @@ public final class HermesWorkspaceModel: ObservableObject {
 
     private func handle(_ event: GatewayEvent) {
         notifications.handle(event: event)
+        if event.type.hasPrefix("message.delta") || event.type == "message.delta" {
+            #if canImport(os) && (os(iOS) || os(macOS))
+            HermesSignposts.emit("hermes.first_delta")
+            #endif
+        }
         if event.type.hasPrefix("session.") || event.type == "gateway.ready" || event.type == "error" {
-            Task { @MainActor [weak self] in
-                await self?.refreshSessions()
-                if let sid = event.sessionID {
-                    self?.scheduleRefresh(sessionID: sid)
-                }
+            scheduleSessionsRefresh()
+            if let sid = event.sessionID, event.type != "gateway.ready" {
+                scheduleRefresh(sessionID: sid)
             }
         } else if let sid = event.sessionID {
             scheduleRefresh(sessionID: sid)
@@ -520,10 +512,21 @@ public final class HermesWorkspaceModel: ObservableObject {
         }
     }
 
+    private func scheduleSessionsRefresh() {
+        sessionsRefreshTask?.cancel()
+        sessionsRefreshTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.refreshSessions()
+        }
+    }
+
     private func scheduleRefresh(sessionID: String) {
         refreshTasks[sessionID]?.cancel()
         refreshTasks[sessionID] = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 30_000_000)
+            // Coalesce rapid token deltas; message.complete/error still performs an
+            // authoritative refresh below.
+            try? await Task.sleep(nanoseconds: 100_000_000)
             guard !Task.isCancelled else { return }
             await self?.refreshSession(sessionID)
         }
@@ -590,6 +593,7 @@ public final class HermesWorkspaceModel: ObservableObject {
             pendingBySession = pending
             backgroundBySession = backgrounds
             errorMessage = nil
+            scheduleExpiryCheck()
         } catch {
             errorMessage = HermesErrorPresenter.message(for: error)
             if let hermesError = error as? NexusHermesError, case .unauthorized = hermesError { authExpired = true }
@@ -608,7 +612,34 @@ public final class HermesWorkspaceModel: ObservableObject {
         turnStatesBySession[sessionID] = turn
         pendingBySession[sessionID] = pending
         backgroundBySession[sessionID] = background
+        scheduleExpiryCheck()
         await syncLiveActivity(sessionID: sessionID)
+    }
+
+    /// Event-driven expiry: sleep until the earliest pending interaction expiry
+    /// instead of waking every second when there is no approval/clarify pending.
+    private func scheduleExpiryCheck() {
+        expiryTask?.cancel()
+        expiryTask = nil
+        let dates = pendingBySession.values.flatMap { $0 }.compactMap { $0.expiresAt }
+        guard let next = dates.min() else { return }
+        expiryTask = Task { @MainActor [weak self] in
+            let delay = max(0.2, next.timeIntervalSinceNow + 0.2)
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self, let client = self.client else { return }
+            let expired = await client.expireInteractions()
+            if !expired.isEmpty {
+                await self.refreshSessions()
+                if let active = self.activeSessionID {
+                    await self.refreshSession(active)
+                }
+                self.transientNotice = HermesTransientNotice(
+                    message: L10n.string("approval.timeout.description"),
+                    tone: .warning
+                )
+            }
+            self.scheduleExpiryCheck()
+        }
     }
 
     private func syncLiveActivity(sessionID: String) async {
@@ -957,6 +988,9 @@ public final class HermesWorkspaceModel: ObservableObject {
         defer { sendingBySession[sessionID] = nil }
         do {
             let attachments = pending.isEmpty ? [] : try await uploadPendingAttachments(sessionID: sessionID)
+            #if canImport(os) && (os(iOS) || os(macOS))
+            HermesSignposts.emit("hermes.send")
+            #endif
             _ = try await client.send(sessionID: sessionID, text: trimmed, attachments: attachments, queued: queued)
             draftsBySession[sessionID] = ""
             pendingAttachmentsBySession[sessionID] = []

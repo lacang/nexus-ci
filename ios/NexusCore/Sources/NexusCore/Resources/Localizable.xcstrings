@@ -9328,6 +9328,17 @@
           }
         }
       }
+    },
+    "状态来源：Nexus 服务端 Dot 快照；Hermes 在线状态以对话 Tab 的 Hermes 工作区为准。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态来源：Nexus 服务端 Dot 快照；Hermes 在线状态以对话 Tab 的 Hermes 工作区为准。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
