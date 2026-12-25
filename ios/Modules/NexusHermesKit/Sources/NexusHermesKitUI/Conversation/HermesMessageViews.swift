@@ -15,6 +15,10 @@ struct HermesMessageRow: View {
     var onStopSpeaking: (() -> Void)?
 
     @State private var reasoningExpanded = false
+    // R2-F-15：大字号下图标与气泡留白随 Dynamic Type 放大。
+    @ScaledMetric(relativeTo: .body) private var rowIconTopPadding: CGFloat = 3
+    @ScaledMetric(relativeTo: .body) private var bubbleInset: CGFloat = 48
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         switch message.role {
@@ -30,7 +34,7 @@ struct HermesMessageRow: View {
 
     private var userRow: some View {
         HStack(alignment: .bottom, spacing: HermesSpace.xs) {
-            Spacer(minLength: 48)
+            Spacer(minLength: bubbleInset)
             VStack(alignment: .trailing, spacing: HermesSpace.xs) {
                 if !message.attachments.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -50,7 +54,9 @@ struct HermesMessageRow: View {
                         .padding(.horizontal, HermesSpace.md)
                         .padding(.vertical, HermesSpace.sm)
                         .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-                            .fill(HermesPalette.accent.opacity(0.14)))
+                            .fill(HermesPalette.stateTintAccent))
+                        .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
+                            .stroke(HermesPalette.separator, lineWidth: 1))
                 }
                 HStack(spacing: HermesSpace.xs) {
                     if let status = userStatusText {
@@ -84,7 +90,7 @@ struct HermesMessageRow: View {
                 Image(systemName: "sparkles")
                     .font(.caption)
                     .foregroundStyle(HermesPalette.hermes)
-                    .padding(.top, 3)
+                    .padding(.top, rowIconTopPadding)
                 VStack(alignment: .leading, spacing: HermesSpace.sm) {
                     if message.isBackground {
                         HermesStatusPill(L10n.string("chat.background"), tone: .info)
@@ -114,7 +120,7 @@ struct HermesMessageRow: View {
                                     .textSelection(.enabled)
                                     .padding(HermesSpace.sm)
                                     .background(RoundedRectangle(cornerRadius: HermesRadius.sm, style: .continuous)
-                                        .fill(HermesPalette.groupedFill.opacity(0.5)))
+                                        .fill(HermesPalette.groupedFill))
                             }
                         }
                     }
@@ -146,6 +152,7 @@ struct HermesMessageRow: View {
                             Text(verbatim: model)
                                 .font(HermesFont.caption2)
                                 .foregroundStyle(HermesPalette.textTertiary)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                         }
                         Spacer(minLength: 0)
                         if let onSpeak, !message.text.isEmpty {
@@ -239,7 +246,7 @@ private struct HermesAttachmentChip: View {
         .foregroundStyle(HermesPalette.textSecondary)
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .background(Capsule().fill(HermesPalette.groupedFill.opacity(0.6)))
+        .background(Capsule().fill(HermesPalette.groupedFill))
     }
 
     private var name: String {
@@ -276,7 +283,9 @@ struct HermesBackgroundCard: View {
         }
         .padding(HermesSpace.md)
         .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .fill(HermesPalette.info.opacity(0.08)))
+            .fill(HermesPalette.stateTintInfo))
+        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
+            .stroke(HermesPalette.info, lineWidth: 1))
         .padding(.horizontal, HermesSpace.xs)
     }
 }
@@ -321,7 +330,7 @@ struct HermesToolTimelineView: View {
         .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
             .fill(HermesPalette.surface))
         .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .stroke(HermesPalette.separator.opacity(0.5), lineWidth: 1))
+            .stroke(HermesPalette.separator, lineWidth: 1))
     }
 }
 
@@ -421,7 +430,9 @@ private struct HermesToolRow: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(HermesSpace.sm)
                                 .background(RoundedRectangle(cornerRadius: HermesRadius.sm, style: .continuous)
-                                    .fill(HermesPalette.danger.opacity(0.06)))
+                                    .fill(HermesPalette.stateTintDanger))
+                                .overlay(RoundedRectangle(cornerRadius: HermesRadius.sm, style: .continuous)
+                                    .stroke(HermesPalette.danger, lineWidth: 1))
                         }
                     }
                     if tool.phase == .failed {
@@ -439,7 +450,7 @@ private struct HermesToolRow: View {
         }
         .padding(HermesSpace.sm)
         .background(RoundedRectangle(cornerRadius: HermesRadius.sm, style: .continuous)
-            .fill(HermesPalette.groupedFill.opacity(0.35)))
+            .fill(HermesPalette.groupedFill))
     }
 
     private var iconName: String {

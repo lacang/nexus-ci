@@ -9328,6 +9328,39 @@
           }
         }
       }
+    },
+    "连接 Hermes": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接 Hermes"
+          }
+        }
+      }
+    },
+    "配对 DSH": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对 DSH"
+          }
+        }
+      }
+    },
+    "快捷开始": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷开始"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

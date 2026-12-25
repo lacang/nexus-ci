@@ -14,6 +14,14 @@ struct HermesComposerView: View {
     @State private var showFileImporter = false
     @State private var showCamera = false
     @State private var showRedirectConfirm = false
+    // R2-F-15：大字号/常规宽度适配，触控与输入区随 Dynamic Type 放大。
+    @ScaledMetric(relativeTo: .body) private var editorMinHeight: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var editorMaxHeight: CGFloat = 120
+    @ScaledMetric(relativeTo: .body) private var composerControlSize: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var toolbarIconWidth: CGFloat = 32
+    @ScaledMetric(relativeTo: .body) private var toolbarIconHeight: CGFloat = 30
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var draft: Binding<String> {
         Binding(
@@ -73,13 +81,13 @@ struct HermesComposerView: View {
                         .font(HermesFont.body)
                         .foregroundStyle(HermesPalette.textPrimary)
                         .scrollContentBackground(.hidden)
-                        .frame(minHeight: 40, maxHeight: 120)
+                        .frame(minHeight: editorMinHeight, maxHeight: dynamicTypeSize.isAccessibilitySize ? editorMaxHeight * 1.6 : editorMaxHeight)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
                             .fill(HermesPalette.surface))
                         .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-                            .stroke(HermesPalette.separator.opacity(0.7), lineWidth: 1))
+                            .stroke(HermesPalette.separator, lineWidth: 1))
                         .accessibilityLabel(Text(L10n.string("chat.placeholder")))
                     if draft.wrappedValue.isEmpty {
                         Text(L10n.string("chat.placeholder"))
@@ -107,7 +115,7 @@ struct HermesComposerView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                             .font(.title3)
-                            .frame(width: 34, height: 34)
+                            .frame(width: composerControlSize, height: composerControlSize)
                             .foregroundStyle(HermesPalette.textSecondary)
                     }
                     .disabled(!model.hasClient || draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -117,6 +125,7 @@ struct HermesComposerView: View {
                     } label: {
                         Image(systemName: "stop.circle.fill")
                             .font(.title2)
+                            .frame(width: composerControlSize, height: composerControlSize)
                             .foregroundStyle(turnState == .stopping ? HermesPalette.textTertiary : HermesPalette.danger)
                     }
                     .disabled(turnState == .stopping)
@@ -128,6 +137,7 @@ struct HermesComposerView: View {
                     } label: {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.title2)
+                            .frame(width: composerControlSize, height: composerControlSize)
                             .foregroundStyle(canSend ? HermesPalette.accent : HermesPalette.textTertiary)
                     }
                     .disabled(!canSend)
@@ -141,6 +151,7 @@ struct HermesComposerView: View {
                     } label: {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.title2)
+                            .frame(width: composerControlSize, height: composerControlSize)
                             .foregroundStyle(canSend ? HermesPalette.accent : HermesPalette.textTertiary)
                     }
                     .disabled(!canSend)
@@ -172,6 +183,7 @@ struct HermesComposerView: View {
         .overlay(alignment: .top) {
             Rectangle().fill(HermesPalette.separator.opacity(0.6)).frame(height: 0.5)
         }
+        .frame(maxWidth: horizontalSizeClass == .regular ? 760 : .infinity)
         .fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: [.item],
@@ -219,7 +231,7 @@ struct HermesComposerView: View {
             PhotosPicker(selection: $photoItems, maxSelectionCount: 4, matching: .images) {
                 Image(systemName: "photo.on.rectangle")
                     .font(.body)
-                    .frame(width: 32, height: 30)
+                    .frame(width: toolbarIconWidth, height: toolbarIconHeight)
             }
             .disabled(!model.hasClient)
             .accessibilityLabel(Text(L10n.string("attachments.picker.photoLibrary")))
@@ -230,7 +242,7 @@ struct HermesComposerView: View {
             } label: {
                 Image(systemName: "camera.fill")
                     .font(.body)
-                    .frame(width: 32, height: 30)
+                    .frame(width: toolbarIconWidth, height: toolbarIconHeight)
             }
             .buttonStyle(.borderless)
             .disabled(!model.hasClient)
@@ -242,7 +254,7 @@ struct HermesComposerView: View {
             } label: {
                 Image(systemName: "paperclip")
                     .font(.body)
-                    .frame(width: 32, height: 30)
+                    .frame(width: toolbarIconWidth, height: toolbarIconHeight)
             }
             .buttonStyle(.borderless)
             .disabled(!model.hasClient)
@@ -254,7 +266,7 @@ struct HermesComposerView: View {
                 Image(systemName: voice.isRecording ? "stop.circle.fill" : "mic.fill")
                     .font(.body)
                     .foregroundStyle(voice.isRecording ? HermesPalette.danger : HermesPalette.accent)
-                    .frame(width: 32, height: 30)
+                    .frame(width: toolbarIconWidth, height: toolbarIconHeight)
             }
             .buttonStyle(.borderless)
             .disabled(!model.hasClient || voice.isTranscribing)
@@ -362,7 +374,9 @@ struct HermesQueuePanel: View {
         }
         .padding(HermesSpace.sm)
         .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .fill(HermesPalette.accent.opacity(0.07)))
+            .fill(HermesPalette.stateTintAccent))
+        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
+            .stroke(HermesPalette.accent, lineWidth: 1))
     }
 }
 #endif

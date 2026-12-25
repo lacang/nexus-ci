@@ -3,8 +3,8 @@
 - 日期：2026-12-25
 - 分支：`feat/nexus-hermes-dsh-merge`（基线 `feat/hermes-official-ios-integration` @ `36a484f`）
 - 主题：三师会审（乔布斯/马斯克/奥特曼）修复：导航与融合、全局毛玻璃/设计系统、交互逻辑与本地化。
-- 版本：`0.8.1 (15)`（`0.8.1 (14)` 为历史构建且已废弃/已被 rc2 取代，请勿安装）；**最低系统从 iOS 16.0 提升到 iOS 17.0**（DSH 工作台/隔离网站数据硬要求，消除 iOS 16 无入口与深链静默）。App 与 `NexusHermesWidgets` 同步 0.8.1(15)。
-- 状态：候选已发布 GitHub Pre-release **`hermeskit-0.8.1-rc2`**（非稳定版、未经真机验收）；未修改 `releases/*` 生产稳定源、未合入 `master`。`0.8.1 (15)` 已通过 nexus-ci 真实构建成功（run `51729808772` attempt 1 success；代码 commit `9e155bc`；IPA `8,823,447` bytes / SHA-256 `97c6cd1c…`）；`NexusSelfTest 193/193`、Swift tests `179/7 skipped`、本地化 `1756/1756`、新增 10 key 已在 IPA 核对；真机截图仍待完成。旧 `0.8.1(14)`/`hermeskit-0.8.1-rc` 已废弃并加警告，请勿安装。
+- 版本：`0.8.1 (15)`（历史构建 14 已废弃/已被 rc2 取代，请勿安装）；**最低系统从 iOS 16.0 提升到 iOS 17.0**（DSH 工作台/隔离网站数据硬要求，消除 iOS 16 无入口与深链静默）。App 与 `NexusHermesWidgets` 同步 0.8.1(15)。
+- 状态：候选已发布 GitHub Pre-release **`hermeskit-0.8.1-rc2`**（非稳定版、未经真机验收）；未修改 `releases/*` 生产稳定源、未合入 `master`。`0.8.1 (15)` 已通过 nexus-ci 真实构建成功（run `51729808772` attempt 1 success；代码 commit `9e155bc`；IPA `8,823,447` bytes / SHA-256 `97c6cd1c…`）；`NexusSelfTest 193/193`、Swift tests `179/7 skipped`、本地化 `1756/1756`、新增 10 key 已在 IPA 核对；真机截图仍待完成。第二轮审计 Fix-C 分支（`fix/round2-c-visual`）新增 3 个引导 key，catalog 1759/1759，待重新构建。历史构建 14（`hermeskit-0.8.1-rc`）已废弃并加警告，请勿安装。
 
 ## 导航与融合
 
@@ -46,7 +46,7 @@
 
 ## 本地化
 
-- DSH 控制台/扫码/文件面板/实例状态等剩余 UI 原文迁移到 `CoreL10n`；全仓 catalog **1756 keys（UI 908 + Core 848）**，100% 覆盖，`hardcoded 0`。
+- DSH 控制台/扫码/文件面板/实例状态等剩余 UI 原文迁移到 `CoreL10n`；全仓 catalog **build 15 为 1756 keys（UI 908 + Core 848）**，`hardcoded 0`；第二轮 Fix-C 后为 **1759 keys（UI 908 + Core 851）**。
 - `tools/check_localization.py` 增加 DSH 模块严格检查：DSH 目录内 `Text/Button/Label/...` 原始中文即使同名 key 存在于 catalog 也判定为 hardcoded（因为 NexusCore catalog 位于 `NexusCore_NexusCore.bundle`，不能靠主 bundle 同名 key）；支持三元字面量检测（不误伤 `CoreL10n.string(...)`）；`tools/tests/test_check_localization.py` 新增 2 个回归测试（25 tests 全过，全部 tools tests 35）。
 - 新增引导/帮助/设置/DSH 人话文案均入 catalog；术语“服务商”修正。DSH 首屏/空态去掉 WKWebView/stock/frontend 等术语，技术细节移入帮助/添加页。
 
@@ -57,7 +57,7 @@
 
 ## 已知限制
 
-- **构建状态**：`lacang/nexus` 原 GitHub Actions 仍被计费阻断；已通过 `lacang/nexus-ci` 免费通道真实构建 **`0.8.1(15)`**（run `51729808772` attempt 1 success，代码 commit `9e155bc`，镜像 `mirror/0.8.1-9e155bc` @ `9f260fb`；IPA `8,823,447` bytes / SHA-256 `97c6cd1c3a715ac9b499280a8519cade7ffe045f95e1b241660e44a7feed2ece`；NexusSelfTest 193/193、Swift tests 179/7 skipped、catalog 1756 keys、新增 10 key 已在 IPA 核对）。旧 `0.8.1(14)`（run 51724019299）已废弃/被 rc2 取代，请勿安装。预发布：https://github.com/lacang/nexus/releases/tag/hermeskit-0.8.1-rc2 。真机/截图（浅/深色、横屏、键盘、滚动、App Switcher、DSH 配对/插件桥、通知、Live Activity）仍待验证。
+- **构建状态**：`lacang/nexus` 原 GitHub Actions 仍被计费阻断；已通过 `lacang/nexus-ci` 免费通道真实构建 **`0.8.1(15)`**（run `51729808772` attempt 1 success，代码 commit `9e155bc`，镜像 `mirror/0.8.1-9e155bc` @ `9f260fb`；IPA `8,823,447` bytes / SHA-256 `97c6cd1c3a715ac9b499280a8519cade7ffe045f95e1b241660e44a7feed2ece`；NexusSelfTest 193/193、Swift tests 179/7 skipped、catalog 1756 keys、新增 10 key 已在 IPA 核对）。历史构建 14（run 51724019299）已废弃/被 rc2 取代，请勿安装；Fix-C 分支当前 catalog 1759 keys，需重新构建后取新 IPA（deviceVerified 仍为 false）。预发布：https://github.com/lacang/nexus/releases/tag/hermeskit-0.8.1-rc2 。真机/截图（浅/深色、横屏、键盘、滚动、App Switcher、DSH 配对/插件桥、通知、Live Activity）仍待验证。
 - **身份未统一为 OAuth**：Hermes 仍需手动粘贴访问令牌（已补获取步骤/帮助），未实现 Nexus 登录换取 Hermes session 或 PKCE；DSH 仍独立配对。
 - **编辑重发非原子**：服务端无原子 edit/resend 时，失败后只能尽力重发原消息，不能保证完整分支恢复。
 - **DSH 移动适配**：仍使用桌面 stock 前端 1280px 视口；新增横屏提示/旋转/缩放，但未接入 DSH 移动响应式布局；小屏可读性需真机确认。
@@ -67,9 +67,9 @@
 
 ## 验证摘要（本机真实结果）
 
-- `NexusHermesKit` `swift test`：**179 tests, 7 skipped, 0 failures**（177 + 2 P4Clarify；本轮未改 HermesKit 核心测试）；DSH 纯逻辑 harness **35/35**；本地化 **1756/1756，hardcoded 0**；secrets **errors 0/warnings 0**；fixtures **44 passed**；`tools/tests/test_check_localization.py` **25 passed**；`swiftc -parse` 改动 Swift 通过；`dump-package` 两包正常。
+- `NexusHermesKit` `swift test`：**179 tests, 7 skipped, 0 failures**（177 + 2 P4Clarify；本轮未改 HermesKit 核心测试）；DSH 纯逻辑 harness **35/35**；本地化 **1759/1759，hardcoded 0**（build 15 时 1756/1756；Fix-C 新增 3 个引导 key）；secrets **errors 0/warnings 0**；fixtures **44 passed**；`tools/tests/test_check_localization.py` **28 passed（全部 tools tests 38）**；Latin token warning **0**（36 条已分类入 glossary 技术词白名单）；`swiftc -parse` 改动 Swift 通过；`dump-package` 两包正常。
 - `NexusSelfTest` 本机 Linux 无法编译（SwiftUI/Security），需 macOS CI/本机运行；版本断言 0.8.1、构建断言 15。
-- **nexus-ci 真实构建（0.8.1(15)）**：run `51729808772` attempt 1 success；IPA `8,823,447` bytes，SHA-256 `97c6cd1c3a715ac9b499280a8519cade7ffe045f95e1b241660e44a7feed2ece`；NexusSelfTest **193/193**、Swift tests **179/7 skipped**；catalog `Core 848 + UI 908 = 1756`，新增 10 个 Hermes UI key 已在 IPA 中核对；Widget `0.8.1(15)`。历史 build14（run 51724019299，IPA `f8584fb9…`）已废弃，请勿安装。
+- **nexus-ci 真实构建（0.8.1(15)）**：run `51729808772` attempt 1 success；IPA `8,823,447` bytes，SHA-256 `97c6cd1c3a715ac9b499280a8519cade7ffe045f95e1b241660e44a7feed2ece`；NexusSelfTest **193/193**、Swift tests **179/7 skipped**；catalog `Core 848 + UI 908 = 1756`，新增 10 个 Hermes UI key 已在 IPA 中核对；Widget `0.8.1(15)`。Fix-C 分支 catalog `Core 851 + UI 908 = 1759`，待 nexus-ci 重新构建；历史 build14（run 51724019299，IPA `f8584fb9…`）已废弃，请勿安装。
 
 
 ## 七、0.8.1(15)：复验回归修复
@@ -80,3 +80,15 @@
 - **V-NEW-03（P2）**：DSH 配对步骤 catalog key/value 的 `\n` 字面量改为真实换行，与代码运行时换行一致。
 - **顺手 P2**：M-20 空路径禁用“前往”并提示；M-18 诊断刷新/重连 loading + disabled；M-17 重定向加确认 alert；M-16 工具重试按钮文案改“再次发送”并在 hint 说明会发送新消息。
 - 文档：三份 verify 报告、`VERIFICATION.md`、`DELIVERY.md` 归档到 `docs/audit/2026-12-25-三师会审/`；构建 14 证据保留，构建 15 待发布 worker 回填 IPA/SHA/预发布链接。
+
+
+## 八、第二轮审计 Fix-C（R2-F-14/15/16/25/34/35/36/37）
+
+- 输入：`docs/audit/round2/{FINAL-ISSUE-TABLE,DARIO-REVIEW,jobs,musk,altman}.md`（原样归档）。
+- 视觉/毛玻璃：Codex 图例、Markdown 表头、附件缩略图改实色；DSH loading/error scrim 改全实色；状态 tint 统一 0.14 + 1pt 实色语义描边；结构描边统一 `separator` 不透明；对比度表见 `docs/audit/round2/CONTRAST.md`（正文 ≥4.5:1、非文本 ≥3:1）。
+- 设计系统：新增 SwiftPM target `NexusDesignTokens` 作为唯一 token 来源；`DesignSystem` 与 `HermesPalette` 只做别名；`textSecondary/textTertiary` 调整为浅 `#5E5E62` / 深 `#A0A0A7`；composer/消息/DSH 顶栏补 `@ScaledMetric`/Dynamic Type/horizontalSizeClass。
+- DSH：删除 `DSHLegacyStyle.swift`（Palette/NexusBackground/nexusCard shim）；`DSHConsoleView` 改用 `NexusFont.caption2`（12pt）与 NexusSpace 8/12/16/24；顶栏合并为 `DSHConsoleBar`（关闭按钮统一 `.body`）；添加页错误改 `ErrorBanner` 并滚动/聚焦；空态复用 `EmptyStateView`。
+- 引导：OnboardingView 新增「连接 Hermes」「配对 DSH」快捷动作；DSH 配对 2–3 页；新增 3 key；走查见 `docs/audit/round2/GUIDE-WALKTHROUGH.md`。
+- 检查器：`localized` 仅按 decoded runtime key 匹配；catalog 字面 `\n` 报错；新增 3 条回归测试；36 条 Latin warning 入 glossary 白名单后清零（处置见 `LOCALIZATION-WARNINGS.md`）。
+- 证据：`TEST-EVIDENCE.md`（4 条真机用例 + fake 流说明 + 截图矩阵），`SCREENSHOT-MATRIX.md`；workflow 保留完整 `ios/build.log` 随 artifact；`deviceVerified` 保持 `false`。
+- 本机自测：HermesKit `179 tests / 7 skipped / 0 failures`；tools tests 38 OK；l10n 1759/1759 hardcoded 0 warnings 0；secrets errors 0；fixtures 44；`swiftc -parse`/`dump-package` 通过。真机/新构建待补。

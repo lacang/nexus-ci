@@ -71,7 +71,7 @@ struct DSHQRScannerSheet: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
                         Text(CoreL10n.string("配对链接含一次性配对码，请勿截图或分享"))
-                            .font(.caption2)
+                            .font(NexusFont.caption2)
                             .foregroundStyle(.white.opacity(0.6))
                     }
                 }

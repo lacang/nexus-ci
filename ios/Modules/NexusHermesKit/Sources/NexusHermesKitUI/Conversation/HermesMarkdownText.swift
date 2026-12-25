@@ -150,7 +150,7 @@ private struct HermesCodeBlock: View {
             }
             .padding(.horizontal, HermesSpace.md)
             .padding(.vertical, HermesSpace.xs)
-            .background(HermesPalette.groupedFill.opacity(0.6))
+            .background(HermesPalette.groupedFill)
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(code)
                     .font(HermesFont.monoSmall)
@@ -162,7 +162,7 @@ private struct HermesCodeBlock: View {
         .background(HermesPalette.codeBackground)
         .clipShape(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
+            .stroke(HermesPalette.separator, lineWidth: 1))
     }
 }
 
@@ -175,14 +175,14 @@ private struct HermesTableView: View {
             VStack(alignment: .leading, spacing: 0) {
                 tableRow(header, isHeader: true)
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    Divider().overlay(HermesPalette.separator.opacity(0.5))
+                    Divider().overlay(HermesPalette.separator)
                     tableRow(row, isHeader: false)
                 }
             }
             .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
                 .fill(HermesPalette.surface))
             .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-                .stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
+                .stroke(HermesPalette.separator, lineWidth: 1))
         }
     }
 
@@ -198,7 +198,7 @@ private struct HermesTableView: View {
                     .padding(.vertical, HermesSpace.xs)
             }
         }
-        .background(isHeader ? HermesPalette.groupedFill.opacity(0.5) : Color.clear)
+        .background(isHeader ? HermesPalette.groupedFill : Color.clear)
     }
 }
 #endif
