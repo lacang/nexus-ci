@@ -117,7 +117,7 @@ struct CodexView: View {
         }
         .padding(.horizontal, NexusSpace.md)
         .padding(.vertical, NexusSpace.xs)
-        .background(Color.nexusSurface.opacity(0.6))
+        .background(Color.nexusSurface)
     }
 
     private var content: some View {
@@ -185,7 +185,7 @@ struct CodexView: View {
                 .padding(.horizontal, NexusSpace.md)
                 .padding(.vertical, NexusSpace.sm)
                 .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-                .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator.opacity(0.6), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
             Button {
                 if model.codexStreaming {
                     Task { await model.stopCodex() }
@@ -205,7 +205,7 @@ struct CodexView: View {
         }
         .padding(.horizontal, NexusSpace.md)
         .padding(.vertical, NexusSpace.sm)
-        .background(.ultraThinMaterial)
+        .background(Color.nexusBackground)
     }
 
     private func openChatGPT() {

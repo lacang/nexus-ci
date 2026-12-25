@@ -53,7 +53,9 @@ public struct HermesConnectionBanner: View {
             .foregroundStyle(state.tone.color)
             .padding(HermesSpace.md)
             .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-                .fill(state.tone.color.opacity(0.10)))
+                .fill(state.tone.tint))
+            .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
+                .stroke(state.tone.color, lineWidth: 1))
             .accessibilityElement(children: .combine)
         }
     }

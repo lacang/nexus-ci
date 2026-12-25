@@ -19,6 +19,8 @@ public struct HermesConversationView: View {
     @State private var didOpen = false
     @StateObject private var speech = HermesSpeechPlayer()
     @State private var speakingMessageID: String?
+    @State private var lastSpokenMessageID: String?
+    @AppStorage("hermes.autoRead") private var autoRead = false
 
     public init(model: HermesWorkspaceModel, sessionID: String) {
         self.model = model
@@ -45,16 +47,20 @@ public struct HermesConversationView: View {
                 .padding(.top, HermesSpace.xs)
             }
             if let error = model.errorMessage {
-                HermesErrorBanner(error) {
+                HermesErrorBanner(error, retry: {
                     Task { await model.openSession(sessionID) }
-                }
+                }, retryTitle: L10n.string("common.refresh"))
                 .padding(.horizontal, HermesSpace.md)
                 .padding(.top, HermesSpace.xs)
             }
             if let error = speech.errorMessage {
-                HermesErrorBanner(error) {
-                    speech.clearError()
-                }
+                HermesErrorBanner(error, retry: {
+                    if let text = speech.lastText {
+                        Task { await speech.speak(text: text, http: model.currentHTTPClient) }
+                    } else {
+                        speech.clearError()
+                    }
+                })
                 .padding(.horizontal, HermesSpace.md)
                 .padding(.top, HermesSpace.xs)
             }
@@ -143,10 +149,18 @@ public struct HermesConversationView: View {
                     if near != isNearBottom { isNearBottom = near }
                 }
                 .onChange(of: messages.count) { _ in
-                    if isNearBottom || messages.last?.role == .user { scrollToBottom(proxy) }
+                    if HermesScrollPolicy.shouldAutoScroll(isNearBottom: isNearBottom, isNewMessage: true, lastRoleIsUser: messages.last?.role == .user, isStreamingTextChange: false) {
+                        scrollToBottom(proxy)
+                    }
+                    autoSpeakIfNeeded()
+                }
+                .onChange(of: turnState) { _ in
+                    autoSpeakIfNeeded()
                 }
                 .onChange(of: messages.last?.text ?? "") { _ in
-                    if isNearBottom { scrollToBottom(proxy) }
+                    #if canImport(os) && (os(iOS) || os(macOS))
+                    HermesSignposts.emit("hermes.first_frame")
+                    #endif
                 }
                 .onChange(of: pending.count) { _ in
                     if isNearBottom { scrollToBottom(proxy) }
@@ -163,6 +177,8 @@ public struct HermesConversationView: View {
                                 .font(.title2)
                                 .foregroundStyle(HermesPalette.accent)
                                 .background(Circle().fill(HermesPalette.surface))
+                                .overlay(Circle().stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
+                                .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
                         }
                         .padding(.trailing, HermesSpace.md)
                         .padding(.bottom, 150)
@@ -190,9 +206,31 @@ public struct HermesConversationView: View {
     }
 
     private func retryAction(for message: ChatMessage) -> (() -> Void)? {
-        guard message.role == .user, message.status == .failed, let clientID = message.clientMessageID else { return nil }
-        return {
-            Task { await model.retrySend(sessionID: sessionID, clientMessageID: clientID) }
+        if message.role == .user, message.status == .failed, let clientID = message.clientMessageID {
+            return {
+                Task { await model.retrySend(sessionID: sessionID, clientMessageID: clientID) }
+            }
+        }
+        if message.role == .assistant, let error = message.error, !error.isEmpty {
+            return {
+                // assistant 失败没有原客户端消息 ID：发送“继续”请求作为真实重试/继续。
+                Task { await model.send(sessionID: sessionID, text: L10n.string("chat.retry.continuePrompt")) }
+            }
+        }
+        return nil
+    }
+
+    private func autoSpeakIfNeeded() {
+        guard autoRead, !turnState.isRunning else { return }
+        guard let last = messages.last, last.role == .assistant, !last.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard last.id != lastSpokenMessageID else { return }
+        lastSpokenMessageID = last.id
+        speakingMessageID = last.id
+        let text = last.text
+        let http = model.currentHTTPClient
+        Task {
+            await speech.speak(text: text, http: http)
+            if !speech.isSpeaking, speakingMessageID == last.id { speakingMessageID = nil }
         }
     }
 

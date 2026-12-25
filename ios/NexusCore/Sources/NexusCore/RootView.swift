@@ -1,8 +1,12 @@
 import SwiftUI
+import Foundation
+import NexusHermesKitUI
 
 public struct RootView: View {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("nexus.onboarding.seen.v1") private var onboardingSeen = false
+    @State private var showOnboarding = false
     public init() {}
 
     public var body: some View {
@@ -11,6 +15,10 @@ public struct RootView: View {
             Group {
                 if model.booting {
                     LaunchView()
+                } else if model.bootstrapError != nil, model.cookie != nil {
+                    ServiceErrorBootView(model: model)
+                } else if model.bootstrapOffline, model.cookie != nil {
+                    OfflineBootView(model: model)
                 } else if !model.authenticated {
                     LoginView(model: model)
                 } else if model.locked {
@@ -20,15 +28,43 @@ public struct RootView: View {
                 }
             }
         }
-        .task { await model.onAppear() }
+        .task {
+            #if os(iOS)
+            AppCoordinator.shared.model = model
+            #endif
+            await model.onAppear()
+        }
+        .onChange(of: model.authenticated) { auth in
+            if auth && !model.locked && !onboardingSeen { showOnboarding = true }
+        }
+        .onChange(of: model.locked) { locked in
+            if !locked && model.authenticated && !onboardingSeen { showOnboarding = true }
+        }
+        .sheet(isPresented: $showOnboarding) {
+            OnboardingView(onDone: {
+                onboardingSeen = true
+                showOnboarding = false
+            }, onConnectHermes: {
+                model.selectedTab = .chat
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    HermesWorkspaceModel.shared.showConnectionSheet = true
+                }
+            }, onPairDSH: {
+                #if os(iOS)
+                model.selectedTab = .dsh
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    DSHInstanceStore.shared.addPresented = true
+                }
+                #endif
+            })
+        }
         .onOpenURL { url in
             #if os(iOS)
-            if DSHInstanceStore.shared.handleDeepLink(url) {
-                model.selectedTab = .dsh
-                return
-            }
-            #endif
+            // 单点深链协调：nexus / nexus-hermes / DSH 全部走同一路线表。
+            _ = AppCoordinator.shared.handle(url, model: model)
+            #else
             model.handleDeepLink(url)
+            #endif
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.onForeground() } }
@@ -46,7 +82,7 @@ public struct MainTabs: View {
     public var body: some View {
         TabView(selection: $model.selectedTab) {
             DotView(model: model)
-                .tabItem { Label("Dot", systemImage: "sparkles") }
+                .tabItem { Label(CoreL10n.string("简报"), systemImage: "sparkles") }
                 .tag(NexusTab.dot)
             ChatRootView(model: model)
                 .tabItem { Label(CoreL10n.string("对话"), systemImage: "bubble.left.and.bubble.right") }
@@ -54,19 +90,14 @@ public struct MainTabs: View {
             TasksView(model: model)
                 .tabItem { Label(CoreL10n.string("任务"), systemImage: "checklist") }
                 .tag(NexusTab.tasks)
-            ProjectsView(model: model)
-                .tabItem { Label(CoreL10n.string("工程"), systemImage: "square.stack.3d.up") }
-                .tag(NexusTab.projects)
-            DevicesView(model: model)
-                .tabItem { Label(CoreL10n.string("设备"), systemImage: "desktopcomputer") }
-                .tag(NexusTab.devices)
             #if os(iOS)
-            if #available(iOS 17.0, *) {
-                DSHHubView(model: model)
-                    .tabItem { Label(CoreL10n.string("DSH"), systemImage: "square.grid.2x2") }
-                    .tag(NexusTab.dsh)
-            }
+            DSHHubView(model: model)
+                .tabItem { Label(CoreL10n.string("DSH"), systemImage: "square.grid.2x2") }
+                .tag(NexusTab.dsh)
             #endif
+            ResourceHubView(model: model)
+                .tabItem { Label(CoreL10n.string("资源"), systemImage: "square.stack.3d.up") }
+                .tag(NexusTab.resources)
         }
         .tint(Color.nexusAccent)
         .sheet(isPresented: $model.showOpsCenter) {
@@ -175,6 +206,8 @@ struct LoginView: View {
 
 struct LockView: View {
     @ObservedObject var model: AppModel
+    @State private var showLogoutConfirm = false
+    @State private var loggingOut = false
     @State private var message: String?
 
     var body: some View {
@@ -194,37 +227,54 @@ struct LockView: View {
             if let message {
                 Text(message).font(NexusFont.footnote).foregroundStyle(Color.nexusDanger)
             }
-            Button(CoreL10n.string("退出登录")) { Task { await model.logout() } }
+            Button(CoreL10n.string("清除本机连接并退出")) { showLogoutConfirm = true }
                 .font(NexusFont.footnote)
                 .foregroundStyle(Color.nexusTextSecondary)
         }
         .padding(NexusSpace.xl)
+        .alert(CoreL10n.string("清除本机连接并退出？"), isPresented: $showLogoutConfirm) {
+            Button(CoreL10n.string("清除并退出"), role: .destructive) {
+                loggingOut = true
+                Task {
+                    await model.logoutAllLocal()
+                    loggingOut = false
+                }
+            }
+            Button(CoreL10n.string("取消"), role: .cancel) {}
+        } message: {
+            Text(CoreL10n.string("将清除 Nexus 登录、Hermes 凭据与 DSH 配对/网站数据；不会撤销电脑端 DSH 设备配对。"))
+        }
     }
 }
 
 // MARK: - 全局右上角工具栏
 struct GlobalToolbarModifier: ViewModifier {
     @ObservedObject var model: AppModel
+    /// Hermes 工作区自带铃铛/通知中心；该页隐藏全局铃铛，避免双铃铛。
+    var showsNotifications: Bool = true
+
     func body(content: Content) -> some View {
         content.toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    model.presentOps(.attention)
-                } label: {
-                    Image(systemName: "bell")
-                        .overlay(alignment: .topTrailing) {
-                            if model.unread > 0 {
-                                Text(model.unread > 99 ? "99+" : "\(model.unread)")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(Capsule().fill(Color.nexusDanger))
-                                    .offset(x: 10, y: -8)
+            if showsNotifications {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        model.presentOps(.attention)
+                    } label: {
+                        Image(systemName: "bell")
+                            .overlay(alignment: .topTrailing) {
+                                if model.unread > 0 {
+                                    Text(model.unread > 99 ? "99+" : "\(model.unread)")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(Color.nexusDanger))
+                                        .offset(x: 10, y: -8)
+                                }
                             }
-                        }
+                    }
+                    .accessibilityLabel(CoreL10n.string("运维消息"))
                 }
-                .accessibilityLabel(CoreL10n.string("运维消息"))
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { model.showSettings = true } label: {
@@ -237,7 +287,7 @@ struct GlobalToolbarModifier: ViewModifier {
 }
 
 extension View {
-    public func nexusGlobalToolbar(_ model: AppModel) -> some View {
-        modifier(GlobalToolbarModifier(model: model))
+    public func nexusGlobalToolbar(_ model: AppModel, showsNotifications: Bool = true) -> some View {
+        modifier(GlobalToolbarModifier(model: model, showsNotifications: showsNotifications))
     }
 }

@@ -3106,7 +3106,10 @@
       "Codex",
       "Mac",
       "iPad",
-      "iPhone"
+      "iPhone",
+      "SideStore",
+      "Apple",
+      "Zero"
     ],
     "technicalNames": [
       "OAuth",
@@ -3150,7 +3153,30 @@
       "Windows",
       "Linux",
       "DSH",
-      "Codex"
+      "Codex",
+      "SSH",
+      "Git",
+      "SideStore",
+      "AI",
+      "Cookie",
+      "CSRF",
+      "Keychain",
+      "Apple",
+      "Zero",
+      "Groups",
+      "IPA",
+      "Chat",
+      "Completions",
+      "WKWebView",
+      "frontend",
+      "stock",
+      "CA",
+      "WebKit",
+      "WKWebsiteDataStore",
+      "Web",
+      "WebView",
+      "Tab",
+      "MiB"
     ],
     "protocolFields": [
       "session_id",

@@ -380,8 +380,8 @@ enum FileBrowserMode {
 
     var title: String {
         switch self {
-        case .dshServer: return CoreL10n.string("DSH Server 文件")
-        case .macAgent: return CoreL10n.string("DSH Mac 文件")
+        case .dshServer: return CoreL10n.string("本机 DSH 文件")
+        case .macAgent: return CoreL10n.string("Mac 工作台文件")
         case .macDevice: return CoreL10n.string("Mac 文件")
         }
     }
@@ -429,6 +429,10 @@ struct FileBrowserView: View {
     @State private var downloaded: DownloadedFile?
     @State private var pathInput = ""
 
+    private var trimmedPathInput: String {
+        pathInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     init(model: AppModel, mode: FileBrowserMode, initialPath: String) {
         self.model = model
         self.mode = mode
@@ -443,9 +447,14 @@ struct FileBrowserView: View {
                     TextField(CoreL10n.string("路径"), text: $pathInput)
                         .font(NexusFont.monoSmall)
                         .autocorrectionDisabled()
-                        .onSubmit { navigate(pathInput) }
+                        .onSubmit {
+                            if !trimmedPathInput.isEmpty { navigate(pathInput) }
+                        }
+                        .help(CoreL10n.string("请输入路径"))
                     Button(CoreL10n.string("前往")) { navigate(pathInput) }
                         .font(NexusFont.caption)
+                        .disabled(trimmedPathInput.isEmpty)
+                        .help(CoreL10n.string("请输入路径"))
                 }
                 if let parent = listing?.parent, !parent.isEmpty {
                     Button {
@@ -617,13 +626,14 @@ struct FileBrowserView: View {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { uploadError = CoreL10n.string("文件读取失败"); return }
+            guard let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value else { uploadError = CoreL10n.string("文件读取失败"); return }
             let payload: [String: Any] = ["name": url.lastPathComponent, "content_base64": data.base64EncodedString()]
             do {
                 guard let body = model.jsonBody(payload) else { uploadError = CoreL10n.string("请求构造失败"); return }
                 let (respData, _) = try await model.client.raw(endpoint, method: "POST", body: body)
                 let r = try JSONDecoder().decode(UploadResponse.self, from: respData)
                 uploadMessage = CoreL10n.format("已上传：%@（%@）", String(describing: r.path ?? url.lastPathComponent), String(describing: nexusBytes(Double(r.size ?? data.count))))
+                await load()
             } catch {
                 uploadError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }

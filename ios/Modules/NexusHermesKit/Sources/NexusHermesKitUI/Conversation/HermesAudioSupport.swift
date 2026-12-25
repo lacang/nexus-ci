@@ -10,6 +10,7 @@ public final class HermesVoiceController: ObservableObject {
     @Published public private(set) var phase: HermesVoicePhase = .idle
     @Published public private(set) var errorMessage: String?
     @Published public private(set) var transcript: String?
+    @Published public private(set) var permissionDenied = false
 
     private var recorder: AVAudioRecorder?
     private var recordingURL: URL?
@@ -22,8 +23,10 @@ public final class HermesVoiceController: ObservableObject {
     public func startRecording() async -> Bool {
         guard HermesVoiceStateMachine.canStartRecording(phase) else { return false }
         errorMessage = nil
+        permissionDenied = false
         let granted = await requestRecordPermission()
         guard granted else {
+            permissionDenied = true
             let message = L10n.string("voice.permission.denied")
             errorMessage = message
             phase = .failed(message)
@@ -31,9 +34,7 @@ public final class HermesVoiceController: ObservableObject {
         }
         do {
             #if os(iOS)
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-            try session.setActive(true)
+            try AudioSessionCoordinator.shared.activateForDictation()
             #endif
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("hermes-dictation-\(UUID().uuidString).m4a")
@@ -71,10 +72,12 @@ public final class HermesVoiceController: ObservableObject {
         phase = HermesVoiceStateMachine.afterStopRecording(phase)
         let url = recordingURL
         recordingURL = nil
-        let data: Data? = {
+        let data: Data? = await { () async -> Data? in
             guard let url else { return nil }
             defer { try? FileManager.default.removeItem(at: url) }
-            return try? Data(contentsOf: url)
+            return await Task.detached(priority: .userInitiated) {
+                try? Data(contentsOf: url)
+            }.value
         }()
         guard let http else {
             let message = L10n.string("error.notConnected")
@@ -84,6 +87,12 @@ public final class HermesVoiceController: ObservableObject {
         }
         guard let data, !data.isEmpty else {
             let message = L10n.string("voice.recording.empty")
+            errorMessage = message
+            phase = HermesVoiceStateMachine.afterTranscription(phase, success: false, error: message)
+            return nil
+        }
+        guard data.count <= 25 * 1024 * 1024 else {
+            let message = L10n.string("voice.recording.tooLarge")
             errorMessage = message
             phase = HermesVoiceStateMachine.afterTranscription(phase, success: false, error: message)
             return nil
@@ -118,7 +127,19 @@ public final class HermesVoiceController: ObservableObject {
 
     public func clearError() {
         errorMessage = nil
+        permissionDenied = false
         if case .failed = phase { phase = .idle }
+    }
+
+    /// Called when the app returns to foreground after the user visited Settings.
+    public func refreshPermissionAfterReturn() {
+        #if os(iOS)
+        if AVAudioSession.sharedInstance().recordPermission == .granted {
+            permissionDenied = false
+            if case .failed = phase { phase = .idle }
+            if errorMessage == L10n.string("voice.permission.denied") { errorMessage = nil }
+        }
+        #endif
     }
 
     private func requestRecordPermission() async -> Bool {
@@ -138,68 +159,150 @@ public final class HermesVoiceController: ObservableObject {
     }
 }
 
-/// 朗读：服务端 `/api/audio/speak` 返回 data URL → AVAudioPlayer 播放。停止按钮会真实停止播放。
+/// 朗读：服务端 `/api/audio/speak` 返回 data URL。按句流水请求、LRU 缓存、可取消；
+/// 播放结束用 AVAudioPlayerDelegate 回调，不再 0.25s Timer 轮询。
 @MainActor
-public final class HermesSpeechPlayer: ObservableObject {
+public final class HermesSpeechPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published public private(set) var isSpeaking = false
     @Published public private(set) var errorMessage: String?
+    public private(set) var lastText: String?
+
+    private struct SpeechChunk: Sendable {
+        let data: Data
+        let mimeType: String
+    }
 
     private var player: AVAudioPlayer?
-    private var pollTimer: Timer?
+    private var speakTask: Task<Void, Never>?
+    private var chunkTasks: [Task<SpeechChunk?, Never>] = []
+    private var cache = VoiceTTSCache(maxEntries: 24)
+    private var playbackContinuation: CheckedContinuation<Void, Never>?
+    private var leaseID = ""
+    private var leaseHTTP: HTTPClient?
 
-    public init() {}
+    public override init() {
+        super.init()
+    }
 
     public func speak(text: String, http: HTTPClient?) async {
         stop()
+        lastText = text
         errorMessage = nil
         guard let http else {
             errorMessage = L10n.string("error.notConnected")
             return
         }
+        let chunks = VoiceTTSChunker.split(text)
+        guard !chunks.isEmpty else { return }
+        leaseHTTP = http
+        leaseID = VoiceTTSLease.identifier(prefix: VoiceTTSLease.readPrefix)
+        _ = try? await HermesVoiceService(http: http).ttsLease(lease: leaseID, active: true)
+        let tasks = chunks.map { chunk in
+            Task<SpeechChunk?, Never> { [weak self] in
+                await self?.fetchSpeech(chunk, http: http)
+            }
+        }
+        chunkTasks = tasks
+        speakTask = Task { [weak self] in
+            guard let self else { return }
+            for task in tasks {
+                let chunk = await task.value
+                if Task.isCancelled { break }
+                guard let chunk else { continue }
+                await self.play(data: chunk.data, mimeType: chunk.mimeType)
+            }
+            guard !Task.isCancelled else { return }
+            self.isSpeaking = false
+            await self.releaseLease()
+        }
+        await speakTask?.value
+    }
+
+    private func fetchSpeech(_ text: String, http: HTTPClient) async -> SpeechChunk? {
+        let key = VoiceTTSCache.makeKey(text: text, voice: "default")
+        if let cached = cache.get(key) {
+            return SpeechChunk(data: cached, mimeType: "audio/mpeg")
+        }
         do {
             let result = try await HermesVoiceService(http: http).speak(text: text)
-            let payload = try AttachmentDataURL.decode(result.dataURL)
-            #if os(iOS)
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [])
-            try session.setActive(true)
+            #if canImport(os) && (os(iOS) || os(macOS))
+            HermesSignposts.emit("hermes.tts_first_byte")
             #endif
-            let player = try AVAudioPlayer(data: payload.data)
-            guard player.prepareToPlay(), player.play() else {
-                errorMessage = L10n.string("voice.speak.failed")
-                return
-            }
-            self.player = player
-            isSpeaking = true
-            startPolling()
+            let payload = try AttachmentDataURL.decode(result.dataURL)
+            cache.put(key, data: payload.data)
+            return SpeechChunk(data: payload.data, mimeType: payload.mimeType)
         } catch {
-            errorMessage = HermesErrorPresenter.message(for: error)
-            isSpeaking = false
+            if !Task.isCancelled {
+                errorMessage = HermesErrorPresenter.message(for: error)
+            }
+            return nil
+        }
+    }
+
+    private func play(data: Data, mimeType: String) async {
+        #if os(iOS)
+        try? AudioSessionCoordinator.shared.activateForPlayback()
+        #endif
+        guard let audio = try? AVAudioPlayer(data: data) else {
+            errorMessage = L10n.string("voice.speak.failed")
+            return
+        }
+        audio.delegate = self
+        guard audio.prepareToPlay(), audio.play() else {
+            errorMessage = L10n.string("voice.speak.failed")
+            return
+        }
+        player = audio
+        isSpeaking = true
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            playbackContinuation = continuation
         }
     }
 
     public func stop() {
-        pollTimer?.invalidate()
-        pollTimer = nil
+        speakTask?.cancel()
+        speakTask = nil
+        chunkTasks.forEach { $0.cancel() }
+        chunkTasks.removeAll()
         player?.stop()
         player = nil
+        resumePlayback()
         isSpeaking = false
+        if !leaseID.isEmpty {
+            let lease = leaseID
+            let http = leaseHTTP
+            leaseID = ""
+            if let http {
+                Task { _ = try? await HermesVoiceService(http: http).ttsLease(lease: lease, active: false) }
+            }
+        }
+    }
+
+    private func releaseLease() async {
+        guard !leaseID.isEmpty, let http = leaseHTTP else { return }
+        let lease = leaseID
+        leaseID = ""
+        _ = try? await HermesVoiceService(http: http).ttsLease(lease: lease, active: false)
+    }
+
+    private func resumePlayback() {
+        if let continuation = playbackContinuation {
+            playbackContinuation = nil
+            continuation.resume()
+        }
+    }
+
+    public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        resumePlayback()
+    }
+
+    public func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        errorMessage = L10n.string("voice.speak.failed")
+        resumePlayback()
     }
 
     public func clearError() {
         errorMessage = nil
-    }
-
-    private func startPolling() {
-        pollTimer?.invalidate()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                if self.player?.isPlaying != true {
-                    self.stop()
-                }
-            }
-        }
     }
 }
 #endif
