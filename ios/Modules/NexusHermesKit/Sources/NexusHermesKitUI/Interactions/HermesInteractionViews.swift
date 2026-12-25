@@ -273,7 +273,14 @@ public struct HermesClarifyCard: View {
                 .disabled(submitting || item.state == .answering)
                 Spacer()
                 Button {
-                    Task { await model.cancelInteraction(id: item.id) }
+                    guard !submitting else { return }
+                    submitting = true
+                    localError = nil
+                    Task { @MainActor in
+                        let error = await model.cancelInteraction(id: item.id)
+                        submitting = false
+                        localError = error
+                    }
                 } label: {
                     Text(L10n.string("clarify.cancel"))
                         .font(HermesFont.footnote)

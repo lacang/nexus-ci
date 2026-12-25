@@ -94,7 +94,10 @@ public struct HermesSessionManagementView: View {
                 Text(L10n.string("sessionManage.local"))
             }
         }
-        .navigationTitle(Text(L10n.string("sessionManage.title")))
+        .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(HermesPalette.background.ignoresSafeArea())
+            .navigationTitle(Text(L10n.string("sessionManage.title")))
         .task {
             await workspace.refreshSessions()
         }

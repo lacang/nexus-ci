@@ -13,7 +13,7 @@ public struct Palette {
     public var border: Color { Color.nexusSeparator.opacity(0.6) }
     public var text: Color { Color.nexusTextPrimary }
     public var muted: Color { Color.nexusTextSecondary }
-    public var accent: Color { Color.nexusAgentDsh }
+    public var accent: Color { Color.nexusAccent }
     public var accent2: Color { Color.nexusAccent }
     public var hermes: Color { Color.nexusAgentHermes }
     public var dsh: Color { Color.nexusAgentDsh }
@@ -31,18 +31,14 @@ public struct Palette {
 }
 
 struct NexusBackground: View {
-    @Environment(\.colorScheme) private var scheme
     var body: some View {
-        ZStack {
-            Color.nexusBackground
-            LinearGradient(colors: [Color.nexusBackground, Color.nexusGroupedFill.opacity(scheme == .dark ? 0.35 : 0.6)], startPoint: .top, endPoint: .bottom)
-        }.ignoresSafeArea()
+        Color.nexusBackground.ignoresSafeArea()
     }
 }
 
 extension View {
-    func nexusCard(_ p: Palette, radius: CGFloat = 18) -> some View {
-        self.padding(14)
+    func nexusCard(_ p: Palette, radius: CGFloat = 16) -> some View {
+        self.padding(12)
             .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(p.card))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(p.border, lineWidth: 1))
     }

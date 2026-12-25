@@ -11,9 +11,7 @@ struct NexusApp: App {
         WindowGroup {
             RootView()
                 .onOpenURL { url in
-                    #if os(iOS)
-                    if DSHInstanceStore.shared.handleDeepLink(url) { return }
-                    #endif
+                    // DSH 深链统一由 RootView 消费，避免两个入口重复 preflight/add；这里只处理 Hermes 深链。
                     _ = deepLinkRouter.handle(url)
                 }
                 .sheet(

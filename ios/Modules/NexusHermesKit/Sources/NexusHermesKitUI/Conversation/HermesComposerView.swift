@@ -60,9 +60,7 @@ struct HermesComposerView: View {
                 }
             }
             if let error = voice.errorMessage {
-                HermesErrorBanner(error) {
-                    voice.clearError()
-                }
+                HermesErrorBanner(error)
             }
             if !queuedMessages.isEmpty {
                 HermesQueuePanel(model: model, sessionID: sessionID, messages: queuedMessages)
@@ -165,7 +163,15 @@ struct HermesComposerView: View {
         .padding(.horizontal, HermesSpace.md)
         .padding(.top, HermesSpace.xs)
         .padding(.bottom, HermesSpace.sm)
-        .background(.thinMaterial)
+        .background {
+            ZStack {
+                HermesPalette.background.opacity(0.30)
+                Rectangle().fill(.regularMaterial)
+            }
+        }
+        .overlay(alignment: .top) {
+            Rectangle().fill(HermesPalette.separator.opacity(0.6)).frame(height: 0.5)
+        }
         .fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: [.item],

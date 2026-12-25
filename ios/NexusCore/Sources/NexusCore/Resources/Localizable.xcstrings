@@ -7964,6 +7964,1315 @@
           }
         }
       }
+    },
+    "%@ 个实例 · 当前 %@（%@） · 横屏更易读": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 个实例 · 当前 %@（%@） · 横屏更易读"
+          }
+        }
+      }
+    },
+    "%@ 个实例 · 横屏更易读": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 个实例 · 横屏更易读"
+          }
+        }
+      }
+    },
+    "1. 在电脑端打开 DSH 的「移动访问」，生成配对二维码并保持窗口开启。\\n2. 点下方按钮扫码，或粘贴配对链接。\\n3. 也可以手动填写作用域地址与配对码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. 在电脑端打开 DSH 的「移动访问」，生成配对二维码并保持窗口开启。\\n2. 点下方按钮扫码，或粘贴配对链接。\\n3. 也可以手动填写作用域地址与配对码。"
+          }
+        }
+      }
+    },
+    "App 会保留本机登录凭据并显示重试页，不会要求重新输入口令。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 会保留本机登录凭据并显示重试页，不会要求重新输入口令。"
+          }
+        }
+      }
+    },
+    "DSH · 工作台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH · 工作台"
+          }
+        }
+      }
+    },
+    "DSH 实例与配对": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 实例与配对"
+          }
+        }
+      }
+    },
+    "DSH 工作台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 工作台"
+          }
+        }
+      }
+    },
+    "Dot · 简报": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot · 简报"
+          }
+        }
+      }
+    },
+    "Dot 仅显示只读简报；需要继续会话请进入 Hermes 助理。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dot 仅显示只读简报；需要继续会话请进入 Hermes 助理。"
+          }
+        }
+      }
+    },
+    "HTTPS 证书不受信任": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTPS 证书不受信任"
+          }
+        }
+      }
+    },
+    "Hermes · 助理": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hermes · 助理"
+          }
+        }
+      }
+    },
+    "Hermes 助理": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hermes 助理"
+          }
+        }
+      }
+    },
+    "Hermes 简报（只读）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hermes 简报（只读）"
+          }
+        }
+      }
+    },
+    "Hermes 设置": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hermes 设置"
+          }
+        }
+      }
+    },
+    "Mac 任务、文件、会话与模型（原生）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 任务、文件、会话与模型（原生）"
+          }
+        }
+      }
+    },
+    "Mac 工作台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 工作台"
+          }
+        }
+      }
+    },
+    "Nexus 不绕过证书校验。请使用受信任的公网 HTTPS 地址，或在系统设置中安装并完全信任对应 CA。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nexus 不绕过证书校验。请使用受信任的公网 HTTPS 地址，或在系统设置中安装并完全信任对应 CA。"
+          }
+        }
+      }
+    },
+    "Nexus 服务": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nexus 服务"
+          }
+        }
+      }
+    },
+    "「DSH」Tab 内含本机 DSH、Mac 工作台与远程桌面工作台。远程桌面需先在电脑端 DSH 生成配对二维码并扫码；需要 iOS 17 及以上。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「DSH」Tab 内含本机 DSH、Mac 工作台与远程桌面工作台。远程桌面需先在电脑端 DSH 生成配对二维码并扫码；需要 iOS 17 及以上。"
+          }
+        }
+      }
+    },
+    "一个 App 里的三块工作区，先认识它们再开始。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一个 App 里的三块工作区，先认识它们再开始。"
+          }
+        }
+      }
+    },
+    "三块定位": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "三块定位"
+          }
+        }
+      }
+    },
+    "个人会话记录": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人会话记录"
+          }
+        }
+      }
+    },
+    "个人总管：任务、审批、附件、语音与通知": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人总管：任务、审批、附件、语音与通知"
+          }
+        }
+      }
+    },
+    "个人总管：在「对话」Tab 直接使用，支持任务、审批、附件、语音与通知。首次需在连接设置填写 Hermes 网关地址与访问令牌。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人总管：在「对话」Tab 直接使用，支持任务、审批、附件、语音与通知。首次需在连接设置填写 Hermes 网关地址与访问令牌。"
+          }
+        }
+      }
+    },
+    "个人总管；「对话」Tab 直接进入，支持会话、审批、附件、语音、通知与自动化。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人总管；「对话」Tab 直接进入，支持会话、审批、附件、语音、通知与自动化。"
+          }
+        }
+      }
+    },
+    "会话、任务、文件、定时与用量（原生）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话、任务、文件、定时与用量（原生）"
+          }
+        }
+      }
+    },
+    "原生 DSH Mac 能力：Mac 任务、文件、会话与模型。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生 DSH Mac 能力：Mac 任务、文件、会话与模型。"
+          }
+        }
+      }
+    },
+    "原生 DSH Server 能力：会话、任务、文件、定时与用量。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生 DSH Server 能力：会话、任务、文件、定时与用量。"
+          }
+        }
+      }
+    },
+    "只接受 https:// 地址（不带路径、参数或账号密码）。8 位登录码不是配对码；留空配对码时，会打开配对页面在网页内输入。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只接受 https:// 地址（不带路径、参数或账号密码）。8 位登录码不是配对码；留空配对码时，会打开配对页面在网页内输入。"
+          }
+        }
+      }
+    },
+    "只接受 https:// 地址（不带路径、参数或账号密码）。修改地址会清除该实例的本地网站数据与配对凭据，并需要重新配对。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只接受 https:// 地址（不带路径、参数或账号密码）。修改地址会清除该实例的本地网站数据与配对凭据，并需要重新配对。"
+          }
+        }
+      }
+    },
+    "只读总览，展示 Hermes 状态、简报与记忆；不在这里另开会话。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只读总览，展示 Hermes 状态、简报与记忆；不在这里另开会话。"
+          }
+        }
+      }
+    },
+    "只读总览：查看 Hermes 状态、今日简报与记忆。需要对话时点「进入 Hermes 对话」。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只读总览：查看 Hermes 状态、今日简报与记忆。需要对话时点「进入 Hermes 对话」。"
+          }
+        }
+      }
+    },
+    "右上角齿轮可打开设置、模型供应商、通知与清除本机连接；随时可在「设置 → 帮助与关于」查看连接方法与术语。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右上角齿轮可打开设置、模型服务商、通知与清除本机连接；随时可在「设置 → 帮助与关于」查看连接方法与术语。"
+          }
+        }
+      }
+    },
+    "同一块只读总览；旧版 Dot 对话入口已收敛到 Hermes 助理。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同一块只读总览；旧版 Dot 对话入口已收敛到 Hermes 助理。"
+          }
+        }
+      }
+    },
+    "在「对话」Tab 的连接设置填写 Hermes 网关地址与访问令牌；本客户端不提供 OAuth 登录，令牌需在 Hermes 服务端生成/获取。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在「对话」Tab 的连接设置填写 Hermes 网关地址与访问令牌；本客户端不提供 OAuth 登录，令牌需在 Hermes 服务端生成/获取。"
+          }
+        }
+      }
+    },
+    "在手机上打开电脑端完整的 DSH 工作台：会话、工作区、终端、插件市场、设置与面板都在同一套桌面界面里。首次使用请先扫码或粘贴配对链接；横屏阅读更佳。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在手机上打开电脑端完整的 DSH 工作台：会话、工作区、终端、插件市场、设置与面板都在同一套桌面界面里。首次使用请先扫码或粘贴配对链接；横屏阅读更佳。"
+          }
+        }
+      }
+    },
+    "在电脑端 DSH 打开「移动访问」生成配对二维码，再在 DSH Tab 扫码或在控制台粘贴配对链接。远程桌面需要受信任的 HTTPS 地址。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电脑端 DSH 打开「移动访问」生成配对二维码，再在 DSH Tab 扫码或在控制台粘贴配对链接。远程桌面需要受信任的 HTTPS 地址。"
+          }
+        }
+      }
+    },
+    "在登录页输入 HTTPS 服务器地址与访问口令；登录态保存在本机 Keychain。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在登录页输入 HTTPS 服务器地址与访问口令；登录态保存在本机 Keychain。"
+          }
+        }
+      }
+    },
+    "如何连接": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如何连接"
+          }
+        }
+      }
+    },
+    "将清除 Nexus 登录、Hermes 凭据与 DSH 配对/网站数据；不会撤销电脑端 DSH 设备配对。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将清除 Nexus 登录、Hermes 凭据与 DSH 配对/网站数据；不会撤销电脑端 DSH 设备配对。"
+          }
+        }
+      }
+    },
+    "已保留本机登录凭据。请检查网络后重试，不会要求重新输入口令。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保留本机登录凭据。请检查网络后重试，不会要求重新输入口令。"
+          }
+        }
+      }
+    },
+    "已添加 %@ 个实例": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已添加 %@ 个实例"
+          }
+        }
+      }
+    },
+    "已登录": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已登录"
+          }
+        }
+      }
+    },
+    "已配置 %@ 个服务器": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配置 %@ 个服务器"
+          }
+        }
+      }
+    },
+    "帮助与关于": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帮助与关于"
+          }
+        }
+      }
+    },
+    "常见错误": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常见错误"
+          }
+        }
+      }
+    },
+    "开始使用": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始使用"
+          }
+        }
+      }
+    },
+    "打开 DSH 控制台（%@ 个实例）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 DSH 控制台（%@ 个实例）"
+          }
+        }
+      }
+    },
+    "智能体与工作台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能体与工作台"
+          }
+        }
+      }
+    },
+    "未添加实例": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未添加实例"
+          }
+        }
+      }
+    },
+    "未添加实例 · 扫码 / 配对链接 / 手动配对，打开远程桌面工作台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未添加实例 · 扫码 / 配对链接 / 手动配对，打开远程桌面工作台"
+          }
+        }
+      }
+    },
+    "未登录": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未登录"
+          }
+        }
+      }
+    },
+    "本机 DSH": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 DSH"
+          }
+        }
+      }
+    },
+    "本机 DSH、Mac 工作台与远程桌面工作台；原生能力与远程桌面统一在「DSH」Tab。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 DSH、Mac 工作台与远程桌面工作台；原生能力与远程桌面统一在「DSH」Tab。"
+          }
+        }
+      }
+    },
+    "术语对照": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "术语对照"
+          }
+        }
+      }
+    },
+    "欢迎": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "欢迎"
+          }
+        }
+      }
+    },
+    "欢迎使用天枢 Nexus": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "欢迎使用天枢 Nexus"
+          }
+        }
+      }
+    },
+    "清除并退出": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除并退出"
+          }
+        }
+      }
+    },
+    "清除本机连接并退出": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除本机连接并退出"
+          }
+        }
+      }
+    },
+    "清除本机连接并退出？": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除本机连接并退出？"
+          }
+        }
+      }
+    },
+    "版本": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本"
+          }
+        }
+      }
+    },
+    "离线启动": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线启动"
+          }
+        }
+      }
+    },
+    "简报": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简报"
+          }
+        }
+      }
+    },
+    "简报 / Dot": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简报 / Dot"
+          }
+        }
+      }
+    },
+    "粘贴电脑端生成的配对链接；也可以使用 Nexus 深链。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴电脑端生成的配对链接；也可以使用 Nexus 深链。"
+          }
+        }
+      }
+    },
+    "网络暂时不可用": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络暂时不可用"
+          }
+        }
+      }
+    },
+    "资源": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "资源"
+          }
+        }
+      }
+    },
+    "跳过": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过"
+          }
+        }
+      }
+    },
+    "还没有会话记录。进入 Hermes 助理开始对话。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有会话记录。进入 Hermes 助理开始对话。"
+          }
+        }
+      }
+    },
+    "进入 Hermes 对话": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进入 Hermes 对话"
+          }
+        }
+      }
+    },
+    "远程桌面保留桌面宽度布局；建议横屏使用，必要时双指缩放。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程桌面保留桌面宽度布局；建议横屏使用，必要时双指缩放。"
+          }
+        }
+      }
+    },
+    "远程桌面内容太小": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程桌面内容太小"
+          }
+        }
+      }
+    },
+    "远程桌面工作台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程桌面工作台"
+          }
+        }
+      }
+    },
+    "连接与帮助": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接与帮助"
+          }
+        }
+      }
+    },
+    "连接状态": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接状态"
+          }
+        }
+      }
+    },
+    "通知与权限": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知与权限"
+          }
+        }
+      }
+    },
+    "通过 WebView 承载电脑端的完整 DSH 桌面界面；配对、多实例与文件保存由原生壳提供。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 WebView 承载电脑端的完整 DSH 桌面界面；配对、多实例与文件保存由原生壳提供。"
+          }
+        }
+      }
+    },
+    "通过远程桌面打开电脑端完整的 DSH 工作台，支持配对、多实例、扫码、文件保存与网站数据隔离。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过远程桌面打开电脑端完整的 DSH 工作台，支持配对、多实例、扫码、文件保存与网站数据隔离。"
+          }
+        }
+      }
+    },
+    "配对码一次性且有效期短（默认约 2 分钟）；请在电脑端重新打开配对窗口生成新二维码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对码一次性且有效期短（默认约 2 分钟）；请在电脑端重新打开配对窗口生成新二维码。"
+          }
+        }
+      }
+    },
+    "配对码过期": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对码过期"
+          }
+        }
+      }
+    },
+    "重试连接": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试连接"
+          }
+        }
+      }
+    },
+    "未授予相机权限。请在 iPhone「设置 → 隐私与安全性 → 相机」中允许天枢使用相机，或改用粘贴配对链接/手动输入。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未授予相机权限。请在 iPhone「设置 → 隐私与安全性 → 相机」中允许天枢使用相机，或改用粘贴配对链接/手动输入。"
+          }
+        }
+      }
+    },
+    "相机权限被拒绝。请在 iPhone「设置 → 隐私与安全性 → 相机」中允许天枢使用相机，或改用粘贴配对链接/手动输入。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相机权限被拒绝。请在 iPhone「设置 → 隐私与安全性 → 相机」中允许天枢使用相机，或改用粘贴配对链接/手动输入。"
+          }
+        }
+      }
+    },
+    "此设备没有可用相机（模拟器不支持扫码）。请改用粘贴配对链接或手动输入。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备没有可用相机（模拟器不支持扫码）。请改用粘贴配对链接或手动输入。"
+          }
+        }
+      }
+    },
+    "未连接": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未连接"
+          }
+        }
+      }
+    },
+    "连接中…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接中…"
+          }
+        }
+      }
+    },
+    "离线 · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线 · %@"
+          }
+        }
+      }
+    },
+    "连接中": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接中"
+          }
+        }
+      }
+    },
+    "无法将配对凭据写入钥匙串；请重试或在 DSH 网页内手动输入配对码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法将配对凭据写入钥匙串；请重试或在 DSH 网页内手动输入配对码。"
+          }
+        }
+      }
+    },
+    "无法保存 DSH 实例列表：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存 DSH 实例列表：%@"
+          }
+        }
+      }
+    },
+    "DSH · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH · %@"
+          }
+        }
+      }
+    },
+    "可选择照片、相机或文件夹": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选择照片、相机或文件夹"
+          }
+        }
+      }
+    },
+    "可选择照片、相机或文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选择照片、相机或文件"
+          }
+        }
+      }
+    },
+    "照片与视频": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "照片与视频"
+          }
+        }
+      }
+    },
+    "拍照或录像": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拍照或录像"
+          }
+        }
+      }
+    },
+    "选择文件夹": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择文件夹"
+          }
+        }
+      }
+    },
+    "选择文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择文件"
+          }
+        }
+      }
+    },
+    "一次最多添加 %@ 个文件。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一次最多添加 %@ 个文件。"
+          }
+        }
+      }
+    },
+    "一次最多上传 200 MiB。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一次最多上传 200 MiB。"
+          }
+        }
+      }
+    },
+    "文件过多或过大": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件过多或过大"
+          }
+        }
+      }
+    },
+    "好": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "好"
+          }
+        }
+      }
+    },
+    "扫码": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫码"
+          }
+        }
+      }
+    },
+    "配对链接": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对链接"
+          }
+        }
+      }
+    },
+    "手动": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动"
+          }
+        }
+      }
+    },
+    "验证中…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证中…"
+          }
+        }
+      }
+    },
+    "配对码已就绪（一次性，只保存到 Keychain）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对码已就绪（一次性，只保存到 Keychain）"
+          }
+        }
+      }
+    },
+    "未提供配对码（将在 DSH 页面内配对）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未提供配对码（将在 DSH 页面内配对）"
+          }
+        }
+      }
+    },
+    "二维码不是有效的 DSH 配对链接。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "二维码不是有效的 DSH 配对链接。"
+          }
+        }
+      }
+    },
+    "二维码是 Nexus 深链但不是配对链接。请在电脑端 DSH「移动访问」重新生成配对二维码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "二维码是 Nexus 深链但不是配对链接。请在电脑端 DSH「移动访问」重新生成配对二维码。"
+          }
+        }
+      }
+    },
+    "二维码不是有效的 DSH 配对链接。请确认扫描的是电脑端 DSH「移动访问」当前生成的配对二维码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "二维码不是有效的 DSH 配对链接。请确认扫描的是电脑端 DSH「移动访问」当前生成的配对二维码。"
+          }
+        }
+      }
+    },
+    "https://主机:端口": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "https://主机:端口"
+          }
+        }
+      }
+    },
+    "横屏阅读更完整": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横屏阅读更完整"
+          }
+        }
+      }
+    },
+    "旋转": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旋转"
+          }
+        }
+      }
+    },
+    "设备读取失败：%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备读取失败：%@"
+          }
+        }
+      }
+    },
+    "网络错误": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络错误"
+          }
+        }
+      }
+    },
+    "右上角齿轮可打开设置、模型服务商、通知与清除本机连接；随时可在「设置 → 帮助与关于」查看连接方法与术语。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右上角齿轮可打开设置、模型服务商、通知与清除本机连接；随时可在「设置 → 帮助与关于」查看连接方法与术语。"
+          }
+        }
+      }
+    },
+    "配对码（可留空）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对码（可留空）"
+          }
+        }
+      }
+    },
+    "正在验证 DSH 网关…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在验证 DSH 网关…"
+          }
+        }
+      }
+    },
+    "该配对码来自自建证书通道。请先安装并完全信任对应证书，否则无法加载远程桌面。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该配对码来自自建证书通道。请先安装并完全信任对应证书，否则无法加载远程桌面。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

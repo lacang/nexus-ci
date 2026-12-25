@@ -401,3 +401,41 @@ class CheckLocalizationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CheckLocalizationDSHStrictTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        write_file(self.root / "docs" / "hermes-integration" / "zh-Hans-glossary.json",
+                   json.dumps(minimal_glossary(), ensure_ascii=False))
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_dsh_raw_text_flagged_even_if_catalog_has_same_key(self) -> None:
+        write_file(self.root / "ios" / "App" / "Localizable.xcstrings",
+                   json.dumps(catalog("zh-Hans", {"取消": {"localizations": loc("取消")}}), ensure_ascii=False))
+        write_file(self.root / "ios" / "NexusCore" / "Sources" / "NexusCore" / "DSH" / "DSHConsoleView.swift",
+                   'import SwiftUI\nstruct V: View { var body: some View { Button("取消") {} } }\n')
+        cmd = [sys.executable, str(SCRIPT), "--root", str(self.root), "--glossary",
+               str(self.root / "docs" / "hermes-integration" / "zh-Hans-glossary.json"),
+               "--format", "json", "--strict"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        out = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertGreaterEqual(out["coverage"]["hardcoded_cjk"], 1)
+        self.assertTrue(any("must use CoreL10n" in w for w in out["errors"]))
+
+    def test_dsh_core_l10n_is_accepted(self) -> None:
+        write_file(self.root / "ios" / "App" / "Localizable.xcstrings",
+                   json.dumps(catalog("zh-Hans", {"取消": {"localizations": loc("取消")}}), ensure_ascii=False))
+        write_file(self.root / "ios" / "NexusCore" / "Sources" / "NexusCore" / "DSH" / "DSHConsoleView.swift",
+                   'import SwiftUI\nstruct V: View { var body: some View { Button(CoreL10n.string("取消")) {} } }\n')
+        cmd = [sys.executable, str(SCRIPT), "--root", str(self.root), "--glossary",
+               str(self.root / "docs" / "hermes-integration" / "zh-Hans-glossary.json"),
+               "--format", "json", "--strict"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        out = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertEqual(out["coverage"]["hardcoded_cjk"], 0)
