@@ -12,6 +12,13 @@ extension AppModel {
     }
 
     public func selectEngine(_ engine: ChatEngine) async {
+        // DSH Server/Mac 统一在 DSH 工作台内；对话页只保留 Hermes / 模型 API / Codex。
+        if engine == .dsh || engine == .dshmac {
+            selectedTab = .dsh
+            selectedEngine = .hermes
+            UserDefaults.standard.set(ChatEngine.hermes.storageKey, forKey: "nexus.selectedEngine")
+            return
+        }
         selectedEngine = engine
         UserDefaults.standard.set(engine.storageKey, forKey: "nexus.selectedEngine")
         chatError = nil
@@ -222,14 +229,15 @@ extension AppModel {
         UserDefaults.standard.set(text, forKey: "nexus.draft.\(agent)")
     }
 
-    public func send(_ agent: String, text: String, images: [Data] = [], files: [PendingAttachment] = []) async {
+    @discardableResult
+    public func send(_ agent: String, text: String, images: [Data] = [], files: [PendingAttachment] = []) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
-        guard streaming[agent] != true else { return }
+        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return false }
+        guard streaming[agent] != true else { return false }
         if currentSessionId[agent] == nil || currentSessionId[agent]?.isEmpty == true {
             _ = await newSession(agent)
         }
-        guard let sid = currentSessionId[agent], !sid.isEmpty else { return }
+        guard let sid = currentSessionId[agent], !sid.isEmpty else { return false }
         chatError = nil
         var uploaded: [AttachmentItem] = []
         for f in files {
@@ -238,7 +246,7 @@ extension AppModel {
                 uploaded.append(item)
             } catch {
                 chatError = CoreL10n.format("附件上传失败：%@", String(describing: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription))
-                return
+                return false
             }
         }
         let refs = uploaded.compactMap { $0.ref }.joined(separator: "\n")
@@ -319,6 +327,7 @@ extension AppModel {
         streaming[agent] = false
         Haptics.success()
         await loadSessions(agent)
+        return finished && streamError == nil && chatError == nil
     }
 
     public func stop(_ agent: String) async {

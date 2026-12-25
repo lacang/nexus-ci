@@ -18,12 +18,14 @@ private let deviceCatalog: [DeviceCatalogEntry] = [
 
 struct DevicesView: View {
     @ObservedObject var model: AppModel
+    #if os(iOS)
+    @ObservedObject private var dshStore = DSHInstanceStore.shared
+    #endif
 
     private func legacy(_ id: String) -> DeviceItem? { model.devices.first { $0.id == id } }
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 Section {
                     ForEach(deviceCatalog) { d in
                         NavigationLink {
@@ -59,7 +61,6 @@ struct DevicesView: View {
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshDevicesLegacy() }
             .task { await model.refreshDevicesLegacy() }
-        }
     }
 }
 

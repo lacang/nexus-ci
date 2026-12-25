@@ -95,15 +95,35 @@ public enum JSONValue: Codable, Equatable {
 
 // MARK: - 导航 / 引擎
 public enum NexusTab: Int, CaseIterable, Hashable {
-    case dot, chat, tasks, projects, devices, dsh
+    case dot, chat, tasks, dsh, resources, projects, devices
     public var title: String {
         switch self {
-        case .dot: return "Dot"
+        case .dot: return CoreL10n.string("简报")
         case .chat: return CoreL10n.string("对话")
         case .tasks: return CoreL10n.string("任务")
+        case .dsh: return CoreL10n.string("DSH")
+        case .resources: return CoreL10n.string("资源")
         case .projects: return CoreL10n.string("工程")
         case .devices: return CoreL10n.string("设备")
-        case .dsh: return CoreL10n.string("DSH")
+        }
+    }
+
+    /// 实际可见的一级 Tab（与 RootView.MainTabs 保持一致；macOS 无 DSH 工作台）。
+    public static var primaryTabs: [NexusTab] {
+        #if os(iOS)
+        return [.dot, .chat, .tasks, .dsh, .resources]
+        #else
+        return [.dot, .chat, .tasks, .resources]
+        #endif
+    }
+}
+
+public enum ResourceSection: String, CaseIterable, Hashable {
+    case projects, devices
+    public var title: String {
+        switch self {
+        case .projects: return CoreL10n.string("工程")
+        case .devices: return CoreL10n.string("设备")
         }
     }
 }

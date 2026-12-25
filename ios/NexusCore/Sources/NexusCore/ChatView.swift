@@ -31,10 +31,9 @@ struct ChatRootView: View {
                         #else
                         HermesWorkspaceView(defaultServerURL: model.serverURL)
                         #endif
-                    case .dsh:
-                        DSHServerView(model: model)
-                    case .dshmac:
-                        DSHMacView(model: model)
+                    case .dsh, .dshmac:
+                        // DSH 已统一收敛到 DSH 工作台 Tab；这里仅保留枚举兼容，避免引擎状态异常时空白。
+                        HermesWorkspaceView(defaultServerURL: model.serverURL)
                     case .codex:
                         CodexView(model: model)
                     }
@@ -110,9 +109,7 @@ struct EnginePickerView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let agents: [(ChatEngine, String, String, String)] = [
-        (.hermes, "Hermes", "sparkles", CoreL10n.string("个人大总管（Dot 复用同一会话与记忆）")),
-        (.dsh, "DSH Server", "server.rack", CoreL10n.string("本机 DSH，工具执行、工作目录、定时与用量")),
-        (.dshmac, "DSH Mac", "laptopcomputer", CoreL10n.string("Mac 桌面 DSH，任务流、文件、定时与模型")),
+        (.hermes, CoreL10n.string("Hermes 助理"), "sparkles", CoreL10n.string("个人总管：任务、审批、附件、语音与通知")),
         (.codex, "Codex", "terminal", CoreL10n.string("SSH Codex Agent，独立入口与记录")),
     ]
 
@@ -440,9 +437,8 @@ struct ModelChatView: View {
                         let imgs = pendingImages.map { ChatImagePayload(media_type: $0.mime, data: $0.data.base64EncodedString()) }
                         let files = pendingFiles
                         Task {
-                            await model.sendProvider(providerId, text: text, images: imgs, files: files)
-                            pendingImages = []
-                            pendingFiles = []
+                            let ok = await model.sendProvider(providerId, text: text, images: imgs, files: files)
+                            if ok { pendingImages = []; pendingFiles = [] }
                         }
                     }
                 } label: {
@@ -458,7 +454,7 @@ struct ModelChatView: View {
             .padding(.horizontal, NexusSpace.md)
             .padding(.vertical, NexusSpace.sm)
         }
-        .background(.ultraThinMaterial)
+        .background(Color.nexusBackground)
     }
 
     private func handleImagePick(_ result: Result<URL, Error>) {
@@ -759,9 +755,8 @@ struct HermesChatView: View {
                         let imgs = pickerImages
                         let files = pickerFiles
                         Task {
-                            await model.send(agent, text: text, images: imgs, files: files)
-                            pickerImages = []
-                            pickerFiles = []
+                            let ok = await model.send(agent, text: text, images: imgs, files: files)
+                            if ok { pickerImages = []; pickerFiles = [] }
                         }
                     }
                 } label: {
@@ -777,7 +772,7 @@ struct HermesChatView: View {
             .padding(.horizontal, NexusSpace.md)
             .padding(.vertical, NexusSpace.sm)
         }
-        .background(.ultraThinMaterial)
+        .background(Color.nexusBackground)
     }
 
     private var sessionsSheet: some View {
@@ -858,10 +853,12 @@ struct HermesChatView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         Task {
-                            _ = await model.newSession(agent)
-                            pickerImages = []
-                            pickerFiles = []
-                            showSessions = false
+                            let sid = await model.newSession(agent)
+                            if sid != nil {
+                                pickerImages = []
+                                pickerFiles = []
+                                showSessions = false
+                            }
                         }
                     } label: { Label(CoreL10n.string("新建"), systemImage: "plus") }
                 }

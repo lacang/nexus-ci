@@ -3,7 +3,6 @@ import SwiftUI
 struct DotView: View {
     @ObservedObject var model: AppModel
     @State private var memoryQuery = ""
-    @State private var creating = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -23,31 +22,11 @@ struct DotView: View {
             .scrollContentBackground(.hidden)
             .background(Color.nexusBackground)
             .navigationTitle("Dot")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        guard !creating else { return }
-                        creating = true
-                        Task {
-                            await model.newDotSession()
-                            creating = false
-                        }
-                    } label: {
-                        Image(systemName: "plus.bubble")
-                    }
-                    .accessibilityLabel(CoreL10n.string("新建 Dot 会话"))
-                    .disabled(creating)
-                }
-            }
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshDot() }
             .task { if !model.dotLoaded { await model.refreshDot() } }
-            .safeAreaInset(edge: .bottom) { composer }
             .onChange(of: model.dotMessages.count) { _ in
                 withAnimation { proxy.scrollTo("dot-bottom", anchor: .bottom) }
-            }
-            .onChange(of: model.dotPendingText) { _ in
-                proxy.scrollTo("dot-bottom", anchor: .bottom)
             }
         }
     }
@@ -76,20 +55,9 @@ struct DotView: View {
                 if let sid = s.session_id, !sid.isEmpty {
                     CopyablePathRow(label: CoreL10n.string("会话 ID"), path: sid)
                 }
-                HStack {
-                    Text(CoreL10n.string("新建会话")).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
-                    Spacer()
-                    Button(CoreL10n.string("新建 Dot 会话")) {
-                        guard !creating else { return }
-                        creating = true
-                        Task {
-                            await model.newDotSession()
-                            creating = false
-                        }
-                    }
-                    .font(NexusFont.caption.weight(.medium))
-                    .disabled(creating)
-                }
+                Text(CoreL10n.string("Dot 仅显示只读简报；需要继续会话请进入 Hermes 助理。"))
+                    .font(NexusFont.caption2)
+                    .foregroundStyle(Color.nexusTextSecondary)
                 if s.online != true {
                     Text(CoreL10n.string("Hermes 离线时状态与记忆仍可查看，对话暂不可用。"))
                         .font(NexusFont.caption2)
@@ -225,7 +193,7 @@ struct DotView: View {
     private var chatSection: some View {
         Section {
             if model.dotMessages.isEmpty && !model.dotStreaming {
-                Text(CoreL10n.string("还没有对话，直接在下方输入消息与 Dot 对话。"))
+                Text(CoreL10n.string("还没有会话记录。进入 Hermes 助理开始对话。"))
                     .font(NexusFont.footnote)
                     .foregroundStyle(Color.nexusTextSecondary)
                     .padding(.vertical, NexusSpace.sm)
@@ -236,45 +204,24 @@ struct DotView: View {
             if model.dotStreaming || !model.dotPendingText.isEmpty || !model.dotPendingStatus.isEmpty {
                 StreamingBubble(text: model.dotPendingText, status: model.dotPendingStatus)
             }
+            Button {
+                model.selectedTab = .chat
+                Task { await model.selectEngine(.hermes) }
+            } label: {
+                Label(CoreL10n.string("进入 Hermes 对话"), systemImage: "bubble.left.and.bubble.right")
+                    .font(NexusFont.footnote.weight(.semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.borderedProminent)
         } header: {
             HStack {
-                Text(CoreL10n.string("与 Dot 对话"))
+                Text(CoreL10n.string("Hermes 简报（只读）"))
                 Spacer()
-                Text(CoreL10n.string("Hermes 本人 · 个人会话"))
+                Text(CoreL10n.string("个人会话记录"))
                     .font(NexusFont.caption2)
                     .foregroundStyle(Color.nexusTextTertiary)
             }
         }
     }
 
-    private var composer: some View {
-        HStack(alignment: .bottom, spacing: NexusSpace.sm) {
-            TextField(CoreL10n.string("给 Dot 发消息…"), text: $model.dotDraft, axis: .vertical)
-                .lineLimit(1...5)
-                .textFieldStyle(.plain)
-                .padding(.horizontal, NexusSpace.md)
-                .padding(.vertical, NexusSpace.sm)
-                .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-                .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator.opacity(0.6), lineWidth: 1))
-            Button {
-                if model.dotStreaming {
-                    Task { await model.stopDot() }
-                } else {
-                    let text = model.dotDraft
-                    Task { await model.sendDot(text) }
-                }
-            } label: {
-                Image(systemName: model.dotStreaming ? "stop.fill" : "arrow.up")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(model.dotStreaming ? Color.nexusDanger : Color.nexusAccent))
-            }
-            .buttonStyle(.plain)
-            .disabled(!model.dotStreaming && model.dotDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .padding(.horizontal, NexusSpace.md)
-        .padding(.vertical, NexusSpace.sm)
-        .background(.ultraThinMaterial)
-    }
 }

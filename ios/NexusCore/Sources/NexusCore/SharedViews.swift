@@ -624,6 +624,7 @@ struct FileBrowserView: View {
                 let (respData, _) = try await model.client.raw(endpoint, method: "POST", body: body)
                 let r = try JSONDecoder().decode(UploadResponse.self, from: respData)
                 uploadMessage = CoreL10n.format("已上传：%@（%@）", String(describing: r.path ?? url.lastPathComponent), String(describing: nexusBytes(Double(r.size ?? data.count))))
+                await load()
             } catch {
                 uploadError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }

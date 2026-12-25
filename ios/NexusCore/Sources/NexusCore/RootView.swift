@@ -3,6 +3,8 @@ import SwiftUI
 public struct RootView: View {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("nexus.onboarding.seen.v1") private var onboardingSeen = false
+    @State private var showOnboarding = false
     public init() {}
 
     public var body: some View {
@@ -11,6 +13,8 @@ public struct RootView: View {
             Group {
                 if model.booting {
                     LaunchView()
+                } else if model.bootstrapOffline, model.cookie != nil {
+                    OfflineBootView(model: model)
                 } else if !model.authenticated {
                     LoginView(model: model)
                 } else if model.locked {
@@ -21,6 +25,18 @@ public struct RootView: View {
             }
         }
         .task { await model.onAppear() }
+        .onChange(of: model.authenticated) { auth in
+            if auth && !model.locked && !onboardingSeen { showOnboarding = true }
+        }
+        .onChange(of: model.locked) { locked in
+            if !locked && model.authenticated && !onboardingSeen { showOnboarding = true }
+        }
+        .sheet(isPresented: $showOnboarding) {
+            OnboardingView {
+                onboardingSeen = true
+                showOnboarding = false
+            }
+        }
         .onOpenURL { url in
             #if os(iOS)
             if DSHInstanceStore.shared.handleDeepLink(url) {
@@ -46,7 +62,7 @@ public struct MainTabs: View {
     public var body: some View {
         TabView(selection: $model.selectedTab) {
             DotView(model: model)
-                .tabItem { Label("Dot", systemImage: "sparkles") }
+                .tabItem { Label(CoreL10n.string("简报"), systemImage: "sparkles") }
                 .tag(NexusTab.dot)
             ChatRootView(model: model)
                 .tabItem { Label(CoreL10n.string("对话"), systemImage: "bubble.left.and.bubble.right") }
@@ -54,19 +70,14 @@ public struct MainTabs: View {
             TasksView(model: model)
                 .tabItem { Label(CoreL10n.string("任务"), systemImage: "checklist") }
                 .tag(NexusTab.tasks)
-            ProjectsView(model: model)
-                .tabItem { Label(CoreL10n.string("工程"), systemImage: "square.stack.3d.up") }
-                .tag(NexusTab.projects)
-            DevicesView(model: model)
-                .tabItem { Label(CoreL10n.string("设备"), systemImage: "desktopcomputer") }
-                .tag(NexusTab.devices)
             #if os(iOS)
-            if #available(iOS 17.0, *) {
-                DSHHubView(model: model)
-                    .tabItem { Label(CoreL10n.string("DSH"), systemImage: "square.grid.2x2") }
-                    .tag(NexusTab.dsh)
-            }
+            DSHHubView(model: model)
+                .tabItem { Label(CoreL10n.string("DSH"), systemImage: "square.grid.2x2") }
+                .tag(NexusTab.dsh)
             #endif
+            ResourceHubView(model: model)
+                .tabItem { Label(CoreL10n.string("资源"), systemImage: "square.stack.3d.up") }
+                .tag(NexusTab.resources)
         }
         .tint(Color.nexusAccent)
         .sheet(isPresented: $model.showOpsCenter) {
@@ -175,6 +186,8 @@ struct LoginView: View {
 
 struct LockView: View {
     @ObservedObject var model: AppModel
+    @State private var showLogoutConfirm = false
+    @State private var loggingOut = false
     @State private var message: String?
 
     var body: some View {
@@ -194,11 +207,23 @@ struct LockView: View {
             if let message {
                 Text(message).font(NexusFont.footnote).foregroundStyle(Color.nexusDanger)
             }
-            Button(CoreL10n.string("退出登录")) { Task { await model.logout() } }
+            Button(CoreL10n.string("清除本机连接并退出")) { showLogoutConfirm = true }
                 .font(NexusFont.footnote)
                 .foregroundStyle(Color.nexusTextSecondary)
         }
         .padding(NexusSpace.xl)
+        .alert(CoreL10n.string("清除本机连接并退出？"), isPresented: $showLogoutConfirm) {
+            Button(CoreL10n.string("清除并退出"), role: .destructive) {
+                loggingOut = true
+                Task {
+                    await model.logoutAllLocal()
+                    loggingOut = false
+                }
+            }
+            Button(CoreL10n.string("取消"), role: .cancel) {}
+        } message: {
+            Text(CoreL10n.string("将清除 Nexus 登录、Hermes 凭据与 DSH 配对/网站数据；不会撤销电脑端 DSH 设备配对。"))
+        }
     }
 }
 
