@@ -17,8 +17,6 @@ jobs:
         include:
           - runner: macos-15-intel
             tag: intel
-          - runner: macos-15
-            tag: arm
     steps:
       - uses: actions/checkout@v4
       - name: Select pinned Xcode 16.4 / iOS 18.5 SDK

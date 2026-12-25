@@ -271,7 +271,7 @@ fi
 capture() {
   local scene="$1"; local wait="$2"
   xcrun simctl ui "$UDID" appearance light >/dev/null 2>&1 || true
-  xcrun simctl launch --terminate-running-process "$UDID" com.tianshu.nexus "$scene" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN >/dev/null
+  xcrun simctl launch --terminate-running-process "$UDID" com.tianshu.nexus "$scene" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN || echo "LAUNCH_FAILED $scene"
   sleep "$wait"
   xcrun simctl io "$UDID" screenshot "$OUT/$scene.png" >/dev/null 2>&1
   echo "CAPTURED $scene"
