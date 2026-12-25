@@ -7,7 +7,7 @@ BUILD_LOG="$ROOT/build-shell.log"
 FIXTURE_LOG="$ROOT/fixture.log"
 rm -f "$OUT"/*.png "$FIXTURE_LOG" "$ROOT/toolchain.txt"
 WORK=$(mktemp -d)
-cp -R App Assets.xcassets NexusCore Modules Widgets project.yml "$WORK/"
+cp -R App Assets.xcassets NexusCore Modules Widgets UITests project.yml "$WORK/"
 cp PreviewOnlyShell.swift "$WORK/NexusCore/Sources/NexusCore/PreviewOnlyShell.swift"
 cp preview_fixture.py "$WORK/preview_fixture.py"
 cd "$WORK"
@@ -171,6 +171,41 @@ struct PreviewApp: App {
 }
 SWIFT
 
+python3 - <<'PY2'
+from pathlib import Path
+p=Path('project.yml'); s=p.read_text()
+if 'NexusUITests:' not in s:
+    s += """  NexusUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget:
+      iOS: "17.0"
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Nexus
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus.uitests
+        TEST_TARGET_NAME: Nexus
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        STRING_CATALOG_GENERATE_SYMBOLS: NO
+
+schemes:
+  NexusUITests:
+    build:
+      targets:
+        Nexus: all
+        NexusUITests: [test]
+    test:
+      targets:
+        - NexusUITests
+"""
+p.write_text(s)
+PY2
 xcodegen generate >/dev/null
 UDID=$(xcrun simctl list devices available -j | python3 -c '
 import json,sys
@@ -225,6 +260,17 @@ capture shell-dsh-e2e 9
 # restart app for login-persistence check (same scene, persisted cookies)
 capture shell-hermes-chat-restart 5
 
+echo "=== UI TESTS ==="
+xcodebuild test -project Nexus.xcodeproj -scheme NexusUITests -configuration Debug \
+  -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath simtest \
+  STRING_CATALOG_GENERATE_SYMBOLS=NO > "$ROOT/ui-tests.log" 2>&1
+UITEST_RC=$?
+echo "UITEST_RC=$UITEST_RC"
+if [ $UITEST_RC -ne 0 ]; then
+  grep -E "error:|Test Case|failed|XCTAssert" "$ROOT/ui-tests.log" | tail -60
+  tail -40 "$ROOT/ui-tests.log"
+fi
+
 echo "=== FIXTURE LOG ==="
 cat "$FIXTURE_LOG" || true
 echo "=== E2E ASSERTIONS ==="
@@ -242,4 +288,5 @@ echo "HERMES_LOGIN_COUNT=$LOGIN_COUNT"
 if [ "$LOGIN_COUNT" != "2" ]; then echo "E2E_LOGIN_PERSISTENCE_UNEXPECTED expected=2 got=$LOGIN_COUNT"; E2E_FAIL=1; else echo "E2E_OK login_persistence_restart_reused_cookie"; fi
 echo "=== SCREENSHOTS ==="
 ls -la "$OUT"
+if [ $UITEST_RC -ne 0 ]; then E2E_FAIL=1; fi
 exit $E2E_FAIL

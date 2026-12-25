@@ -46,9 +46,6 @@ def hermes_page(prefix, auto):
           p.value = 'hello from simulator';
           document.getElementById('send').click();
         }, 900);
-        setTimeout(function () {
-          document.getElementById('hermesFile').click();
-        }, 1900);
         """
     return f"""<!doctype html>
 <html lang="zh"><head><meta charset="utf-8">
@@ -87,8 +84,8 @@ a {{ color:#ffac02; }}
   <div class="status" id="streamStatus">ready</div>
   <div class="uploaded" id="uploadResult"></div>
   <div class="composer">
-    <label class="file" for="hermesFile">+ 上传</label>
-    <input id="hermesFile" type="file" aria-label="上传文件">
+    <button type="button" id="hermesPick" onclick="document.getElementById('hermesFile').click()">选择文件</button>
+    <input id="hermesFile" type="file" aria-label="上传文件" style="display:none">
     <textarea id="prompt" aria-label="给 Hermes 发消息" placeholder="Message Hermes…"></textarea>
     <button id="send" aria-label="发送">发送</button>
   </div>
@@ -190,9 +187,6 @@ def dsh_page(prefix, auto):
           p.value = 'hello from simulator';
           document.getElementById('dshSend').click();
         }, 1300);
-        setTimeout(function () {
-          document.getElementById('dshFile').click();
-        }, 2200);
         """
     return f"""<!doctype html>
 <html lang="zh"><head><meta charset="utf-8">
@@ -239,8 +233,8 @@ input[type=file] {{ position:absolute; width:1px; height:1px; opacity:0; }}
     <div class="status" id="dshStreamStatus">ready</div>
     <div class="uploaded" id="dshUploadResult"></div>
     <div class="composer">
-      <label class="file" for="dshFile">+ 上传</label>
-      <input id="dshFile" type="file" aria-label="上传文件">
+      <button type="button" id="dshPick" onclick="document.getElementById('dshFile').click()">选择文件</button>
+      <input id="dshFile" type="file" aria-label="上传文件" style="display:none">
       <textarea id="dshPrompt" aria-label="发消息或创建任务"></textarea>
       <button id="dshSend" aria-label="发送">发送</button>
     </div>
@@ -261,7 +255,7 @@ input[type=file] {{ position:absolute; width:1px; height:1px; opacity:0; }}
       localStorage.setItem('dsh.sessions.current', JSON.stringify({{sessionId: id}}));
     }} catch (e) {{}}
     window.__DSH_ACTIVE__ = id;
-    try { fetch(base + '/api/event?name=pick&id=' + encodeURIComponent(id), {method:'POST', credentials:'include'}); } catch (e) {}
+    try {{ fetch(base + '/api/event?name=pick&id=' + encodeURIComponent(id), {{method:'POST', credentials:'include'}}); }} catch (e) {{}}
   }};
   function append(role, text) {{
     var d = document.createElement('div');
