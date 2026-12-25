@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var daysSinceInstall = 0
     @State private var showUnlock = false
     @State private var showHermesSettings = false
+    @State private var showHermesWebSettings = false
     @State private var showDSHManage = false
     @State private var showNotifications = false
     @State private var showHelp = false
@@ -134,6 +135,13 @@ struct SettingsView: View {
                     }
                     #if os(iOS)
                     Button {
+                        showHermesWebSettings = true
+                    } label: {
+                        Label(CoreL10n.string("Hermes 网页版入口与登录"), systemImage: "globe")
+                    }
+                    #endif
+                    #if os(iOS)
+                    Button {
                         showDSHManage = true
                     } label: {
                         Label(CoreL10n.string("管理 DSH 实例"), systemImage: "server.rack")
@@ -205,6 +213,11 @@ struct SettingsView: View {
             .sheet(isPresented: $showHermesSettings) {
                 HermesSettingsView(workspace: HermesWorkspaceModel.shared)
             }
+            #if os(iOS)
+            .sheet(isPresented: $showHermesWebSettings) {
+                NavigationStack { HermesWebSettingsView() }
+            }
+            #endif
             #if os(iOS)
             .sheet(isPresented: $showDSHManage) {
                 DSHInstanceManagerView(

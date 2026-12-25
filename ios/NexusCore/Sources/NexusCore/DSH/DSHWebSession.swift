@@ -6,6 +6,7 @@ import UIKit
 import SafariServices
 import AVFoundation
 import UniformTypeIdentifiers
+import Network
 
 // MARK: - Load issues
 
@@ -137,19 +138,10 @@ enum DSHUI {
     static func openExternal(_ url: URL) {
         guard url.user == nil, url.password == nil else { return }
         let scheme = url.scheme?.lowercased() ?? ""
-        if scheme == "https" || scheme == "http" {
-            guard let top = topViewController(), !(top is UIAlertController) else { return }
-            let host = url.host(percentEncoded: false) ?? url.absoluteString
-            let alert = UIAlertController(title: "打开外部链接？", message: "将使用应用内 Safari 打开 \(host)（不是 DSH 实例，也不会携带 DSH 登录态）。", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-            alert.addAction(UIAlertAction(title: "打开", style: .default) { _ in
-                let safari = SFSafariViewController(url: url)
-                safari.preferredControlTintColor = UIColor.systemTeal
-                if let current = topViewController() {
-                    current.present(safari, animated: true)
-                }
-            })
-            top.present(alert, animated: true)
+        if scheme == "http" || scheme == "https" {
+            // External links leave the shell and open in the system browser (Safari),
+            // never in an embedded controller.
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
         } else {
             UIApplication.shared.open(url, options: [:], completionHandler: nil)
         }
@@ -363,8 +355,13 @@ final class DSHWebSession: NSObject, ObservableObject {
     @Published private(set) var title: String = ""
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
+    @Published private(set) var currentSessionID: String?
 
     @Published private(set) var pluginMetadata: DSHPluginMetadata?
+    private var pendingOpenSessionID: String?
+    private var isPullRefreshing = false
+    private let pathMonitor = NWPathMonitor()
+    private let pathQueue = DispatchQueue(label: "com.tianshu.nexus.dsh.web.path")
 
     private var hasStarted = false
     private var scriptProxy: DSHWeakScriptMessageHandler?
@@ -451,6 +448,38 @@ final class DSHWebSession: NSObject, ObservableObject {
         if let cached = store.cachedMetadata(for: instance.id) {
             pluginMetadata = cached
         }
+
+        let refresh = UIRefreshControl()
+        refresh.tintColor = UIColor.systemTeal
+        refresh.addTarget(self, action: #selector(handleRefreshControl), for: .valueChanged)
+        webView.scrollView.refreshControl = refresh
+
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if path.status == .satisfied, let issue = self.loadIssue, issue.kind == .network {
+                    self.retry()
+                }
+            }
+        }
+        pathMonitor.start(queue: pathQueue)
+    }
+
+    deinit {
+        pathMonitor.cancel()
+    }
+
+    // MARK: Pull to refresh
+
+    @objc private func handleRefreshControl() {
+        isPullRefreshing = true
+        reload()
+    }
+
+    private func endPullRefresh() {
+        guard isPullRefreshing else { return }
+        isPullRefreshing = false
+        webView.scrollView.refreshControl?.endRefreshing()
     }
 
     // MARK: Viewport
@@ -479,6 +508,7 @@ final class DSHWebSession: NSObject, ObservableObject {
     private func finishLoading() {
         loadFinishedAt = Date()
         cancelLoadTimeout()
+        endPullRefresh()
     }
 
     private func cancelLoadTimeout() {
@@ -572,7 +602,96 @@ final class DSHWebSession: NSObject, ObservableObject {
         if webView.canGoForward { webView.goForward() }
     }
 
+    // MARK: Session deep link / native hand-off
+
+    /// Ask the DSH web UI to open a specific session once its DOM is ready.
+    func openSession(_ sessionID: String) {
+        guard !sessionID.isEmpty else { return }
+        pendingOpenSessionID = sessionID
+        currentSessionID = sessionID
+        if connection.isOnline {
+            attemptOpenPendingSession()
+        }
+    }
+
+    private func attemptOpenPendingSession() {
+        guard let sessionID = pendingOpenSessionID, !sessionID.isEmpty else { return }
+        pendingOpenSessionID = nil
+        guard let literal = DSHBridge.jsStringLiteral(sessionID) else { return }
+        let script = """
+        (function () {
+          var id = \(literal);
+          var tries = 0;
+          var timer = setInterval(function () {
+            tries += 1;
+            var el = document.querySelector('[data-row-key="session:' + id + '"]');
+            if (!el && window.CSS && CSS.escape) {
+              el = document.querySelector('[data-row-key="session:' + CSS.escape(id) + '"]');
+            }
+            if (el) {
+              clearInterval(timer);
+              el.click();
+            } else if (tries > 60) {
+              clearInterval(timer);
+            }
+          }, 250);
+        })();
+        """
+        webView.evaluateJavaScript(script, completionHandler: nil)
+        let read = """
+        (function () {
+          var raw = null;
+          try { raw = localStorage.getItem('dsh.sessions.current'); } catch (e) {}
+          return raw || '';
+        })();
+        """
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            self?.webView.evaluateJavaScript(read) { result, _ in
+                if let text = result as? String, !text.isEmpty {
+                    let regex = try? NSRegularExpression(pattern: #""sessionId"\s*:\s*"([^"]+)""#)
+                    if let match = regex?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                       let range = Range(match.range(at: 1), in: text) {
+                        let value = String(text[range])
+                        DispatchQueue.main.async { self?.currentSessionID = value }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Read the active DSH session id from page storage for the "切回原生" hand-off.
+    func resolveCurrentSessionID(_ completion: @escaping @MainActor (String?) -> Void) {
+        let pending = pendingOpenSessionID ?? currentSessionID
+        let script = """
+        (function () {
+          var raw = null;
+          try { raw = localStorage.getItem('dsh.sessions.current'); } catch (e) {}
+          return raw || '';
+        })();
+        """
+        webView.evaluateJavaScript(script) { [weak self] result, _ in
+            var found: String?
+            if let text = result as? String, !text.isEmpty {
+                let regex = try? NSRegularExpression(pattern: #""sessionId"\s*:\s*"([^"]+)""#)
+                if let match = regex?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                   let range = Range(match.range(at: 1), in: text) {
+                    found = String(text[range])
+                }
+            }
+            let value = found ?? pending
+            DispatchQueue.main.async { completion(value) }
+        }
+    }
+
+    private func isBareEntryURL(_ url: URL) -> Bool {
+        guard url.query == nil else { return false }
+        let path = url.path
+        if origin.pathPrefix.isEmpty { return path == "/" }
+        return path == origin.pathPrefix || path == origin.pathPrefix + "/"
+    }
+
     func destroy() {
+        pathMonitor.cancel()
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
@@ -900,7 +1019,7 @@ extension DSHWebSession: WKNavigationDelegate {
         }
         let scheme = url.scheme?.lowercased() ?? ""
 
-        // New windows (target=_blank / window.open): load same-origin in place, external in Safari.
+        // New windows (target=_blank / window.open): load same-origin in place, external in system browser.
         if navigationAction.targetFrame == nil {
             decisionHandler(.cancel)
             handleNewWindow(url)
@@ -912,11 +1031,11 @@ extension DSHWebSession: WKNavigationDelegate {
         }
 
         if navigationAction.shouldPerformDownload {
-            if scheme == "blob" || scheme == "data" || (scheme == "https" && origin.admits(url)) {
+            if scheme == "blob" || scheme == "data" || origin.admits(url) {
                 decisionHandler(.download)
                 return
             }
-            if scheme == "https" || scheme == "http" {
+            if scheme == "http" || scheme == "https" {
                 decisionHandler(.cancel)
                 DSHUI.openExternal(url)
                 return
@@ -924,8 +1043,8 @@ extension DSHWebSession: WKNavigationDelegate {
         }
 
         // Keep the stock desktop entry for every bare-origin navigation. This is what turns
-        // the pairing page's post-pair redirect to "/" into the full desktop frontend.
-        if scheme == "https", origin.admits(url), url.path == "/", url.query == nil,
+        // the pairing/login page's post-auth redirect to "/" into the full desktop frontend.
+        if scheme == origin.scheme, origin.admits(url), isBareEntryURL(url),
            navigationAction.request.httpMethod?.uppercased() != "POST" {
             decisionHandler(.cancel)
             if let stock = stockEntryURL {
@@ -934,7 +1053,7 @@ extension DSHWebSession: WKNavigationDelegate {
             return
         }
 
-        if scheme == "https" {
+        if scheme == origin.scheme {
             if origin.admits(url) {
                 decisionHandler(.allow)
             } else {
@@ -943,7 +1062,7 @@ extension DSHWebSession: WKNavigationDelegate {
             }
             return
         }
-        if scheme == "http" {
+        if scheme == "http" || scheme == "https" {
             decisionHandler(.cancel)
             DSHUI.openExternal(url)
             return
@@ -967,9 +1086,9 @@ extension DSHWebSession: WKNavigationDelegate {
             webView.load(URLRequest(url: url))
             return
         }
-        if scheme == "https" || scheme == "http" {
-            if scheme == "https", origin.admits(url) {
-                if url.path == "/", url.query == nil, let stock = stockEntryURL {
+        if scheme == "http" || scheme == "https" {
+            if scheme == origin.scheme, origin.admits(url) {
+                if isBareEntryURL(url), let stock = stockEntryURL {
                     load(url: stock)
                 } else {
                     webView.load(URLRequest(url: url))
@@ -1078,6 +1197,7 @@ extension DSHWebSession: WKNavigationDelegate {
                 self.store.markPairingConsumed(id: self.instanceID)
                 self.store.markPaired(id: self.instanceID)
                 self.refreshPluginMetadata()
+                self.attemptOpenPendingSession()
             }
         }
     }

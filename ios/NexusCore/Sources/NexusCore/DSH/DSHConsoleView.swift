@@ -27,6 +27,7 @@ private func dshErrorText(_ error: Error) -> String {
 /// native file/share/security affordances.
 struct DSHConsoleView: View {
     @ObservedObject var store: DSHInstanceStore
+    var onReturnNative: ((String?) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
@@ -44,9 +45,9 @@ struct DSHConsoleView: View {
         ZStack {
             VStack(spacing: 0) {
                 if let instance = store.activeInstance, let session {
-                    DSHConsoleBar(store: store, session: session, instance: instance, onClose: { dismiss() }, onAdd: { showAdd = true }, onManage: { showManage = true })
+                    DSHConsoleBar(store: store, session: session, instance: instance, onClose: { returnToNative() }, onAdd: { showAdd = true }, onManage: { showManage = true })
                 } else {
-                    DSHConsoleBar(store: store, session: nil, instance: store.activeInstance, onClose: { dismiss() }, onAdd: { showAdd = true }, onManage: { showManage = true })
+                    DSHConsoleBar(store: store, session: nil, instance: store.activeInstance, onClose: { returnToNative() }, onAdd: { showAdd = true }, onManage: { showManage = true })
                 }
                 Group {
                     if let instance = store.activeInstance, let session {
@@ -114,11 +115,31 @@ struct DSHConsoleView: View {
         }
         if let existing = session, existing.instanceID == instance.id, existing.origin.serialized == instance.origin {
             existing.applyViewportMode(store.viewportMode)
+            consumePendingSession(existing)
             return
         }
         let created = DSHWebSessionPool.shared.session(for: instance, store: store)
         created?.applyViewportMode(store.viewportMode)
         session = created
+        if let created { consumePendingSession(created) }
+    }
+
+    private func consumePendingSession(_ session: DSHWebSession) {
+        guard let pending = store.pendingOpenSessionID, !pending.isEmpty else { return }
+        store.pendingOpenSessionID = nil
+        session.openSession(pending)
+    }
+
+    private func returnToNative() {
+        guard let session else {
+            onReturnNative?(nil)
+            dismiss()
+            return
+        }
+        session.resolveCurrentSessionID { sessionID in
+            onReturnNative?(sessionID)
+            dismiss()
+        }
     }
 }
 
@@ -140,11 +161,16 @@ private struct DSHConsoleBar: View {
     var body: some View {
         HStack(spacing: NexusSpace.sm) {
             Button(action: onClose) {
-                Image(systemName: "chevron.down")
-                    .font(.body)
-                    .frame(width: barButtonSize, height: barButtonSize)
+                HStack(spacing: NexusSpace.xxs) {
+                    Image(systemName: "chevron.left")
+                    Text(CoreL10n.string("切回原生"))
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, NexusSpace.xs)
+                .frame(minWidth: barButtonSize, minHeight: barButtonSize)
             }
-            .accessibilityLabel(CoreL10n.string("关闭 DSH"))
+            .accessibilityLabel(CoreL10n.string("切回原生"))
 
             if let instance, let session {
                 Menu {
@@ -674,7 +700,7 @@ struct DSHAddInstanceView: View {
                 } header: {
                     Text(CoreL10n.string("粘贴配对链接"))
                 } footer: {
-                    Text(CoreL10n.string("粘贴电脑端生成的配对链接；也可以使用 Nexus 深链。"))
+                    Text(CoreL10n.string("粘贴电脑端生成的配对链接、DSH 网页版启动链接（含 ?token=，如 http://120.53.91.20/dsh/?token=…），或 Nexus 深链。"))
                 }
                 .listRowBackground(Color.clear)
             case .manual:
@@ -817,7 +843,7 @@ struct DSHAddInstanceView: View {
             Text(CoreL10n.format("dsh.console.pair_instance", pairing.origin.serialized))
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Color.nexusTextPrimary)
-            Text(CoreL10n.string(pairing.hasCode ? "配对码已就绪（一次性，只保存到 Keychain）" : "未提供配对码（将在 DSH 页面内配对）"))
+            Text(CoreL10n.string(pairing.directWebEntry ? "网页版启动链接已就绪（一次性 token，只保存到 Keychain；首次打开后 Cookie 持久化）" : (pairing.hasCode ? "配对码已就绪（一次性，只保存到 Keychain）" : "未提供配对码（将在 DSH 页面内配对）")))
                 .font(NexusFont.caption2)
                 .foregroundStyle(Color.nexusTextSecondary)
             if pairing.requiresRemoteCA {
@@ -836,7 +862,11 @@ struct DSHAddInstanceView: View {
             }
             throw DSHPairingError.invalidLink
         }
-        return try DSHPairing.parsePairLink(trimmed)
+        do {
+            return try DSHPairing.parsePairLink(trimmed)
+        } catch {
+            return try DSHPairing.parseWebLink(trimmed)
+        }
     }
 
     private func linkSuggestedName(_ raw: String) -> String? {
@@ -905,8 +935,13 @@ struct DSHAddInstanceView: View {
         isSaving = true
         Task { @MainActor in
             do {
-                let info = try await DSHPreflight.verify(origin: pairing.origin)
-                let fallbackName = suggested ?? info.deviceName
+                let fallbackName: String
+                if pairing.directWebEntry {
+                    fallbackName = suggested ?? pairing.origin.displayHost
+                } else {
+                    let info = try await DSHPreflight.verify(origin: pairing.origin)
+                    fallbackName = suggested ?? info.deviceName
+                }
                 let finalName: String? = trimmedName.isEmpty ? fallbackName : trimmedName
                 let instance = store.add(name: finalName, pairing: pairing)
                 if let error = store.lastStoreError {

@@ -115,7 +115,7 @@ public struct MainTabs: View {
             TargetResolverView(model: model, target: target)
         }
         #if os(iOS)
-        .modifier(DSHConsolePresenter(store: dshStore))
+        .modifier(DSHConsolePresenter(store: dshStore, model: model))
         #endif
     }
 }

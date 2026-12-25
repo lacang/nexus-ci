@@ -15,6 +15,7 @@ struct ChatRootView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var hermes = HermesWorkspaceModel.shared
     @State private var showEnginePicker = false
+    @State private var showHermesWebShell = false
 
     var body: some View {
         NavigationStack {
@@ -59,6 +60,18 @@ struct ChatRootView: View {
             .sheet(isPresented: $hermes.showConnectionSheet) {
                 HermesConnectionSheet(model: hermes)
             }
+            #if os(iOS)
+            .fullScreenCover(isPresented: $showHermesWebShell) {
+                HermesWebShellView(
+                    initialSessionID: hermes.activeSessionID,
+                    nexusServerURL: model.serverURL,
+                    onOpenNative: { sessionID in
+                        guard let sessionID, !sessionID.isEmpty else { return }
+                        hermes.pendingOpenSessionID = sessionID
+                    }
+                )
+            }
+            #endif
             .task { await model.onChatAppear() }
         }
     }
@@ -86,6 +99,23 @@ struct ChatRootView: View {
                 .lineLimit(1)
             Spacer(minLength: NexusSpace.xs)
             if model.selectedEngine == .hermes {
+                #if os(iOS)
+                Button {
+                    showHermesWebShell = true
+                } label: {
+                    HStack(spacing: NexusSpace.xxs) {
+                        Image(systemName: "globe")
+                        Text(CoreL10n.string("完整功能"))
+                            .font(NexusFont.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(Color.nexusAccent)
+                    .padding(.horizontal, NexusSpace.sm)
+                    .padding(.vertical, NexusSpace.xs)
+                    .background(Capsule().fill(Color.nexusAccent.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(CoreL10n.string("打开 Hermes 完整网页版"))
+                #endif
                 NexusStatusPill(hermesStatusTitle, tone: hermesStatusTone)
             }
         }

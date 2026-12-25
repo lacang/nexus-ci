@@ -87,7 +87,7 @@ public struct DSHInstance: Identifiable, Codable, Equatable, Sendable {
         needsPairing = try c.decodeIfPresent(Bool.self, forKey: .needsPairing) ?? true
     }
 
-    public var parsedOrigin: DSHOrigin? { DSHOrigin(input: origin) }
+    public var parsedOrigin: DSHOrigin? { DSHOrigin(input: origin) ?? DSHOrigin(webURLInput: origin) }
 }
 
 // MARK: - Keychain (pairing credential)
@@ -179,6 +179,8 @@ public final class DSHInstanceStore: ObservableObject {
     @Published public var consolePresented = false
     @Published public var addPresented = false
     @Published public var manageOnOpen = false
+    /// Session the web shell should open after the next present (native -> web deep link).
+    @Published public var pendingOpenSessionID: String?
     @Published private(set) var statuses: [UUID: DSHConnectionState] = [:]
     @Published private(set) var issues: [UUID: String] = [:]
     @Published public var lastStoreError: String?
@@ -316,9 +318,9 @@ public final class DSHInstanceStore: ObservableObject {
         let trimmed = originInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let newOrigin: DSHOrigin?
         if trimmed.isEmpty {
-            newOrigin = DSHOrigin(input: instances[index].origin)
+            newOrigin = DSHOrigin(input: instances[index].origin) ?? DSHOrigin(webURLInput: instances[index].origin)
         } else {
-            newOrigin = DSHOrigin(input: trimmed)
+            newOrigin = DSHOrigin(input: trimmed) ?? DSHOrigin(webURLInput: trimmed)
         }
         guard let newOrigin else { throw DSHPairingError.invalidOrigin }
         let cleanedName = Self.cleanName(name) ?? instances[index].name

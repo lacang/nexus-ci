@@ -19,6 +19,12 @@ public final class DSHCoordinator {
         store.openConsole(instanceID: instanceID, manage: manage)
     }
 
+    /// Open the full DSH web shell straight into a native session (native -> web).
+    public func openWeb(sessionID: String?) {
+        store.pendingOpenSessionID = sessionID
+        store.openConsole()
+    }
+
     /// Route a `nexus://dsh…` link. Returns true when the link belongs to DSH.
     @discardableResult
     public func handle(url: URL) -> Bool {

@@ -2,8 +2,8 @@
 import SwiftUI
 import NexusDesignTokens
 
-/// DSH 中心页：一级入口「DSH」，包含三类入口：
-/// 本机 DSH（原生）、Mac 工作台（原生）、远程桌面（DSH 控制台 / WKWebView）。
+/// DSH 中心页：一级入口「DSH」。
+/// 完整功能通过 WKWebView 套壳（DSH 网页版）；原生保留简单的会话/对话/定时/模型基础页。
 struct DSHHubView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var store = DSHInstanceStore.shared
@@ -15,8 +15,7 @@ struct DSHHubView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: NexusSpace.md) {
-                    // 0.6.1 language: one short title + one subdued line, no grey paragraphs.
-                    NexusGlassSectionHeader(CoreL10n.string("DSH"), subtitle: CoreL10n.string("本机 DSH、Mac 工作台与远程桌面"))
+                    NexusGlassSectionHeader(CoreL10n.string("DSH"), subtitle: CoreL10n.string("基础功能原生，完整功能网页版"))
                         .padding(.top, NexusSpace.sm)
 
                     ConnectionOverviewBar(model: model)
@@ -34,37 +33,13 @@ struct DSHHubView: View {
                     }
 
                     VStack(alignment: .leading, spacing: NexusSpace.sm) {
-                        NexusGlassSectionHeader(CoreL10n.string("本机与 Mac 工作台"), style: .compact)
-                        // 0.6.1 feature tile → entry card: glass radius 18, accent icon, chevron.
+                        NexusGlassSectionHeader(CoreL10n.string("完整功能（网页版）"), style: .compact)
                         NexusGlassEntryCard(
-                            systemImage: "server.rack",
-                            title: CoreL10n.string("本机 DSH"),
-                            subtitle: CoreL10n.string("会话、任务、文件、定时与用量（原生）"),
-                            action: { nativeServerRequested = true }
+                            systemImage: "globe",
+                            title: CoreL10n.string("完整功能（网页版）"),
+                            subtitle: CoreL10n.string("会话、终端、插件、定时、团队、设置与面板（WKWebView，免二次登录）"),
+                            action: openFullWeb
                         )
-                        NexusGlassEntryCard(
-                            systemImage: "laptopcomputer",
-                            title: CoreL10n.string("Mac 工作台"),
-                            subtitle: CoreL10n.string("Mac 任务、文件、会话与模型（原生）"),
-                            action: { nativeMacRequested = true }
-                        )
-                    }
-
-                    VStack(alignment: .leading, spacing: NexusSpace.sm) {
-                        NexusGlassSectionHeader(CoreL10n.string("远程桌面"), style: .compact)
-                        // Long explanation folded into a detail disclosure, not on the first screen.
-                        DisclosureGroup(CoreL10n.string("详情")) {
-                            Text(CoreL10n.string("通过 DSH 控制台打开电脑端界面，支持配对、多实例、扫码、文件保存与网站数据隔离。"))
-                                .font(NexusFont.footnote)
-                                .foregroundStyle(Color.nexusTextSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .font(NexusFont.footnote)
-                        .foregroundStyle(Color.nexusTextSecondary)
-                        .padding(.horizontal, NexusSpace.xs)
-                        DSHHomeCard(store: store, open: {
-                            if store.instances.isEmpty { store.addPresented = true } else { DSHCoordinator.shared.open() }
-                        })
                         if !store.instances.isEmpty {
                             ForEach(store.instances) { instance in
                                 Button {
@@ -90,13 +65,43 @@ struct DSHHubView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                            Button {
-                                showManage = true
-                            } label: {
-                                Label(CoreL10n.string("管理 DSH 实例"), systemImage: "slider.horizontal.3")
-                                    .font(NexusFont.footnote.weight(.semibold))
+                            HStack(spacing: NexusSpace.md) {
+                                Button {
+                                    store.addPresented = true
+                                } label: {
+                                    Label(CoreL10n.string("添加实例"), systemImage: "plus.circle")
+                                        .font(NexusFont.footnote.weight(.semibold))
+                                }
+                                Button {
+                                    showManage = true
+                                } label: {
+                                    Label(CoreL10n.string("管理 DSH 实例"), systemImage: "slider.horizontal.3")
+                                        .font(NexusFont.footnote.weight(.semibold))
+                                }
                             }
+                        } else {
+                            Text(CoreL10n.string("首次使用请扫码配对，或粘贴 DSH 网页版启动链接（含 ?token=）完成登录态注入；之后重启 App 保持登录。"))
+                                .font(NexusFont.caption2)
+                                .foregroundStyle(Color.nexusTextSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, NexusSpace.xs)
                         }
+                    }
+
+                    VStack(alignment: .leading, spacing: NexusSpace.sm) {
+                        NexusGlassSectionHeader(CoreL10n.string("基础功能（原生）"), style: .compact)
+                        NexusGlassEntryCard(
+                            systemImage: "server.rack",
+                            title: CoreL10n.string("本机 DSH"),
+                            subtitle: CoreL10n.string("会话、流式对话、模型选择、定时与用量（原生）"),
+                            action: { nativeServerRequested = true }
+                        )
+                        NexusGlassEntryCard(
+                            systemImage: "laptopcomputer",
+                            title: CoreL10n.string("Mac 工作台"),
+                            subtitle: CoreL10n.string("Mac 任务、文件、会话与模型（原生）"),
+                            action: { nativeMacRequested = true }
+                        )
                     }
                 }
                 .padding(.horizontal, NexusSpace.md)
@@ -131,30 +136,40 @@ struct DSHHubView: View {
         }
     }
 
-    /// Keep the active instance warm while the DSH hub is visible (reuses F-17's 1-session pool).
+    private func openFullWeb() {
+        if store.instances.isEmpty {
+            store.addPresented = true
+        } else {
+            DSHCoordinator.shared.open()
+        }
+    }
+
     private func prewarmActiveInstanceIfNeeded() {
         guard !store.consolePresented, let active = store.activeInstance else { return }
         DSHWebSessionPool.shared.prewarm(instance: active, store: store)
     }
 
-    /// Native session/task deep links open the native DSH server view (session/task target).
     private func consumeNativeRoute() {
         guard model.pendingNativeSessionID != nil || model.pendingNativeTaskID != nil else { return }
-        // The native DSH server view consumes and clears the pending session/task route.
         nativeServerRequested = true
     }
-
 }
 
 /// 仅 iOS 17+ 呈现 DSH 控制台；最低部署目标 17.0，无旧系统分支。
 struct DSHConsolePresenter: ViewModifier {
     @ObservedObject var store: DSHInstanceStore
+    @ObservedObject var model: AppModel
 
     func body(content: Content) -> some View {
         content.fullScreenCover(isPresented: $store.consolePresented, onDismiss: {
             store.consoleDidDismiss()
         }) {
-            DSHConsoleView(store: store)
+            DSHConsoleView(store: store, onReturnNative: { sessionID in
+                if let sessionID, !sessionID.isEmpty {
+                    model.pendingNativeSessionID = sessionID
+                }
+                model.selectedTab = .dsh
+            })
         }
     }
 }

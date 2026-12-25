@@ -173,6 +173,15 @@ struct DSHServerView: View {
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(CoreL10n.string("新建 DSH 会话"))
+                #if os(iOS)
+                Button {
+                    DSHCoordinator.shared.openWeb(sessionID: sid)
+                } label: {
+                    Image(systemName: "globe").font(.footnote)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(CoreL10n.string("在网页版打开当前会话"))
+                #endif
             }
             .padding(.horizontal, NexusSpace.md)
             .padding(.bottom, NexusSpace.xs)
