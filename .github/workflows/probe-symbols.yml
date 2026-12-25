@@ -1,0 +1,48 @@
+name: Probe Xcode 26.2 string catalog symbols
+on:
+  push:
+    branches:
+      - probe/xcode26-symbols
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26.2
+        run: |
+          set -e
+          if [ -d /Applications/Xcode_26.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks | tail -5
+      - name: List schemes
+        working-directory: probe
+        run: xcodebuild -list
+      - name: Control build with symbol generation enabled (expect failure)
+        working-directory: probe
+        run: |
+          set +e
+          SCHEME=ProbeCore
+          xcodebuild -list | grep -q "ProbeCore" || SCHEME=ProbePkg
+          xcodebuild -scheme "$SCHEME" -destination 'generic/platform=iOS' -derivedDataPath build_yes CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > yes.log 2>&1
+          code=$?
+          echo "CONTROL_YES_EXIT=$code"
+          grep -E 'GenerateStringSymbols|Unable to derive|would generate the same symbol' yes.log | head -20 || true
+          tail -5 yes.log || true
+      - name: Build with STRING_CATALOG_GENERATE_SYMBOLS=NO (expect success)
+        working-directory: probe
+        run: |
+          set +e
+          SCHEME=ProbeCore
+          xcodebuild -list | grep -q "ProbeCore" || SCHEME=ProbePkg
+          xcodebuild -scheme "$SCHEME" -destination 'generic/platform=iOS' -derivedDataPath build_no CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" STRING_CATALOG_GENERATE_SYMBOLS=NO build > no.log 2>&1
+          code=$?
+          echo "NO_SETTING_EXIT=$code"
+          grep -E 'GenerateStringSymbols|Unable to derive|would generate the same symbol|error:' no.log | head -20 || true
+          tail -8 no.log || true
+          exit $code
