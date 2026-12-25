@@ -937,7 +937,7 @@ struct DSHAddInstanceView: View {
         isSaving = true
         Task { @MainActor in
             do {
-                let fallbackName: String
+                let fallbackName: String?
                 if pairing.directWebEntry {
                     fallbackName = suggested ?? pairing.origin.displayHost
                 } else {
