@@ -255,7 +255,9 @@ public struct HermesSessionsView: View {
         .foregroundStyle(HermesPalette.warning)
         .padding(HermesSpace.sm)
         .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-            .fill(HermesPalette.warning.opacity(0.09)))
+            .fill(HermesPalette.stateTintWarning))
+        .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
+            .stroke(HermesPalette.warning, lineWidth: 1))
     }
 
     @ViewBuilder

@@ -171,6 +171,7 @@ public final class DSHInstanceStore: ObservableObject {
     @Published public private(set) var instances: [DSHInstance] = []
     @Published public private(set) var activeID: UUID?
     @Published public var consolePresented = false
+    @Published public var addPresented = false
     @Published public var manageOnOpen = false
     @Published private(set) var statuses: [UUID: DSHConnectionState] = [:]
     @Published private(set) var issues: [UUID: String] = [:]

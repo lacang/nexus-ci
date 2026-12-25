@@ -229,7 +229,8 @@ struct ModelChatView: View {
                 }
                 .padding(.horizontal, NexusSpace.lg)
                 .padding(.vertical, NexusSpace.sm)
-                .background(Color.nexusWarning.opacity(0.08))
+                .background(NexusStateTint.warning)
+                .overlay(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).stroke(Color.nexusWarning, lineWidth: 1))
             }
             messagesView
             composer

@@ -487,6 +487,16 @@ def check_catalog(path: Path, root: Path, source_language: str, glossary: Glossa
         if entry.get("shouldTranslate") is False:
             result["exempt"] += 1
             continue
+        if "\\" in key:
+            # R2-F-36：String Catalog key 必须是 runtime 字符串（真实换行/字符），
+            # 不允许写成 `\\n` 这类源码转义字面量；否则运行时永远匹配不到。
+            errors.append(
+                f"{result['path']}: key {key!r} contains a literal backslash escape; "
+                "use the decoded runtime key (real newline/character)"
+            )
+            result["total"] += 1
+            result["missing"] += 1
+            continue
         result["total"] += 1
         localizations = entry.get("localizations")
         if not isinstance(localizations, dict):
@@ -634,7 +644,9 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str], hermes_ke
                     if glossary.is_exact_allowed(decoded):
                         localized_hits += 1
                         continue
-                    candidates = {literal, decoded, normalize_interpolation(literal), normalize_interpolation(decoded)}
+                    # R2-F-36：helper 的 runtime key 是解码后的字符串；
+                    # 只允许 decoded 候选，禁止 raw literal 匹配（否则 catalog 字面 \\n 会假绿）。
+                    candidates = {decoded, normalize_interpolation(decoded)}
                     matched_text = m.group(0)
                     effective_keys = catalog_keys
                     scope = "any"

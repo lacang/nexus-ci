@@ -1,9 +1,9 @@
 # Nexus 0.8.1 三师会审修复报告（FIX-REPORT）
 
-- 分支：`feat/nexus-hermes-dsh-merge`；基线 `3c9ae17`；目标版本 `0.8.1 (14)`。
+- 分支：`feat/nexus-hermes-dsh-merge`；基线 `3c9ae17`；目标版本 `0.8.1 (15)`（nexus-ci run `51729808772` success）。
 - 输入：`jobs.md`、`musk.md`、`altman.md`、`MASTER-ISSUE-TABLE.md`（原样归档于同目录）。
 - 状态说明：`已修待复验`=代码已改且本地可验证项通过，需构建/真机复验；`部分修复`=主路径已修但仍有明确遗留；`遗留`=本轮未修并写明原因。所有状态均未标记“已验证”（无构建/真机）。
-- 统计：统一表 P1 24 项：已修待复验 22、部分修复 2（N-27/N-29）、遗留 0；P2 24 项：已修待复验 9、部分修复 7、遗留 8。P0 = 0。
+- 统计：统一表 P1 24 项：已修待复验 22、部分修复 2（N-27/N-29）、遗留 0；P2 24 项：已修待复验 12、部分修复 8、遗留 4（与 §二 表格逐行计数一致）。P0 = 0。
 
 ## 一、P1（24 项）
 
@@ -66,9 +66,9 @@
 ## 三、验证与遗留
 
 - 本机：HermesKit **179 tests/7 skipped/0 failures**（+P4Clarify 2）；DSH harness 35/35；l10n 1756/1756 hardcoded 0；secrets 0；fixtures 44；checker tests 25（全部 tools tests 35）；`swiftc -parse` 改动文件通过；`dump-package` 正常。
-- 构建：`0.8.1(14)` 已由 nexus-ci 真实构建成功（run 51724019299，IPA SHA `f8584fb9…40d38c`，NexusSelfTest 192/192）；`0.8.1(15)` 修复后待构建 worker 重跑；`NexusSelfTest` 在 Linux 无法本地运行。
+- 构建：`0.8.1(15)` 已由 nexus-ci 真实构建成功（run 51729808772，IPA 8,823,447 B / SHA-256 `97c6cd1c…2ece`，NexusSelfTest 193/193）；历史构建 14（run 51724019299）已废弃；`NexusSelfTest` 在 Linux 无法本地运行。
 - 真机未验证：浅/深色/横屏/键盘/滚动/App Switcher/DSH 配对/插件桥/通知/Live Activity（0 项真机）。
-- 构建通道：仅 `lacang/nexus` 原 Actions 被计费阻断；实际构建经 `lacang/nexus-ci` 免费通道完成（0.8.1(14) 成功；0.8.1(15) 待重跑）。
+- 构建通道：仅 `lacang/nexus` 原 Actions 被计费阻断；实际构建经 `lacang/nexus-ci` 免费通道完成（0.8.1(15) 成功，run 51729808772；历史构建 14 已废弃）。
 - 后续优先：N-27（统一身份/OAuth）、N-29（服务端原子编辑重发）、N-09（DSH 移动适配）、N-47/N-46（剩余错误串/错误码映射）、N-38/N-39/N-40/N-42（P2 交互）。
 
 
@@ -101,7 +101,7 @@
 - **V-NEW-02 / A13（P1，已修待复验）**：`DevicesView.swift` 增补 DSH 工作台实例分区（`#if os(iOS)`：实例名称/状态/待配对/已配对，点击打开远程桌面，空态去 DSH Tab）与 `devicesError` ErrorBanner+重试；`DevicesView` 的 macOS 预构建由 `#if os(iOS)` 保证；此前“已修”声明不实，本轮已实际落到代码（verify-altman.md A13 记为未修的结论在本版本被修复）。
 - **V-NEW-03（P2，已修）**：DSH 配对步骤 key/value 的 `\n` 字面量改为真实换行（`ios/NexusCore/.../Localizable.xcstrings`），与 `DSHConsoleView.swift:259` 运行时 `\n` 一致；不再显示异常/未来 en 漏译。
 - **低风险 P2（已修待复验）**：M-20 `SharedViews.swift` 文件浏览器空路径禁用“前往”+ `请输入路径` help/onSubmit guard；M-18 `HermesDiagnosticsView.swift` refresh/reconnect `busy` + ProgressView + disabled；M-17 `HermesComposerView.swift` 重定向二次确认 alert（`chat.redirect.confirm/Message`）；M-16 `tool.retry` 文案改“再次发送”（hint 已说明会发新消息）。
-- **版本**：0.8.1(15)（project.yml 四处、AppModel.appBuild、NexusSelfTest、build 默认 0.8.1）；`0.8.1(14)` nexus-ci run 51724019299 success，IPA SHA f8584fb9…40d38c；15 待构建。
+- **版本**：0.8.1(15)（project.yml 四处、AppModel.appBuild、NexusSelfTest、build 默认 0.8.1）；`0.8.1(15)` nexus-ci run 51729808772 success，IPA SHA 97c6cd1c…2ece；历史构建 14 已废弃。
 - **未修/部分**：N-27（统一 OAuth）、N-29（原子 edit/resend）、N-09 移动适配、N-38/39/40/42 等 P2 及 N-47 内部错误串见 §二/§三；本轮未新增功能语义变更。
 
 
@@ -110,4 +110,12 @@
 - nexus-ci 构建 `5917534` 报 `DevicesView.swift:35:20 missing argument label 'content:'`：`Section(CoreL10n.string(...)) { ... } footer: { ... }` 的 String header 与 footer 重载不匹配。
 - 修复：`DevicesView.swift:35-81` 改为 `Section { ... } header: { Text(CoreL10n.string("DSH 工作台实例")) } footer: { Text(...) }`，保留 DSH 实例分区/空态/点击打开/错误 banner/重试。
 - 全仓扫描 `Section(CoreL10n|L10n|"`：其余命中均为 `Section(CoreL10n.string(...)) { ... }` 无 footer 的已编译写法，或既有 `Section("DSH / Codex")` 字面量（合法）；同类 `Section(String)+footer` 仅此一处已修。
-- 文档旧口径更新：`RELEASE-NOTES-0.8.1.md`、`FIX-REPORT.md`、`NEXUS-MERGE-REPORT.md` 已明确 0.8.1(14) nexus-ci run 51724019299 成功、0.8.1(15) 待构建；原 `lacang/nexus` Actions 计费阻断仅指原通道；tools tests 35、checker tests 25、catalog 1756（908+848）。
+- 文档旧口径更新：`RELEASE-NOTES-0.8.1.md`、`FIX-REPORT.md`、`NEXUS-MERGE-REPORT.md` 统一为 0.8.1(15) nexus-ci run 51729808772 成功；原 `lacang/nexus` Actions 计费阻断仅指原通道；build 15 时 tools tests 35、checker tests 25、catalog 1756（908+848）。第二轮 Fix-C 后为 tools tests 38、checker 28、catalog 1759（908+851）。
+
+
+## 九、第二轮审计（R2-F-01..37）Fix-C 记录（2026-12-25）
+
+- 归档：`docs/audit/round2/`（FINAL-ISSUE-TABLE、DARIO-REVIEW、jobs/musk/altman、master-status-backfill 原样复制）；Fix-C 交付见 `docs/audit/round2/FIX-REPORT.md`。
+- 范围：R2-F-14/15/16/25/34/35/36/37（均 P2）。
+- 本机自测：HermesKit 179 tests/7 skipped；tools tests 38；l10n 1759/1759 hardcoded 0 warnings 0；secrets errors 0；fixtures 44；parse/dump 通过。
+- 真机：`deviceVerified=false`；4 条真机用例与截图矩阵已交付（`TEST-EVIDENCE.md`/`SCREENSHOT-MATRIX.md`），待真机执行。

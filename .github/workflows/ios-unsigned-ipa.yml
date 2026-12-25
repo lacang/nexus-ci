@@ -132,6 +132,15 @@ jobs:
             ios/arch.txt
             ios/toolchain.txt
             ios/build-meta.txt
+            ios/build.log
+          retention-days: 90
+      - name: Upload full build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-${{ needs.guard.outputs.version }}-build-log
+          path: ios/build.log
+          if-no-files-found: ignore
           retention-days: 90
       - name: Job summary
         if: always()

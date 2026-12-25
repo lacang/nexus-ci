@@ -17,6 +17,7 @@ let package = Package(
             name: "NexusCore",
             dependencies: [
                 .product(name: "NexusHermesKitUI", package: "NexusHermesKit"),
+                .product(name: "NexusDesignTokens", package: "NexusHermesKit"),
             ],
             path: "Sources/NexusCore",
             resources: [

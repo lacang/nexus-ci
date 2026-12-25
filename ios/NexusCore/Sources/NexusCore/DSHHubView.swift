@@ -6,7 +6,6 @@ import SwiftUI
 struct DSHHubView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var store = DSHInstanceStore.shared
-    @State private var showAdd = false
     @State private var showManage = false
     @State private var nativeServerRequested = false
 
@@ -74,7 +73,7 @@ struct DSHHubView: View {
                             .foregroundStyle(Color.nexusTextSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         DSHHomeCard(store: store, open: {
-                            if store.instances.isEmpty { showAdd = true } else { DSHCoordinator.shared.open() }
+                            if store.instances.isEmpty { store.addPresented = true } else { DSHCoordinator.shared.open() }
                         })
                         if !store.instances.isEmpty {
                             ForEach(store.instances) { instance in
@@ -116,10 +115,10 @@ struct DSHHubView: View {
             .background(Color.nexusBackground.ignoresSafeArea())
             .navigationTitle(CoreL10n.string("DSH"))
             .nexusGlobalToolbar(model)
-            .sheet(isPresented: $showAdd) {
+            .sheet(isPresented: $store.addPresented) {
                 NavigationStack {
                     DSHAddInstanceView(store: store, onSaved: { instance in
-                        showAdd = false
+                        store.addPresented = false
                         DispatchQueue.main.async { DSHCoordinator.shared.open(instanceID: instance.id) }
                     })
                 }

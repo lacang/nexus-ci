@@ -127,9 +127,9 @@ public struct HermesApprovalCard: View {
         }
         .padding(HermesSpace.md)
         .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-            .fill(HermesPalette.warning.opacity(0.08)))
+            .fill(HermesPalette.stateTintWarning))
         .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-            .stroke(HermesPalette.warning.opacity(0.35), lineWidth: 1))
+            .stroke(HermesPalette.warning, lineWidth: 1))
         .padding(.horizontal, HermesSpace.xs)
     }
 
@@ -295,9 +295,9 @@ public struct HermesClarifyCard: View {
         }
         .padding(HermesSpace.md)
         .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-            .fill(HermesPalette.info.opacity(0.07)))
+            .fill(HermesPalette.stateTintInfo))
         .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-            .stroke(HermesPalette.info.opacity(0.30), lineWidth: 1))
+            .stroke(HermesPalette.info, lineWidth: 1))
         .padding(.horizontal, HermesSpace.xs)
     }
 
@@ -326,7 +326,9 @@ public struct HermesClarifyCard: View {
                     .padding(.horizontal, HermesSpace.sm)
                     .padding(.vertical, 6)
                     .background(RoundedRectangle(cornerRadius: HermesRadius.sm, style: .continuous)
-                        .fill(isSelected(question, choice: choice) ? HermesPalette.accent.opacity(0.10) : HermesPalette.surface))
+                        .fill(isSelected(question, choice: choice) ? HermesPalette.stateTintAccent : HermesPalette.surface))
+                    .overlay(RoundedRectangle(cornerRadius: HermesRadius.sm, style: .continuous)
+                        .stroke(isSelected(question, choice: choice) ? HermesPalette.accent : HermesPalette.separator, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
             }
@@ -463,7 +465,7 @@ public struct HermesEditResendSheet: View {
                     .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
                         .fill(HermesPalette.surface))
                     .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-                        .stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
+                        .stroke(HermesPalette.separator, lineWidth: 1))
                 if let error = model.errorMessage {
                     HermesErrorBanner(error)
                 }

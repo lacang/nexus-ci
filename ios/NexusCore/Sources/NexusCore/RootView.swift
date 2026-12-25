@@ -1,4 +1,6 @@
 import SwiftUI
+import Foundation
+import NexusHermesKitUI
 
 public struct RootView: View {
     @StateObject private var model = AppModel()
@@ -39,10 +41,22 @@ public struct RootView: View {
             if !locked && model.authenticated && !onboardingSeen { showOnboarding = true }
         }
         .sheet(isPresented: $showOnboarding) {
-            OnboardingView {
+            OnboardingView(onDone: {
                 onboardingSeen = true
                 showOnboarding = false
-            }
+            }, onConnectHermes: {
+                model.selectedTab = .chat
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    HermesWorkspaceModel.shared.showConnectionSheet = true
+                }
+            }, onPairDSH: {
+                #if os(iOS)
+                model.selectedTab = .dsh
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    DSHInstanceStore.shared.addPresented = true
+                }
+                #endif
+            })
         }
         .onOpenURL { url in
             #if os(iOS)

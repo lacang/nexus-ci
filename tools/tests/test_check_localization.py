@@ -470,6 +470,52 @@ class CheckLocalizationModuleKeyTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, out)
         self.assertTrue(any("only.core" in e and "NexusHermesKitUI catalog" in e for e in out["errors"]), out)
 
+    def test_catalog_literal_escape_key_fails(self) -> None:
+        # R2-F-36：catalog key 写成字面 \\n（反斜杠+n）必须报错，应为真实换行。
+        self._write("ios/NexusCore/Sources/NexusCore/Resources/Localizable.xcstrings",
+                    catalog("zh-Hans", {
+                        "nav.chat": {"localizations": loc("对话")},
+                        "第一行\\n第二行": {"localizations": loc("第一行")},
+                    }))
+        write_file(self.root / "ios/NexusCore/Sources/NexusCore/View.swift",
+                   'import SwiftUI\nstruct V: View { var body: some View { Text(CoreL10n.string("nav.chat")) } }\n')
+        cmd = [sys.executable, str(SCRIPT), "--root", str(self.root), "--glossary",
+               str(self.root / "docs/hermes-integration/zh-Hans-glossary.json"), "--format", "json"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        out = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertTrue(any("literal backslash escape" in e for e in out["errors"]), out)
+
+    def test_localized_key_decoded_only_no_raw_literal_false_green(self) -> None:
+        # R2-F-36：Swift 源码里的 "第一行\\n第二行" 运行时 key 是真实换行；
+        # catalog 只有字面反斜杠+n key 时不得再靠 raw literal 假绿。
+        self._write("ios/NexusCore/Sources/NexusCore/Resources/Localizable.xcstrings",
+                    catalog("zh-Hans", {
+                        "第一行\\n第二行": {"localizations": loc("第一行")},
+                    }))
+        write_file(self.root / "ios/NexusCore/Sources/NexusCore/View.swift",
+                   'import SwiftUI\nstruct V: View { var body: some View { Text(CoreL10n.string("第一行\\n第二行")) } }\n')
+        cmd = [sys.executable, str(SCRIPT), "--root", str(self.root), "--glossary",
+               str(self.root / "docs/hermes-integration/zh-Hans-glossary.json"), "--format", "json"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        out = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertTrue(any("not found in" in e for e in out["errors"]), out)
+        self.assertTrue(any("literal backslash escape" in e for e in out["errors"]), out)
+
+    def test_escaped_literal_matches_real_newline_catalog_key(self) -> None:
+        self._write("ios/NexusCore/Sources/NexusCore/Resources/Localizable.xcstrings",
+                    catalog("zh-Hans", {
+                        "第一行\n第二行": {"localizations": loc("第一行\n第二行")},
+                    }))
+        write_file(self.root / "ios/NexusCore/Sources/NexusCore/View.swift",
+                   'import SwiftUI\nstruct V: View { var body: some View { Text(CoreL10n.string("第一行\\n第二行")) } }\n')
+        cmd = [sys.executable, str(SCRIPT), "--root", str(self.root), "--glossary",
+               str(self.root / "docs/hermes-integration/zh-Hans-glossary.json"), "--format", "json"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        out = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 0, out)
+
     def test_core_l10n_key_uses_core_catalog(self) -> None:
         self._write("ios/NexusCore/Sources/NexusCore/Resources/Localizable.xcstrings",
                     catalog("zh-Hans", {"only.core": {"localizations": loc("仅核心")}}))

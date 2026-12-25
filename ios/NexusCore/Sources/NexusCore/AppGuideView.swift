@@ -1,4 +1,5 @@
 import SwiftUI
+import Foundation
 
 /// 5 Tab 方案中的「资源」Tab：工程 + 设备，保留原 App 能力 ≤2 步可达。
 struct ResourceHubView: View {
@@ -104,7 +105,17 @@ struct ServiceErrorBootView: View {
 /// 首次使用引导：一页说明 Dot / Hermes / DSH 三块定位与连接方式；可跳过并持久化。
 struct OnboardingView: View {
     let onDone: () -> Void
+    var onConnectHermes: (() -> Void)? = nil
+    var onPairDSH: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+
+    private func runQuickAction(_ action: (() -> Void)?) {
+        onDone()
+        dismiss()
+        guard let action else { return }
+        // 等欢迎页收起后再弹出连接/配对，避免 presentation 冲突（真机走查项）。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { action() }
+    }
 
     var body: some View {
         NavigationStack {
@@ -142,6 +153,36 @@ struct OnboardingView: View {
                         color: Color.nexusAccent,
                         body: CoreL10n.string("右上角齿轮可打开设置、模型服务商、通知与清除本机连接；随时可在「设置 → 帮助与关于」查看连接方法与术语。")
                     )
+                    VStack(alignment: .leading, spacing: NexusSpace.sm) {
+                        Text(CoreL10n.string("快捷开始"))
+                            .font(NexusFont.footnote.weight(.semibold))
+                            .foregroundStyle(Color.nexusTextPrimary)
+                        HStack(spacing: NexusSpace.sm) {
+                            if onConnectHermes != nil {
+                                Button {
+                                    runQuickAction(onConnectHermes)
+                                } label: {
+                                    Label(CoreL10n.string("连接 Hermes"), systemImage: "bubble.left.and.bubble.right")
+                                        .font(NexusFont.footnote.weight(.semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, NexusSpace.sm)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            if onPairDSH != nil {
+                                Button {
+                                    runQuickAction(onPairDSH)
+                                } label: {
+                                    Label(CoreL10n.string("配对 DSH"), systemImage: "qrcode.viewfinder")
+                                        .font(NexusFont.footnote.weight(.semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, NexusSpace.sm)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                    .padding(.top, NexusSpace.xs)
                     Button {
                         onDone()
                         dismiss()
@@ -191,7 +232,7 @@ struct OnboardingView: View {
         .padding(NexusSpace.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-        .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator.opacity(0.6), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
     }
 }
 
