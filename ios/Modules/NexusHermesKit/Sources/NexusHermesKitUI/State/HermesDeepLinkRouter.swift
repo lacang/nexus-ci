@@ -10,6 +10,9 @@ public final class HermesDeepLinkRouter: ObservableObject {
 
     @Published public var pending: HermesDeepLink?
     @Published public var presentWorkspace = false
+    /// App-level router hook (set by AppCoordinator). When present, links switch tabs
+    /// instead of presenting a standalone sheet; `presentWorkspace` stays for previews.
+    public var onRoute: ((HermesDeepLink) -> Void)?
 
     public init() {}
 
@@ -22,7 +25,11 @@ public final class HermesDeepLinkRouter: ObservableObject {
 
     public func handle(_ link: HermesDeepLink) {
         pending = link
-        presentWorkspace = true
+        if let onRoute {
+            onRoute(link)
+        } else {
+            presentWorkspace = true
+        }
     }
 
     public func consume() -> HermesDeepLink? {

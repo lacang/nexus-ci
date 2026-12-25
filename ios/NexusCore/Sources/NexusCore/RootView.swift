@@ -13,6 +13,8 @@ public struct RootView: View {
             Group {
                 if model.booting {
                     LaunchView()
+                } else if model.bootstrapError != nil, model.cookie != nil {
+                    ServiceErrorBootView(model: model)
                 } else if model.bootstrapOffline, model.cookie != nil {
                     OfflineBootView(model: model)
                 } else if !model.authenticated {
@@ -24,7 +26,12 @@ public struct RootView: View {
                 }
             }
         }
-        .task { await model.onAppear() }
+        .task {
+            #if os(iOS)
+            AppCoordinator.shared.model = model
+            #endif
+            await model.onAppear()
+        }
         .onChange(of: model.authenticated) { auth in
             if auth && !model.locked && !onboardingSeen { showOnboarding = true }
         }
@@ -39,12 +46,11 @@ public struct RootView: View {
         }
         .onOpenURL { url in
             #if os(iOS)
-            if DSHInstanceStore.shared.handleDeepLink(url) {
-                model.selectedTab = .dsh
-                return
-            }
-            #endif
+            // 单点深链协调：nexus / nexus-hermes / DSH 全部走同一路线表。
+            _ = AppCoordinator.shared.handle(url, model: model)
+            #else
             model.handleDeepLink(url)
+            #endif
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await model.onForeground() } }
@@ -230,26 +236,31 @@ struct LockView: View {
 // MARK: - 全局右上角工具栏
 struct GlobalToolbarModifier: ViewModifier {
     @ObservedObject var model: AppModel
+    /// Hermes 工作区自带铃铛/通知中心；该页隐藏全局铃铛，避免双铃铛。
+    var showsNotifications: Bool = true
+
     func body(content: Content) -> some View {
         content.toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    model.presentOps(.attention)
-                } label: {
-                    Image(systemName: "bell")
-                        .overlay(alignment: .topTrailing) {
-                            if model.unread > 0 {
-                                Text(model.unread > 99 ? "99+" : "\(model.unread)")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(Capsule().fill(Color.nexusDanger))
-                                    .offset(x: 10, y: -8)
+            if showsNotifications {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        model.presentOps(.attention)
+                    } label: {
+                        Image(systemName: "bell")
+                            .overlay(alignment: .topTrailing) {
+                                if model.unread > 0 {
+                                    Text(model.unread > 99 ? "99+" : "\(model.unread)")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(Color.nexusDanger))
+                                        .offset(x: 10, y: -8)
+                                }
                             }
-                        }
+                    }
+                    .accessibilityLabel(CoreL10n.string("运维消息"))
                 }
-                .accessibilityLabel(CoreL10n.string("运维消息"))
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { model.showSettings = true } label: {
@@ -262,7 +273,7 @@ struct GlobalToolbarModifier: ViewModifier {
 }
 
 extension View {
-    public func nexusGlobalToolbar(_ model: AppModel) -> some View {
-        modifier(GlobalToolbarModifier(model: model))
+    public func nexusGlobalToolbar(_ model: AppModel, showsNotifications: Bool = true) -> some View {
+        modifier(GlobalToolbarModifier(model: model, showsNotifications: showsNotifications))
     }
 }

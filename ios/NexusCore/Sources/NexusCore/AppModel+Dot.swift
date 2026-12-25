@@ -73,8 +73,10 @@ extension AppModel {
                 return ChatMessage(role: role, text: text, ts: row.ts ?? 0)
             }
         } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() }
-        } catch {}
+            if e.statusCode == 401 { handleUnauthorized() } else { dotError = ErrorPresenter.humanMessage(e) }
+        } catch {
+            dotError = CoreL10n.string("消息读取失败，请检查网络后重试。")
+        }
     }
 
     @discardableResult

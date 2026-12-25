@@ -28,14 +28,14 @@ enum DSHPreflightError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unreachable(let detail):
-            return "无法连接该地址：\(detail)。请确认电脑端 DSH 与 dsh-mobile 网关在线，且手机网络可达该地址。"
+        case .unreachable:
+            return "无法连接该地址。请确认电脑端 DSH 与网关在线，且手机网络可达该地址。"
         case .notGateway:
-            return "该地址不是 DSH Mobile 网关（/mobile-access/discovery 未返回有效信息）。请确认地址和端口，或改用电脑端「移动访问」生成的配对二维码/链接。"
-        case .unsupported(let detail):
-            return "网关协议版本不受支持（\(detail)）。请在电脑端升级 dsh-mobile 后重试。"
-        case .tls(let detail):
-            return "无法建立受信任的 HTTPS 连接：\(detail)。Nexus 不会跳过或绕过证书校验；请使用受信任的 HTTPS 入口，或安装并完全信任 CA 证书后重试。"
+            return "该地址不是 DSH 配对服务。请确认地址和端口，或改用电脑端「移动访问」生成的配对二维码/链接。"
+        case .unsupported:
+            return "电脑端 DSH 网关版本过旧，请在电脑端升级后重试。"
+        case .tls:
+            return "无法建立受信任的 HTTPS 连接。Nexus 不会跳过或绕过证书校验；请使用受信任的 HTTPS 入口，或安装并完全信任 CA 证书后重试。"
         }
     }
 }

@@ -463,61 +463,6 @@
         }
       }
     },
-    "DSH Mac 持久化会话（只读）": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH Mac 持久化会话（只读）"
-          }
-        }
-      }
-    },
-    "DSH Mac 文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH Mac 文件"
-          }
-        }
-      }
-    },
-    "DSH Server 文件": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH Server 文件"
-          }
-        }
-      }
-    },
-    "DSH Server 未返回定时任务，或连接不可用。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH Server 未返回定时任务，或连接不可用。"
-          }
-        }
-      }
-    },
-    "DSH Server 状态读取失败": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH Server 状态读取失败"
-          }
-        }
-      }
-    },
     "DSH 会话": {
       "extractionState": "manual",
       "localizations": {
@@ -877,17 +822,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "下一步"
-          }
-        }
-      }
-    },
-    "下拉刷新或检查 DSH Server 连接。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下拉刷新或检查 DSH Server 连接。"
           }
         }
       }
@@ -6062,17 +5996,6 @@
         }
       }
     },
-    "给 DSH Server 发消息…": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "给 DSH Server 发消息…"
-          }
-        }
-      }
-    },
     "给 Dot 发消息…": {
       "extractionState": "manual",
       "localizations": {
@@ -7151,50 +7074,6 @@
         }
       }
     },
-    "在 Nexus 内打开完整桌面版 DSH（WKWebView 承载 /?frontend=stock）：会话、工作区、终端、插件市场、设置、面板、新对话全部来自同一套桌面前端；支持多实例、独立数据存储、Keychain 配对、文件上传/下载/分享、相机/麦克风与横屏。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 Nexus 内打开完整桌面版 DSH（WKWebView 承载 /?frontend=stock）：会话、工作区、终端、插件市场、设置、面板、新对话全部来自同一套桌面前端；支持多实例、独立数据存储、Keychain 配对、文件上传/下载/分享、相机/麦克风与横屏。"
-          }
-        }
-      }
-    },
-    "DSH 桌面版": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH 桌面版"
-          }
-        }
-      }
-    },
-    "打开 DSH 桌面版控制台": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开 DSH 桌面版控制台"
-          }
-        }
-      }
-    },
-    "DSH 桌面版控制台": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH 桌面版控制台"
-          }
-        }
-      }
-    },
     "dsh.console.clear_reset_message": {
       "extractionState": "manual",
       "localizations": {
@@ -7569,17 +7448,6 @@
         }
       }
     },
-    "每个实例使用独立的 WKWebsiteDataStore 与 Keychain 配对凭据；配对码一次性使用，配对成功后自动删除。加载的是完整桌面版 DSH 前端。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "每个实例使用独立的 WKWebsiteDataStore 与 Keychain 配对凭据；配对码一次性使用，配对成功后自动删除。加载的是完整桌面版 DSH 前端。"
-          }
-        }
-      }
-    },
     "管理实例": {
       "extractionState": "manual",
       "localizations": {
@@ -7609,17 +7477,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "首次加载桌面前端可能需要几秒"
-          }
-        }
-      }
-    },
-    "正在连接 DSH 桌面版…": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在连接 DSH 桌面版…"
           }
         }
       }
@@ -7675,17 +7532,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "连接云端服务器或家里 Mac，多实例随时切换"
-          }
-        }
-      }
-    },
-    "完整桌面版 DSH": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "完整桌面版 DSH"
           }
         }
       }
@@ -7899,72 +7745,6 @@
         }
       }
     },
-    "DSH Server（原生）": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH Server（原生）"
-          }
-        }
-      }
-    },
-    "在对话页打开 DSH Server 会话、任务与文件能力": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在对话页打开 DSH Server 会话、任务与文件能力"
-          }
-        }
-      }
-    },
-    "DSH Mac（原生）": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH Mac（原生）"
-          }
-        }
-      }
-    },
-    "在对话页打开 DSH Mac 任务与文件能力": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在对话页打开 DSH Mac 任务与文件能力"
-          }
-        }
-      }
-    },
-    "DSH 桌面版（内嵌完整桌面前端，WebView）": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH 桌面版（内嵌完整桌面前端，WebView）"
-          }
-        }
-      }
-    },
-    "DSH 桌面版使用 WKWebView 承载远程完整桌面 DSH 前端（/?frontend=stock），不是整 App 的网页套壳；支持配对、多实例、扫码、深链、原生文件保存与网站数据隔离。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH 桌面版使用 WKWebView 承载远程完整桌面 DSH 前端（/?frontend=stock），不是整 App 的网页套壳；支持配对、多实例、扫码、深链、原生文件保存与网站数据隔离。"
-          }
-        }
-      }
-    },
     "%@ 个实例 · 当前 %@（%@） · 横屏更易读": {
       "extractionState": "manual",
       "localizations": {
@@ -8016,17 +7796,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "DSH 实例与配对"
-          }
-        }
-      }
-    },
-    "DSH 工作台": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH 工作台"
           }
         }
       }
@@ -8152,17 +7921,6 @@
         }
       }
     },
-    "「DSH」Tab 内含本机 DSH、Mac 工作台与远程桌面工作台。远程桌面需先在电脑端 DSH 生成配对二维码并扫码；需要 iOS 17 及以上。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「DSH」Tab 内含本机 DSH、Mac 工作台与远程桌面工作台。远程桌面需先在电脑端 DSH 生成配对二维码并扫码；需要 iOS 17 及以上。"
-          }
-        }
-      }
-    },
     "一个 App 里的三块工作区，先认识它们再开始。": {
       "extractionState": "manual",
       "localizations": {
@@ -8240,28 +7998,6 @@
         }
       }
     },
-    "原生 DSH Mac 能力：Mac 任务、文件、会话与模型。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "原生 DSH Mac 能力：Mac 任务、文件、会话与模型。"
-          }
-        }
-      }
-    },
-    "原生 DSH Server 能力：会话、任务、文件、定时与用量。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "原生 DSH Server 能力：会话、任务、文件、定时与用量。"
-          }
-        }
-      }
-    },
     "只接受 https:// 地址（不带路径、参数或账号密码）。8 位登录码不是配对码；留空配对码时，会打开配对页面在网页内输入。": {
       "extractionState": "manual",
       "localizations": {
@@ -8335,17 +8071,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "在「对话」Tab 的连接设置填写 Hermes 网关地址与访问令牌；本客户端不提供 OAuth 登录，令牌需在 Hermes 服务端生成/获取。"
-          }
-        }
-      }
-    },
-    "在手机上打开电脑端完整的 DSH 工作台：会话、工作区、终端、插件市场、设置与面板都在同一套桌面界面里。首次使用请先扫码或粘贴配对链接；横屏阅读更佳。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在手机上打开电脑端完整的 DSH 工作台：会话、工作区、终端、插件市场、设置与面板都在同一套桌面界面里。首次使用请先扫码或粘贴配对链接；横屏阅读更佳。"
           }
         }
       }
@@ -8504,17 +8229,6 @@
         }
       }
     },
-    "未添加实例 · 扫码 / 配对链接 / 手动配对，打开远程桌面工作台": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未添加实例 · 扫码 / 配对链接 / 手动配对，打开远程桌面工作台"
-          }
-        }
-      }
-    },
     "未登录": {
       "extractionState": "manual",
       "localizations": {
@@ -8533,17 +8247,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "本机 DSH"
-          }
-        }
-      }
-    },
-    "本机 DSH、Mac 工作台与远程桌面工作台；原生能力与远程桌面统一在「DSH」Tab。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本机 DSH、Mac 工作台与远程桌面工作台；原生能力与远程桌面统一在「DSH」Tab。"
           }
         }
       }
@@ -8746,17 +8449,6 @@
         }
       }
     },
-    "远程桌面工作台": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "远程桌面工作台"
-          }
-        }
-      }
-    },
     "连接与帮助": {
       "extractionState": "manual",
       "localizations": {
@@ -8797,17 +8489,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "通过 WebView 承载电脑端的完整 DSH 桌面界面；配对、多实例与文件保存由原生壳提供。"
-          }
-        }
-      }
-    },
-    "通过远程桌面打开电脑端完整的 DSH 工作台，支持配对、多实例、扫码、文件保存与网站数据隔离。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "通过远程桌面打开电脑端完整的 DSH 工作台，支持配对、多实例、扫码、文件保存与网站数据隔离。"
           }
         }
       }
@@ -9285,39 +8966,6 @@
         }
       }
     },
-    "DSH 工作台实例": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH 工作台实例"
-          }
-        }
-      }
-    },
-    "添加 DSH 实例（前往 DSH 工作台）": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "添加 DSH 实例（前往 DSH 工作台）"
-          }
-        }
-      }
-    },
-    "DSH 工作台实例只在本机保存配对与网站数据；点击打开远程桌面，或到 DSH Tab 添加/管理。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSH 工作台实例只在本机保存配对与网站数据；点击打开远程桌面，或到 DSH Tab 添加/管理。"
-          }
-        }
-      }
-    },
     "请输入路径": {
       "extractionState": "manual",
       "localizations": {
@@ -9325,6 +8973,809 @@
           "stringUnit": {
             "state": "translated",
             "value": "请输入路径"
+          }
+        }
+      }
+    },
+    "需要重新登录": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新登录"
+          }
+        }
+      }
+    },
+    "重连中": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重连中"
+          }
+        }
+      }
+    },
+    "部分功能降级": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分功能降级"
+          }
+        }
+      }
+    },
+    "当前网络不可用": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前网络不可用"
+          }
+        }
+      }
+    },
+    "无法连接到服务器，请检查网络后重试；你的登录状态已保留。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接到服务器，请检查网络后重试；你的登录状态已保留。"
+          }
+        }
+      }
+    },
+    "登录已失效": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录已失效"
+          }
+        }
+      }
+    },
+    "请重新登录后继续。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重新登录后继续。"
+          }
+        }
+      }
+    },
+    "重新登录": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新登录"
+          }
+        }
+      }
+    },
+    "需要重新配对": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新配对"
+          }
+        }
+      }
+    },
+    "DSH 配对已失效或尚未完成，请在电脑端 DSH「移动访问」重新生成配对二维码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 配对已失效或尚未完成，请在电脑端 DSH「移动访问」重新生成配对二维码。"
+          }
+        }
+      }
+    },
+    "口令不正确": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "口令不正确"
+          }
+        }
+      }
+    },
+    "请检查访问口令后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请检查访问口令后重试。"
+          }
+        }
+      }
+    },
+    "没有权限": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有权限"
+          }
+        }
+      }
+    },
+    "当前账号没有执行此操作的权限；如为敏感操作，请先完成口令解锁后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前账号没有执行此操作的权限；如为敏感操作，请先完成口令解锁后重试。"
+          }
+        }
+      }
+    },
+    "内容不存在": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内容不存在"
+          }
+        }
+      }
+    },
+    "请求的内容不存在或已被删除。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求的内容不存在或已被删除。"
+          }
+        }
+      }
+    },
+    "操作冲突": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作冲突"
+          }
+        }
+      }
+    },
+    "当前状态已变化，请刷新后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前状态已变化，请刷新后重试。"
+          }
+        }
+      }
+    },
+    "操作过于频繁": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作过于频繁"
+          }
+        }
+      }
+    },
+    "请稍候片刻再试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请稍候片刻再试。"
+          }
+        }
+      }
+    },
+    "服务暂时不可用": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务暂时不可用"
+          }
+        }
+      }
+    },
+    "服务器暂时没有响应，请稍后重试；你的登录状态已保留。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器暂时没有响应，请稍后重试；你的登录状态已保留。"
+          }
+        }
+      }
+    },
+    "请求未完成": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求未完成"
+          }
+        }
+      }
+    },
+    "提交的内容有误，请检查后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提交的内容有误，请检查后重试。"
+          }
+        }
+      }
+    },
+    "操作未完成": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作未完成"
+          }
+        }
+      }
+    },
+    "请稍后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请稍后重试。"
+          }
+        }
+      }
+    },
+    "服务器返回了无法识别的内容，请稍后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器返回了无法识别的内容，请稍后重试。"
+          }
+        }
+      }
+    },
+    "数据解析失败，请稍后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据解析失败，请稍后重试。"
+          }
+        }
+      }
+    },
+    "「DSH」Tab 内含本机 DSH、Mac 工作台与远程桌面。远程桌面通过 DSH 控制台打开电脑端界面，需先在电脑端 DSH 生成配对二维码并扫码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「DSH」Tab 内含本机 DSH、Mac 工作台与远程桌面。远程桌面通过 DSH 控制台打开电脑端界面，需先在电脑端 DSH 生成配对二维码并扫码。"
+          }
+        }
+      }
+    },
+    "本机 DSH、Mac 工作台与远程桌面；原生能力与远程桌面统一在「DSH」Tab。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 DSH、Mac 工作台与远程桌面；原生能力与远程桌面统一在「DSH」Tab。"
+          }
+        }
+      }
+    },
+    "在「对话」Tab 的连接设置填写 Hermes 网关地址与访问令牌；网关地址默认按 Nexus 服务地址派生为同源 /hermes，可手动改。本客户端不提供 OAuth 登录，令牌需在 Hermes 服务端生成/获取。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在「对话」Tab 的连接设置填写 Hermes 网关地址与访问令牌；网关地址默认按 Nexus 服务地址派生为同源 /hermes，可手动改。本客户端不提供 OAuth 登录，令牌需在 Hermes 服务端生成/获取。"
+          }
+        }
+      }
+    },
+    "在电脑端 DSH 打开「移动访问」生成配对二维码，再在 DSH Tab 扫码或在 DSH 控制台粘贴配对链接。远程桌面需要受信任的 HTTPS 地址。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在电脑端 DSH 打开「移动访问」生成配对二维码，再在 DSH Tab 扫码或在 DSH 控制台粘贴配对链接。远程桌面需要受信任的 HTTPS 地址。"
+          }
+        }
+      }
+    },
+    "一级入口；原生能力与远程桌面都从这里进入。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一级入口；原生能力与远程桌面都从这里进入。"
+          }
+        }
+      }
+    },
+    "原生 Mac 任务、文件、会话与模型。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生 Mac 任务、文件、会话与模型。"
+          }
+        }
+      }
+    },
+    "远程桌面": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程桌面"
+          }
+        }
+      }
+    },
+    "通过 DSH 控制台（内嵌 WebView）承载电脑端 DSH 界面；配对、多实例与文件保存由原生壳提供。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 DSH 控制台（内嵌 WebView）承载电脑端 DSH 界面；配对、多实例与文件保存由原生壳提供。"
+          }
+        }
+      }
+    },
+    "DSH 控制台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 控制台"
+          }
+        }
+      }
+    },
+    "远程桌面的全屏界面；顶部可切换当前实例、桌面 1280 / 适应屏幕、横屏与重新配对，管理实例入口在实例菜单内。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程桌面的全屏界面；顶部可切换当前实例、桌面 1280 / 适应屏幕、横屏与重新配对，管理实例入口在实例菜单内。"
+          }
+        }
+      }
+    },
+    "服务器返回错误时不要求重新登录；点“重试连接”即可，凭据仍保留在本机。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器返回错误时不要求重新登录；点“重试连接”即可，凭据仍保留在本机。"
+          }
+        }
+      }
+    },
+    "远程桌面默认保留桌面 1280 布局；可在顶部实例菜单切换“适应屏幕”，或横屏阅读、双指缩放。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程桌面默认保留桌面 1280 布局；可在顶部实例菜单切换“适应屏幕”，或横屏阅读、双指缩放。"
+          }
+        }
+      }
+    },
+    "会话列表读取失败，请检查网络后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话列表读取失败，请检查网络后重试。"
+          }
+        }
+      }
+    },
+    "消息读取失败，请检查网络后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "消息读取失败，请检查网络后重试。"
+          }
+        }
+      }
+    },
+    "附件列表读取失败，请检查网络后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附件列表读取失败，请检查网络后重试。"
+          }
+        }
+      }
+    },
+    "本机 DSH 状态读取失败": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 DSH 状态读取失败"
+          }
+        }
+      }
+    },
+    "供应商读取失败，请检查网络后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "供应商读取失败，请检查网络后重试。"
+          }
+        }
+      }
+    },
+    "模型会话读取失败，请检查网络后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型会话读取失败，请检查网络后重试。"
+          }
+        }
+      }
+    },
+    "Nexus %@ · Hermes %@ · DSH %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nexus %@ · Hermes %@ · DSH %@"
+          }
+        }
+      }
+    },
+    "桌面 1280（默认）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "桌面 1280（默认）"
+          }
+        }
+      }
+    },
+    "适应屏幕": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "适应屏幕"
+          }
+        }
+      }
+    },
+    "在手机上打开电脑端 DSH 界面：会话、工作区、终端、插件市场、设置与面板都在同一套桌面界面里。首次使用请先扫码或粘贴配对链接；横屏阅读更佳，也可在顶部菜单切换“桌面 1280 / 适应屏幕”。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在手机上打开电脑端 DSH 界面：会话、工作区、终端、插件市场、设置与面板都在同一套桌面界面里。首次使用请先扫码或粘贴配对链接；横屏阅读更佳，也可在顶部菜单切换“桌面 1280 / 适应屏幕”。"
+          }
+        }
+      }
+    },
+    "正在连接 DSH 控制台…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接 DSH 控制台…"
+          }
+        }
+      }
+    },
+    "每个实例使用独立的本机存储与配对凭据；配对码一次性使用，配对成功后自动删除。加载的是电脑端 DSH 界面。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个实例使用独立的本机存储与配对凭据；配对码一次性使用，配对成功后自动删除。加载的是电脑端 DSH 界面。"
+          }
+        }
+      }
+    },
+    "管理 DSH 实例": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理 DSH 实例"
+          }
+        }
+      }
+    },
+    "打开 DSH 控制台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 DSH 控制台"
+          }
+        }
+      }
+    },
+    "未添加实例 · 扫码 / 配对链接 / 手动配对，打开远程桌面": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未添加实例 · 扫码 / 配对链接 / 手动配对，打开远程桌面"
+          }
+        }
+      }
+    },
+    "本机 DSH、Mac 工作台与远程桌面": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 DSH、Mac 工作台与远程桌面"
+          }
+        }
+      }
+    },
+    "本机与 Mac 工作台": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机与 Mac 工作台"
+          }
+        }
+      }
+    },
+    "通过 DSH 控制台打开电脑端界面，支持配对、多实例、扫码、文件保存与网站数据隔离。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 DSH 控制台打开电脑端界面，支持配对、多实例、扫码、文件保存与网站数据隔离。"
+          }
+        }
+      }
+    },
+    "未找到 DSH 会话 %@，已显示会话列表。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到 DSH 会话 %@，已显示会话列表。"
+          }
+        }
+      }
+    },
+    "旧版通道": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧版通道"
+          }
+        }
+      }
+    },
+    "已定位任务 %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已定位任务 %@"
+          }
+        }
+      }
+    },
+    "给本机 DSH 发消息…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "给本机 DSH 发消息…"
+          }
+        }
+      }
+    },
+    "下拉刷新或检查本机 DSH 连接。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下拉刷新或检查本机 DSH 连接。"
+          }
+        }
+      }
+    },
+    "本机 DSH 未返回定时任务，或连接不可用。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 DSH 未返回定时任务，或连接不可用。"
+          }
+        }
+      }
+    },
+    "Mac 工作台持久化会话（只读）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 工作台持久化会话（只读）"
+          }
+        }
+      }
+    },
+    "添加 DSH 实例（前往 DSH Tab）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加 DSH 实例（前往 DSH Tab）"
+          }
+        }
+      }
+    },
+    "DSH 实例只在本机保存配对与网站数据；点击打开 DSH 控制台，或到 DSH Tab 添加/管理。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 实例只在本机保存配对与网站数据；点击打开 DSH 控制台，或到 DSH Tab 添加/管理。"
+          }
+        }
+      }
+    },
+    "%@ 个实例": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 个实例"
+          }
+        }
+      }
+    },
+    "本机 DSH 文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机 DSH 文件"
+          }
+        }
+      }
+    },
+    "Mac 工作台文件": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 工作台文件"
+          }
+        }
+      }
+    },
+    "原生 DSH 能力：会话、任务、文件、定时与用量（旧版通道）。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原生 DSH 能力：会话、任务、文件、定时与用量（旧版通道）。"
+          }
+        }
+      }
+    },
+    "已通过深链切换到 DSH": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已通过深链切换到 DSH"
+          }
+        }
+      }
+    },
+    "知道了": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道了"
           }
         }
       }

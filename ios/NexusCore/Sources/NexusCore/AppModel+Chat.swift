@@ -12,13 +12,7 @@ extension AppModel {
     }
 
     public func selectEngine(_ engine: ChatEngine) async {
-        // DSH Server/Mac 统一在 DSH 工作台内；对话页只保留 Hermes / 模型 API / Codex。
-        if engine == .dsh || engine == .dshmac {
-            selectedTab = .dsh
-            selectedEngine = .hermes
-            UserDefaults.standard.set(ChatEngine.hermes.storageKey, forKey: "nexus.selectedEngine")
-            return
-        }
+        // DSH 已从对话引擎枚举移除：这里只处理 Hermes / 模型 API / Codex，绝不回落 Hermes。
         selectedEngine = engine
         UserDefaults.standard.set(engine.storageKey, forKey: "nexus.selectedEngine")
         chatError = nil
@@ -28,12 +22,6 @@ extension AppModel {
             await loadProviderSessions(id)
         case .hermes:
             await loadSessions("hermes")
-        case .dsh:
-            await loadSessions("dsh")
-            await refreshDshServer()
-            if let sid = currentSessionId["dsh"] { await refreshDshSessionExtras(sid) }
-        case .dshmac:
-            await refreshDshMac()
         case .codex:
             await refreshCodex()
         }
@@ -59,14 +47,30 @@ extension AppModel {
         }
     }
 
-    // MARK: 旧版智能体会话（Hermes / DSH）
+    // MARK: 旧版智能体会话（Hermes / DSH；DSH 原生会话走 DSH Tab 的「旧版通道」）
     public func loadSessions(_ agent: String) async {
         guard agent == "hermes" || agent == "dsh" else { return }
+        // Cache first (TTL 45s): fresh entry skips the request entirely; stale entry is
+        // rendered immediately and revalidated in the background (stale-while-revalidate).
+        if let cached = sessionCache.lookup(agent) {
+            chatSessions[agent] = cached.value
+            if cached.isFresh {
+                if currentSessionId[agent] == nil || !cached.value.contains(where: { $0.id == currentSessionId[agent] }) {
+                    let pick = cached.value.first(where: { !sessionArchived(agent, $0) }) ?? cached.value.first
+                    currentSessionId[agent] = pick?.id
+                }
+                if let sid = currentSessionId[agent], (messages[agent] ?? []).isEmpty {
+                    await loadMessages(agent, sid: sid)
+                }
+                return
+            }
+        }
         do {
             let r: SessionsResponse = try await client.decode(SessionsResponse.self, path: "api/agents/\(agent)/sessions")
             let list = r.sessions ?? []
             await loadOverlay(agent)
             chatSessions[agent] = list
+            sessionCache.store(list, for: agent)
             if currentSessionId[agent] == nil || !list.contains(where: { $0.id == currentSessionId[agent] }) {
                 let pick = list.first(where: { !sessionArchived(agent, $0) }) ?? list.first
                 currentSessionId[agent] = pick?.id
@@ -78,8 +82,13 @@ extension AppModel {
             }
             chatError = nil
         } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() } else { chatError = e.errorDescription }
-        } catch { chatError = CoreL10n.string("会话列表读取失败") }
+            if e.statusCode == 401 { handleUnauthorized() }
+            else if chatSessions[agent] == nil { chatError = ErrorPresenter.humanMessage(e) }
+        } catch {
+            if chatSessions[agent] == nil {
+                chatError = CoreL10n.string("会话列表读取失败，请检查网络后重试。")
+            }
+        }
     }
 
     public func loadMessages(_ agent: String, sid: String) async {
@@ -93,13 +102,22 @@ extension AppModel {
             }
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-        } catch {}
+            else { chatError = ErrorPresenter.humanMessage(e) }
+        } catch {
+            chatError = CoreL10n.string("消息读取失败，请检查网络后重试。")
+        }
     }
 
     public func loadOverlay(_ agent: String) async {
-        guard let r: SessionOverlayListResponse = try? await client.decode(SessionOverlayListResponse.self, path: "api/sessions/overlay?agent=\(agent)") else { return }
-        for item in (r.items ?? []) {
-            if let sid = item.session_id { sessionOverlay["\(agent):\(sid)"] = item }
+        do {
+            let r: SessionOverlayListResponse = try await client.decode(SessionOverlayListResponse.self, path: "api/sessions/overlay?agent=\(agent)")
+            for item in (r.items ?? []) {
+                if let sid = item.session_id { sessionOverlay["\(agent):\(sid)"] = item }
+            }
+        } catch let e as APIError {
+            if e.statusCode == 401 { handleUnauthorized() }
+        } catch {
+            // Overlay is cosmetic; keep the previous titles rather than clearing the list.
         }
     }
 
@@ -164,7 +182,9 @@ extension AppModel {
             attachments[attachmentsKey(agent, sid)] = r.items ?? []
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-        } catch {}
+        } catch {
+            chatError = CoreL10n.string("附件列表读取失败，请检查网络后重试。")
+        }
     }
 
     public func attachmentPreview(agent: String, sid: String, id: String) async throws -> AttachmentPreview {
@@ -347,7 +367,7 @@ extension AppModel {
             if let e = r.error, !e.isEmpty { errs["status"] = e }
         } catch {
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
-            errs["status"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("DSH Server 状态读取失败")
+            errs["status"] = (error as? LocalizedError)?.errorDescription ?? CoreL10n.string("本机 DSH 状态读取失败")
         }
         do {
             let r: WorkspacesResponse = try await client.decode(WorkspacesResponse.self, path: "api/dsh-server/workspaces")

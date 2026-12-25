@@ -380,8 +380,8 @@ enum FileBrowserMode {
 
     var title: String {
         switch self {
-        case .dshServer: return CoreL10n.string("DSH Server 文件")
-        case .macAgent: return CoreL10n.string("DSH Mac 文件")
+        case .dshServer: return CoreL10n.string("本机 DSH 文件")
+        case .macAgent: return CoreL10n.string("Mac 工作台文件")
         case .macDevice: return CoreL10n.string("Mac 文件")
         }
     }

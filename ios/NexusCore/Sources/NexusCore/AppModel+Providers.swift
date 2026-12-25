@@ -16,11 +16,11 @@ extension AppModel {
             return (providers, nil)
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
-            let msg = e.errorDescription ?? CoreL10n.string("供应商读取失败")
+            let msg = ErrorPresenter.humanMessage(e)
             providersError = msg
             return (providers, msg)
         } catch {
-            let msg = CoreL10n.string("供应商读取失败")
+            let msg = CoreL10n.string("供应商读取失败，请检查网络后重试。")
             providersError = msg
             return (providers, msg)
         }
@@ -47,8 +47,8 @@ extension AppModel {
             }
             providerError = nil
         } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() } else { providerError = e.errorDescription }
-        } catch { providerError = CoreL10n.string("模型会话读取失败") }
+            if e.statusCode == 401 { handleUnauthorized() } else { providerError = ErrorPresenter.humanMessage(e) }
+        } catch { providerError = CoreL10n.string("模型会话读取失败，请检查网络后重试。") }
     }
 
     public func loadProviderMessages(_ providerId: String, sid: String) async {
@@ -64,8 +64,10 @@ extension AppModel {
                 providerSessions[providerId] = list
             }
         } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() }
-        } catch {}
+            if e.statusCode == 401 { handleUnauthorized() } else { providerError = ErrorPresenter.humanMessage(e) }
+        } catch {
+            providerError = CoreL10n.string("消息读取失败，请检查网络后重试。")
+        }
     }
 
     public func providerCurrentSessionInfo(_ providerId: String) -> ChatSessionInfo? {
@@ -90,7 +92,7 @@ extension AppModel {
             providerError = nil
             return s.id
         } catch {
-            providerError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            providerError = ErrorPresenter.humanMessage(error)
             return nil
         }
     }
