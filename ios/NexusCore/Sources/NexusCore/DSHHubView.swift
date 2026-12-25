@@ -1,7 +1,6 @@
 #if os(iOS)
 import SwiftUI
 import NexusDesignTokens
-import NexusDesignTokens
 
 /// DSH 中心页：一级入口「DSH」，包含三类入口：
 /// 本机 DSH（原生）、Mac 工作台（原生）、远程桌面（DSH 控制台 / WKWebView）。

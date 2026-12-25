@@ -173,3 +173,15 @@
 - 候选发布：GitHub Pre-release **`hermeskit-0.8.2-rc`** → commit `372c157`（prerelease=true、非 latest）：https://github.com/lacang/nexus/releases/tag/hermeskit-0.8.2-rc ；资产 IPA/SHA256SUMS/CHANGELOG-zh.md/RELEASE-NOTES-0.8.2.md/VERIFY-R2.md；旧 `hermeskit-0.8.1-rc2` 保留资产并在正文顶部加“已被 hermeskit-0.8.2-rc 取代，保留回滚”；`hermeskit-0.8.1-rc` 原警告保留；0.7.0/0.6.1 资产不动。
 - 交付文档：`docs/audit/round2/DELIVERY.md`、`docs/audit/round2/VERIFY-R2.md`、`docs/audit/round2/FIX-REPORT-R2.md`、`docs/RELEASE-NOTES-0.8.2.md`、`docs/audit/round2/{TEST-EVIDENCE,SCREENSHOT-MATRIX,CONTRAST,GUIDE-WALKTHROUGH}.md`；候选目录 `/opt/data/nexus-release-candidates/0.8.2-hermes-dsh/`；`USER-DECISION-0.8.2.md`。
 - 边界：未改 `master`/其他分支、未 force、未写稳定源/生产/3095、未合入 master；旧 0.8.1 build15 目录保留未动；候选非稳定版，真机门禁未完成前不得称“已验证/已全双工”；结构性后续 R2-F-27（SessionRepository）、F-31（传输栈合并）、F-32（大文件拆分）、F-33（OAuth/PKCE）与 P2 残留见 `FIX-REPORT-R2.md` §6 / `VERIFY-R2.md` v2。
+
+## 13. 0.8.3(17)：0.6.1 玻璃 UI 复刻 + 任务页 P0（2026-12-25）
+
+- 合并顺序（均 `--no-ff`，无文本冲突）：`fix/tasks-time-decode` @ `3926d17`（commit `f181254`）→ `feat/glass-hermes` @ `9241b10`（`7735fc6`）→ `feat/glass-app` @ `f38fd25`（`2beb4d5`）→ 版本/文档/集成提交。
+- 基底：`1e0f892` 的 `NexusGlass.swift` 已按 0.6.1 重做（NexusBackdrop 两枚极淡光斑 14s 漂移、`nexusGlass` iOS26 `.glassEffect(.regular)` / 旧 SDK `.ultraThinMaterial`+0.75pt 描边、7 色主题/外观、`chatPaper/chatFill`、状态胶囊/入口卡/空态组件）。
+- App 页：Root 主题色/外观联动；对话页未连接玻璃胶囊顶栏+`NexusGlassEmptyState`；DSH Hub 重排（SectionHeader/EntryCard/详情折叠/玻璃状态卡/实例卡）；DSH 控制台玻璃顶栏+卡片（WebView/隐私遮罩保持不透明）；Dot 图标锚点；任务/工程/设备 plain+backdrop+玻璃分组；设置恢复个性化；引导/帮助/弹层玻璃化。
+- Hermes 页：会话列表/对话页/输入区/消息/附件/交互/Markdown/通知/通话/诊断/设置全量换 `NexusBackdrop`+`nexusGlass`；去 `regularMaterial`/0.30 tint/0.5pt 线；3 个 `Form` 改 plain List；保留 0.8.2 的语音/通话/审批/通知/设置逻辑。
+- 任务页 P0：`prototype/projects_tasks_api.py` 统一输出 epoch ms（`_to_epoch_ms`/`_iso_to_epoch_ms`，tasks/scheduled/history/detail/events/timeline）；iOS 新增 `NexusFlexibleTime.swift` 并在 `Models.swift` 的 `TaskV2`/`TasksV2Response`/`TaskV2Event`/`TaskV2Detail` 容错解码；`prototype/tests/test_projects_tasks_api.py` 17 tests OK；`NexusSelfTest` 新增任务时间断言。
+- 本地化：Core 904 + UI 925 = **1829 keys**（glass-app +5），0 missing / 0 hardcoded / 0 warnings；无丢 key。
+- 版本：`project.yml` 四处、`AppModel.appVersion/appBuild`、`NexusSelfTest` 断言、`build-unsigned-ipa.sh` 默认、workflow 默认/校验统一 **0.8.3(17)**；新增 `docs/RELEASE-NOTES-0.8.3.md`、`docs/audit/glass-0.8.3/FIX-REPORT-GLASS.md`，归档 `061-BASELINE.md`/`APP-PAGES.md`/`HERMES-PAGES.md`。
+- 本机验证（Linux Swift 6.1.2）：`swift test` **189 tests / 7 skipped / 0 failures**；任务 API **17 tests OK**；`check_localization.py` **exit 0，1829/1829**；`tools/tests` **38 OK**；`check_secrets.py` **errors 0 / warnings 0**；fixtures **44**；DSH harness **35/35**；`swiftc -parse` 全过；`dump-package` 两包 exit 0；YAML/JSON 合法。
+- **未运行**：`NexusSelfTest`（需 macOS/Xcode）、nexus-ci 0.8.3(17) 新构建、真机/模拟器/截图；`deviceVerified=false`。真实 Liquid Glass 需 Xcode 26.2/iOS 26，Xcode 16.4 仅回落 `.ultraThinMaterial`；5 Tab 系统 TabBar 保留（未复刻 4 项玻璃 Dock，有意偏离）；详见 `docs/audit/glass-0.8.3/FIX-REPORT-GLASS.md` §6。

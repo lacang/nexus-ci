@@ -94,3 +94,12 @@
   - 其余 P2（R2-F-06..14、16、18、19、21..26、29、30、34、35、36）：代码已修、本地测试/构建通过；独立复核未逐项覆盖，真机/截图/网络 trace 待验（详见各行）。
 - 非阻塞 P2 残留（VERIFY-R2 v2 §回归与新发现 3）：`VoiceCallController.swift:182` `#available(iOS 17` 死分支；`setVoiceProcessingEnabled(true)` 用 `try?` 吞错且 `aecMode` 固定 `ios.voice_processing`（失败无降级提示）；`VoiceCallController.fail()` 不写 `VoiceCallRecord`、不 `coordinator.deactivate()`；`HermesLegacyGating.allowsLegacyRequest` 目前仅被 NexusSelfTest 消费、未接入 `APIClient` 纵深防御；`DSHConsoleView.swift:80` `onChange(of:perform:)` iOS 17 弃用警告。
 - 真机门禁（仍未验）：D-01 全双工/AEC/外放 10 轮/≤300ms 打断/来电锁屏后台路由网络；D-02 TTS 首句 <500ms/停止 0 残留；D-03 DSH SE 3 实例内存差 <10%/告警后 warm ≤1/黑洞 15s/进程杀；D-04 深链冷热/三 scheme；D-05 首次引导与截图矩阵（`SCREENSHOT-MATRIX.md`）。未完成前 `deviceVerified=false`，不得称“已全双工/已验证”。
+
+## 7. 0.8.3(17) 增量：任务页 P0 时间解码（修复 R2 之外的新 P0）
+
+- 背景：任务页 `/api/tasks/v2` 返回 ISO 字符串/秒值/混合类型时间导致 iOS `TaskV2` 整页解码失败。0.8.3 合并 `fix/tasks-time-decode` @ `3926d17`（`f181254`）修复。
+- 服务端：`prototype/projects_tasks_api.py:50,219-300,388,426-600,980-984` 统一输出 epoch ms 或 null（tasks/scheduled/history/detail/events/timeline/我的会话）。
+- iOS：`ios/NexusCore/Sources/NexusCore/NexusFlexibleTime.swift:1-148`（`millis(fromEpoch:)`/`millis(from:)`/`decodeMillis`/`nexusDecodeMillis`）；`Models.swift:629,696-698,730,747,770` 应用于 `TaskV2`、`TaskV2Event`、`TasksV2Response`、`TaskV2Detail`；非对象条目过滤不整页失败。
+- 测试：`prototype/tests/test_projects_tasks_api.py` 新增 5 类时间测试，`python3 -m unittest discover -s prototype/tests -p 'test_*tasks*.py'` → **17 tests OK**；`NexusSelfTest/main.swift:178-202` 新增任务时间容错断言。
+- 版本/文档：本分支同时合并 0.6.1 玻璃复刻（`feat/glass-hermes`/`feat/glass-app`），版本升至 **0.8.3(17)**；详见 `docs/RELEASE-NOTES-0.8.3.md`、`docs/audit/glass-0.8.3/FIX-REPORT-GLASS.md`。
+- 验证：`swift test` 189/7 skipped/0 failures；任务 17 OK；l10n 1829/1829；tools 38 OK；secrets 0/0；fixtures 44；DSH harness 35/35。真机/新构建仍待。
