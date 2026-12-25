@@ -84,8 +84,7 @@ a {{ color:#ffac02; }}
   <div class="status" id="streamStatus">ready</div>
   <div class="uploaded" id="uploadResult"></div>
   <div class="composer">
-    <button type="button" id="hermesPick" onclick="document.getElementById('hermesFile').click()">选择文件</button>
-    <input id="hermesFile" type="file" aria-label="上传文件" style="display:none">
+    <input id="hermesFile" type="file" aria-label="选择文件" style="color:transparent;width:76px;height:38px;background:#ffac02;border-radius:10px;padding:6px;">
     <textarea id="prompt" aria-label="给 Hermes 发消息" placeholder="Message Hermes…"></textarea>
     <button id="send" aria-label="发送">发送</button>
   </div>
@@ -233,8 +232,7 @@ input[type=file] {{ position:absolute; width:1px; height:1px; opacity:0; }}
     <div class="status" id="dshStreamStatus">ready</div>
     <div class="uploaded" id="dshUploadResult"></div>
     <div class="composer">
-      <button type="button" id="dshPick" onclick="document.getElementById('dshFile').click()">选择文件</button>
-      <input id="dshFile" type="file" aria-label="上传文件" style="display:none">
+      <input id="dshFile" type="file" aria-label="选择文件" style="color:transparent;width:76px;height:38px;background:#eef1f5;border-radius:10px;padding:6px;">
       <textarea id="dshPrompt" aria-label="发消息或创建任务"></textarea>
       <button id="dshSend" aria-label="发送">发送</button>
     </div>

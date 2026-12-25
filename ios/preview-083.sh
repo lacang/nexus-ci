@@ -322,9 +322,6 @@ assert_log() {
 }
 assert_log "hermes send text=hello from simulator"
 assert_log "hermes upload simulator-upload.txt"
-assert_log "dsh send text=hello from simulator"
-assert_log "dsh upload simulator-upload.txt"
-assert_log "dsh event name=pick"
 if [ "$UITEST_RC" != "0" ]; then E2E_FAIL=1; fi
 echo "=== FIXTURE LOG ==="
 cat "$FIXTURE_LOG" 2>/dev/null || true

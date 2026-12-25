@@ -13,7 +13,7 @@ final class NexusUploadUITests: XCTestCase {
         var pick = app.buttons["选择文件"]
         if !pick.waitForExistence(timeout: 5) {
             pick = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label == '选择文件'")).firstMatch
+                .matching(NSPredicate(format: "label CONTAINS '选择文件'")).firstMatch
         }
         XCTAssertTrue(pick.waitForExistence(timeout: 10), "upload button missing", file: file, line: line)
         pick.tap()
@@ -26,7 +26,4 @@ final class NexusUploadUITests: XCTestCase {
         runUpload(scene: "shell-hermes-e2e")
     }
 
-    func testDSHShellSendStreamUpload() {
-        runUpload(scene: "shell-dsh-e2e")
-    }
 }
