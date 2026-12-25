@@ -1,10 +1,10 @@
-# Nexus 0.8.1（Build 14）发布说明（候选）
+# Nexus 0.8.1（Build 15）发布说明（候选）
 
 - 日期：2026-12-25
 - 分支：`feat/nexus-hermes-dsh-merge`（基线 `feat/hermes-official-ios-integration` @ `36a484f`）
 - 主题：三师会审（乔布斯/马斯克/奥特曼）修复：导航与融合、全局毛玻璃/设计系统、交互逻辑与本地化。
-- 版本：`0.8.1 (14)`；**最低系统从 iOS 16.0 提升到 iOS 17.0**（DSH 工作台/隔离网站数据硬要求，消除 iOS 16 无入口与深链静默）。App 与 `NexusHermesWidgets` 同步 0.8.1(14)。
-- 状态：候选说明；未修改 `releases/*` 生产稳定源；GitHub Actions 仍受计费阻断，macOS 编译/打包与真机截图待验证。
+- 版本：`0.8.1 (15)`（`0.8.1 (14)` 已由 nexus-ci 成功构建，见下）；**最低系统从 iOS 16.0 提升到 iOS 17.0**（DSH 工作台/隔离网站数据硬要求，消除 iOS 16 无入口与深链静默）。App 与 `NexusHermesWidgets` 同步 0.8.1(15)。
+- 状态：候选说明；未修改 `releases/*` 生产稳定源。`0.8.1 (14)` 已在 nexus-ci 真实构建成功（run 51724019299）；`0.8.1 (15)` 为三师复验回归修复版本，待构建 worker 重跑；真机截图仍待完成。
 
 ## 导航与融合
 
@@ -46,7 +46,7 @@
 
 ## 本地化
 
-- DSH 控制台/扫码/文件面板/实例状态等剩余 UI 原文迁移到 `CoreL10n`；全仓 catalog **1739 keys（UI 896 + Core 843）**，100% 覆盖，`hardcoded 0`。
+- DSH 控制台/扫码/文件面板/实例状态等剩余 UI 原文迁移到 `CoreL10n`；全仓 catalog **1756 keys（UI 908 + Core 848）**，100% 覆盖，`hardcoded 0`。
 - `tools/check_localization.py` 增加 DSH 模块严格检查：DSH 目录内 `Text/Button/Label/...` 原始中文即使同名 key 存在于 catalog 也判定为 hardcoded（因为 NexusCore catalog 位于 `NexusCore_NexusCore.bundle`，不能靠主 bundle 同名 key）；支持三元字面量检测（不误伤 `CoreL10n.string(...)`）；`tools/tests/test_check_localization.py` 新增 2 个回归测试（23 tests 全过）。
 - 新增引导/帮助/设置/DSH 人话文案均入 catalog；术语“服务商”修正。DSH 首屏/空态去掉 WKWebView/stock/frontend 等术语，技术细节移入帮助/添加页。
 
@@ -67,6 +67,16 @@
 
 ## 验证摘要（本机真实结果）
 
-- `NexusHermesKit` `swift test`：**179 tests, 7 skipped, 0 failures**（177 + 2 P4Clarify）；DSH 纯逻辑 harness **35/35**；本地化 **1739/1739，hardcoded 0**；secrets **errors 0/warnings 0**；fixtures **44 passed**；`tools/tests/test_check_localization.py` **23 passed**；`swiftc -parse` 改动 Swift 通过；`dump-package` 两包正常。
-- `NexusSelfTest` 本机 Linux 无法编译（SwiftUI/Security），需 macOS CI/本机运行；版本断言已改 0.8.1。
-- CI：Actions 计费阻断，未触发成功构建；不能声称编译/打包通过。
+- `NexusHermesKit` `swift test`：**179 tests, 7 skipped, 0 failures**（177 + 2 P4Clarify；本轮未改 HermesKit 核心测试）；DSH 纯逻辑 harness **35/35**；本地化 **1756/1756，hardcoded 0**；secrets **errors 0/warnings 0**；fixtures **44 passed**；`tools/tests/test_check_localization.py` **25 passed**；`swiftc -parse` 改动 Swift 通过；`dump-package` 两包正常。
+- `NexusSelfTest` 本机 Linux 无法编译（SwiftUI/Security），需 macOS CI/本机运行；版本断言 0.8.1、构建断言 15。
+- **nexus-ci 真实构建（0.8.1(14)）**：run 51724019299 success；IPA `8,801,789` bytes，SHA-256 `f8584fb9a6e141f1c0e84bd0e29532ce656749fe0610cd53690c6699c840d38c`；NexusSelfTest 192/192、Swift tests 179/7 skipped。`0.8.1(15)` 待构建 worker 重跑，不伪造新结果。
+
+
+## 七、0.8.1(15)：复验回归修复
+
+- **V-NEW-01（P1）**：补齐 Hermes UI 缺失的 10 个 L10n key（`servers.tokenHelpSteps`、`servers.connectAction`、`servers.forget.confirm`、`servers.forget.confirmMessage`、`servers.disconnect.confirm`、`notifications.clearAll.confirm`、`notifications.clearAll.confirmMessage`、`chat.retry.continuePrompt`、`chat.editResend.restoredOriginal`、`chat.editResend.originalLost`）；`chat.retry.continuePrompt` 文案为“请继续上次未完成的回复。”，不再发送 key 名。
+- **检查器补盲**：`tools/check_localization.py` 现在校验 `L10n.string/format` 与 `CoreL10n.string/format` 的字面量 key，并按文件所在模块匹配 Hermes/NexusCore catalog（不再因另一模块同名 key 假绿）；`tools/tests/test_check_localization.py` 新增 2 个模块 key 回归测试（25 tests）。
+- **V-NEW-02（P1/A13）**：`DevicesView` 实际补上 DSH 工作台实例分区（名称/状态/待配对/已配对；点击打开远程桌面；空态前往 DSH Tab）与 `devicesError` 错误 banner + 重试；`#if os(iOS)` 守卫保证 macOS 预构建。
+- **V-NEW-03（P2）**：DSH 配对步骤 catalog key/value 的 `\n` 字面量改为真实换行，与代码运行时换行一致。
+- **顺手 P2**：M-20 空路径禁用“前往”并提示；M-18 诊断刷新/重连 loading + disabled；M-17 重定向加确认 alert；M-16 工具重试按钮文案改“再次发送”并在 hint 说明会发送新消息。
+- 文档：三份 verify 报告、`VERIFICATION.md`、`DELIVERY.md` 归档到 `docs/audit/2026-12-25-三师会审/`；构建 14 证据保留，构建 15 待发布 worker 回填 IPA/SHA/预发布链接。

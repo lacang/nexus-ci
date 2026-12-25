@@ -1878,7 +1878,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "让智能体重试"
+            "value": "再次发送"
           }
         }
       }
@@ -9854,6 +9854,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 条未读通知"
+          }
+        }
+      }
+    },
+    "servers.tokenHelpSteps": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如何获取：在 Hermes 服务端生成访问令牌或会话令牌后完整粘贴到这里；客户端不提供 OAuth 登录，也不会代你创建令牌。"
+          }
+        }
+      }
+    },
+    "servers.connectAction": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去连接"
+          }
+        }
+      }
+    },
+    "servers.forget.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除当前连接？"
+          }
+        }
+      }
+    },
+    "servers.forget.confirmMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将删除本机保存的 Hermes 访问令牌并断开连接；不会删除服务端会话，可重新填写令牌连接。"
+          }
+        }
+      }
+    },
+    "servers.disconnect.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "断开当前连接？"
+          }
+        }
+      }
+    },
+    "notifications.clearAll.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除全部通知？"
+          }
+        }
+      }
+    },
+    "notifications.clearAll.confirmMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将清空应用内通知列表；不会影响服务端会话或任务。"
+          }
+        }
+      }
+    },
+    "chat.retry.continuePrompt": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请继续上次未完成的回复。"
+          }
+        }
+      }
+    },
+    "chat.editResend.restoredOriginal": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "；已重新发送原消息。"
+          }
+        }
+      }
+    },
+    "chat.editResend.originalLost": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "；原消息可能已回退，请检查会话记录。"
+          }
+        }
+      }
+    },
+    "chat.redirect.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打断当前轮次并重新定向？"
+          }
+        }
+      }
+    },
+    "chat.redirect.confirmMessage": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将中止当前轮次，改为按你的新输入重定向；已产生的部分输出可能被保留。"
           }
         }
       }

@@ -7987,17 +7987,6 @@
         }
       }
     },
-    "1. 在电脑端打开 DSH 的「移动访问」，生成配对二维码并保持窗口开启。\\n2. 点下方按钮扫码，或粘贴配对链接。\\n3. 也可以手动填写作用域地址与配对码。": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1. 在电脑端打开 DSH 的「移动访问」，生成配对二维码并保持窗口开启。\\n2. 点下方按钮扫码，或粘贴配对链接。\\n3. 也可以手动填写作用域地址与配对码。"
-          }
-        }
-      }
-    },
     "App 会保留本机登录凭据并显示重试页，不会要求重新输入口令。": {
       "extractionState": "manual",
       "localizations": {
@@ -9270,6 +9259,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "该配对码来自自建证书通道。请先安装并完全信任对应证书，否则无法加载远程桌面。"
+          }
+        }
+      }
+    },
+    "1. 在电脑端打开 DSH 的「移动访问」，生成配对二维码并保持窗口开启。\n2. 点下方按钮扫码，或粘贴配对链接。\n3. 也可以手动填写作用域地址与配对码。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. 在电脑端打开 DSH 的「移动访问」，生成配对二维码并保持窗口开启。\n2. 点下方按钮扫码，或粘贴配对链接。\n3. 也可以手动填写作用域地址与配对码。"
+          }
+        }
+      }
+    },
+    "已配对": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配对"
+          }
+        }
+      }
+    },
+    "DSH 工作台实例": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 工作台实例"
+          }
+        }
+      }
+    },
+    "添加 DSH 实例（前往 DSH 工作台）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加 DSH 实例（前往 DSH 工作台）"
+          }
+        }
+      }
+    },
+    "DSH 工作台实例只在本机保存配对与网站数据；点击打开远程桌面，或到 DSH Tab 添加/管理。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSH 工作台实例只在本机保存配对与网站数据；点击打开远程桌面，或到 DSH Tab 添加/管理。"
+          }
+        }
+      }
+    },
+    "请输入路径": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入路径"
           }
         }
       }

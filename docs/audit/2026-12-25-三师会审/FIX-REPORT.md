@@ -65,7 +65,7 @@
 
 ## 三、验证与遗留
 
-- 本机：HermesKit **179 tests/7 skipped/0 failures**（+P4Clarify 2）；DSH harness 35/35；l10n 1739/1739 hardcoded 0；secrets 0；fixtures 44；checker tests 23；`swiftc -parse` 改动文件通过；`dump-package` 正常。
+- 本机：HermesKit **179 tests/7 skipped/0 failures**（+P4Clarify 2）；DSH harness 35/35；l10n 1756/1756 hardcoded 0；secrets 0；fixtures 44；checker tests 23；`swiftc -parse` 改动文件通过；`dump-package` 正常。
 - 未验证：`NexusSelfTest`（Linux 缺 SwiftUI/Security）、Xcode 16.4/iOS 18.5 构建/打包、真机浅/深色/横屏/键盘/滚动/App Switcher/DSH 配对/插件桥/通知/Live Activity。
 - 构建阻塞：GitHub Actions 计费仍阻断；未伪造成功。
 - 后续优先：N-27（统一身份/OAuth）、N-29（服务端原子编辑重发）、N-09（DSH 移动适配）、N-47/N-46（剩余错误串/错误码映射）、N-38/N-39/N-40/N-42（P2 交互）。
@@ -74,7 +74,7 @@
 ## 四、编译修复补记（0.8.1）
 
 - nexus-ci（macos-15/Xcode 16.4）对 `ec5b1fa` 的编译报唯一错误：`HermesComposerView.swift:168 type 'Color' has no member 'nexusBackground'`。原因：`NexusHermesKitUI` 不依赖 NexusCore，不能使用 `Color.nexusBackground`。
-- 修复：`HermesComposerView.swift:168` 改为本模块 token `HermesPalette.background.opacity(0.30)`，保持 `.regularMaterial` + 顶部 0.5pt `HermesPalette.separator.opacity(0.6)` + 30% tint 的设计；全量 grep `ios/Modules/NexusHermesKit/Sources/NexusHermesKitUI/**` 与 `Sources/NexusHermesKit/**` 中 `Color.nexus|NexusSpace|NexusRadius|NexusFont|NexusBackground|nexusCard`，除该处外 0 命中；`swiftc -parse` 通过；HermesKit `swift test` 179 tests/7 skipped；l10n 1739/1739 hardcoded 0；secrets 0。
+- 修复：`HermesComposerView.swift:168` 改为本模块 token `HermesPalette.background.opacity(0.30)`，保持 `.regularMaterial` + 顶部 0.5pt `HermesPalette.separator.opacity(0.6)` + 30% tint 的设计；全量 grep `ios/Modules/NexusHermesKit/Sources/NexusHermesKitUI/**` 与 `Sources/NexusHermesKit/**` 中 `Color.nexus|NexusSpace|NexusRadius|NexusFont|NexusBackground|nexusCard`，除该处外 0 命中；`swiftc -parse` 通过；HermesKit `swift test` 179 tests/7 skipped；l10n 1756/1756 hardcoded 0；secrets 0。
 
 
 ## 五、macOS 预构建编译修复补记（0.8.1）
@@ -82,7 +82,7 @@
 - nexus-ci 在 `NexusCore` 预构建（`swift run NexusSelfTest`，macOS）报 `AppGuideView.swift:126: 'navigationBarTitleDisplayMode' is unavailable in macOS`。原因为该 modifier 为 iOS-only。
 - 修复：`AppGuideView.swift:126-128` 用 `#if os(iOS) ... #endif` 包裹 `.navigationBarTitleDisplayMode(.inline)`；逐项复核 AppGuideView 其余 API（NavigationStack/List/scrollContentBackground/ToolbarItem(.cancellationAction)/borderedProminent/背景）均 macOS 13 可用；不改变 iOS 行为。
 - 全量扫描 `ios/NexusCore/Sources/NexusCore/**`（排除 `DSH/`）：`navigationBarTitleDisplayMode` 仅剩该已守卫处；`DSHHubView` 整体 `#if os(iOS)`；`DesignSystem.nexusImageFromData` 的 `UIImage` 已在 `#if canImport(UIKit) && os(iOS)` 内；`ToolbarItem` 现有代码均为 macOS 可用 placement；`ToolbarItem`/`fullScreenCover`/`UIDocumentPicker` 等其余命中均在既有平台守卫或 DSH iOS 文件中。
-- 本地复验：`swiftc -parse` 通过；HermesKit 179/7 skipped；l10n 1739/1739 hardcoded 0；secrets 0。
+- 本地复验：`swiftc -parse` 通过；HermesKit 179/7 skipped；l10n 1756/1756 hardcoded 0；secrets 0。
 
 
 ## 六、NexusSelfTest 5 Tab 断言修复补记（0.8.1）
@@ -90,4 +90,15 @@
 - nexus-ci 在 `7edd02b` 编译与 HermesKit 测试通过，`NexusSelfTest` 189/190，唯一失败为 `main.swift:269` 仍断言旧 5 Tab `["Dot","对话","任务","工程","设备"]`。
 - 修复：`Models.swift:112-118` 新增平台感知 `NexusTab.primaryTabs`（iOS：简报/对话/任务/DSH/资源；macOS：简报/对话/任务/资源，与 `RootView.MainTabs` 的 iOS-only DSH 守卫一致）；`NexusSelfTest/main.swift:269-277` 改为断言 `primaryTabs` 标题、完整枚举标题（简报/对话/任务/DSH/资源/工程/设备）及 `ResourceSection` 标题（工程/设备）。
 - 复核：`RootView` 可见 Tab 标签与 `primaryTabs.title` 一致；`ResourceHubView` 分段标题使用 `ResourceSection.title`；`AppGuideView` 三块命名（Dot·简报/Hermes·助理/DSH·工作台）一致；未改 UI 行为。
-- 本机复验：`swiftc -parse` 通过；HermesKit 179/7 skipped；l10n 1739/1739 hardcoded 0；secrets 0；`dump-package` 两包正常；`NexusSelfTest` 需 macOS 运行。
+- 本机复验：`swiftc -parse` 通过；HermesKit 179/7 skipped；l10n 1756/1756 hardcoded 0；secrets 0；`dump-package` 两包正常；`NexusSelfTest` 需 macOS 运行。
+
+
+## 七、复验回归修复（0.8.1 build 15，2026-12-25）
+
+- **V-NEW-01（P1，已修待复验）**：Hermes UI 缺失的 10 个 key/16 处引用补齐到 `ios/Modules/NexusHermesKit/Sources/NexusHermesKitUI/Resources/Localizable.xcstrings`（Hermes catalog 896→908）；`servers.tokenHelpSteps`、`servers.connectAction`、清除/断开确认、`notifications.clearAll.confirm*`、`chat.retry.continuePrompt`（“请继续上次未完成的回复。”）、编辑重发 restored/lost 均可用。
+- **检查器盲区（已修）**：`tools/check_localization.py` 的 `localized` 扫描加入 `L10n.string/format`，并按源码模块匹配对应 catalog（Hermes UI 文件查 Hermes catalog、NexusCore 文件查 Core catalog）；不再因另一模块同名 key 误判 100%；`tools/tests/test_check_localization.py` 新增 2 测试（当前 25 tests OK）；真实仓库 1756/1756、hardcoded 0、缺失 0。
+- **V-NEW-02 / A13（P1，已修待复验）**：`DevicesView.swift` 增补 DSH 工作台实例分区（`#if os(iOS)`：实例名称/状态/待配对/已配对，点击打开远程桌面，空态去 DSH Tab）与 `devicesError` ErrorBanner+重试；`DevicesView` 的 macOS 预构建由 `#if os(iOS)` 保证；此前“已修”声明不实，本轮已实际落到代码（verify-altman.md A13 记为未修的结论在本版本被修复）。
+- **V-NEW-03（P2，已修）**：DSH 配对步骤 key/value 的 `\n` 字面量改为真实换行（`ios/NexusCore/.../Localizable.xcstrings`），与 `DSHConsoleView.swift:259` 运行时 `\n` 一致；不再显示异常/未来 en 漏译。
+- **低风险 P2（已修待复验）**：M-20 `SharedViews.swift` 文件浏览器空路径禁用“前往”+ `请输入路径` help/onSubmit guard；M-18 `HermesDiagnosticsView.swift` refresh/reconnect `busy` + ProgressView + disabled；M-17 `HermesComposerView.swift` 重定向二次确认 alert（`chat.redirect.confirm/Message`）；M-16 `tool.retry` 文案改“再次发送”（hint 已说明会发新消息）。
+- **版本**：0.8.1(15)（project.yml 四处、AppModel.appBuild、NexusSelfTest、build 默认 0.8.1）；`0.8.1(14)` nexus-ci run 51724019299 success，IPA SHA f8584fb9…40d38c；15 待构建。
+- **未修/部分**：N-27（统一 OAuth）、N-29（原子 edit/resend）、N-09 移动适配、N-38/39/40/42 等 P2 及 N-47 内部错误串见 §二/§三；本轮未新增功能语义变更。
