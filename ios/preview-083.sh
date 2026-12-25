@@ -254,7 +254,7 @@ FIXTURE_PORT=18765 FIXTURE_LOG="$FIXTURE_LOG" python3 "$WORK/preview_fixture.py"
 FIX_PID=$!
 trap 'kill $FIX_PID 2>/dev/null || true' EXIT
 FIXTURE_CODE=000
-for i in 1 2 3 4 5 6 7 8 9 10; do
+for i in $(seq 1 20); do
   FIXTURE_CODE=$(curl -s --noproxy '*' -m 2 -o /dev/null -w "%{http_code}" http://127.0.0.1:18765/hermes/api/me || true)
   if [ "$FIXTURE_CODE" != "000" ]; then break; fi
   sleep 0.5

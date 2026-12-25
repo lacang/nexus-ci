@@ -554,6 +554,14 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+    def server_bind(self):
+        # Skip HTTPServer.server_bind's socket.getfqdn() reverse lookup, which can
+        # block for many seconds on CI runners without working reverse DNS.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
+
 
 if __name__ == "__main__":
     server = Server(("127.0.0.1", PORT), Handler)
