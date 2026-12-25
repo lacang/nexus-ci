@@ -94,16 +94,55 @@ public enum JSONValue: Codable, Equatable {
 }
 
 // MARK: - 导航 / 引擎
+
+/// 旧 Hermes 原生会话 API（`/api/agents/hermes/sessions`）的编译门控。
+/// 默认关闭：对话 Tab 使用 NexusHermesKitUI 的 Hermes 工作区（Gateway WS）。
+public enum HermesLegacyGating {
+    public static var legacyLoadingEnabled: Bool {
+        #if NEXUS_HERMES_UI_LEGACY
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// 默认非 legacy 构建拒绝旧 Hermes 会话 API 的任何调用（列表/消息/发送/停止）。
+    public static func allowsLegacyRequest(path: String) -> Bool {
+        if path.hasPrefix("api/agents/hermes/sessions") { return legacyLoadingEnabled }
+        return true
+    }
+}
+
 public enum NexusTab: Int, CaseIterable, Hashable {
-    case dot, chat, tasks, projects, devices, dsh
+    case dot, chat, tasks, dsh, resources, projects, devices
     public var title: String {
         switch self {
-        case .dot: return "Dot"
+        case .dot: return CoreL10n.string("简报")
         case .chat: return CoreL10n.string("对话")
         case .tasks: return CoreL10n.string("任务")
+        case .dsh: return CoreL10n.string("DSH")
+        case .resources: return CoreL10n.string("资源")
         case .projects: return CoreL10n.string("工程")
         case .devices: return CoreL10n.string("设备")
-        case .dsh: return CoreL10n.string("DSH")
+        }
+    }
+
+    /// 实际可见的一级 Tab（与 RootView.MainTabs 保持一致；macOS 无 DSH 入口）。
+    public static var primaryTabs: [NexusTab] {
+        #if os(iOS)
+        return [.dot, .chat, .tasks, .dsh, .resources]
+        #else
+        return [.dot, .chat, .tasks, .resources]
+        #endif
+    }
+}
+
+public enum ResourceSection: String, CaseIterable, Hashable {
+    case projects, devices
+    public var title: String {
+        switch self {
+        case .projects: return CoreL10n.string("工程")
+        case .devices: return CoreL10n.string("设备")
         }
     }
 }
@@ -112,27 +151,22 @@ public enum OpsCenterSection: String, Equatable {
     case attention, messages
 }
 
+/// 对话页引擎。DSH 不再作为对话引擎：DSH 统一收敛到「DSH」Tab（原生入口 + DSH 控制台）。
 public enum ChatEngine: Hashable {
     case provider(String)
     case hermes
-    case dsh
-    case dshmac
     case codex
 
     public var storageKey: String {
         switch self {
         case .provider(let id): return "provider:\(id)"
         case .hermes: return "hermes"
-        case .dsh: return "dsh"
-        case .dshmac: return "dshmac"
         case .codex: return "codex"
         }
     }
     public init?(storageKey: String) {
         switch storageKey {
         case "hermes": self = .hermes
-        case "dsh": self = .dsh
-        case "dshmac": self = .dshmac
         case "codex": self = .codex
         default:
             if storageKey.hasPrefix("provider:") {
@@ -147,8 +181,6 @@ public enum ChatEngine: Hashable {
     public var agentId: String? {
         switch self {
         case .hermes: return "hermes"
-        case .dsh: return "dsh"
-        case .dshmac: return "dsh-mac"
         case .codex: return "codex"
         default: return nil
         }
@@ -589,6 +621,16 @@ public struct TaskActionV2: Codable, Equatable, Identifiable {
     public var detail: String?
     public var status: String?
     public var id: String { "\(ts ?? 0)-\(name ?? "")-\(detail ?? "")-\(status ?? "")" }
+
+    private enum CodingKeys: String, CodingKey { case ts, name, detail, status }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ts = c.nexusDecodeMillis(forKey: .ts)
+        name = c.nexusDecodeString(forKey: .name)
+        detail = c.nexusDecodeString(forKey: .detail)
+        status = c.nexusDecodeString(forKey: .status)
+    }
 }
 public struct TaskResultV2: Codable, Equatable, Identifiable {
     public var name: String?
@@ -623,6 +665,48 @@ public struct TaskV2: Codable, Identifiable, Equatable {
     public var deliverables: [TaskResultV2]?
     public var can_stop: Bool?
     public var source: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, agent, device, kind, title, goal, stage, status
+        case started_at, updated_at, finished_at, elapsed_sec
+        case actions, completed, results, blockers, consumption
+        case next_plan, deliverables, can_stop, source
+    }
+
+    /// Lenient decoding: every timestamp accepts epoch ms/seconds numbers or
+    /// ISO-8601 strings; invalid/missing values become nil. No single bad field
+    /// may fail the whole tasks page.
+    public init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            id = ""
+            agent = nil; device = nil; kind = nil; title = nil; goal = nil; stage = nil; status = nil
+            started_at = nil; updated_at = nil; finished_at = nil; elapsed_sec = nil
+            actions = nil; completed = nil; results = nil; blockers = nil; consumption = nil
+            next_plan = nil; deliverables = nil; can_stop = nil; source = nil
+            return
+        }
+        id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        agent = c.nexusDecodeString(forKey: .agent)
+        device = c.nexusDecodeString(forKey: .device)
+        kind = c.nexusDecodeString(forKey: .kind)
+        title = c.nexusDecodeString(forKey: .title)
+        goal = c.nexusDecodeString(forKey: .goal)
+        stage = c.nexusDecodeString(forKey: .stage)
+        status = c.nexusDecodeString(forKey: .status)
+        started_at = c.nexusDecodeMillis(forKey: .started_at)
+        updated_at = c.nexusDecodeMillis(forKey: .updated_at)
+        finished_at = c.nexusDecodeMillis(forKey: .finished_at)
+        elapsed_sec = c.nexusDecodeInt(forKey: .elapsed_sec)
+        actions = try? c.decode([TaskActionV2].self, forKey: .actions)
+        completed = try? c.decode([String].self, forKey: .completed)
+        results = try? c.decode([TaskResultV2].self, forKey: .results)
+        blockers = try? c.decode([String].self, forKey: .blockers)
+        consumption = try? c.decode(TaskConsumption.self, forKey: .consumption)
+        next_plan = c.nexusDecodeString(forKey: .next_plan)
+        deliverables = try? c.decode([TaskResultV2].self, forKey: .deliverables)
+        can_stop = try? c.decode(Bool.self, forKey: .can_stop)
+        source = c.nexusDecodeString(forKey: .source)
+    }
 }
 public struct TasksV2Response: Codable {
     public var tasks: [TaskV2]?
@@ -630,12 +714,40 @@ public struct TasksV2Response: Codable {
     public var history: [TaskV2]?
     public var errors: [String: String]?
     public var fetched_at: Int?
+
+    private enum CodingKeys: String, CodingKey { case tasks, scheduled, history, errors, fetched_at }
+
+    public init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            tasks = nil; scheduled = nil; history = nil; errors = nil; fetched_at = nil
+            return
+        }
+        // Non-object entries decode as placeholder TaskV2 with empty id; drop them.
+        tasks = (try? c.decode([TaskV2].self, forKey: .tasks))?.filter { !$0.id.isEmpty }
+        scheduled = (try? c.decode([TaskV2].self, forKey: .scheduled))?.filter { !$0.id.isEmpty }
+        history = (try? c.decode([TaskV2].self, forKey: .history))?.filter { !$0.id.isEmpty }
+        errors = try? c.decode([String: String].self, forKey: .errors)
+        fetched_at = c.nexusDecodeMillis(forKey: .fetched_at)
+    }
 }
 public struct TaskV2Event: Codable, Equatable {
     public var seq: Int?
     public var ts: Int?
     public var type: String?
     public var data: JSONValue?
+
+    private enum CodingKeys: String, CodingKey { case seq, ts, type, data }
+
+    public init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            seq = nil; ts = nil; type = nil; data = nil
+            return
+        }
+        seq = c.nexusDecodeInt(forKey: .seq)
+        ts = c.nexusDecodeMillis(forKey: .ts)
+        type = c.nexusDecodeString(forKey: .type)
+        data = try? c.decode(JSONValue.self, forKey: .data)
+    }
 }
 public struct TimelineItem: Codable, Equatable {
     public var seq: Int?
@@ -643,11 +755,37 @@ public struct TimelineItem: Codable, Equatable {
     public var label: String?
     public var text: String?
     public var ts: Int?
+
+    private enum CodingKeys: String, CodingKey { case seq, type, label, text, ts }
+
+    public init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            seq = nil; type = nil; label = nil; text = nil; ts = nil
+            return
+        }
+        seq = c.nexusDecodeInt(forKey: .seq)
+        type = c.nexusDecodeString(forKey: .type)
+        label = c.nexusDecodeString(forKey: .label)
+        text = c.nexusDecodeString(forKey: .text)
+        ts = c.nexusDecodeMillis(forKey: .ts)
+    }
 }
 public struct TaskV2Detail: Codable {
     public var task: TaskV2?
     public var events: [TaskV2Event]?
     public var timeline: [TimelineItem]?
+
+    private enum CodingKeys: String, CodingKey { case task, events, timeline }
+
+    public init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            task = nil; events = nil; timeline = nil
+            return
+        }
+        task = try? c.decode(TaskV2.self, forKey: .task)
+        events = try? c.decode([TaskV2Event].self, forKey: .events)
+        timeline = try? c.decode([TimelineItem].self, forKey: .timeline)
+    }
 }
 
 // MARK: - 工程中心 v2
@@ -1487,9 +1625,18 @@ public struct NexusDeepLink: Equatable {
     public var target: NexusTarget?
     public var openOps: Bool = false
     public var opsSection: OpsCenterSection?
-    public init(tab: NexusTab? = nil, engine: ChatEngine? = nil, target: NexusTarget? = nil, openOps: Bool = false, opsSection: OpsCenterSection? = nil) {
+    /// `agent=dsh` + session id: open the native DSH session (or matching remote instance).
+    public var dshSessionID: String?
+    /// `agent=dsh` + task id: locate the task inside the DSH tab.
+    public var dshTaskID: String?
+    /// `agent=dsh` without an id (or `nexus://dsh`): land on the DSH hub.
+    public var openDSHHub: Bool = false
+    public init(tab: NexusTab? = nil, engine: ChatEngine? = nil, target: NexusTarget? = nil, openOps: Bool = false,
+                opsSection: OpsCenterSection? = nil, dshSessionID: String? = nil, dshTaskID: String? = nil,
+                openDSHHub: Bool = false) {
         self.tab = tab; self.engine = engine; self.target = target
         self.openOps = openOps; self.opsSection = opsSection
+        self.dshSessionID = dshSessionID; self.dshTaskID = dshTaskID; self.openDSHHub = openDSHHub
     }
 }
 
@@ -1545,8 +1692,18 @@ public func parseNexusDeepLink(_ url: URL) -> NexusDeepLink? {
         if let agent = q("agent")?.lowercased() {
             switch agent {
             case "hermes": out.engine = .hermes
-            case "dsh": out.engine = .dsh
-            case "dshmac", "dsh-mac": out.engine = .dshmac
+            case "dsh", "dshmac", "dsh-mac":
+                // DSH 不是对话引擎：显式切到 DSH Tab，并按 id 定位会话/任务；无 id 落 DSH Hub。
+                out.tab = .dsh
+                if let sid = q("session") ?? q("session_id") {
+                    out.dshSessionID = sid
+                } else if let tid = q("task") ?? q("task_id") {
+                    out.dshTaskID = tid
+                } else if let id = q("id") {
+                    out.dshSessionID = id
+                } else {
+                    out.openDSHHub = true
+                }
             case "codex": out.engine = .codex
             default:
                 if agent.hasPrefix("provider:") { out.engine = .provider(String(agent.dropFirst("provider:".count))) }
@@ -1563,12 +1720,18 @@ public func parseNexusDeepLink(_ url: URL) -> NexusDeepLink? {
         out.opsSection = host == "messages" ? .messages : .attention
     case "target":
         if let type = q("type"), let id = q("id") {
-            out.target = NexusTarget(type: type, id: id, agent: q("agent"))
-            switch type {
-            case "device": out.tab = .devices
-            case "project": out.tab = .projects
-            case "task": out.tab = .tasks
-            default: break
+            let agent = q("agent")?.lowercased()
+            if agent == "dsh" || agent == "dshmac" || agent == "dsh-mac" {
+                out.tab = .dsh
+                if type == "task" { out.dshTaskID = id } else { out.dshSessionID = id }
+            } else {
+                out.target = NexusTarget(type: type, id: id, agent: q("agent"))
+                switch type {
+                case "device": out.tab = .devices
+                case "project": out.tab = .projects
+                case "task": out.tab = .tasks
+                default: break
+                }
             }
         }
     default:

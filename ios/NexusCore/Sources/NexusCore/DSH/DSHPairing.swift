@@ -193,15 +193,15 @@ public enum DSHPairingError: Error, Equatable, LocalizedError {
         case .empty:
             return "请输入 DSH 地址或配对链接。"
         case .invalidScheme:
-            return "只支持 HTTPS 地址；不会接受 HTTP 或跳过证书校验。"
+            return "只支持 HTTPS 地址；请使用电脑端 DSH 提供的 HTTPS 配对链接。"
         case .invalidOrigin:
-            return "地址格式无效：请填写 https://主机:端口（不要带路径、参数或账号密码）。"
+            return "地址格式不正确：请填写 https://主机:端口（不要带路径、参数或账号密码）。"
         case .invalidLink:
-            return "这不是有效的 DSH 配对链接：需要 https://origin/mobile-access/pair#...。"
+            return "这不是有效的 DSH 配对链接；请在电脑端 DSH「移动访问」重新生成配对二维码或链接。"
         case .missingCode:
             return "配对链接里没有配对码；请在电脑端 DSH「移动访问」重新生成二维码或链接。"
         case .invalidCode:
-            return "配对码格式无效：需要 43 位配对码，或以 dsh1./dsh2. 开头的 App 密钥。"
+            return "配对码格式不正确；请重新扫描或粘贴电脑端 DSH 生成的新配对二维码/链接。"
         }
     }
 }

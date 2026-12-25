@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import NexusDesignTokens
 
 // MARK: - DSH Server
 struct DSHServerView: View {
@@ -21,6 +22,8 @@ struct DSHServerView: View {
     @State private var showRename = false
     @State private var newTitleField = ""
     @State private var newCwdField = ""
+    @State private var highlightedTaskID: String?
+    @State private var pendingSessionID: String?
 
     private let agent = "dsh"
     private var messages: [ChatMessage] { model.messages[agent] ?? [] }
@@ -51,6 +54,7 @@ struct DSHServerView: View {
             }
         }
         .task {
+            await consumePendingNativeRoute()
             if model.dshStatus == nil { await model.refreshDshServer() }
             if model.chatSessions[agent] == nil { await model.loadSessions(agent) }
             if let s = model.currentSessionId[agent] { await model.refreshDshSessionExtras(s) }
@@ -74,7 +78,28 @@ struct DSHServerView: View {
             }
         }
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item]) { result in
-            handlePick(result)
+            Task { await handlePick(result) }
+        }
+    }
+
+    /// Applies a native session/task deep link delivered by DSHCoordinator.
+    private func consumePendingNativeRoute() async {
+        if let tid = model.pendingNativeTaskID {
+            model.pendingNativeTaskID = nil
+            highlightedTaskID = tid
+        }
+        if let sid = model.pendingNativeSessionID {
+            model.pendingNativeSessionID = nil
+            pendingSessionID = sid
+            if model.chatSessions[agent]?.contains(where: { $0.id == sid }) != true {
+                await model.loadSessions(agent)
+            }
+            if model.chatSessions[agent]?.contains(where: { $0.id == sid }) == true {
+                await model.selectSession(agent, sid)
+                model.chatError = nil
+            } else {
+                model.chatError = CoreL10n.format("未找到 DSH 会话 %@，已显示会话列表。", sid)
+            }
         }
     }
 
@@ -82,7 +107,8 @@ struct DSHServerView: View {
         VStack(spacing: NexusSpace.xs) {
             HStack(spacing: NexusSpace.sm) {
                 Circle().fill(model.dshStatus?.online == true ? Color.nexusSuccess : Color.nexusTextTertiary).frame(width: 8, height: 8)
-                Text("DSH Server").font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
+                Text(CoreL10n.string("本机 DSH")).font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
+                StatusPill(CoreL10n.string("旧版通道"), tone: .neutral)
                 StatusPill(model.dshStatus?.online == true ? CoreL10n.string("在线") : CoreL10n.string("离线"), tone: model.dshStatus?.online == true ? .success : .neutral)
                 if let v = model.dshStatus?.version, !v.isEmpty {
                     Text(CoreL10n.format("v%@", String(describing: v))).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
@@ -106,6 +132,18 @@ struct DSHServerView: View {
     // MARK: 对话
     private var chatSegment: some View {
         VStack(spacing: 0) {
+            if let taskID = highlightedTaskID {
+                HStack(spacing: NexusSpace.sm) {
+                    Image(systemName: "target").foregroundStyle(Color.nexusAccent)
+                    Text(CoreL10n.format("已定位任务 %@", taskID))
+                        .font(NexusFont.caption).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button(CoreL10n.string("清除")) { highlightedTaskID = nil }
+                        .font(NexusFont.caption)
+                }
+                .padding(.horizontal, NexusSpace.md)
+                .padding(.vertical, NexusSpace.xs)
+            }
             HStack(spacing: NexusSpace.sm) {
                 Button { showSessions = true } label: {
                     HStack(spacing: NexusSpace.xs) {
@@ -205,7 +243,7 @@ struct DSHServerView: View {
                 Button { showFilePicker = true } label: { Image(systemName: "paperclip").font(NexusFont.body) }
                     .buttonStyle(.borderless).foregroundStyle(Color.nexusTextSecondary)
                     .accessibilityLabel(CoreL10n.string("添加附件"))
-                TextField(CoreL10n.string("给 DSH Server 发消息…"), text: draft, axis: .vertical)
+                TextField(CoreL10n.string("给本机 DSH 发消息…"), text: draft, axis: .vertical)
                     .lineLimit(1...5)
                     .textFieldStyle(.plain)
                     .padding(.horizontal, NexusSpace.md)
@@ -219,8 +257,8 @@ struct DSHServerView: View {
                         let text = model.draft(for: agent)
                         let files = pickerFiles
                         Task {
-                            await model.send(agent, text: text, files: files)
-                            pickerFiles = []
+                            let ok = await model.send(agent, text: text, files: files)
+                            if ok { pickerFiles = [] }
                         }
                     }
                 } label: {
@@ -239,12 +277,12 @@ struct DSHServerView: View {
         .background(.ultraThinMaterial)
     }
 
-    private func handlePick(_ result: Result<URL, Error>) {
+    private func handlePick(_ result: Result<URL, Error>) async {
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = CoreL10n.string("文件读取失败"); return }
+            guard let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value else { pickerError = CoreL10n.string("文件读取失败"); return }
             guard data.count <= 10_000_000 else { pickerError = CoreL10n.string("单个附件不能超过 10MB"); return }
             pickerFiles.append(PendingAttachment(name: url.lastPathComponent, mimeType: nexusMimeType(forFileName: url.lastPathComponent), data: data))
             pickerError = nil
@@ -396,7 +434,7 @@ struct DSHServerView: View {
             }
             Section(CoreL10n.string("工作区")) {
                 if model.dshWorkspaces.isEmpty {
-                    EmptyStateView(CoreL10n.string("未获取到工作区"), systemImage: "folder", description: CoreL10n.string("下拉刷新或检查 DSH Server 连接。"))
+                    EmptyStateView(CoreL10n.string("未获取到工作区"), systemImage: "folder", description: CoreL10n.string("下拉刷新或检查本机 DSH 连接。"))
                 } else {
                     ForEach(model.dshWorkspaces, id: \.stableId) { w in
                         HStack(spacing: NexusSpace.sm) {
@@ -430,7 +468,7 @@ struct DSHServerView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshDshServer() }
     }
 
@@ -442,7 +480,7 @@ struct DSHServerView: View {
             }
             Section(CoreL10n.string("定时任务")) {
                 if model.dshSchedules.isEmpty {
-                    EmptyStateView(CoreL10n.string("没有定时任务"), systemImage: "clock", description: CoreL10n.string("DSH Server 未返回定时任务，或连接不可用。"))
+                    EmptyStateView(CoreL10n.string("没有定时任务"), systemImage: "clock", description: CoreL10n.string("本机 DSH 未返回定时任务，或连接不可用。"))
                 } else {
                     ForEach(Array(model.dshSchedules.enumerated()), id: \.offset) { _, item in
                         VStack(alignment: .leading, spacing: NexusSpace.xs) {
@@ -463,7 +501,7 @@ struct DSHServerView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshDshServer() }
     }
 
@@ -536,7 +574,7 @@ struct DSHServerView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable {
             await model.refreshDshServer()
             if let s = sid {
@@ -682,7 +720,7 @@ struct DSHMacView: View {
         VStack(spacing: NexusSpace.xs) {
             HStack(spacing: NexusSpace.sm) {
                 Circle().fill(model.macStatus?.online == true ? Color.nexusSuccess : Color.nexusTextTertiary).frame(width: 8, height: 8)
-                Text("DSH Mac").font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
+                Text(CoreL10n.string("Mac 工作台")).font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
                 StatusPill(model.macStatus?.online == true ? CoreL10n.string("在线") : CoreL10n.string("离线"), tone: model.macStatus?.online == true ? .success : .neutral)
                 if model.macStatus?.bridge?.ok == true { StatusPill(CoreL10n.string("桥接正常"), tone: .success) }
                 if model.macStatus?.dsh?.running == true { StatusPill(CoreL10n.string("DSH 运行"), tone: .success) }
@@ -789,7 +827,7 @@ struct DSHMacView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshMacTasks() }
     }
 
@@ -829,7 +867,7 @@ struct DSHMacView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshDshMac() }
     }
 
@@ -841,7 +879,7 @@ struct DSHMacView: View {
             if let note = model.macNote {
                 Section { Text(note).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary) }
             }
-            Section(CoreL10n.string("DSH Mac 持久化会话（只读）")) {
+            Section(CoreL10n.string("Mac 工作台持久化会话（只读）")) {
                 if model.macSessions.isEmpty {
                     EmptyStateView(CoreL10n.string("没有会话"), systemImage: "bubble.left", description: CoreL10n.string("未读取到 Mac 上的 DSH 持久化会话。"))
                 } else {
@@ -866,7 +904,7 @@ struct DSHMacView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshDshMac() }
     }
 
@@ -961,7 +999,7 @@ struct DSHMacView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Color.nexusBackground)
+        .background(NexusBackdrop())
         .refreshable { await model.refreshDshMac() }
     }
 }

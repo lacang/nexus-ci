@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesAutomationsView: View {
     @ObservedObject var caps: HermesCapabilitiesModel
@@ -19,7 +20,9 @@ public struct HermesAutomationsView: View {
                     HermesEmptyState(
                         L10n.string("servers.needConnection"),
                         systemImage: "clock.arrow.circlepath",
-                        description: L10n.string("servers.connect.description")
+                        description: L10n.string("servers.connect.description"),
+                        actionTitle: L10n.string("servers.connectAction"),
+                        action: { HermesWorkspaceModel.shared.showConnectionSheet = true }
                     )
                 } else if caps.isLoadingJobs && caps.jobs.isEmpty {
                     HermesLoadingRow(L10n.string("automations.loading"))
@@ -43,7 +46,7 @@ public struct HermesAutomationsView: View {
             }
             .padding(HermesSpace.md)
         }
-        .background(HermesPalette.background.ignoresSafeArea())
+        .background(NexusBackdrop())
         .navigationTitle(Text(L10n.string("settings.automations")))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -178,7 +181,7 @@ public struct HermesAutomationsView: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 }
 
@@ -207,7 +210,7 @@ private struct HermesAutomationEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     VStack(alignment: .leading, spacing: HermesSpace.xs) {
                         Text(L10n.string("automations.name"))
@@ -262,8 +265,7 @@ private struct HermesAutomationEditorView: View {
                             }
                         }
                         .padding(HermesSpace.xs)
-                        .background(RoundedRectangle(cornerRadius: HermesRadius.sm, style: .continuous).fill(HermesPalette.surface))
-                        .overlay(RoundedRectangle(cornerRadius: HermesRadius.sm, style: .continuous).stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
+                        .nexusGlass(radius: 16)
                     }
                     Picker(selection: $draft.deliver) {
                         ForEach(deliverOptions.indices, id: \.self) { index in
@@ -290,6 +292,9 @@ private struct HermesAutomationEditorView: View {
                     }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(NexusBackdrop())
             .navigationTitle(Text(L10n.string("automations.new")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

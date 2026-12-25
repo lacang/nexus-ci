@@ -1,4 +1,5 @@
 import SwiftUI
+import NexusDesignTokens
 
 struct CodexView: View {
     @ObservedObject var model: AppModel
@@ -117,7 +118,7 @@ struct CodexView: View {
         }
         .padding(.horizontal, NexusSpace.md)
         .padding(.vertical, NexusSpace.xs)
-        .background(Color.nexusSurface.opacity(0.6))
+        .background(Color.nexusSurface)
     }
 
     private var content: some View {

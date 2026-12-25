@@ -1,4 +1,5 @@
 import SwiftUI
+import NexusDesignTokens
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -20,59 +21,35 @@ public extension Color {
         self.init(.sRGB, red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255, opacity: 1)
     }
 
-    /// 统一动态色：浅色 / 深色各一个 sRGB 值。
-    static func nexusDynamic(light: UInt32, dark: UInt32) -> Color {
-        #if canImport(UIKit) && os(iOS)
-        return Color(UIColor { traits in
-            nexusUIColor(traits.userInterfaceStyle == .dark ? dark : light)
-        })
-        #elseif canImport(AppKit)
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return nexusNSColor(isDark ? dark : light)
-        })
-        #else
-        return Color(hex: String(format: "#%06x", light))
-        #endif
-    }
 }
-
-#if canImport(UIKit) && os(iOS)
-private func nexusUIColor(_ hex: UInt32) -> UIColor {
-    UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255.0,
-            green: CGFloat((hex >> 8) & 0xFF) / 255.0,
-            blue: CGFloat(hex & 0xFF) / 255.0, alpha: 1)
-}
-#elseif canImport(AppKit)
-private func nexusNSColor(_ hex: UInt32) -> NSColor {
-    NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255.0,
-            green: CGFloat((hex >> 8) & 0xFF) / 255.0,
-            blue: CGFloat(hex & 0xFF) / 255.0, alpha: 1)
-}
-#endif
 
 public extension Color {
-    static let nexusBackground = Color.nexusDynamic(light: 0xF2F2F7, dark: 0x000000)
-    static let nexusSurface = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
-    static let nexusSurfaceElevated = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x2C2C2E)
-    static let nexusGroupedFill = Color.nexusDynamic(light: 0xE5E5EA, dark: 0x2C2C2E)
-    static let nexusSeparator = Color.nexusDynamic(light: 0xD1D1D6, dark: 0x38383A)
-    static let nexusTextPrimary = Color.nexusDynamic(light: 0x000000, dark: 0xFFFFFF)
-    static let nexusTextSecondary = Color.nexusDynamic(light: 0x6C6C70, dark: 0x98989F)
-    static let nexusTextTertiary = Color.nexusDynamic(light: 0x8E8E93, dark: 0x636366)
-    static let nexusAccent = Color.nexusDynamic(light: 0x007AFF, dark: 0x0A84FF)
-    static let nexusSuccess = Color.nexusDynamic(light: 0x248A3D, dark: 0x30D158)
-    static let nexusWarning = Color.nexusDynamic(light: 0xB2500E, dark: 0xFFD60A)
-    static let nexusDanger = Color.nexusDynamic(light: 0xC9271E, dark: 0xFF453A)
-    static let nexusInfo = Color.nexusDynamic(light: 0x4340C9, dark: 0x7D7AFF)
-    static let nexusCodeBackground = Color.nexusDynamic(light: 0xF5F5F7, dark: 0x1C1C1E)
-    static let nexusAgentHermes = Color.nexusDynamic(light: 0xB2500E, dark: 0xFF9F0A)
-    static let nexusAgentDsh = Color.nexusDynamic(light: 0x0B6E7F, dark: 0x40C8E0)
-    static let nexusAgentDshMac = Color.nexusDynamic(light: 0x4340C9, dark: 0x7D7AFF)
-    static let nexusAgentCodex = Color.nexusDynamic(light: 0x8944AB, dark: 0xDA8FFF)
-    static let nexusAgentZero = Color.nexusDynamic(light: 0x2C7A5B, dark: 0x5FD3A2)
-    static let nexusAgentNeutral = Color.nexusDynamic(light: 0x6C6C70, dark: 0x98989F)
-
+    // 唯一来源：NexusDesignTokens.NexusTokens（R2-F-15）；此处仅命名别名。
+    static let chatPaper = NexusTokens.chatPaper
+    static let chatFill = NexusTokens.chatFill
+    static let nexusBackground = NexusTokens.background
+    static let nexusChatPaper = NexusTokens.chatPaper
+    static let nexusChatFill = NexusTokens.chatFill
+    static let nexusSurface = NexusTokens.surface
+    static let nexusSurfaceElevated = NexusTokens.surfaceElevated
+    static let nexusGroupedFill = NexusTokens.groupedFill
+    static let nexusSeparator = NexusTokens.separator
+    static let nexusTextPrimary = NexusTokens.textPrimary
+    static let nexusTextSecondary = NexusTokens.textSecondary
+    static let nexusTextTertiary = NexusTokens.textTertiary
+    /// 0.6.1: user-selectable theme color via `accentIndex` (default pink).
+    static var nexusAccent: Color { NexusBackdrop.tint(NexusAccentStore.currentAccentIndex) }
+    static let nexusSuccess = NexusTokens.success
+    static let nexusWarning = NexusTokens.warning
+    static let nexusDanger = NexusTokens.danger
+    static let nexusInfo = NexusTokens.info
+    static let nexusCodeBackground = NexusTokens.codeBackground
+    static let nexusAgentHermes = NexusTokens.agentHermes
+    static let nexusAgentDsh = NexusTokens.agentDsh
+    static let nexusAgentDshMac = NexusTokens.agentDshMac
+    static let nexusAgentCodex = NexusTokens.agentCodex
+    static let nexusAgentZero = NexusTokens.agentZero
+    static let nexusAgentNeutral = NexusTokens.agentNeutral
     static func nexusAgent(_ id: String) -> Color {
         switch id {
         case "hermes", "dot": return .nexusAgentHermes
@@ -83,6 +60,17 @@ public extension Color {
         default: return .nexusAgentNeutral
         }
     }
+}
+
+/// 状态 tint 白名单（R2-F-14）：仅这些 0.14 状态底色可出现在卡片/图例/提示中。
+/// 每个 tint 容器必须配 1pt 实色语义描边；其余非材质底一律实色 token（禁止 <0.14 的半透明底）。
+public enum NexusStateTint {
+    public static var accent: Color { Color.nexusAccent.opacity(0.14) }
+    public static let info = NexusTokens.stateTintInfo
+    public static let warning = NexusTokens.stateTintWarning
+    public static let danger = NexusTokens.stateTintDanger
+    public static let success = NexusTokens.stateTintSuccess
+    public static let text = NexusTokens.stateTintText
 }
 
 public enum NexusTone: String, CaseIterable {
@@ -141,7 +129,8 @@ public enum NexusFont {
     public static let callout = Font.callout
     public static let footnote = Font.footnote
     public static let caption = Font.caption
-    public static let caption2 = Font.caption2
+    // 0.6.1 used Font.caption2 (11pt); 12pt is the one documented readability deviation.
+    public static let caption2 = Font.system(size: 12)
     public static let mono = Font.system(.footnote, design: .monospaced)
     public static let monoSmall = Font.system(.caption, design: .monospaced)
     public static let numeric = Font.system(.title3, design: .rounded).weight(.semibold)
@@ -204,6 +193,7 @@ public struct ErrorBanner: View {
         }
         .foregroundStyle(Color.nexusDanger)
         .padding(NexusSpace.md)
+        // 0.6.1 ErrorBanner: danger 0.10 fill, no 1pt outline.
         .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusDanger.opacity(0.10)))
     }
 }
@@ -229,6 +219,7 @@ public struct EmptyStateView: View {
         self.title = title; self.systemImage = systemImage; self.description = description
     }
     public var body: some View {
+        // 0.6.1: system ContentUnavailableView on iOS 17+/macOS 14+; keep 0.6.1 fallback.
         if #available(iOS 17.0, macOS 14.0, *) {
             ContentUnavailableView(title, systemImage: systemImage, description: Text(description))
         } else {
@@ -353,7 +344,7 @@ public struct MarkdownText: View {
                         }
                         .padding(.horizontal, NexusSpace.md)
                         .padding(.vertical, NexusSpace.xs)
-                        .background(Color.nexusGroupedFill.opacity(0.6))
+                        .background(Color.nexusGroupedFill)
                         ScrollView(.horizontal, showsIndicators: false) {
                             Text(code)
                                 .font(NexusFont.monoSmall)
@@ -364,7 +355,7 @@ public struct MarkdownText: View {
                     }
                     .background(Color.nexusCodeBackground)
                     .clipShape(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).stroke(Color.nexusSeparator.opacity(0.6), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
                 }
             }
         }
@@ -397,7 +388,8 @@ public struct ChatMessageBubble: View {
                             .foregroundStyle(Color.nexusTextPrimary)
                             .padding(.horizontal, NexusSpace.md)
                             .padding(.vertical, NexusSpace.sm)
-                            .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusAccent.opacity(0.14)))
+                            .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(NexusStateTint.accent))
+                            .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator, lineWidth: 1))
                             .textSelection(.enabled)
                     }
                     ForEach(message.attachments) { a in

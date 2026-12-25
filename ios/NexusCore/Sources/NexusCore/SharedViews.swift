@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import NexusDesignTokens
 
 // MARK: - 选中项
 struct SelectedAttachment: Identifiable {
@@ -42,7 +43,7 @@ struct UnlockSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     SecureField(CoreL10n.string("访问口令"), text: $password)
                         .onSubmit { submit() }
@@ -63,10 +64,17 @@ struct UnlockSheet: View {
                             Text(CoreL10n.string("确认解锁"))
                         }
                         .frame(maxWidth: .infinity)
+                        .padding(.vertical, NexusSpace.sm)
+                        .foregroundStyle(Color.chatPaper)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.nexusAccent))
                     }
+                    .buttonStyle(.plain)
                     .disabled(busy || password.isEmpty)
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(NexusBackdrop())
             .navigationTitle(CoreL10n.string("口令确认"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(CoreL10n.string("取消")) { dismiss() } }
@@ -294,22 +302,27 @@ struct TargetResolverView: View {
                 case "message", "notification":
                     NotificationDetailView(model: model, notificationId: target.id)
                 case "session", "chat":
-                    VStack(spacing: NexusSpace.lg) {
-                        EmptyStateView(CoreL10n.string("会话目标"), systemImage: "bubble.left", description: CoreL10n.string("点击下方按钮切换到对话页并打开该会话。"))
-                        Button(CoreL10n.string("在对话中打开")) {
+                    NexusGlassEmptyState(
+                        systemImage: "bubble.left",
+                        title: CoreL10n.string("会话目标"),
+                        message: CoreL10n.string("点击下方按钮切换到对话页并打开该会话。"),
+                        actionTitle: CoreL10n.string("在对话中打开"),
+                        action: {
                             dismiss()
                             Task { await model.openSessionTarget(target) }
                         }
-                        .buttonStyle(.borderedProminent)
-                    }
+                    )
                     .padding(NexusSpace.lg)
                 default:
                     List {
                         KeyValueRow(CoreL10n.string("类型"), target.type)
                         KeyValueRow(CoreL10n.string("标识"), target.id)
                     }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                 }
             }
+            .background(NexusBackdrop())
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { Button(CoreL10n.string("关闭")) { dismiss() } }
@@ -380,8 +393,8 @@ enum FileBrowserMode {
 
     var title: String {
         switch self {
-        case .dshServer: return CoreL10n.string("DSH Server 文件")
-        case .macAgent: return CoreL10n.string("DSH Mac 文件")
+        case .dshServer: return CoreL10n.string("本机 DSH 文件")
+        case .macAgent: return CoreL10n.string("Mac 工作台文件")
         case .macDevice: return CoreL10n.string("Mac 文件")
         }
     }
@@ -429,6 +442,10 @@ struct FileBrowserView: View {
     @State private var downloaded: DownloadedFile?
     @State private var pathInput = ""
 
+    private var trimmedPathInput: String {
+        pathInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     init(model: AppModel, mode: FileBrowserMode, initialPath: String) {
         self.model = model
         self.mode = mode
@@ -443,9 +460,14 @@ struct FileBrowserView: View {
                     TextField(CoreL10n.string("路径"), text: $pathInput)
                         .font(NexusFont.monoSmall)
                         .autocorrectionDisabled()
-                        .onSubmit { navigate(pathInput) }
+                        .onSubmit {
+                            if !trimmedPathInput.isEmpty { navigate(pathInput) }
+                        }
+                        .help(CoreL10n.string("请输入路径"))
                     Button(CoreL10n.string("前往")) { navigate(pathInput) }
                         .font(NexusFont.caption)
+                        .disabled(trimmedPathInput.isEmpty)
+                        .help(CoreL10n.string("请输入路径"))
                 }
                 if let parent = listing?.parent, !parent.isEmpty {
                     Button {
@@ -617,13 +639,14 @@ struct FileBrowserView: View {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { uploadError = CoreL10n.string("文件读取失败"); return }
+            guard let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value else { uploadError = CoreL10n.string("文件读取失败"); return }
             let payload: [String: Any] = ["name": url.lastPathComponent, "content_base64": data.base64EncodedString()]
             do {
                 guard let body = model.jsonBody(payload) else { uploadError = CoreL10n.string("请求构造失败"); return }
                 let (respData, _) = try await model.client.raw(endpoint, method: "POST", body: body)
                 let r = try JSONDecoder().decode(UploadResponse.self, from: respData)
                 uploadMessage = CoreL10n.format("已上传：%@（%@）", String(describing: r.path ?? url.lastPathComponent), String(describing: nexusBytes(Double(r.size ?? data.count))))
+                await load()
             } catch {
                 uploadError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }

@@ -30,6 +30,44 @@ public enum APIError: LocalizedError {
     }
 }
 
+// MARK: - 网络计数（启动/缓存回归可观测）
+
+public final class NexusNetworkMetrics {
+    public static let shared = NexusNetworkMetrics()
+    private let lock = NSLock()
+    private var totals: [String: Int] = [:]
+    private var total = 0
+
+    private static func normalize(_ path: String) -> String {
+        path.split(separator: "?").first.map(String.init) ?? path
+    }
+
+    public func record(_ path: String) {
+        let key = Self.normalize(path)
+        lock.lock()
+        total += 1
+        totals[key, default: 0] += 1
+        lock.unlock()
+    }
+
+    public var requestCount: Int {
+        lock.lock(); defer { lock.unlock() }; return total
+    }
+
+    public func count(for path: String) -> Int {
+        let key = Self.normalize(path)
+        lock.lock(); defer { lock.unlock() }; return totals[key] ?? 0
+    }
+
+    public func snapshot() -> [String: Int] {
+        lock.lock(); defer { lock.unlock() }; return totals
+    }
+
+    public func reset() {
+        lock.lock(); total = 0; totals = [:]; lock.unlock()
+    }
+}
+
 // MARK: - API 客户端
 public struct APIClient {
     public var baseURL: URL
@@ -86,6 +124,7 @@ public struct APIClient {
     }()
 
     public func raw(_ path: String, method: String = "GET", body: Data? = nil) async throws -> (Data, HTTPURLResponse) {
+        NexusNetworkMetrics.shared.record(path)
         let req = makeRequest(path, method: method, body: body)
         do {
             let (data, resp) = try await APIClient.plainSession.data(for: req)

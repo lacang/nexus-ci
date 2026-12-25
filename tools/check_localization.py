@@ -47,7 +47,7 @@ USER_VISIBLE_PATTERNS = [
     )),
     ("localized", re.compile(
         r'(?:String\s*\(\s*localized:\s*|NSLocalizedString\s*\(\s*|LocalizedStringResource\s*\(\s*|'
-        r'LocalizedStringKey\s*\(\s*|CoreL10n\.(?:string|format)\s*\(\s*)"((?:[^"\\]|\\.)*)"'
+        r'LocalizedStringKey\s*\(\s*|CoreL10n\.(?:string|format)\s*\(\s*|L10n\.(?:string|format)\s*\(\s*)"((?:[^"\\]|\\.)*)"'
     )),
     ("format", re.compile(r'\bString\s*\(\s*format:\s*"((?:[^"\\]|\\.)*)"')),
     ("verbatim", re.compile(r'\bText\s*\(\s*verbatim:\s*"((?:[^"\\]|\\.)*)"')),
@@ -487,6 +487,16 @@ def check_catalog(path: Path, root: Path, source_language: str, glossary: Glossa
         if entry.get("shouldTranslate") is False:
             result["exempt"] += 1
             continue
+        if "\\" in key:
+            # R2-F-36：String Catalog key 必须是 runtime 字符串（真实换行/字符），
+            # 不允许写成 `\\n` 这类源码转义字面量；否则运行时永远匹配不到。
+            errors.append(
+                f"{result['path']}: key {key!r} contains a literal backslash escape; "
+                "use the decoded runtime key (real newline/character)"
+            )
+            result["total"] += 1
+            result["missing"] += 1
+            continue
         result["total"] += 1
         localizations = entry.get("localizations")
         if not isinstance(localizations, dict):
@@ -593,7 +603,7 @@ def normalize_interpolation(literal: str) -> str:
     return re.sub(r"\\\([^()]*\)", "%@", literal)
 
 
-def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
+def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str], hermes_keys: set[str] | None = None, core_keys: set[str] | None = None) -> dict:
     occurrences = []
     errors = []
     warnings = []
@@ -605,6 +615,7 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
             continue
         stripped = strip_comments(raw)
         rel = str(path.relative_to(root))
+        strict_dsh = rel.startswith("ios/NexusCore/Sources/NexusCore/DSH/")
         for kind, pattern in USER_VISIBLE_PATTERNS:
             for m in pattern.finditer(stripped):
                 literal = m.group(1)
@@ -633,12 +644,23 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
                     if glossary.is_exact_allowed(decoded):
                         localized_hits += 1
                         continue
-                    candidates = {literal, decoded, normalize_interpolation(literal), normalize_interpolation(decoded)}
-                    if candidates & catalog_keys:
+                    # R2-F-36：helper 的 runtime key 是解码后的字符串；
+                    # 只允许 decoded 候选，禁止 raw literal 匹配（否则 catalog 字面 \\n 会假绿）。
+                    candidates = {decoded, normalize_interpolation(decoded)}
+                    matched_text = m.group(0)
+                    effective_keys = catalog_keys
+                    scope = "any"
+                    if "CoreL10n." in matched_text and rel.startswith("ios/NexusCore/") and core_keys:
+                        effective_keys = core_keys
+                        scope = "NexusCore catalog"
+                    elif "L10n." in matched_text and "CoreL10n." not in matched_text and rel.startswith("ios/Modules/NexusHermesKit/") and hermes_keys:
+                        effective_keys = hermes_keys
+                        scope = "NexusHermesKitUI catalog"
+                    if candidates & effective_keys:
                         localized_hits += 1
                         continue
                     errors.append(
-                        f"{rel}:{line}: localization key {literal!r} not found in any *.xcstrings"
+                        f"{rel}:{line}: localization key {literal!r} not found in {scope} (*.xcstrings)"
                     )
                     occurrences.append({
                         "file": rel, "line": line, "literal": literal, "kind": "missing_key",
@@ -648,7 +670,22 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
                 # SwiftUI / format implicit localization key.
                 candidates = {literal, decoded, normalize_interpolation(literal), normalize_interpolation(decoded)}
                 if candidates & catalog_keys:
-                    localized_hits += 1
+                    if strict_dsh and kind in ("swiftui", "modifier") and not glossary.is_technical_allowed(decoded) and (has_cjk(decoded) or glossary.is_unexplained_english(decoded)):
+                        # DSH files must call CoreL10n explicitly: a same-named key in the catalog is not
+                        # enough because NexusCore's catalog lives in NexusCore_NexusCore.bundle, not main.
+                        is_cjk = has_cjk(decoded)
+                        occurrences.append({
+                            "file": rel, "line": line, "literal": literal,
+                            "kind": "hardcoded_cjk" if is_cjk else "hardcoded_english",
+                            "severity": "warning" if is_cjk else "error",
+                        })
+                        msg = f"{rel}:{line}: raw UI literal {literal[:100]!r} in DSH must use CoreL10n (catalog key exists but module bundle differs)"
+                        if is_cjk:
+                            warnings.append(msg)
+                        else:
+                            errors.append(msg)
+                    else:
+                        localized_hits += 1
                     continue
                 if glossary.is_technical_allowed(decoded):
                     continue
@@ -687,6 +724,31 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
                         f"{rel}:{line}: hardcoded English user-visible literal {literal[:100]!r} "
                         "(not in String Catalog)"
                     )
+        if strict_dsh:
+            ternary = re.compile(
+                r'(?:Text|Button|Label|Section|TextField|Toggle|Picker|accessibilityLabel|navigationTitle)'
+                r'\s*\([^\n]*?\?\s*"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"'
+            )
+            for tm in ternary.finditer(stripped):
+                if "CoreL10n." in tm.group(0) or "L10n." in tm.group(0):
+                    continue
+                for literal in tm.groups():
+                    decoded = decode_swift_literal(literal)
+                    if not literal.strip() or glossary.is_technical_allowed(decoded):
+                        continue
+                    if not has_cjk(decoded) and not glossary.is_unexplained_english(decoded):
+                        continue
+                    line = stripped.count("\n", 0, tm.start()) + 1
+                    occurrences.append({
+                        "file": rel, "line": line, "literal": literal,
+                        "kind": "hardcoded_cjk" if has_cjk(decoded) else "hardcoded_english",
+                        "severity": "warning" if has_cjk(decoded) else "error",
+                    })
+                    msg = f"{rel}:{line}: raw ternary UI literal {literal[:100]!r} in DSH must use CoreL10n"
+                    if has_cjk(decoded):
+                        warnings.append(msg)
+                    else:
+                        errors.append(msg)
     return {
         "occurrences": occurrences,
         "errors": errors,
@@ -695,9 +757,11 @@ def scan_swift(root: Path, glossary: Glossary, catalog_keys: set[str]) -> dict:
     }
 
 
-def collect_catalog_keys(root: Path) -> set[str]:
+def collect_catalog_keys(root: Path, path_contains: str | None = None) -> set[str]:
     keys: set[str] = set()
     for path in list_catalogs(root):
+        if path_contains is not None and path_contains not in str(path):
+            continue
         try:
             data, _ = load_json_no_duplicates(path)
         except (OSError, ValueError):
@@ -731,7 +795,9 @@ def run(root: Path, glossary_path: Path | None, source_language: str, allowlist:
         )
     catalog_results = [check_catalog(p, root, source_language, glossary) for p in catalogs]
     keys = collect_catalog_keys(root)
-    scan = scan_swift(root, glossary, keys)
+    hermes_keys = collect_catalog_keys(root, "NexusHermesKitUI/Resources/Localizable.xcstrings")
+    core_keys = collect_catalog_keys(root, "NexusCore/Sources/NexusCore/Resources/Localizable.xcstrings")
+    scan = scan_swift(root, glossary, keys, hermes_keys=hermes_keys, core_keys=core_keys)
 
     total = sum(c["total"] for c in catalog_results)
     translated = sum(c["translated"] for c in catalog_results)

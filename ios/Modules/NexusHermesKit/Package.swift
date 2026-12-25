@@ -11,8 +11,13 @@ let package = Package(
     products: [
         .library(name: "NexusHermesKit", targets: ["NexusHermesKit"]),
         .library(name: "NexusHermesKitUI", targets: ["NexusHermesKitUI"]),
+        .library(name: "NexusDesignTokens", targets: ["NexusDesignTokens"]),
     ],
     targets: [
+        .target(
+            name: "NexusDesignTokens",
+            path: "Sources/NexusDesignTokens"
+        ),
         .target(
             name: "NexusHermesKit",
             path: "Sources/NexusHermesKit",
@@ -24,7 +29,7 @@ let package = Package(
         ),
         .target(
             name: "NexusHermesKitUI",
-            dependencies: ["NexusHermesKit"],
+            dependencies: ["NexusHermesKit", "NexusDesignTokens"],
             path: "Sources/NexusHermesKitUI",
             resources: [
                 .process("Resources"),
@@ -37,7 +42,7 @@ let package = Package(
         ),
         .testTarget(
             name: "NexusHermesKitUITests",
-            dependencies: ["NexusHermesKitUI", "NexusHermesKit"],
+            dependencies: ["NexusHermesKitUI", "NexusHermesKit", "NexusDesignTokens"],
             path: "Tests/NexusHermesKitUITests"
         ),
     ],
