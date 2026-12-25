@@ -36,9 +36,9 @@ public struct PreviewShellRoot: View {
             case "native-dsh-chat":
                 NavigationStack { DSHServerView(model: model) }
             case "shell-hermes-chat", "shell-hermes-chat-restart":
-                HermesWebShellView(initialSessionID: "preview-fitness", nexusServerURL: "http://127.0.0.1:8765/hermes/") { _ in }
+                HermesWebShellView(initialSessionID: "preview-fitness", nexusServerURL: "http://127.0.0.1:18765/hermes/") { _ in }
             case "shell-hermes-e2e":
-                HermesWebShellView(initialSessionID: "preview-fitness", nexusServerURL: "http://127.0.0.1:8765/hermes-auto/") { _ in }
+                HermesWebShellView(initialSessionID: "preview-fitness", nexusServerURL: "http://127.0.0.1:18765/hermes-auto/") { _ in }
             case "shell-dsh", "shell-dsh-restart":
                 DSHConsoleView(store: DSHInstanceStore.shared)
             case "shell-dsh-e2e":
@@ -140,8 +140,8 @@ public struct PreviewShellRoot: View {
             if scene != "shell-dsh-restart" {
                 store.clearAll()
                 let link = scene == "shell-dsh-e2e"
-                    ? "http://127.0.0.1:8765/dsh-auto/?token=fixturetoken"
-                    : "http://127.0.0.1:8765/dsh/?token=fixturetoken"
+                    ? "http://127.0.0.1:18765/dsh-auto/?token=fixturetoken"
+                    : "http://127.0.0.1:18765/dsh/?token=fixturetoken"
                 if let pairing = try? DSHPairing.parseWebLink(link) {
                     _ = store.add(name: "DSH 测试实例", pairing: pairing)
                 }
@@ -153,7 +153,7 @@ public struct PreviewShellRoot: View {
         }
 
         // Shell credentials for fixture (test-only values)
-        let base = scene == "shell-hermes-e2e" ? "http://127.0.0.1:8765/hermes-auto/" : "http://127.0.0.1:8765/hermes/"
+        let base = scene == "shell-hermes-e2e" ? "http://127.0.0.1:18765/hermes-auto/" : "http://127.0.0.1:18765/hermes/"
         HermesWebCredentialStore.save(HermesWebCredentials(baseURL: base, basicUsername: "wb", basicPassword: "fixture", username: "admin", password: "fixture"))
         UserDefaults.standard.set(base, forKey: HermesWebEndpoint.baseURLDefaultsKey)
     }

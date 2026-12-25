@@ -250,11 +250,23 @@ xcrun simctl install "$UDID" sim/Build/Products/Debug-iphonesimulator/Nexus.app
 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
 
 # fixture server
-FIXTURE_PORT=8765 FIXTURE_LOG="$FIXTURE_LOG" python3 "$WORK/preview_fixture.py" > "$ROOT/fixture.stdout.log" 2>&1 &
+FIXTURE_PORT=18765 FIXTURE_LOG="$FIXTURE_LOG" python3 "$WORK/preview_fixture.py" > "$ROOT/fixture.stdout.log" 2>&1 &
 FIX_PID=$!
 trap 'kill $FIX_PID 2>/dev/null || true' EXIT
-sleep 1
-curl -s -m 3 -o /dev/null -w "FIXTURE_HTTP=%{http_code}\n" http://127.0.0.1:8765/hermes/api/me || true
+FIXTURE_CODE=000
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  FIXTURE_CODE=$(curl -s --noproxy '*' -m 2 -o /dev/null -w "%{http_code}" http://127.0.0.1:18765/hermes/api/me || true)
+  if [ "$FIXTURE_CODE" != "000" ]; then break; fi
+  sleep 0.5
+done
+echo "FIXTURE_HTTP=$FIXTURE_CODE"
+if [ "$FIXTURE_CODE" = "000" ]; then
+  echo "FIXTURE_START_FAILED pid=$FIX_PID"
+  ps -p "$FIX_PID" || true
+  echo "--- fixture stdout ---"; cat "$ROOT/fixture.stdout.log" 2>/dev/null || true
+  echo "--- fixture log ---"; cat "$FIXTURE_LOG" 2>/dev/null || true
+  exit 1
+fi
 
 capture() {
   local scene="$1"; local wait="$2"
@@ -281,9 +293,23 @@ DSH_LOGIN_COUNT=$(grep -c "dsh token login" "$FIXTURE_LOG" || true)
 
 echo "=== UI TESTS ==="
 xcodebuild test -project Nexus.xcodeproj -scheme NexusUITests -configuration Debug \
-  -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath simtest \
-  STRING_CATALOG_GENERATE_SYMBOLS=NO > "$ROOT/ui-tests.log" 2>&1
-UITEST_RC=$?
+  -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim \
+  CODE_SIGNING_ALLOWED=NO STRING_CATALOG_GENERATE_SYMBOLS=NO > "$ROOT/ui-tests.log" 2>&1 &
+UITEST_PID=$!
+UITEST_RC=124
+for i in $(seq 1 60); do
+  if ! kill -0 "$UITEST_PID" 2>/dev/null; then
+    wait "$UITEST_PID"; UITEST_RC=$?
+    break
+  fi
+  sleep 5
+done
+if kill -0 "$UITEST_PID" 2>/dev/null; then
+  kill "$UITEST_PID" 2>/dev/null || true
+  sleep 1
+  kill -9 "$UITEST_PID" 2>/dev/null || true
+  echo "UITEST_TIMEOUT"
+fi
 echo "UITEST_RC=$UITEST_RC"
 if [ $UITEST_RC -ne 0 ]; then
   grep -E "error:|Test Case|failed|XCTAssert" "$ROOT/ui-tests.log" | tail -60

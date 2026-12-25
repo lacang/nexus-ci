@@ -10,7 +10,7 @@ No production credentials or data are involved.
 """
 import base64, http.server, json, os, re, socketserver, sys, threading, time, urllib.parse
 
-PORT = int(os.environ.get("FIXTURE_PORT", "8765"))
+PORT = int(os.environ.get("FIXTURE_PORT", "18765"))
 LOG = os.environ.get("FIXTURE_LOG", "/tmp/fixture.log")
 BASIC_USER = "wb"
 BASIC_PASS = "fixture"
