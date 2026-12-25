@@ -621,6 +621,16 @@ public struct TaskActionV2: Codable, Equatable, Identifiable {
     public var detail: String?
     public var status: String?
     public var id: String { "\(ts ?? 0)-\(name ?? "")-\(detail ?? "")-\(status ?? "")" }
+
+    private enum CodingKeys: String, CodingKey { case ts, name, detail, status }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ts = c.nexusDecodeMillis(forKey: .ts)
+        name = c.nexusDecodeString(forKey: .name)
+        detail = c.nexusDecodeString(forKey: .detail)
+        status = c.nexusDecodeString(forKey: .status)
+    }
 }
 public struct TaskResultV2: Codable, Equatable, Identifiable {
     public var name: String?
@@ -655,6 +665,48 @@ public struct TaskV2: Codable, Identifiable, Equatable {
     public var deliverables: [TaskResultV2]?
     public var can_stop: Bool?
     public var source: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, agent, device, kind, title, goal, stage, status
+        case started_at, updated_at, finished_at, elapsed_sec
+        case actions, completed, results, blockers, consumption
+        case next_plan, deliverables, can_stop, source
+    }
+
+    /// Lenient decoding: every timestamp accepts epoch ms/seconds numbers or
+    /// ISO-8601 strings; invalid/missing values become nil. No single bad field
+    /// may fail the whole tasks page.
+    public init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            id = ""
+            agent = nil; device = nil; kind = nil; title = nil; goal = nil; stage = nil; status = nil
+            started_at = nil; updated_at = nil; finished_at = nil; elapsed_sec = nil
+            actions = nil; completed = nil; results = nil; blockers = nil; consumption = nil
+            next_plan = nil; deliverables = nil; can_stop = nil; source = nil
+            return
+        }
+        id = (try? c.decode(String.self, forKey: .id)) ?? ""
+        agent = c.nexusDecodeString(forKey: .agent)
+        device = c.nexusDecodeString(forKey: .device)
+        kind = c.nexusDecodeString(forKey: .kind)
+        title = c.nexusDecodeString(forKey: .title)
+        goal = c.nexusDecodeString(forKey: .goal)
+        stage = c.nexusDecodeString(forKey: .stage)
+        status = c.nexusDecodeString(forKey: .status)
+        started_at = c.nexusDecodeMillis(forKey: .started_at)
+        updated_at = c.nexusDecodeMillis(forKey: .updated_at)
+        finished_at = c.nexusDecodeMillis(forKey: .finished_at)
+        elapsed_sec = c.nexusDecodeInt(forKey: .elapsed_sec)
+        actions = try? c.decode([TaskActionV2].self, forKey: .actions)
+        completed = try? c.decode([String].self, forKey: .completed)
+        results = try? c.decode([TaskResultV2].self, forKey: .results)
+        blockers = try? c.decode([String].self, forKey: .blockers)
+        consumption = try? c.decode(TaskConsumption.self, forKey: .consumption)
+        next_plan = c.nexusDecodeString(forKey: .next_plan)
+        deliverables = try? c.decode([TaskResultV2].self, forKey: .deliverables)
+        can_stop = try? c.decode(Bool.self, forKey: .can_stop)
+        source = c.nexusDecodeString(forKey: .source)
+    }
 }
 public struct TasksV2Response: Codable {
     public var tasks: [TaskV2]?
@@ -662,12 +714,40 @@ public struct TasksV2Response: Codable {
     public var history: [TaskV2]?
     public var errors: [String: String]?
     public var fetched_at: Int?
+
+    private enum CodingKeys: String, CodingKey { case tasks, scheduled, history, errors, fetched_at }
+
+    public init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            tasks = nil; scheduled = nil; history = nil; errors = nil; fetched_at = nil
+            return
+        }
+        // Non-object entries decode as placeholder TaskV2 with empty id; drop them.
+        tasks = (try? c.decode([TaskV2].self, forKey: .tasks))?.filter { !$0.id.isEmpty }
+        scheduled = (try? c.decode([TaskV2].self, forKey: .scheduled))?.filter { !$0.id.isEmpty }
+        history = (try? c.decode([TaskV2].self, forKey: .history))?.filter { !$0.id.isEmpty }
+        errors = try? c.decode([String: String].self, forKey: .errors)
+        fetched_at = c.nexusDecodeMillis(forKey: .fetched_at)
+    }
 }
 public struct TaskV2Event: Codable, Equatable {
     public var seq: Int?
     public var ts: Int?
     public var type: String?
     public var data: JSONValue?
+
+    private enum CodingKeys: String, CodingKey { case seq, ts, type, data }
+
+    public init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            seq = nil; ts = nil; type = nil; data = nil
+            return
+        }
+        seq = c.nexusDecodeInt(forKey: .seq)
+        ts = c.nexusDecodeMillis(forKey: .ts)
+        type = c.nexusDecodeString(forKey: .type)
+        data = try? c.decode(JSONValue.self, forKey: .data)
+    }
 }
 public struct TimelineItem: Codable, Equatable {
     public var seq: Int?
@@ -675,11 +755,37 @@ public struct TimelineItem: Codable, Equatable {
     public var label: String?
     public var text: String?
     public var ts: Int?
+
+    private enum CodingKeys: String, CodingKey { case seq, type, label, text, ts }
+
+    public init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            seq = nil; type = nil; label = nil; text = nil; ts = nil
+            return
+        }
+        seq = c.nexusDecodeInt(forKey: .seq)
+        type = c.nexusDecodeString(forKey: .type)
+        label = c.nexusDecodeString(forKey: .label)
+        text = c.nexusDecodeString(forKey: .text)
+        ts = c.nexusDecodeMillis(forKey: .ts)
+    }
 }
 public struct TaskV2Detail: Codable {
     public var task: TaskV2?
     public var events: [TaskV2Event]?
     public var timeline: [TimelineItem]?
+
+    private enum CodingKeys: String, CodingKey { case task, events, timeline }
+
+    public init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            task = nil; events = nil; timeline = nil
+            return
+        }
+        task = try? c.decode(TaskV2.self, forKey: .task)
+        events = try? c.decode([TaskV2Event].self, forKey: .events)
+        timeline = try? c.decode([TimelineItem].self, forKey: .timeline)
+    }
 }
 
 // MARK: - 工程中心 v2
