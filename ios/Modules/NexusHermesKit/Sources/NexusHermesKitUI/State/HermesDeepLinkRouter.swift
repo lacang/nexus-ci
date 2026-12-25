@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 import Combine
 
-/// App 级深链/Intent 路由。冷启动由 `NexusApp.onOpenURL` 写入，工作区出现后消费。
+/// App 级深链/Intent 路由。`AppCoordinator` 统一写入，工作区出现后消费。
 @MainActor
 public final class HermesDeepLinkRouter: ObservableObject {
     public static let shared = HermesDeepLinkRouter()

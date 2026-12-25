@@ -230,6 +230,7 @@ extension AppModel {
                 var list = chatSessions[agent] ?? []
                 list.insert(s, at: 0)
                 chatSessions[agent] = list
+                sessionCache.store(list, for: agent)
                 currentSessionId[agent] = s.id
                 messages[agent] = []
                 chatError = nil
@@ -238,7 +239,7 @@ extension AppModel {
             chatError = CoreL10n.string("服务端未返回会话")
             return nil
         } catch {
-            chatError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            chatError = ErrorPresenter.humanMessage(error)
             return nil
         }
     }
