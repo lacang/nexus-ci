@@ -42,7 +42,7 @@ let package = Package(
         ),
         .testTarget(
             name: "NexusHermesKitUITests",
-            dependencies: ["NexusHermesKitUI", "NexusHermesKit"],
+            dependencies: ["NexusHermesKitUI", "NexusHermesKit", "NexusDesignTokens"],
             path: "Tests/NexusHermesKitUITests"
         ),
     ],

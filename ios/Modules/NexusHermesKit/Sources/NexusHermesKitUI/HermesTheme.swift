@@ -37,6 +37,10 @@ public enum HermesPalette {
     public static let stateTintDanger = NexusTokens.stateTintDanger
     public static let stateTintSuccess = NexusTokens.stateTintSuccess
     public static let stateTintText = NexusTokens.stateTintText
+    // 0.8.3 玻璃基色别名（材质/组件见 NexusDesignTokens.NexusGlass）。
+    public static let glassCardTint = NexusGlassPalette.cardTint
+    public static let glassBarTint = NexusGlassPalette.barTint
+    public static let glassRowTint = NexusGlassPalette.rowTint
 }
 
 public enum HermesSpace {

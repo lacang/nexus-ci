@@ -1,6 +1,7 @@
 import XCTest
 import Foundation
 import NexusHermesKit
+import NexusDesignTokens
 @testable import NexusHermesKitUI
 
 final class VoiceCallLogicTests: XCTestCase {

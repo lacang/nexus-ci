@@ -45,6 +45,10 @@ public extension Color {
     static let nexusAgentCodex = NexusTokens.agentCodex
     static let nexusAgentZero = NexusTokens.agentZero
     static let nexusAgentNeutral = NexusTokens.agentNeutral
+    // 0.8.3 玻璃基色别名；材质/组件 API 在 NexusDesignTokens.NexusGlass。
+    static let nexusGlassCardTint = NexusGlassPalette.cardTint
+    static let nexusGlassBarTint = NexusGlassPalette.barTint
+    static let nexusGlassRowTint = NexusGlassPalette.rowTint
 
     static func nexusAgent(_ id: String) -> Color {
         switch id {
