@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesMCPView: View {
     @ObservedObject var caps: HermesCapabilitiesModel
@@ -42,7 +43,7 @@ public struct HermesMCPView: View {
             }
             .padding(HermesSpace.md)
         }
-        .background(HermesPalette.background.ignoresSafeArea())
+        .background(NexusBackdrop())
         .navigationTitle(Text(L10n.string("settings.mcp")))
         .task { await caps.loadMCP() }
         .refreshable { await caps.loadMCP() }
@@ -159,7 +160,7 @@ public struct HermesMCPView: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 }
 #endif

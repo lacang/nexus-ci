@@ -2,6 +2,7 @@
 import SwiftUI
 import Foundation
 import NexusHermesKit
+import NexusDesignTokens
 
 private struct HermesBottomOffsetKey: PreferenceKey {
     static var defaultValue: CGFloat = .greatestFiniteMagnitude
@@ -17,6 +18,8 @@ public struct HermesConversationView: View {
     @State private var isNearBottom = true
     @State private var editTarget: ChatMessage?
     @State private var didOpen = false
+    @State private var showVoiceCall = false
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var speech = HermesSpeechPlayer()
     @State private var speakingMessageID: String?
     @State private var lastSpokenMessageID: String?
@@ -36,6 +39,9 @@ public struct HermesConversationView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
+            #if os(iOS)
+            conversationHeader
+            #endif
             if model.connectionBanner != .none {
                 HermesConnectionBanner(
                     state: model.connectionBanner,
@@ -91,7 +97,9 @@ public struct HermesConversationView: View {
                             HermesEmptyState(
                                 L10n.string("chat.empty.title"),
                                 systemImage: "bubble.left.and.bubble.right",
-                                description: L10n.string(model.status.network == .offline ? "chat.empty.offline" : "chat.empty.description")
+                                description: L10n.string(model.status.network == .offline ? "chat.empty.offline" : "chat.empty.description"),
+                                actionTitle: model.hasClient ? nil : L10n.string("servers.connectionSettings"),
+                                action: connectAction
                             )
                         } else {
                             ForEach(messages) { message in
@@ -176,9 +184,8 @@ public struct HermesConversationView: View {
                             Image(systemName: "arrow.down.circle.fill")
                                 .font(.title2)
                                 .foregroundStyle(HermesPalette.accent)
-                                .background(Circle().fill(HermesPalette.surface))
-                                .overlay(Circle().stroke(HermesPalette.separator.opacity(0.6), lineWidth: 1))
-                                .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                                .frame(width: 44, height: 44)
+                                .nexusGlass(radius: 22)
                         }
                         .padding(.trailing, HermesSpace.md)
                         .padding(.bottom, 150)
@@ -187,8 +194,15 @@ public struct HermesConversationView: View {
                 }
             }
         }
-        .background(HermesPalette.background.ignoresSafeArea())
+        .background(NexusBackdrop())
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        .fullScreenCover(isPresented: $showVoiceCall) {
+            VoiceCallView(model: model, sessionID: sessionID)
+        }
+        #else
         .navigationTitle(Text(verbatim: model.title(for: sessionID)))
+        #endif
         .sheet(item: $editTarget) { message in
             HermesEditResendSheet(model: model, sessionID: sessionID, message: message)
         }
@@ -197,6 +211,45 @@ public struct HermesConversationView: View {
             didOpen = true
             await model.openSession(sessionID)
         }
+    }
+
+    #if os(iOS)
+    private var conversationHeader: some View {
+        HStack(spacing: 4) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(Text(L10n.string("common.back")))
+            Text(verbatim: model.title(for: sessionID))
+                .font(.headline)
+                .foregroundStyle(HermesPalette.textPrimary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Button {
+                showVoiceCall = true
+            } label: {
+                Image(systemName: "phone")
+                    .font(.body)
+                    .foregroundStyle(HermesPalette.accent)
+                    .frame(width: 44, height: 44)
+            }
+            .disabled(!model.hasClient)
+            .accessibilityLabel(Text(L10n.string("voice.call.start")))
+        }
+        .padding(.horizontal, 9)
+        .frame(minHeight: 54)
+        .nexusGlass(radius: 29)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+    }
+    #endif
+
+    private var connectAction: (() -> Void)? {
+        model.hasClient ? nil : { model.showConnectionSheet = true }
     }
 
     private func isQueuedMessage(_ message: ChatMessage) -> Bool {

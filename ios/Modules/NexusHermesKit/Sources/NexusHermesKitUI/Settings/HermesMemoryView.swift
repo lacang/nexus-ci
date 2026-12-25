@@ -1,5 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
+import NexusDesignTokens
 
 public struct HermesMemoryView: View {
     public init() {}
@@ -16,7 +17,7 @@ public struct HermesMemoryView: View {
             }
             .padding(HermesSpace.md)
         }
-        .background(HermesPalette.background.ignoresSafeArea())
+        .background(NexusBackdrop())
         .navigationTitle(Text(L10n.string("settings.memory")))
     }
 }

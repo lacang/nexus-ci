@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesPluginsView: View {
     @ObservedObject var caps: HermesCapabilitiesModel
@@ -41,7 +42,7 @@ public struct HermesPluginsView: View {
             }
             .padding(HermesSpace.md)
         }
-        .background(HermesPalette.background.ignoresSafeArea())
+        .background(NexusBackdrop())
         .navigationTitle(Text(L10n.string("settings.plugins")))
         .task { await caps.loadPlugins() }
         .refreshable { await caps.loadPlugins() }
@@ -109,7 +110,7 @@ public struct HermesPluginsView: View {
             }
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 18)
     }
 }
 #endif

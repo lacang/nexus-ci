@@ -2,6 +2,7 @@
 import SwiftUI
 import Foundation
 import NexusHermesKit
+import NexusDesignTokens
 
 #if canImport(UIKit) && os(iOS)
 import UIKit
@@ -110,9 +111,9 @@ struct HermesPendingAttachmentStrip: View {
         }
         .padding(.horizontal, HermesSpace.sm)
         .padding(.vertical, HermesSpace.xs)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous).fill(HermesPalette.surface))
+        .nexusGlass(radius: 16)
         .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous).stroke(
-            attachment.state == .failed ? HermesPalette.danger : HermesPalette.separator,
+            attachment.state == .failed ? HermesPalette.danger : Color.clear,
             lineWidth: 1
         ))
     }

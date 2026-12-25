@@ -4,6 +4,7 @@ import Foundation
 import Combine
 import UserNotifications
 import NexusHermesKit
+import NexusDesignTokens
 
 private final class HermesLocalNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(
@@ -236,9 +237,7 @@ public struct HermesNotificationBanner: View {
             .accessibilityLabel(Text(L10n.string("common.close")))
         }
         .padding(HermesSpace.md)
-        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).fill(.regularMaterial))
-        .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous).stroke(HermesPalette.warning.opacity(0.35), lineWidth: 1))
-        .shadow(color: .black.opacity(0.12), radius: 18, y: 6)
+        .nexusGlass(radius: 18)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
         .accessibilityElement(children: .combine)
@@ -391,7 +390,7 @@ public struct HermesNotificationCenterView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(HermesPalette.background.ignoresSafeArea())
+            .background(NexusBackdrop())
             .navigationTitle(Text(L10n.string("notifications.title")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

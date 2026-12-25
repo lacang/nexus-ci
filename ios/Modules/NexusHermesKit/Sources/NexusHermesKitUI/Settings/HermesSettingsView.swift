@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 struct HermesSettingsRow: View {
     let title: String
@@ -140,7 +141,7 @@ public struct HermesSettingsView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(HermesPalette.background.ignoresSafeArea())
+            .background(NexusBackdrop())
             .navigationTitle(Text(L10n.string("settings.title")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

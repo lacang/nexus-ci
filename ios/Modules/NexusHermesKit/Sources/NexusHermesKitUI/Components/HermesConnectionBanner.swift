@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesConnectionBanner: View {
     public let state: HermesConnectionBannerState
@@ -52,10 +53,7 @@ public struct HermesConnectionBanner: View {
             }
             .foregroundStyle(state.tone.color)
             .padding(HermesSpace.md)
-            .background(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-                .fill(state.tone.tint))
-            .overlay(RoundedRectangle(cornerRadius: HermesRadius.md, style: .continuous)
-                .stroke(state.tone.color, lineWidth: 1))
+            .nexusGlass(radius: 18)
             .accessibilityElement(children: .combine)
         }
     }

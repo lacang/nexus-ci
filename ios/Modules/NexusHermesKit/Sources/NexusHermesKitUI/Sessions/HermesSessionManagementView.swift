@@ -2,6 +2,7 @@
 import SwiftUI
 import Foundation
 import NexusHermesKit
+import NexusDesignTokens
 
 public struct HermesSessionManagementView: View {
     @ObservedObject var workspace: HermesWorkspaceModel
@@ -96,7 +97,7 @@ public struct HermesSessionManagementView: View {
         }
         .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(HermesPalette.background.ignoresSafeArea())
+            .background(NexusBackdrop())
             .navigationTitle(Text(L10n.string("sessionManage.title")))
         .task {
             await workspace.refreshSessions()
@@ -328,7 +329,7 @@ public struct HermesSessionModelPickerView: View {
 
     public var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     if caps.isLoadingModels && caps.modelChoices.isEmpty {
                         HermesLoadingRow(L10n.string("sessionManage.model.loading"))
@@ -382,6 +383,9 @@ public struct HermesSessionModelPickerView: View {
                     }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(NexusBackdrop())
             .navigationTitle(Text(L10n.string("sessionManage.model.title")))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

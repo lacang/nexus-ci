@@ -190,23 +190,29 @@ public struct HermesEmptyState: View {
     }
 
     public var body: some View {
-        VStack(spacing: HermesSpace.sm) {
+        VStack(spacing: HermesSpace.md) {
             Image(systemName: systemImage)
-                .font(.system(size: 30))
-                .foregroundStyle(HermesPalette.textTertiary)
+                .font(.system(size: 42, weight: .semibold))
+                .foregroundStyle(HermesPalette.accent)
+                .symbolRenderingMode(.hierarchical)
             Text(title)
-                .font(HermesFont.headline)
+                .font(.title3.weight(.bold))
                 .foregroundStyle(HermesPalette.textPrimary)
+                .multilineTextAlignment(.center)
             Text(description)
-                .font(HermesFont.footnote)
+                .font(HermesFont.body)
                 .foregroundStyle(HermesPalette.textSecondary)
                 .multilineTextAlignment(.center)
             if let actionTitle, let action {
                 Button(action: action) {
                     Text(actionTitle)
-                        .font(HermesFont.footnote.weight(.semibold))
+                        .font(HermesFont.body.weight(.semibold))
+                        .foregroundStyle(HermesPalette.chatPaper)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(HermesPalette.accent))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
                 .padding(.top, HermesSpace.xs)
             }
         }

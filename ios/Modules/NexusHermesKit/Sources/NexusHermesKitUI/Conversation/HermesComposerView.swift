@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 import UIKit
 #endif
 import NexusHermesKit
+import NexusDesignTokens
 
 struct HermesComposerView: View {
     @ObservedObject var model: HermesWorkspaceModel
@@ -25,8 +26,8 @@ struct HermesComposerView: View {
     @ScaledMetric(relativeTo: .body) private var editorMinHeight: CGFloat = 40
     @ScaledMetric(relativeTo: .body) private var editorMaxHeight: CGFloat = 120
     @ScaledMetric(relativeTo: .body) private var composerControlSize: CGFloat = 44
-    @ScaledMetric(relativeTo: .body) private var toolbarIconWidth: CGFloat = 32
-    @ScaledMetric(relativeTo: .body) private var toolbarIconHeight: CGFloat = 30
+    @ScaledMetric(relativeTo: .body) private var toolbarIconWidth: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var toolbarIconHeight: CGFloat = 44
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -103,10 +104,6 @@ struct HermesComposerView: View {
                         .frame(minHeight: editorMinHeight, maxHeight: dynamicTypeSize.isAccessibilitySize ? editorMaxHeight * 1.6 : editorMaxHeight)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-                            .fill(HermesPalette.surface))
-                        .overlay(RoundedRectangle(cornerRadius: HermesRadius.lg, style: .continuous)
-                            .stroke(HermesPalette.separator, lineWidth: 1))
                         .accessibilityLabel(Text(L10n.string("chat.placeholder")))
                     if draft.wrappedValue.isEmpty {
                         Text(L10n.string("chat.placeholder"))
@@ -154,10 +151,12 @@ struct HermesComposerView: View {
                         let text = model.draft(for: sessionID)
                         Task { await model.send(sessionID: sessionID, text: text) }
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title2)
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(HermesPalette.chatPaper)
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(HermesPalette.accent.opacity(canSend ? 1 : 0.24)))
                             .frame(width: composerControlSize, height: composerControlSize)
-                            .foregroundStyle(canSend ? HermesPalette.accent : HermesPalette.textTertiary)
                     }
                     .disabled(!canSend)
                     .accessibilityLabel(Text(L10n.string("chat.send.a11y")))
@@ -168,15 +167,20 @@ struct HermesComposerView: View {
                         let text = model.draft(for: sessionID)
                         Task { await model.send(sessionID: sessionID, text: text) }
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title2)
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(HermesPalette.chatPaper)
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(HermesPalette.accent.opacity(canSend ? 1 : 0.24)))
                             .frame(width: composerControlSize, height: composerControlSize)
-                            .foregroundStyle(canSend ? HermesPalette.accent : HermesPalette.textTertiary)
                     }
                     .disabled(!canSend)
                     .accessibilityLabel(Text(L10n.string("chat.send.a11y")))
                 }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .nexusGlass(radius: 22)
             if turnState.isRunning {
                 HStack {
                     Text(L10n.string("chat.stop.hint"))
@@ -190,18 +194,8 @@ struct HermesComposerView: View {
                     .onTapGesture { model.transientNotice = nil }
             }
         }
-        .padding(.horizontal, HermesSpace.md)
-        .padding(.top, HermesSpace.xs)
-        .padding(.bottom, HermesSpace.sm)
-        .background {
-            ZStack {
-                Rectangle().fill(.regularMaterial)
-                HermesPalette.background.opacity(0.30)
-            }
-        }
-        .overlay(alignment: .top) {
-            Rectangle().fill(HermesPalette.separator.opacity(0.6)).frame(height: 0.5)
-        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
         .frame(maxWidth: horizontalSizeClass == .regular ? 760 : .infinity)
         .fileImporter(
             isPresented: $showFileImporter,
@@ -295,7 +289,7 @@ struct HermesComposerView: View {
                 Image(systemName: autoRead ? "speaker.wave.2.fill" : "speaker.slash")
                     .font(.body)
                     .foregroundStyle(autoRead ? HermesPalette.accent : HermesPalette.textSecondary)
-                    .frame(width: 32, height: 30)
+                    .frame(width: 44, height: 44)
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(Text(L10n.string("voice.settings.autoTTS")))
@@ -308,7 +302,7 @@ struct HermesComposerView: View {
                 Image(systemName: "phone.fill")
                     .font(.body)
                     .foregroundStyle(HermesPalette.accent)
-                    .frame(width: 32, height: 30)
+                    .frame(width: 44, height: 44)
             }
             .buttonStyle(.borderless)
             .disabled(!model.hasClient)
@@ -336,6 +330,9 @@ struct HermesComposerView: View {
                     .lineLimit(2)
             }
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .nexusGlass(radius: 16)
     }
 
     private func openCamera() async {
