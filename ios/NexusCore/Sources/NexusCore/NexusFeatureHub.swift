@@ -27,7 +27,10 @@ private struct NexusGlassSurface: ViewModifier {
                     .accessibilityHidden(true)
             }
             .overlay {
-                shape.strokeBorder(Color.nexusSeparator.opacity(scheme == .dark ? 0.55 : 0.35), lineWidth: 0.7)
+                shape.strokeBorder(LinearGradient(colors:[
+                    reduceTransparency || intensity == 0 ? Color.nexusSeparator : Color.white.opacity(scheme == .dark ? 0.20 : 0.68),
+                    Color.nexusSeparator.opacity(scheme == .dark ? 0.52 : 0.32)
+                ],startPoint:.topLeading,endPoint:.bottomTrailing), lineWidth:0.7)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -286,14 +289,17 @@ struct NexusFeatureHub: View {
                     .accessibilityHidden(true)
             }
             Text(tool.title).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
-            Text(tool.detail).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if !query.isEmpty || dynamicTypeSize.isAccessibilitySize {
+                Text(tool.detail).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                    .fixedSize(horizontal:false, vertical:true)
+            }
         }
-        .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
         .padding(NexusSpace.lg)
         .nexusGlass(radius: 22)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityHint(tool.detail)
     }
 }
 

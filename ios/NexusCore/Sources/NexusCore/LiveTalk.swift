@@ -127,12 +127,12 @@ struct LiveTalk: View {
             if call.speaking && !cloud.audibleText.isEmpty {
                 ProgressView(value: call.playbackMeter).padding(.horizontal, 48)
                     .accessibilityLabel("豆包音频实测音量")
-                if !call.cloudPlaybackTime.isEmpty {
+                if transcriptExpanded && !call.cloudPlaybackTime.isEmpty {
                     Text("本段已播放 " + call.cloudPlaybackTime)
                         .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
-            if !call.currentRoute.isEmpty {
+            if transcriptExpanded && !call.currentRoute.isEmpty {
                 Text(call.currentRoute).font(.caption).foregroundStyle(.secondary)
                     .lineLimit(2)
             }
@@ -146,7 +146,7 @@ struct LiveTalk: View {
                 else { withAnimation(.easeInOut(duration: 0.18)) { transcriptExpanded.toggle() } }
             } label: {
                 HStack {
-                    Text(transcriptExpanded ? "收起文字，扩大角色" : "展开实时字幕")
+                    Label(transcriptExpanded ? "收起字幕和详情" : "实时字幕和详情", systemImage: "captions.bubble")
                     Spacer()
                     Image(systemName: transcriptExpanded ? "chevron.up" : "chevron.down")
                 }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
@@ -164,7 +164,7 @@ struct LiveTalk: View {
                     .accessibilityHidden(true)
             }
             if !answer.isEmpty {
-                Text(answer).lineLimit(transcriptExpanded ? nil : 3)
+                Text(transcriptExpanded ? answer : String(answer.suffix(200))).lineLimit(transcriptExpanded ? nil : 3).truncationMode(.head)
             }
             if let notice = call.notice { Text(notice).foregroundStyle(.secondary) }
             if let issue = cloud.problem { Text(issue).foregroundStyle(.secondary) }
@@ -224,7 +224,7 @@ struct LiveTalk: View {
                         .frame(minHeight: 44)
                 }.buttonStyle(.bordered)
             }
-            if cloud.usage.attemptedRequests > 0 {
+            if transcriptExpanded && cloud.usage.attemptedRequests > 0 {
                 Text("豆包已尝试 \(cloud.usage.attemptedCharacters) 字符 · 已收到 \(cloud.usage.observedCompletedCharacters) 字符的音频 · 实付未知")
                     .font(.caption2).foregroundStyle(.secondary)
             }
@@ -274,7 +274,7 @@ struct LiveTalk: View {
                     VStack(spacing: 12) {
                         avatarRegion(layout)
                         statusRegion
-                        transcriptRegion
+                        transcriptRegion.padding(.horizontal, 14).padding(.vertical,8).nexusGlass(radius:22)
                         inputRegion
                     }.frame(maxWidth: .infinity)
                 }.scrollDismissesKeyboard(.interactively)

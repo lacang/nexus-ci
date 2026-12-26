@@ -40,6 +40,12 @@ enum DuplexText {
         }.map { String($0) }.joined()
     }
 
+    // Only swallow a standalone playback control during a real interruption.
+    // A longer sentence and the same words in ordinary dictation are content.
+    static func localStop(_ phrase: String, interrupted: Bool) -> Bool {
+        interrupted && ["停", "停止", "停下", "先停", "暂停", "先别说了", "别说了", "等一下", "stop"].contains(normalized(phrase))
+    }
+
     static func qualifiesForBargeIn(_ value: String) -> Bool {
         let text = normalized(value)
         return text.count >= 2 || ["停", "等", "不"].contains(text)
@@ -52,7 +58,7 @@ enum DuplexText {
         let heard = normalized(candidate)
         let reference = normalized(playback)
         guard !heard.isEmpty, !reference.isEmpty else { return false }
-        if ["停", "停止", "等一下", "暂停", "别说了", "等"].contains(heard) { return false }
+        if localStop(heard, interrupted: true) || ["等", "不"].contains(heard) { return false }
         if heard.count == 1 { return reference.contains(heard) }
         if reference.contains(heard) { return true }
         // Recognizers may add a final character or misrecognize one character.
@@ -116,9 +122,13 @@ struct DuplexCaptureBuffer {
 
     var phrase: String { (pieces + [partial]).filter { !$0.isEmpty }.joined(separator: " ") }
 
+    func accepts(_ event: DuplexRecognitionEvent) -> Bool {
+        !event.failed && !finalized.contains(event.segment)
+    }
+
     @discardableResult
     mutating func ingest(_ event: DuplexRecognitionEvent, playback: String = "") -> Bool {
-        guard !event.failed, !finalized.contains(event.segment) else { return false }
+        guard accepts(event) else { return false }
         let previous = phrase
         if current != event.segment {
             commitCurrent()

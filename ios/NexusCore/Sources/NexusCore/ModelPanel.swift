@@ -44,7 +44,7 @@ struct ModelPanel: View {
     }
     private var recentRows: [ModelIdentity] {
         prefs.recent.filter { item in
-            known(item) && (showHidden || !prefs.isHidden(item.provider,item.model))
+            known(item) && !prefs.favorite(item.provider,item.model) && (showHidden || !prefs.isHidden(item.provider,item.model))
         }
     }
 
@@ -54,12 +54,17 @@ struct ModelPanel: View {
 
     private var panelList: some View {
         List {
-            currentSection
-            providerSection
-            reasoningSection
-            orderingSection
-            shortcutSections
+            if search.isEmpty {
+                currentSection
+                if providers.count > 1 { providerSection }
+                reasoningSection
+                shortcutSections
+            }
+            if !search.isEmpty && !providers.contains(where: { !filteredNames($0).isEmpty }) {
+                Label("没有匹配的模型", systemImage:"magnifyingglass").foregroundStyle(.secondary)
+            }
             supplierSections
+            orderingSection
             errorSection
             NavigationLink("管理供应商与密钥") { ProvidersView(model:model) }
         }
@@ -79,20 +84,20 @@ struct ModelPanel: View {
     @ToolbarContentBuilder private var panelToolbar: some ToolbarContent {
         ToolbarItem(placement:.cancellationAction) { Button("取消") { dismiss() } }
         ToolbarItem(placement:.confirmationAction) {
-            Button("应用",action:applyChoice).disabled(!dot && choice.model.isEmpty)
+            Button("应用",action:applyChoice).disabled(choice.model.isEmpty ? !dot : !known(ModelIdentity(provider:choice.provider, model:choice.model)))
         }
     }
 
     private var currentSection: some View {
-        Section("当前选择") {
+        Section {
             VStack(alignment:.leading,spacing:NexusSpace.xs) {
                 Text(choice.model.isEmpty ? (dot ? "跟随 Hermes":"请选择模型") : display(choice.provider,choice.model))
-                    .font(NexusFont.title)
+                    .font(NexusFont.headline).lineLimit(2)
                 if !choice.model.isEmpty {
                     Text(model.providerName(choice.provider)+" · "+effortName(choice.effort))
                         .font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary)
                 }
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,NexusSpace.sm)
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,3)
             if dot { followHermesButton }
         }
     }
@@ -146,7 +151,7 @@ struct ModelPanel: View {
                 } else if let problem = levelsProblem {
                     ErrorBanner("未能核实推理档位："+problem) { Task { await refreshLevels() } }
                 } else if options.isEmpty {
-                    Text("当前接口未声明可调档位，沿用模型默认值。")
+                    Text("使用模型默认档位")
                         .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                 } else {
                     if let pair=NexusBinaryReasoning(options) {
@@ -182,7 +187,7 @@ struct ModelPanel: View {
     }
 
     private var orderingSection: some View {
-        Section("显示与排序") {
+        DisclosureGroup("显示与排序") {
             Picker("排序",selection:sortBinding) {
                 ForEach(ModelSort.allCases,id:\.self) { sort in Text(sort.title).tag(sort) }
             }
@@ -260,8 +265,9 @@ struct ModelPanel: View {
             HStack {
                 VStack(alignment:.leading,spacing:3) {
                     Text(display(provider.id,name)).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
-                    Text(name).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary).lineLimit(2)
-                    ModelMetadataLine(detail:details[provider.id]?[name])
+                    Text(provider.name + (display(provider.id,name) == name ? "" : " · " + name))
+                        .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).lineLimit(2)
+                    if selected { ModelMetadataLine(detail:details[provider.id]?[name]) }
                     if prefs.isHidden(provider.id,name) { Text("已隐藏").font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
@@ -278,6 +284,7 @@ struct ModelPanel: View {
         let hidden=prefs.isHidden(provider.id,name)
         let selected=choice.provider==provider.id && choice.model==name
         return Menu {
+            Text(provider.name+" · "+name)
             Button(favorite ? "取消收藏":"收藏") { prefs.toggleFavorite(item);prefs.save();Haptics.tick() }
             Button(hidden ? "取消隐藏":"隐藏模型") { prefs.toggleHidden(item);prefs.save() }
                 .disabled(selected && !hidden)
@@ -300,7 +307,11 @@ struct ModelPanel: View {
         prefs.alias(provider,name) ?? shortModel(name)
     }
     private func pick(_ provider:String,_ name:String) {
-        choice=RouteChoice(provider:provider,model:name,effort:prefs.effort(provider,name))
+        Haptics.tick()
+        if name != choice.model || provider != choice.provider {
+            choice=RouteChoice(provider:provider,model:name,effort:prefs.effort(provider,name))
+        }
+        search = ""
         expanded.insert(provider)
     }
     private func saveAlias() {

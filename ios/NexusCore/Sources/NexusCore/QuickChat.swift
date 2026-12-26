@@ -509,8 +509,18 @@ struct QuickChat: View {
         NexusGlassControlGroup(spacing: 8) {
         HStack {
             Button { archive = true } label: { Image(systemName:"line.3.horizontal").frame(width:44,height:44).contentShape(Rectangle()).nexusControlGlass() }.accessibilityLabel("短对话记录").accessibilityIdentifier("home.history")
-            Spacer()
-            if q.current.temporary { Label("临时",systemImage:"eye.slash").font(.caption).foregroundStyle(.secondary) }
+            if currentPermits {
+                Button { Haptics.tick(); picker = true } label: {
+                    HStack(spacing:5) {
+                        if q.current.temporary { Image(systemName:"eye.slash").accessibilityLabel("临时对话") }
+                        Text(q.model.isEmpty ? "选择模型" : (ModelPreferences.load().alias(q.provider,q.model) ?? shortModel(q.model)))
+                            .font(.headline).lineLimit(1).truncationMode(.middle)
+                        Image(systemName:"chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    }.padding(.horizontal,12).frame(minHeight:44).contentShape(Capsule()).nexusControlGlass()
+                }.disabled(q.busy).accessibilityIdentifier("home.model")
+                 .accessibilityHint("选择模型和推理强度")
+            }
+            Spacer(minLength:0)
             HStack {
                 Button { q.change(QuickThread()); picker = q.model.isEmpty } label: { Image(systemName:"square.and.pencil").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy).accessibilityLabel("新对话").accessibilityIdentifier("home.new")
                 Menu {
@@ -589,12 +599,6 @@ struct QuickChat: View {
                 }.font(.caption).padding(.horizontal).disabled(q.busy || q.model.isEmpty)
             }
             HStack(spacing:0) {
-            Button { picker = true } label: {
-                HStack(spacing:6) {
-                    Text(q.model.isEmpty ? "选择模型" : (ModelPreferences.load().alias(q.provider,q.model) ?? shortModel(q.model))).lineLimit(1)
-                    Image(systemName:"chevron.down").font(.caption2)
-                }.font(.subheadline.weight(.medium)).padding(.horizontal,16).frame(minHeight:35)
-            }.buttonStyle(.plain).disabled(q.busy).accessibilityIdentifier("home.model")
             if let pair=NexusBinaryReasoning(q.caps[q.provider]?[q.model] ?? []) {
                 NexusBinaryReasoningControl(pair:pair,value:q.effort,compact:true,change:setEffort).disabled(q.busy)
             } else if !(q.caps[q.provider]?[q.model] ?? []).isEmpty {
@@ -609,9 +613,13 @@ struct QuickChat: View {
             Button { openShared() } label: { Image(systemName:"lock.doc").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy || q.model.isEmpty).accessibilityLabel("共享权限").accessibilityIdentifier("home.shared")
             Button { git = true } label: { Image(systemName:"folder.badge.plus").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("关联 GitHub 项目")
             #if os(iOS)
-            Button { if q.model.isEmpty { picker = true } else { model.beginLiveCall(mode:"quick") } } label: { Image(systemName:"waveform").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("模型语音通话").disabled(q.busy)
+            Button { if q.model.isEmpty { picker = true } else { Haptics.tick(); model.beginLiveCall(mode:"quick") } } label: {
+                Image(systemName:"waveform").font(.headline).foregroundStyle(Color.chatPaper)
+                    .frame(width:38,height:38).background(Color.primary,in:Circle())
+                    .frame(width:44,height:44).contentShape(Rectangle())
+            }.accessibilityLabel("模型语音通话").accessibilityIdentifier("home.voice").disabled(q.busy)
             #endif
-            }.buttonStyle(.plain).padding(.trailing,8)
+            }.buttonStyle(.plain).padding(.horizontal,10)
             #if os(iOS)
             ChatInput(text:$q.current.draft,streaming:q.busy,hasFiles:!q.images.isEmpty,image:{photoTicket=ticket();album=photoTicket != nil},file:{fileTicket=ticket();importing=fileTicket != nil},camera:{
                 guard let t = ticket() else { return }

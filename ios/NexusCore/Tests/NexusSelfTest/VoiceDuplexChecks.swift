@@ -58,6 +58,22 @@ func runVoiceDuplexChecks(_ check: (Bool, String) -> Void) {
     waveform.observe(seconds: 119.9, amplitude: 1)
     check(waveform.bars(duration: 120).count == 40 && waveform.bars(duration: 120)[39] == 1,
           "两分钟录音全程可查看，末尾不会挤掉开头")
+    check(DuplexText.localStop("停！", interrupted: true) &&
+          DuplexText.localStop(" STOP. ", interrupted: true), "单独停播口令不再发给模型")
+    check(!DuplexText.localStop("停，我换个问法", interrupted: true) &&
+          !DuplexText.localStop("停止", interrupted: false), "保留有实质内容的插话与普通问句")
+    check(!DuplexText.likelyEcho("先别说了", playback: "你可以说先别说了"), "主动停播口令不受回声过滤")
+    var orderedCapture = DuplexCaptureBuffer()
+    let prior = DuplexRecognitionEvent(segment: UUID(), text: "上一轮", final: true)
+    orderedCapture.ingest(prior)
+    _ = orderedCapture.take()
+    let activeSegment = UUID()
+    orderedCapture.ingest(.init(segment: activeSegment, text: "新问题", final: false))
+    check(!orderedCapture.accepts(prior) && !orderedCapture.ingest(prior) && orderedCapture.phrase == "新问题",
+          "旧识别终态不能提前截断新一轮")
+    check(orderedCapture.accepts(.init(segment: activeSegment, text: "新问题", final: true)), "当前相同文字的终态仍可正常收尾")
+    check(MobileSite.configuredHome("https://mac.example.invalid/") == nil &&
+          MobileSite.configuredHome("https://example.com/app/") != nil, "未设置入口不能加载占位域名")
     var testInterjection = DuplexCaptureBuffer()
     let remoteFuture = "这句话模型等会儿才会说到"
     check(testInterjection.ingest(.init(segment: UUID(), text: remoteFuture, final: false), playback: "")

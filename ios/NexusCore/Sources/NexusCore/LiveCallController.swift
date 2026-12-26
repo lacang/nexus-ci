@@ -461,15 +461,20 @@ final class LiveCallController: ObservableObject, Identifiable {
             }
             return
         }
+        // A late final from the previous segment cannot shorten the timer
+        // of the current partial or rotate a newer recognizer.
+        guard capture.accepts(event) else { return }
         let updated = capture.ingest(event, playback: reference)
-        guard updated || event.final, !capture.phrase.isEmpty else { return }
+        guard updated || event.final else { return }
+        endpointTask?.cancel()
+        endpointTask = nil
+        guard !capture.phrase.isEmpty else { return }
         if !bargedThisCapture && DuplexText.qualifiesForBargeIn(capture.phrase) &&
             (dispatching || streaming || speaker.playing || cloud.playing) {
             bargedThisCapture = true
             interruptTurn()
         }
 
-        endpointTask?.cancel()
         endpointTask = Task {
             // A quiet hypothesis or final segment is an utterance boundary.
             // Revisions replace the pending text; cumulative ASR is never sent
@@ -479,13 +484,19 @@ final class LiveCallController: ObservableObject, Identifiable {
             } catch { return }
             guard active, !paused, !Task.isCancelled else { return }
             let phrase = capture.take()
+            endpointTask = nil
+            let interrupted = bargedThisCapture
+            bargedThisCapture = false
             guard !phrase.isEmpty else { return }
+            if DuplexText.localStop(phrase, interrupted: interrupted) {
+                input.rotateSegment(ifCurrent: event.segment)
+                return
+            }
             if VoiceCallLifecycle.localHangup(phrase) {
                 end(reason: "语音挂断")
                 return
             }
             queuedPhrase = [queuedPhrase, phrase].filter { !$0.isEmpty }.joined(separator: " ")
-            endpointTask = nil
             input.rotateSegment(ifCurrent: event.segment)
         }
     }
@@ -900,7 +911,7 @@ private final class DuplexLocalSpeaker: NSObject, ObservableObject, AVSpeechSynt
     private var turnProfile = Persona.read(UserDefaults.standard.data(forKey: "dot.face") ?? Data())
     @Published private(set) var audibleText = ""
     private(set) var spoken = VoiceSpokenWindow()
-    var playing: Bool { synth.isSpeaking }
+    var playing: Bool { !owned.isEmpty || synth.isSpeaking }
 
     override init() {
         super.init()
