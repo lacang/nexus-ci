@@ -160,6 +160,14 @@ import XCTest
 final class TapTests:XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
     @MainActor private func shot(_ app: XCUIApplication, _ name: String) {
+        // Real interactions are the primary gate. Screenshot capture can
+        // independently time out on the simulator (Build31 before first tap).
+        // These four functional tests still record real simctl video when
+        // requested; full mode has a separate visual snapshot test.
+        if ["testCriticalRoutes", "testDrawerMotion", "testDockAccessibilityFallback", "testDrawerAccessibilityFallback"].contains(where: { self.name.contains($0) }) {
+            print("NEXUS_VISUAL_CHECKPOINT " + name)
+            return
+        }
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "SYNTHETIC-" + name
         attachment.lifetime = .keepAlways
@@ -324,6 +332,8 @@ final class TapTests:XCTestCase {
         XCTAssertEqual(result, .completed, "Drawer must close: " + label)
         // Verify there is no invisible drawer scrim blocking the dock.
         assertDockSelection(app, "person.2")
+        assertRoute(app, "chat.drawer", "drawer-return-" + label)
+        XCTAssertFalse(app.buttons["projects.github"].exists, "A drawer drag must not open engineering")
     }
 
     @MainActor private func drawerButton(_ app: XCUIApplication, _ id: String) {
@@ -344,6 +354,7 @@ final class TapTests:XCTestCase {
     @MainActor func testDrawerMotion() {
         let app = openScene("empty")
         assertRoute(app, "chat.drawer", "drawer-start")
+        assertDockSelection(app, "person.2")
         drawerButton(app, "chat.drawer")
         assertDrawerOpen(app, "drawer-button-open")
         shot(app, "02-drawer-button-open")
@@ -374,6 +385,21 @@ final class TapTests:XCTestCase {
         shot(app, "02-drawer-opaque-open")
         drawerButton(app, "drawer.close")
         assertDrawerClosed(app, "opaque-close")
+    }
+    // Explicit visual gate, run with full mode; screenshot failure is
+    // reported separately from real dock/drawer functional test results.
+    @MainActor func testDockDrawerVisualSnapshots() {
+        let app = openScene("quick")
+        assertRoute(app, "home.history", "visual-home")
+        assertDockSelection(app, "house")
+        shot(app, "01-quick-native-glass")
+        tapDock(app, "person.2")
+        assertRoute(app, "chat.drawer", "visual-dot")
+        assertDockSelection(app, "person.2")
+        shot(app, "01-dot-native-glass")
+        drawerButton(app, "chat.drawer")
+        assertDrawerOpen(app, "visual-drawer")
+        shot(app, "02-drawer-native-glass")
     }
     @MainActor func testActivityEntryUnauthenticated() {
         let app = openScene("empty")

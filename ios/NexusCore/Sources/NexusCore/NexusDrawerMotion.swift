@@ -27,3 +27,32 @@ enum NexusDrawerMotion {
         return min(1, max(0, value))
     }
 }
+
+/// Shared reference gate: SwiftUI may deliver a simultaneous Button release
+/// before or after the drag's onEnded. Hold suppression until the release
+/// has settled; no gate for vertical scrolling or normal taps. A reopened
+/// drawer resets the previous gesture.
+final class NexusDrawerActionGate {
+    private var horizontal = false
+    private var blockedUntil: TimeInterval = 0
+
+    func observe(dx: Double, dy: Double, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard dx.isFinite, dy.isFinite, abs(dx) >= 24, abs(dx) > abs(dy) else { return }
+        horizontal = true
+        blockedUntil = max(blockedUntil, now + 0.20)
+    }
+
+    func end(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if horizontal { blockedUntil = max(blockedUntil, now + 0.20) }
+        horizontal = false
+    }
+
+    func permits(drawerOpen: Bool, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        drawerOpen && !horizontal && now >= blockedUntil
+    }
+
+    func reset() {
+        horizontal = false
+        blockedUntil = 0
+    }
+}

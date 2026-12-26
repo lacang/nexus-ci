@@ -73,6 +73,7 @@ public struct MainTabs: View {
     @State private var drawerOpeningDistance: CGFloat = 0
     @State private var drawerClosingDistance: CGFloat = 0
     @State private var drawerUnmountTask: Task<Void, Never>?
+    @State private var drawerActionGate = NexusDrawerActionGate()
     @GestureState private var openingGestureActive = false
     @GestureState private var closingGestureActive = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -112,6 +113,7 @@ public struct MainTabs: View {
         .onChange(of: model.drawerOpen) { open in
             drawerUnmountTask?.cancel()
             if open {
+                drawerActionGate.reset()
                 drawerMounted = true
             } else {
                 scheduleDrawerUnmount()
@@ -121,7 +123,10 @@ public struct MainTabs: View {
             if !active && drawerMounted && !model.drawerOpen { finishDrawerOpening(commit: false) }
         }
         .onChange(of: closingGestureActive) { active in
-            if !active && drawerClosingDistance != 0 { finishDrawerClosing(commit: false) }
+            if !active {
+                drawerActionGate.end()
+                if drawerClosingDistance != 0 { finishDrawerClosing(commit: false) }
+            }
         }
         .onAppear { if model.drawerOpen { drawerMounted = true } }
         .onDisappear { drawerUnmountTask?.cancel() }
@@ -194,13 +199,19 @@ public struct MainTabs: View {
         DragGesture(minimumDistance: 24, coordinateSpace: .global)
             .updating($closingGestureActive) { _, active, _ in active = model.drawerOpen }
             .onChanged { value in
-                guard drawerMotionEnabled, model.drawerOpen else { return }
+                guard model.drawerOpen else { return }
+                // A simultaneous recognizer preserves vertical ScrollView
+                // gestures but must never activate a menu under a horizontal drag.
+                drawerActionGate.observe(dx: Double(value.translation.width), dy: Double(value.translation.height))
+                guard drawerMotionEnabled else { return }
                 let distance = NexusDrawerMotion.closingDistance(dx: Double(value.translation.width), dy: Double(value.translation.height))
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { drawerClosingDistance = CGFloat(distance) }
             }
             .onEnded { value in
+                drawerActionGate.observe(dx: Double(value.translation.width), dy: Double(value.translation.height))
+                drawerActionGate.end()
                 finishDrawerClosing(commit: model.drawerOpen && NexusDrawerMotion.commitsClosing(dx: Double(value.translation.width),
                     dy: Double(value.translation.height)))
             }
@@ -253,7 +264,9 @@ public struct MainTabs: View {
                     .onTapGesture { if model.drawerOpen { model.drawerOpen = false } }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .accessibilityHidden(true)
-                ChatDrawer(model: model)
+                ChatDrawer(model: model, allowAction: {
+                    drawerActionGate.permits(drawerOpen: model.drawerOpen)
+                })
                     .frame(width: width).frame(maxHeight: .infinity)
                     .nexusControlGlass(radius: 0, interactive: false)
                     .offset(x: exposedWidth - width)

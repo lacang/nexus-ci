@@ -27,12 +27,19 @@ struct ChatDrawer: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("nexus.displayDensity") private var densityValue = 1
     @State private var search = ""
-    init(model: AppModel) { self.model = model; self.quickHistory = model.quickStore }
+    // The root's reference gate arbitrates a horizontal drag and a Button's
+    // release synchronously, even when SwiftUI retains an old closure.
+    private let allowAction: () -> Bool
+    init(model: AppModel, allowAction: (() -> Bool)? = nil) {
+        self.model = model; self.quickHistory = model.quickStore
+        self.allowAction = allowAction ?? { model.drawerOpen }
+    }
     private var density: NexusDisplayDensity { .resolve(densityValue, accessibility: dynamicTypeSize.isAccessibilitySize) }
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
     private func row(_ title: String, _ symbol: String, active: Bool = false,
                      subtitle: String? = nil, action: @escaping () -> Void) -> some View {
         Button {
+            guard allowAction() else { return }
             model.drawerOpen = false
             model.showFeatureHub = false
             action()
@@ -87,6 +94,7 @@ struct ChatDrawer: View {
                     if model.authenticated { Text("本机已登录").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).padding(.leading, 48) }
                 }
                 Button {
+                    guard allowAction() else { return }
                     model.drawerOpen = false
                     model.presentOps(.attention)
                 } label: {
@@ -113,13 +121,13 @@ struct ChatDrawer: View {
                               prompt: Text("搜索对话").foregroundColor(Color.nexusTextSecondary))
                         .textFieldStyle(.plain).accessibilityLabel("搜索已加载的原生对话")
                     if !search.isEmpty {
-                        Button { search = "" } label: { NexusControlIcon(symbol: "xmark.circle.fill", size: 15) }
+                        Button { if allowAction() { search = "" } } label: { NexusControlIcon(symbol: "xmark.circle.fill", size: 15) }
                             .buttonStyle(NexusPressStyle()).accessibilityLabel("清空对话搜索")
                     }
                 }
                 .padding(.leading, 12).padding(.trailing, 4).frame(minHeight: 44)
                 .nexusControlGlass(radius: 24, interactive: false)
-                Button { model.drawerOpen = false } label: {
+                Button { if allowAction() { model.drawerOpen = false } } label: {
                     NexusControlIcon(symbol: "xmark", size: 17).nexusControlGlass(radius: 22)
                 }.buttonStyle(NexusPressStyle()).accessibilityLabel("关闭侧栏")
                     .accessibilityIdentifier("drawer.close").keyboardShortcut(.cancelAction)

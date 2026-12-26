@@ -153,8 +153,9 @@ jobs:
             if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
           } >> "$GITHUB_STEP_SUMMARY"
   previews:
-    needs: [build, self-test]
-    if: github.ref == 'refs/heads/mirror/0.9.1-test20' && needs.build.result == 'success' && needs.self-test.result == 'success'
+    # Independent source smoke may run alongside build and self-test; final full gate waits for all three.
+    needs: guard
+    if: github.ref == 'refs/heads/mirror/0.9.1-test20' && needs.guard.outputs.skip != 'true'
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -257,8 +258,8 @@ jobs:
             ios/previews/**/*.mp4
             ios/previews/**/*.txt
   self-test:
-    needs: build
-    if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
+    needs: guard
+    if: github.ref == 'refs/heads/mirror/0.9.1-test20' && needs.guard.outputs.skip != 'true'
     runs-on: macos-26
     timeout-minutes: 15
     steps:
