@@ -42,6 +42,10 @@ public struct RootView: View {
 public struct MainTabs: View {
     @ObservedObject var model: AppModel
     @State private var keyboardVisible = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
+    @AppStorage("nexus.dockLabels") private var dockLabels = false
     public init(model: AppModel) { self.model = model }
 
     public var body: some View {
@@ -50,18 +54,21 @@ public struct MainTabs: View {
                 pages.frame(maxWidth: .infinity,maxHeight:.infinity)
                 if !keyboardVisible { dock }
             }.background(NexusBackdrop())
+            .animation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.18), value: keyboardVisible)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityHidden(model.drawerOpen)
+            .allowsHitTesting(!model.drawerOpen)
             if model.drawerOpen {
                 Color.black.opacity(0.32).ignoresSafeArea()
                     .onTapGesture { model.drawerOpen = false }
+                    .accessibilityHidden(true)
                     .transition(.opacity)
                 GeometryReader { geo in
                     ChatDrawer(model: model)
                         .frame(width: min(354, geo.size.width * 0.86))
                         .frame(maxHeight: .infinity)
-                        .background(.regularMaterial)
-                        .gesture(DragGesture(minimumDistance: 24).onEnded { value in
+                        .nexusGlass(radius: 0)
+                        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
                             if value.translation.width < -60 { model.drawerOpen = false }
                         })
                 }
@@ -69,9 +76,7 @@ public struct MainTabs: View {
                 .zIndex(2)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: model.drawerOpen)
-        .onChange(of:model.drawerOpen) { _ in Haptics.tick() }
-        .onChange(of:model.showSettings) { _ in Haptics.tick() }
+        .animation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.2), value: model.drawerOpen)
         #if os(iOS)
         .fullScreenCover(item:$model.webSite) { site in
             if let page = model.mobile.pages[site] { MobileWebScreen(model:model,browser:page) }
@@ -98,7 +103,7 @@ public struct MainTabs: View {
         }
     }
     private var dock: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 5) {
             dockButton("首页", symbol: "house", active: !model.showFeatureHub && model.quick) {
                 model.showFeatureHub = false; model.selectedTab = .dot; model.quick = true
             }
@@ -115,12 +120,26 @@ public struct MainTabs: View {
         .padding(5).nexusGlass(radius: 30).padding(.horizontal, 20).padding(.vertical, 4)
     }
     private func dockButton(_ title: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button { Haptics.tick(); action() } label: {
-            Image(systemName: symbol).font(.system(size: 21, weight: active ? .semibold : .regular))
-                .foregroundStyle(active ? Color.primary : Color.secondary)
-                .frame(maxWidth: .infinity).frame(height: 44)
-                .background(active ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 17)).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: symbol).font(.system(size: 20, weight: active ? .semibold : .medium))
+                    .accessibilityHidden(true)
+                if dockLabels || dynamicTypeSize.isAccessibilitySize {
+                    Text(title).font(NexusFont.caption2.weight(active ? .semibold : .medium))
+                        .lineLimit(1).minimumScaleFactor(0.80)
+                }
+            }
+            .foregroundStyle(active ? Color.nexusTextPrimary : Color.nexusTextSecondary)
+            .frame(maxWidth: .infinity, minHeight: (dockLabels || dynamicTypeSize.isAccessibilitySize) ? 50 : 44)
+            .padding(.vertical, 1)
+            .background(active ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(NexusPressStyle())
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("dock." + symbol)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.18), value: active)
     }
     @ViewBuilder private var pages: some View {
         if model.showFeatureHub {
@@ -251,20 +270,42 @@ struct LockView: View {
     var body: some View {
         ZStack {
             NexusBackdrop().ignoresSafeArea()
-            VStack(spacing:20) {
-                Spacer()
-                Image(systemName:"faceid").font(.system(size:76,weight:.light))
-                    .symbolRenderingMode(.hierarchical).frame(width:148,height:148).nexusGlass(radius:46)
-                Text("天枢").font(.largeTitle.weight(.semibold))
-                Text(verifying ? "正在验证身份…" : "使用 Face ID 或设备密码继续").foregroundStyle(.secondary)
-                Spacer()
-                Button(action:verify) {
-                    Text(verifying ? "验证中…" : "解锁天枢").font(.headline).frame(maxWidth:320,minHeight:56)
-                        .background(Color.primary,in:Capsule()).foregroundStyle(Color.chatPaper)
-                }.buttonStyle(.plain).disabled(verifying)
-                Button("退出登录") { logout = true }.foregroundStyle(.secondary).frame(height:44)
-                    .confirmationDialog("退出天枢？",isPresented:$logout) { Button("退出登录",role:.destructive) { Task { await model.logout() } } }
-            }.padding(30)
+            VStack(spacing: NexusSpace.xl) {
+                Spacer(minLength: NexusSpace.xl)
+                VStack(spacing: NexusSpace.md) {
+                    Image(systemName: "faceid").font(.system(size: 66, weight: .regular))
+                        .foregroundStyle(Color.nexusTextPrimary)
+                        .frame(width: 108, height: 108).nexusGlass(radius: 32)
+                        .accessibilityHidden(true)
+                    Text("天枢已锁定").font(NexusFont.largeTitle)
+                    Text(verifying ? "等待系统验证…" : "使用 Face ID 或设备密码解锁天枢")
+                        .font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                Spacer(minLength: NexusSpace.xl)
+                VStack(spacing: NexusSpace.sm) {
+                    Button(action: verify) {
+                        HStack(spacing: NexusSpace.sm) {
+                            if verifying { ProgressView().controlSize(.small).tint(Color.chatPaper) }
+                            else { Image(systemName: "faceid").accessibilityHidden(true) }
+                            Text(verifying ? "验证中…" : "使用 Face ID 解锁").font(NexusFont.headline)
+                        }
+                        .frame(maxWidth: 340, minHeight: 56)
+                        .background(Color.nexusTextPrimary, in: Capsule()).foregroundStyle(Color.chatPaper)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(NexusPressStyle()).disabled(verifying)
+                    .accessibilityIdentifier("unlock.faceid")
+                    Button("退出登录") { logout = true }
+                        .font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextSecondary)
+                        .frame(minHeight: NexusRadius.control).contentShape(Rectangle())
+                        .buttonStyle(NexusPressStyle())
+                        .confirmationDialog("退出天枢？", isPresented: $logout) {
+                            Button("退出登录", role: .destructive) { Task { await model.logout() } }
+                        }
+                }
+                .padding(.bottom, NexusSpace.lg)
+            }.padding(.horizontal, NexusSpace.xl).padding(.vertical, NexusSpace.lg)
         }
         .onAppear { verify() }
         .onChange(of:phase) { state in
@@ -286,7 +327,7 @@ struct GlobalToolbarModifier: ViewModifier {
                 Button {
                     model.presentOps(.attention)
                 } label: {
-                    Image(systemName: "bell")
+                    NexusControlIcon(symbol: "bell")
                         .overlay(alignment: .topTrailing) {
                             if model.unread > 0 {
                                 Text(model.unread > 99 ? "99+" : "\(model.unread)")
@@ -295,16 +336,19 @@ struct GlobalToolbarModifier: ViewModifier {
                                     .padding(.horizontal, 4)
                                     .padding(.vertical, 1)
                                     .background(Capsule().fill(Color.nexusDanger))
-                                    .offset(x: 10, y: -8)
+                                    .offset(x: 4, y: -2)
+                                    .allowsHitTesting(false)
                             }
                         }
                 }
+                .buttonStyle(NexusPressStyle())
                 .accessibilityLabel("运维消息")
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { model.showSettings = true } label: {
-                    Image(systemName: "gearshape")
+                    NexusControlIcon(symbol: "gearshape")
                 }
+                .buttonStyle(NexusPressStyle())
                 .accessibilityLabel("设置")
             }
         }

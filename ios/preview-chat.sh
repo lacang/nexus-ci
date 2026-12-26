@@ -27,6 +27,12 @@ import NexusCore
 
 @main
 struct PreviewApp: App {
+    // The fixture uses a fresh simulator container, never production web origins.
+    init() {
+        for site in ["mac", "server", "hermes"] {
+            UserDefaults.standard.set("https://127.0.0.1:9/", forKey: "nexus.mobile.site." + site)
+        }
+    }
     @StateObject var model = AppModel()
     var body: some Scene {
         WindowGroup {
@@ -73,20 +79,55 @@ final class TapTests:XCTestCase {
         tap("取消")
         tap("home.model")
         tap("取消")
-        tap("功能中心")
-        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout:5))
-        tap("首页")
-        tap("智能体")
+        tap("dock.circle.grid.2x2.fill")
+        XCTAssertTrue(app.buttons["hub.arrange"].waitForExistence(timeout:5))
+        tap("dock.house")
+        tap("dock.person.2")
         tap("dot.model")
         tap("取消")
-        tap("DSH")
+        tap("dock.terminal")
         tap("web.server")
         tap("web.close")
         tap("web.mac")
         tap("web.close")
-        tap("功能中心")
+        tap("dock.circle.grid.2x2.fill")
         tap("web.hermes")
         tap("web.close")
+    }
+    @MainActor func testDotControlsAndDraft() {
+        let app = XCUIApplication()
+        app.launchArguments = ["empty","-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN"]
+        app.launch()
+        func tap(_ id: String) {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout:6), id)
+            XCTAssertTrue(button.isHittable, id)
+            button.tap()
+        }
+        tap("chat.drawer")
+        tap("drawer.close")
+        tap("chat.engine")
+        tap("关闭")
+        tap("chat.more")
+        tap("设置")
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout:6))
+        tap("关闭")
+        tap("composer.attach")
+        tap("展开编辑器")
+        let editor = app.textViews["composer.expandedText"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout:6))
+        editor.tap()
+        editor.typeText("unsent draft")
+        tap("完成")
+        let composer = app.descendants(matching: .any)["composer.text"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout:6))
+        XCTAssertTrue((composer.value as? String ?? "").contains("unsent draft"))
+        // Navigation and the glass layer must not discard the unsent draft.
+        if app.buttons["dock.circle.grid.2x2.fill"].isHittable {
+            tap("dock.circle.grid.2x2.fill")
+            tap("dock.person.2")
+            XCTAssertTrue((composer.value as? String ?? "").contains("unsent draft"))
+        }
     }
 }
 SWIFT

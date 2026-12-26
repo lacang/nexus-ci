@@ -333,6 +333,7 @@ for sep in ["\n","\r\n","\r"] {
 }
 check(activityLabel("正在连接 Hermes…") == "正在思考…", "连接提示")
 check(Persona.read(Data()).name == "Dot","形象默认值")
+runVoiceDuplexChecks(check)
 print("NexusSelfTest: \(checks - failures)/\(checks) checks passed, failures=\(failures)")
 
 // Verify the catalog has unique, actionable templates and no fabricated preview URLs.

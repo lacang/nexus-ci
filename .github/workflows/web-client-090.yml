@@ -1,20 +1,20 @@
-name: Nexus web client 090
+name: Nexus integration candidate 091
 on:
   workflow_dispatch:
     inputs:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.9.0"
+        default: "0.9.1"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
         default: "false"
   push:
-    branches: ["mirror/0.9.0-web19"]
+    branches: ["mirror/0.9.1-test20"]
 concurrency:
   group: web-client-${{ github.event.inputs.version || github.ref_name }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/mirror/0.9.0-web19' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/mirror/0.9.1-test20' }}
 permissions:
   contents: read
   actions: read
@@ -36,7 +36,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.0}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.1}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
@@ -144,9 +144,9 @@ jobs:
             if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
           } >> "$GITHUB_STEP_SUMMARY"
   previews:
-    if: github.ref == 'refs/heads/mirror/0.9.0-web19'
+    if: github.ref == 'refs/heads/mirror/0.9.1-test20'
     runs-on: macos-26
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
@@ -167,18 +167,18 @@ jobs:
           xcodegen --version | tee xcodegen-version.txt
           test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
       - name: Inspect chat screens with synthetic data
-        if: github.ref == 'refs/heads/mirror/0.9.0-web19'
+        if: github.ref == 'refs/heads/mirror/0.9.1-test20'
         working-directory: ios
-        timeout-minutes: 8
+        timeout-minutes: 14
         run: bash preview-chat.sh
       - name: Upload simulator screenshots
-        if: always() && github.ref == 'refs/heads/mirror/0.9.0-web19'
+        if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
         uses: actions/upload-artifact@v4
         with:
           name: chat-previews
           path: ios/previews/*.png
   self-test:
-    if: github.ref == 'refs/heads/mirror/0.9.0-web19'
+    if: github.ref == 'refs/heads/mirror/0.9.1-test20'
     runs-on: macos-26
     timeout-minutes: 10
     steps:

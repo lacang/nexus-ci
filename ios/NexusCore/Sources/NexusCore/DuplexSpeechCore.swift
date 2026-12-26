@@ -1,0 +1,135 @@
+import Foundation
+
+/// An Apple on-device ASR task can reset its transcription at any time.
+/// Every event is tied to the recognition request that produced it.
+struct DuplexRecognitionEvent: Equatable {
+    let segment: UUID
+    let text: String
+    let final: Bool
+}
+
+enum DuplexText {
+    static func normalized(_ value: String) -> String {
+        value.lowercased().unicodeScalars.filter {
+            CharacterSet.alphanumerics.contains($0)
+        }.map { String($0) }.joined()
+    }
+
+    static func qualifiesForBargeIn(_ value: String) -> Bool {
+        let text = normalized(value)
+        return text.count >= 2 || ["停", "等", "不"].contains(text)
+    }
+
+    /// Voice processing is the acoustic cancellation path. This is a second,
+    /// conservative text filter for residual playback leaking into ASR.
+    /// Explicit interrupt words must never be suppressed.
+    static func likelyEcho(_ candidate: String, playback: String) -> Bool {
+        let heard = normalized(candidate)
+        let reference = normalized(playback)
+        guard !heard.isEmpty, !reference.isEmpty else { return false }
+        if ["停", "停止", "等一下", "暂停", "别说了", "等"].contains(heard) { return false }
+        if heard.count == 1 { return reference.contains(heard) }
+        if reference.contains(heard) { return true }
+        // Recognizers may add a final character or misrecognize one character.
+        // Do not discard genuinely unrelated brief interruptions.
+        if heard.count >= 6 {
+            let chars = Array(heard)
+            let windows = (0...(chars.count - 3)).map { String(chars[$0..<($0 + 3)]) }
+            let matches = windows.filter { reference.contains($0) }.count
+            return Double(matches) / Double(windows.count) >= 0.75
+        }
+        return false
+    }
+
+    /// Consume only new text, avoiding duplicate synthesis as SSE accumulates.
+    /// Speech begins at the first natural boundary; long unpunctuated replies
+    /// also produce bounded chunks. A corrected final reply is not replayed.
+    static func nextSpeechChunk(_ value: String, after cursor: String, final: Bool) -> String {
+        guard value.hasPrefix(cursor) else { return "" }
+        let tail = value.dropFirst(cursor.count)
+        guard !tail.isEmpty else { return "" }
+        let limit = 120
+        if final { return String(tail.prefix(limit)) }
+        let window = tail.prefix(limit)
+        if let boundary = window.firstIndex(where: { "。！？!?；\n".contains($0) }) {
+            return String(window[...boundary])
+        }
+        // Commas are reasonable low-latency boundaries after a full phrase.
+        if let boundary = window.firstIndex(where: { "，,、;".contains($0) }),
+           window.distance(from: window.startIndex, to: boundary) >= 12 {
+            return String(window[...boundary])
+        }
+        guard window.count >= 44 else { return "" }
+        if let space = window.lastIndex(where: { $0.isWhitespace }),
+           window.distance(from: window.startIndex, to: space) >= 24 {
+            return String(window[...space])
+        }
+        return String(window.prefix(44))
+    }
+
+    static func ttsChunks(_ value: String) -> [String] {
+        var rest = value
+        var chunks: [String] = []
+        while !rest.isEmpty {
+            let part = nextSpeechChunk(rest, after: "", final: true)
+            guard !part.isEmpty else { break }
+            let clean = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty { chunks.append(clean) }
+            rest.removeFirst(part.count)
+        }
+        return chunks
+    }
+}
+
+/// Keeps only the latest hypothesis for a segment. Final and timeout
+/// boundaries commit a segment exactly once rather than appending revisions.
+struct DuplexCaptureBuffer {
+    private var current: UUID?
+    private var finalized: [UUID] = []
+    private var pieces: [String] = []
+    private(set) var partial = ""
+
+    var phrase: String { (pieces + [partial]).filter { !$0.isEmpty }.joined(separator: " ") }
+
+    @discardableResult
+    mutating func ingest(_ event: DuplexRecognitionEvent, playback: String = "") -> Bool {
+        guard !finalized.contains(event.segment) else { return false }
+        let previous = phrase
+        if current != event.segment {
+            commitCurrent()
+            current = event.segment
+        }
+        let candidate = event.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if candidate.isEmpty && event.final {
+            // A terminal callback with no hypothesis must not erase the last
+            // recognized partial, which was already visible to the owner.
+        } else if !DuplexText.likelyEcho(candidate, playback: playback) {
+            partial = candidate
+        } else if partial.isEmpty || DuplexText.likelyEcho(partial, playback: playback) {
+            partial = ""
+        }
+        if event.final { commitCurrent() }
+        return previous != phrase
+    }
+
+    mutating func take() -> String {
+        commitCurrent()
+        let value = phrase
+        pieces.removeAll(keepingCapacity: true)
+        return value
+    }
+
+    mutating func clear() {
+        _ = take()
+    }
+
+    private mutating func commitCurrent() {
+        if !partial.isEmpty { pieces.append(partial) }
+        partial = ""
+        if let current {
+            finalized.append(current)
+            if finalized.count > 24 { finalized.removeFirst(finalized.count - 24) }
+        }
+        current = nil
+    }
+}

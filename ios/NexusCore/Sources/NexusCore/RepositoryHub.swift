@@ -183,11 +183,11 @@ struct RepoPage:View {
                 Text(repo.description ?? repo.default_branch)
                 Link("在 GitHub 打开",destination:repo.html_url)
                 NavigationLink("关联任务与对话") { WorkList(model:model,repo:repo) }
-                Button(attached ? "已附加，返回首页即可提问":"将仓库简介和下列提交摘要附加到普通对话") {
+                Button(attached ? "已备选，返回首页选择共享":"将仓库简介和下列提交摘要加入共享备选") {
                     model.repoContext = repo.full_name+"\n"+(repo.description ?? "")+"\n"+updates.map{String($0.sha.prefix(8))+" "+String($0.commit.message.prefix(256))}.joined(separator:"\n")
                     attached = true
                 }
-                Text("附加后将随普通模型请求发送，首页可移除。").font(.footnote).foregroundStyle(.secondary)
+                Text("不会自动发送。返回普通对话，在“共享权限”中核对并明确选择接收模型后才发送。").font(.footnote).foregroundStyle(.secondary)
             }
             Section("最近提交") {
                 if !error.isEmpty { Text(error).foregroundStyle(.secondary) }

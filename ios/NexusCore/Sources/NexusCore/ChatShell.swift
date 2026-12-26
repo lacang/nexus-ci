@@ -15,9 +15,8 @@ struct DrawerButton: View {
             #endif
             model.drawerOpen = true
         } label: {
-            Image(systemName: "line.3.horizontal").font(.title3)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-        }.accessibilityLabel("打开侧栏")
+            NexusControlIcon(symbol: "line.3.horizontal")
+        }.buttonStyle(NexusPressStyle()).accessibilityLabel("打开侧栏").accessibilityIdentifier("chat.drawer")
     }
 }
 
@@ -39,7 +38,7 @@ struct ChatDrawer: View {
             .padding(.horizontal, 12).frame(minHeight: 46)
             .background(RoundedRectangle(cornerRadius: 13).fill(active ? Color.chatFill : .clear))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(NexusPressStyle()).accessibilityAddTraits(active ? .isSelected : [])
     }
 
     var body: some View {
@@ -48,9 +47,9 @@ struct ChatDrawer: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("搜索对话", text: $search).textFieldStyle(.plain)
                 Button { model.drawerOpen = false } label: {
-                    Image(systemName: "xmark").frame(width: 36, height: 40)
-                }.accessibilityLabel("关闭侧栏")
-            }.padding(.leading, 12).padding(.trailing, 5).background(Capsule().fill(Color.chatFill))
+                    NexusControlIcon(symbol: "xmark", size: 17)
+                }.buttonStyle(NexusPressStyle()).accessibilityLabel("关闭侧栏").accessibilityIdentifier("drawer.close")
+            }.padding(.leading, 12).padding(.trailing, 4).nexusGlass(radius: 24)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if search.isEmpty {
@@ -77,8 +76,8 @@ struct ChatDrawer: View {
                     model.drawerOpen = false
                     model.presentOps(.attention)
                 } label: {
-                    Image(systemName: model.unread > 0 ? "bell.badge" : "bell").frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("运维消息")
+                    NexusControlIcon(symbol: model.unread > 0 ? "bell.badge" : "bell")
+                }.buttonStyle(NexusPressStyle()).accessibilityLabel("运维消息")
             }
         }
         .padding(.horizontal, 14).padding(.top, 10)
@@ -88,36 +87,66 @@ struct ChatDrawer: View {
         }
     }
 
+    private let periods = ["今天", "昨天", "过去七天", "更早", "时间未知"]
+    private func period(_ stamp: Int?) -> String {
+        guard let stamp, stamp > 0 else { return "时间未知" }
+        let seconds = stamp > 10_000_000_000 ? Double(stamp) / 1000 : Double(stamp)
+        let date = Date(timeIntervalSince1970: seconds)
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "今天" }
+        if calendar.isDateInYesterday(date) { return "昨天" }
+        if let lastWeek = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: Date())), date >= lastWeek { return "过去七天" }
+        return "更早"
+    }
+    private func periodLabel(_ title: String) -> some View {
+        Text(title).font(NexusFont.caption.weight(.medium)).foregroundStyle(Color.nexusTextSecondary)
+            .padding(.leading, 12).padding(.top, NexusSpace.sm)
+            .accessibilityAddTraits(.isHeader)
+    }
     @ViewBuilder private var recent: some View {
         if case .provider(let id) = model.selectedEngine {
             let rows = (model.providerSessions[id] ?? []).filter {
                 search.isEmpty || ($0.title ?? "").localizedCaseInsensitiveContains(search)
             }
             if !rows.isEmpty {
-                Text(model.providerName(id)).font(.caption).foregroundStyle(.secondary).padding(.leading, 12)
-                ForEach(rows) { session in
-                    row(session.title ?? "新对话", "bubble.left") {
-                        model.selectedTab = .chat
-                        Task { await model.selectProviderSession(id, session.id) }
-                    }.disabled(model.providerStreaming[id] == true)
+                periodLabel(model.providerName(id))
+                ForEach(periods, id: \.self) { name in
+                    let section = rows.filter { period($0.updated_at) == name }
+                    if !section.isEmpty {
+                        periodLabel(name)
+                        ForEach(section) { session in
+                            row(session.title ?? "新对话", "bubble.left",
+                                active: model.selectedTab == .chat && model.providerCurrentSession[id] == session.id) {
+                                model.selectedTab = .chat
+                                Task { await model.selectProviderSession(id, session.id) }
+                            }.disabled(model.providerStreaming[id] == true)
+                        }
+                    }
                 }
             }
         }
-        Text("Hermes").font(.caption).foregroundStyle(.secondary).padding(.leading, 12).padding(.top, 10)
+        periodLabel("Hermes")
         let sessions = model.visibleSessions("hermes", search: search)
         if sessions.isEmpty {
-            Text("暂无匹配的会话").foregroundStyle(.secondary).padding(12)
+            Text("暂无匹配的会话").foregroundStyle(Color.nexusTextSecondary).padding(12)
         }
-        ForEach(sessions) { session in
-            row(model.sessionTitle("hermes", session), "bubble.left") {
-                model.selectedTab = .chat
-                Task {
-                    model.selectedEngine = .hermes
-                    UserDefaults.standard.set(ChatEngine.hermes.storageKey, forKey: "nexus.selectedEngine")
-                    model.chatError = nil
-                    await model.selectSession("hermes", session.id)
+        ForEach(periods, id: \.self) { name in
+            let section = sessions.filter { period($0.updated_at ?? $0.created_at) == name }
+            if !section.isEmpty {
+                periodLabel(name)
+                ForEach(section) { session in
+                    row(model.sessionTitle("hermes", session), "bubble.left",
+                        active: model.selectedTab == .chat && model.selectedEngine == .hermes && model.currentSessionId["hermes"] == session.id) {
+                        model.selectedTab = .chat
+                        Task {
+                            model.selectedEngine = .hermes
+                            UserDefaults.standard.set(ChatEngine.hermes.storageKey, forKey: "nexus.selectedEngine")
+                            model.chatError = nil
+                            await model.selectSession("hermes", session.id)
+                        }
+                    }.disabled(model.streaming["hermes"] == true)
                 }
-            }.disabled(model.streaming["hermes"] == true)
+            }
         }
     }
 }
@@ -132,6 +161,7 @@ struct ChatRootView: View {
 
     @State private var findChat = false
     @State private var findQuery = ""
+    @State private var findTarget: UUID?
     @State private var showFiles = false
     @State private var rename = false
     @State private var renameValue = ""
@@ -170,22 +200,28 @@ struct ChatRootView: View {
                 HStack(spacing: 2) {
                     DrawerButton(model: model)
                     Button { model.showEngines = true } label: {
-                        HStack(spacing: 5) {
-                            Text(title).font(.headline).lineLimit(1)
-                            Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                        }.frame(minHeight: 44)
-                    }.accessibilityLabel("切换模型或智能体，当前为 " + title)
+                        HStack(spacing: 4) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title).font(NexusFont.headline).lineLimit(1).minimumScaleFactor(0.8)
+                                if dot && busy {
+                                    Text(model.dotPreparing ? "准备中" : "处理中").font(NexusFont.caption2)
+                                        .foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
+                                }
+                            }
+                            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Color.nexusTextSecondary)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("切换模型或智能体，当前为 " + title).accessibilityIdentifier("chat.engine")
                     Spacer(minLength: 0)
                     #if os(iOS)
                     if dot {
-                        Button { calling = true } label: { Image(systemName:"waveform").frame(width:42,height:44) }
+                        Button { calling = true } label: { NexusControlIcon(symbol: "waveform") }
                             .disabled(busy || !model.dotDraft.isEmpty || !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty)
                             .accessibilityLabel("与 Dot 语音通话")
                             .fullScreenCover(isPresented:$calling) { LiveTalk(model:model) }
                     } else if model.selectedEngine == .dshmac || model.selectedEngine == .dsh {
                         Button("DSH 手机版") { model.openDSHWebHub() }.frame(minHeight:44)
                     } else if let id = model.selectedEngine.providerId {
-                        Button { calling = true } label: { Image(systemName:"waveform").frame(width:44,height:44).contentShape(Rectangle()) }
+                        Button { calling = true } label: { NexusControlIcon(symbol: "waveform") }
                             .disabled(busy || !(model.providerDrafts[id] ?? "").isEmpty)
                             .fullScreenCover(isPresented:$calling) { LiveTalk(model:model,mode:"provider",provider:id) }
                     } else if model.selectedEngine != .dsh && model.selectedEngine != .dshmac {
@@ -197,17 +233,21 @@ struct ChatRootView: View {
                     }
                     #endif
                     if dot {
-                        Button { showBriefing = true } label: { DotFace(active: model.dotStreaming).frame(width: 63,height: 63).offset(y:-5).allowsHitTesting(false).frame(width:49,height:46).contentShape(Rectangle()) }.accessibilityLabel("Dot 简报与形象")
+                        Button { showBriefing = true } label: {
+                            DotFace(active: model.dotStreaming, mood: DotMood.resolve(active: model.dotStreaming, status: model.dotPendingStatus, error: model.dotError))
+                                .frame(width: 64, height: 64).offset(y: -6).allowsHitTesting(false)
+                                .frame(width: 44, height: 46).contentShape(Rectangle())
+                        }.accessibilityLabel("Dot 简报与形象").accessibilityIdentifier("chat.avatar")
                     }
                     if dot || model.selectedEngine.isProvider || model.selectedEngine == .hermes {
                         Button { create() } label: {
-                            Image(systemName: "square.and.pencil").font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.disabled(creating || busy).accessibilityLabel("新对话")
+                            NexusControlIcon(symbol: "square.and.pencil")
+                        }.disabled(creating || busy).accessibilityLabel("新对话").accessibilityIdentifier("chat.new")
                         options
                     }
                 }
-                .buttonStyle(.plain).padding(.horizontal, 9).frame(minHeight: 54)
-                .nexusGlass(radius: 29).padding(.horizontal, 14).padding(.vertical, 4)
+                .buttonStyle(NexusPressStyle()).padding(.horizontal, 6).frame(minHeight: 54)
+                .nexusGlass(radius: 27).padding(.horizontal, 10).padding(.vertical, 4)
                 if !dot && (model.selectedEngine == .dsh || model.selectedEngine == .dshmac) {
                     Picker("工作区", selection: Binding(get: { model.selectedEngine }, set: { model.openNode($0) })) {
                         Text("服务器").tag(ChatEngine.dsh)
@@ -216,13 +256,28 @@ struct ChatRootView: View {
                 }
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(NexusBackdrop())
+            .background(NexusBackdrop(followPersona: dot))
             .navigationDestination(isPresented: $showBriefing) { DotView(model: model) }
             .navigationDestination(isPresented: $showProviders) { ProvidersView(model: model) }
             .sheet(isPresented: $findChat) {
                 NavigationStack {
                     List(currentMessages.filter { findQuery.isEmpty || $0.text.localizedCaseInsensitiveContains(findQuery) }) { message in
-                        VStack(alignment: .leading) { Text(message.role == "user" ? "我" : "回复").font(.caption).foregroundStyle(.secondary); Text(message.text).textSelection(.enabled) }
+                        if dot {
+                            Button {
+                                findTarget = message.id; findChat = false
+                            } label: {
+                                HStack(spacing: NexusSpace.sm) {
+                                    VStack(alignment: .leading, spacing: NexusSpace.xs) {
+                                        Text(message.role == "user" ? "我" : "回复").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                                        Text(message.text).font(NexusFont.callout).foregroundStyle(Color.nexusTextPrimary).lineLimit(5)
+                                    }
+                                    Spacer(minLength: 0)
+                                    RowChevron()
+                                }.frame(minHeight: 44).contentShape(Rectangle())
+                            }.buttonStyle(NexusPressStyle()).accessibilityLabel("定位 " + String(message.text.prefix(80)))
+                        } else {
+                            VStack(alignment: .leading) { Text(message.role == "user" ? "我" : "回复").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary); Text(message.text).textSelection(.enabled) }
+                        }
                     }.navigationTitle("在会话中查找").searchable(text: $findQuery).toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { findChat = false } } }
                 }
             }
@@ -263,7 +318,7 @@ struct ChatRootView: View {
 
     @ViewBuilder private var content: some View {
         if dot {
-            DotChat(model: model)
+            DotChat(model: model, findTarget: findTarget)
         } else {
             switch model.selectedEngine {
             case .provider(let id): ModelChatView(model: model, providerId: id).id(id)
@@ -287,7 +342,7 @@ struct ChatRootView: View {
                 Button { renameValue = ""; rename = true } label: { Label("重命名", systemImage: "pencil") }.disabled(busy)
                 if !currentMessages.isEmpty {
                     ShareLink(item: currentMessages.map { ($0.role == "user" ? "我：" : "回复：") + $0.text }.joined(separator: "\n\n")) { Label("分享会话", systemImage: "square.and.arrow.up") }
-                    Button { findQuery = ""; findChat = true } label: { Label("在会话中查找", systemImage: "magnifyingglass") }
+                    Button { findQuery = ""; findTarget = nil; findChat = true } label: { Label("在会话中查找", systemImage: "magnifyingglass") }
                 }
                 if dot || model.selectedEngine == .hermes {
                     Button { showFiles = true } label: { Label("已上传的文件", systemImage: "paperclip") }
@@ -310,8 +365,8 @@ struct ChatRootView: View {
             }
             Button { model.showSettings = true } label: { Label("设置", systemImage: "gearshape") }
         } label: {
-            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
-        }.accessibilityLabel("更多")
+            NexusControlIcon(symbol: "ellipsis")
+        }.accessibilityLabel("更多").accessibilityIdentifier("chat.more")
     }
 
     private func create() {
@@ -336,6 +391,7 @@ struct ChatRootView: View {
 
 struct DotChat: View {
     @ObservedObject var model: AppModel
+    var findTarget: UUID? = nil
     @State private var selected: SelectedAttachment?
     var body: some View {
         VStack(spacing: 0) {
@@ -346,7 +402,10 @@ struct DotChat: View {
                 }.font(.caption).padding(.horizontal)
             }
             ConversationFeed(messages: model.dotMessages, pending: model.dotPendingText,
-                             status: model.dotPendingStatus, streaming: model.dotStreaming) { item in
+                             status: model.dotPendingStatus, streaming: model.dotStreaming,
+                             scrollTarget: findTarget, onEditUserMessage: model.dotDraft.isEmpty && model.dotFiles.isEmpty && model.dotPhotos.isEmpty ? { text in
+                                 if model.dotDraft.isEmpty { model.dotDraft = text }
+                             } : nil) { item in
                 selected = SelectedAttachment(item: item, agent: "hermes", sid: model.dotSessionId ?? "")
             }.id(model.dotSessionId)
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -372,7 +431,11 @@ struct ConversationFeed: View {
     let pending: String
     let status: String
     let streaming: Bool
+    var scrollTarget: UUID? = nil
+    var onEditUserMessage: ((String) -> Void)? = nil
     var attachment: ((AttachmentItem) -> Void)? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
     @State private var following = true
     @State private var atEnd = true
 
@@ -381,7 +444,7 @@ struct ConversationFeed: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ForEach(messages) { message in
-                        ChatMessageBubble(message: message, onAttachment: attachment)
+                        ChatMessageBubble(message: message, onAttachment: attachment, onEditUserMessage: onEditUserMessage).id(message.id)
                     }
                     if streaming || !pending.isEmpty || !status.isEmpty {
                         StreamingBubble(text: pending, status: status)
@@ -407,17 +470,22 @@ struct ConversationFeed: View {
                 if !following && !atEnd {
                     Button {
                         following = true
-                        withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                        withAnimation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.20)) { proxy.scrollTo("bottom", anchor: .bottom) }
                     } label: {
-                        Image(systemName: "arrow.down").frame(width: 40, height: 40)
-                            .background(Circle().fill(Color.chatPaper).shadow(color: .black.opacity(0.15), radius: 4))
-                    }.buttonStyle(.plain).accessibilityLabel("回到最新消息").padding(.bottom, 10)
+                        NexusControlIcon(symbol: "arrow.down", size: 17)
+                            .nexusGlass(radius: 22)
+                    }.buttonStyle(NexusPressStyle()).accessibilityLabel("回到最新消息").accessibilityIdentifier("chat.latest").padding(.bottom, 10)
                 }
             }
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: messages.last?.id) { _ in
                 if messages.last?.role == "user" { following = true }
                 if following { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onChange(of: scrollTarget) { target in
+                guard let target else { return }
+                following = false
+                withAnimation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.20)) { proxy.scrollTo(target, anchor: .center) }
             }
             .onChange(of: pending) { _ in
                 if following { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -435,6 +503,8 @@ struct ChatInput: View {
     var camera: (() -> Void)? = nil
     var skills: (() -> Void)? = nil
     var microphone: (() -> Void)? = nil
+    var pasteImage: (() -> Void)? = nil
+    @State private var expandedEditor = false
     let submit: () -> Void
     private var ready: Bool {
         streaming || hasFiles || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -448,28 +518,42 @@ struct ChatInput: View {
                     Button(action: image) { Label("照片", systemImage: "photo") }
                     Button(action: file) { Label("文件", systemImage: "paperclip") }
                     if let skills { Button(action: skills) { Label("技能", systemImage: "puzzlepiece.extension") } }
+                    if let pasteImage { Button(action: pasteImage) { Label("粘贴图片", systemImage: "doc.on.clipboard") } }
+                    Button { expandedEditor = true } label: { Label("展开编辑器", systemImage: "arrow.up.left.and.arrow.down.right") }
                 } label: {
-                    Image(systemName: "plus").font(.title3.weight(.medium))
-                        .frame(width: 46, height: 46).nexusGlass(radius: 16)
-                }.accessibilityLabel("附件")
+                    NexusControlIcon(symbol: "plus", size: 22)
+                        .frame(width: 48, height: 48).nexusGlass(radius: 20)
+                }.accessibilityLabel("附件").accessibilityIdentifier("composer.attach")
             }
             HStack(alignment: .bottom, spacing: 6) {
                 TextField("发消息", text: $text, axis: .vertical)
-                    .id(streaming).textFieldStyle(.plain).lineLimit(1...7).padding(.leading, 16).padding(.vertical, 13)
+                    .textFieldStyle(.plain).font(NexusFont.body).lineLimit(1...7)
+                    .padding(.leading, 16).padding(.vertical, 13)
+                    .accessibilityIdentifier("composer.text")
                 if !streaming, let microphone, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button(action: microphone) { Image(systemName: "mic").font(.title3).frame(width: 34, height: 46) }.accessibilityLabel("语音输入")
+                    Button(action: microphone) { NexusControlIcon(symbol: "mic") }.accessibilityLabel("语音输入").accessibilityIdentifier("composer.mic")
                 }
                 Button(action: submit) {
                     Image(systemName: streaming ? "stop.fill" : "arrow.up")
-                        .font(.body.weight(.bold)).foregroundStyle(Color.chatPaper)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(Color.nexusAccent.opacity(ready ? 1 : 0.24)))
-                        .frame(width: 46, height: 46)
+                        .font(.body.weight(.bold)).foregroundStyle(streaming ? Color.white : Color.chatPaper)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(streaming ? Color.nexusDanger : Color.nexusAccent.opacity(ready ? 1 : 0.28)))
+                        .frame(width: 48, height: 48).contentShape(Rectangle())
                 }.disabled(!ready).accessibilityLabel(streaming ? "停止生成" : "发送")
+                    .accessibilityIdentifier(streaming ? "composer.stop" : "composer.send")
             }
-            .nexusGlass(radius: 22)
+            .nexusGlass(radius: 25)
         }
-        .buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 8)
+        .buttonStyle(NexusPressStyle()).padding(.horizontal, 14).padding(.vertical, 8)
+        .sheet(isPresented: $expandedEditor) {
+            NavigationStack {
+                TextEditor(text: $text).font(NexusFont.body).padding(NexusSpace.md)
+                    .scrollContentBackground(.hidden).background(Color.nexusSurface)
+                    .accessibilityIdentifier("composer.expandedText")
+                    .navigationTitle("编辑消息")
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { expandedEditor = false } } }
+            }
+        }
     }
 }
 
@@ -523,7 +607,7 @@ private struct DotInput: View {
             Button { showModelPanel = true } label: {
                 HStack { Text(model.dotRoute.label).font(.subheadline.weight(.semibold)).lineLimit(1); Image(systemName:"chevron.down").font(.caption2) }
                     .padding(.horizontal,20).frame(minHeight:44).contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(model.dotStreaming || model.dotPreparing)
+            }.buttonStyle(NexusPressStyle()).disabled(model.dotStreaming || model.dotPreparing)
             .accessibilityIdentifier("dot.model")
             .sheet(isPresented:$showModelPanel) { ModelPanel(model:model,dot:true,choice:model.dotRoute) }
             ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing,
@@ -532,10 +616,18 @@ private struct DotInput: View {
                       camera: {
                           if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true }
                           else { error = "相机不可用" }
-                      }, skills: { showSkills = true }, microphone: { showDictation = true }, submit: submit)
+                      }, skills: { showSkills = true }, microphone: { showDictation = true },
+                      pasteImage: {
+                          guard model.dotPhotos.count < 4 else { error = "每次最多选择四张图片。"; return }
+                          if let pasted = UIPasteboard.general.image, let data = pasted.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) {
+                              model.dotPhotos.append(jpeg); error = nil
+                          } else { error = "剪贴板中没有可读取的图片。" }
+                      }, submit: submit)
                 .disabled(loading && !model.dotStreaming && !model.dotPreparing)
         }
         .sheet(isPresented: $showDictation) {
+            // The current Hermes attachment endpoint does not accept audio/mp4.
+            // The native sheet keeps recording controls but only confirmed text is attached.
             NexusDictationSheet { text in model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n") + text }
         }
         .sheet(isPresented: $showCamera) {

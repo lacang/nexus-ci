@@ -6,6 +6,11 @@ struct SettingsView: View {
     @AppStorage("quietTaps") private var quiet = false
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("accentIndex") private var accent = 0
+    @AppStorage("nexus.glassIntensity") private var glassIntensity = 1
+    @AppStorage("nexus.reduceMotion") private var reduceMotion = false
+    @AppStorage("nexus.readingSize") private var readingSize = 0
+    @AppStorage("nexus.readingSpacing") private var readingSpacing = 1
+    @AppStorage("nexus.dockLabels") private var dockLabels = false
     @AppStorage("quickTurns") private var turns = 5
     @AppStorage("startDot") private var startDot = false
     @AppStorage("personal.bio") private var about = "请用简体中文直接回答，区分事实、推测和未验证的内容。"
@@ -17,7 +22,7 @@ struct SettingsView: View {
             List {
                 Section("普通模型共享背景") {
                     TextField("我的称呼和偏好",text:$about,axis:.vertical).lineLimit(2...6)
-                    Text("每次普通对话都会发送这段文字，可清空。不会自动发送 Dot 私人记忆。").font(.footnote).foregroundStyle(.secondary)
+                    Text("默认不发送个人资料。在普通对话输入框「共享权限」中逐轮明确选择，换供应商或模型需要重新批准。").font(.footnote).foregroundStyle(.secondary)
                     NavigationLink("GitHub 连接与项目") { RepositoryHub(model:model) }
                 }
                 Section("个性化") {
@@ -25,17 +30,39 @@ struct SettingsView: View {
                     NavigationLink("语音与朗读") { VoicePreferences(model:model) }
                     NavigationLink("Dot 形象与名称") { FaceStudio() }
                     Picker("外观", selection:$appearance) { Text("系统").tag(0); Text("浅色").tag(1); Text("深色").tag(2) }
-                    HStack {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                      HStack(spacing: 3) {
                         ForEach(NexusBackdrop.colors.indices,id:\.self) { i in
-                            Button { accent = i; Haptics.tick() } label: {
-                                Circle().fill(NexusBackdrop.tint(i)).frame(width:28,height:28)
-                                    .overlay { if i == accent { Image(systemName:"checkmark").foregroundStyle(.white) } }
-                            }.buttonStyle(.plain).accessibilityLabel("主题色 \(i+1)")
+                            Button { accent = i } label: {
+                                ZStack {
+                                    Circle().fill(NexusBackdrop.tint(i)).frame(width: 28, height: 28)
+                                    if accent == i {
+                                        Circle().strokeBorder(NexusBackdrop.tint(i), lineWidth: 2).frame(width: 36, height: 36)
+                                    }
+                                }
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }.buttonStyle(NexusPressStyle()).accessibilityLabel("主题色 \(i+1)")
+                                .accessibilityAddTraits(accent == i ? .isSelected : [])
                         }
+                      }.padding(.vertical, 2)
                     }
                     Toggle("启动时打开 Dot",isOn:$startDot)
                     Stepper("短对话保留最近 \(turns) 轮",value:$turns,in:1...10)
                     NavigationLink("技能与连接器") { NexusSkillsView(model:model) }
+                }
+                Section("显示与动态") {
+                    Picker("玻璃材质", selection: $glassIntensity) {
+                        Text("不透明").tag(0); Text("标准").tag(1); Text("通透").tag(2)
+                    }
+                    Toggle("减少应用动态效果", isOn: $reduceMotion)
+                    Picker("聊天正文", selection: $readingSize) {
+                        Text("紧凑").tag(-1); Text("标准").tag(0); Text("大字").tag(1)
+                    }
+                    Picker("聊天行距", selection: $readingSpacing) {
+                        Text("紧凑").tag(0); Text("标准").tag(1); Text("宽松").tag(2)
+                    }
+                    Toggle("底部导航显示文字", isOn: $dockLabels)
+                    Text("系统降低透明度和减少动态效果优先于应用设置。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                 }
                 Section("连接与版本") {
                     KeyValueRow("服务器", model.serverURL, missingIfEmpty: false)
@@ -129,7 +156,7 @@ struct SettingsView: View {
                     Text("Dot 记忆、会话与附件不会缓存在本机；退出后不可查看。")
                 }
             }
-            .listStyle(.plain)
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(NexusBackdrop())
             .navigationTitle("设置")

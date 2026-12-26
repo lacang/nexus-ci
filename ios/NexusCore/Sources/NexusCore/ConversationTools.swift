@@ -53,95 +53,369 @@ struct NexusCameraPicker: UIViewControllerRepresentable {
 import Speech
 import AVFoundation
 
+/// The tap keeps running as recognition requests roll over. Audio buffers
+/// and request replacement are synchronized because the tap is not on MainActor.
+enum NexusDuplexRoute: String, CaseIterable, Identifiable {
+    case automatic, speaker, receiver, bluetooth
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .automatic: return "系统自动"
+        case .speaker: return "扬声器"
+        case .receiver: return "听筒"
+        case .bluetooth: return "蓝牙通话设备"
+        }
+    }
+}
+
+private final class SpeechRequestRouter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var power = 0.0
+
+    var level: Double {
+        lock.lock()
+        defer { lock.unlock() }
+        return power
+    }
+
+    func replace(_ value: SFSpeechAudioBufferRecognitionRequest?) {
+        lock.lock()
+        request = value
+        if value == nil { power = 0 }
+        lock.unlock()
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        var rms = 0.0
+        if let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 {
+            let length = Int(buffer.frameLength)
+            let step = max(1, length / 128)
+            var energy = 0.0, count = 0
+            for i in stride(from: 0, to: length, by: step) {
+                let value = Double(channel[i])
+                energy += value * value
+                count += 1
+            }
+            if count > 0 { rms = sqrt(energy / Double(count)) }
+        }
+        lock.lock()
+        if request != nil { power = rms }
+        request?.append(buffer)
+        lock.unlock()
+    }
+}
+
 @MainActor
 final class NexusDictation: ObservableObject {
     @Published var text = ""
     @Published var active = false
     @Published var problem: String?
+    @Published private(set) var event: DuplexRecognitionEvent?
     private var audio: AVAudioEngine?
+    private var recognizer: SFSpeechRecognizer?
     private var recognition: SFSpeechRecognitionTask?
     private var request: SFSpeechAudioBufferRecognitionRequest?
-    func start(duplex:Bool = false) async {
-        guard !active, audio == nil else { return }
+    private let router = SpeechRequestRouter()
+    private var duplex = false
+    private var starting = false
+    private var lifecycle = UUID()
+    private var segment = UUID()
+    private var retry: Task<Void, Never>?
+    private var consecutiveFailures = 0
+    var level: Double { router.level }
+
+    func start(duplex: Bool = false, route: NexusDuplexRoute = .automatic) async {
+        guard !starting, !active, audio == nil else { return }
+        starting = true
+        lifecycle = UUID()
+        let token = lifecycle
+        defer { if lifecycle == token { starting = false } }
         problem = nil
         let authorized = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             SFSpeechRecognizer.requestAuthorization { status in continuation.resume(returning: status == .authorized) }
         }
+        guard lifecycle == token, !Task.isCancelled else { return }
         guard authorized else { problem = "未授权语音识别。"; return }
         let microphone = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             AVAudioSession.sharedInstance().requestRecordPermission { continuation.resume(returning: $0) }
         }
+        guard lifecycle == token, !Task.isCancelled else { return }
         guard microphone else { problem = "未授权麦克风。"; return }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")), recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
             problem = "设备的离线中文语音识别不可用。请使用系统键盘听写。"; return
         }
+        self.duplex = duplex
+        self.recognizer = recognizer
         do {
             let session = AVAudioSession.sharedInstance()
             try Task.checkCancellation()
-            if duplex { try session.setCategory(.playAndRecord,mode:.voiceChat,options:[.defaultToSpeaker,.allowBluetooth]) }
-            else { try session.setCategory(.record, mode: .measurement, options: []) }
+            if duplex {
+                // Keep a single voice-chat session through ASR rollovers and
+                // pauses; VPIO performs hardware/OS acoustic echo cancellation.
+                let options: AVAudioSession.CategoryOptions = route == .speaker || route == .automatic
+                    ? [.defaultToSpeaker, .allowBluetooth] : [.allowBluetooth]
+                if session.category != .playAndRecord || session.mode != .voiceChat || session.categoryOptions != options {
+                    try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
+                }
+            } else {
+                try session.setCategory(.record, mode: .measurement, options: [])
+            }
             try session.setActive(true)
+            if duplex { try configureRoute(route, session: session) }
             let engine = AVAudioEngine()
-            let buffer = SFSpeechAudioBufferRecognitionRequest()
-            buffer.requiresOnDeviceRecognition = true
-            buffer.shouldReportPartialResults = true
             let input = engine.inputNode
-            if duplex { try input.setVoiceProcessingEnabled(true) }
+            if duplex {
+                try input.setVoiceProcessingEnabled(true)
+                input.isVoiceProcessingAGCEnabled = true
+            }
             let format = input.outputFormat(forBus: 0)
             guard format.sampleRate > 0, format.channelCount > 0 else {
-                problem = "麦克风不可用"; try? session.setActive(false); return
+                throw URLError(.cannotDecodeContentData)
             }
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { audioBuffer, _ in buffer.append(audioBuffer) }
-            audio = engine; request = buffer
-            text = ""
-            recognition = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
-                Task { @MainActor in
-                    guard let self, self.request === buffer else { return }
-                    if let result { self.text = result.bestTranscription.formattedString }
-                    if result?.isFinal == true || error != nil { self.stop() }
-                }
+            let target = router
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { audioBuffer, _ in
+                target.append(audioBuffer)
             }
+            audio = engine
+            consecutiveFailures = 0
+            beginSegment()
             engine.prepare()
             try engine.start()
             active = true
         } catch {
-            stop()
-            problem = "无法启动麦克风。"
+            stop(keepSession: duplex)
+            problem = duplex && route == .bluetooth ? "蓝牙通话路线不可用。请连接耳机或切换到系统自动。" :
+                (duplex ? "无法启动全双工麦克风与回声处理。" : "无法启动麦克风。")
         }
     }
-    func stop() {
+
+    private func configureRoute(_ route: NexusDuplexRoute, session: AVAudioSession) throws {
+        switch route {
+        case .automatic:
+            try session.setPreferredInput(nil)
+            try session.overrideOutputAudioPort(.none)
+        case .speaker, .receiver:
+            if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
+                try session.setPreferredInput(builtIn)
+            }
+            try session.overrideOutputAudioPort(route == .speaker ? .speaker : .none)
+        case .bluetooth:
+            guard let headset = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) else {
+                throw URLError(.resourceUnavailable)
+            }
+            try session.overrideOutputAudioPort(.none)
+            try session.setPreferredInput(headset)
+        }
+    }
+
+    /// Start a fresh on-device recognition request while the AVAudioEngine
+    /// and playAndRecord session stay active. Stale callback tokens are rejected.
+    func resetRecognitionForNewPhrase() {
+        rotateSegment(ifCurrent: segment)
+    }
+
+    func rotateSegment(ifCurrent expected: UUID) {
+        guard duplex, audio != nil, active, segment == expected else { return }
+        retry?.cancel()
+        retry = nil
+        retireSegment()
+        beginSegment()
+    }
+
+    private func beginSegment() {
+        guard let recognizer else { return }
+        segment = UUID()
+        let id = segment
+        let buffer = SFSpeechAudioBufferRecognitionRequest()
+        buffer.requiresOnDeviceRecognition = true
+        buffer.shouldReportPartialResults = true
+        request = buffer
+        router.replace(buffer)
+        text = ""
+        recognition = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
+            Task { @MainActor in
+                guard let self, self.segment == id, self.request === buffer else { return }
+                if let result {
+                    self.text = result.bestTranscription.formattedString
+                    self.consecutiveFailures = 0
+                }
+                let final = result?.isFinal == true || error != nil
+                if self.duplex {
+                    // Publish the latest hypothesis before rotating the request.
+                    if result != nil || final {
+                        self.event = DuplexRecognitionEvent(segment: id, text: self.text, final: final)
+                    }
+                    guard final else { return }
+                    self.retireSegment()
+                    let emptyFailure = error != nil && self.text.isEmpty
+                    if emptyFailure { self.consecutiveFailures += 1 }
+                    let speechMissing = error.map { ($0 as NSError).code } == 1110
+                    if emptyFailure && !speechMissing && self.consecutiveFailures >= 4 {
+                        self.stop(keepSession: true)
+                        self.problem = "本机语音识别连续失败。请关闭后重新打开麦克风。"
+                        return
+                    }
+                    // Apple's local recognizer may end after a pause or request
+                    // limit. Leave the audio session running during restart.
+                    let life = self.lifecycle
+                    self.retry = Task {
+                        do {
+                            if error != nil { try await Task.sleep(nanoseconds: 220_000_000) }
+                            try Task.checkCancellation()
+                        } catch { return }
+                        guard self.lifecycle == life, self.active, self.duplex else { return }
+                        self.retry = nil
+                        self.beginSegment()
+                    }
+                } else if final {
+                    self.stop()
+                }
+            }
+        }
+    }
+
+    private func retireSegment() {
+        segment = UUID()
+        router.replace(nil)
+        let old = request
+        request = nil
+        old?.endAudio()
+        recognition?.cancel()
+        recognition = nil
+    }
+
+    func stop(keepSession: Bool = false) {
+        lifecycle = UUID()
+        starting = false
+        retry?.cancel()
+        retry = nil
+        retireSegment()
         if let audio { audio.stop(); audio.inputNode.removeTap(onBus: 0) }
         audio = nil
-        request?.endAudio()
-        recognition?.cancel()
-        request = nil; recognition = nil; active = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        recognizer = nil
+        active = false
+        if !keepSession {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 }
 
 struct NexusDictationSheet: View {
     @StateObject private var dictation = NexusDictation()
+    @StateObject private var recorder = NexusVoiceRecorder()
+    @State private var rawMode = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    let acceptAudio: ((Data) -> Void)?
     let accept: (String) -> Void
+
+    init(acceptAudio: ((Data) -> Void)? = nil, accept: @escaping (String) -> Void) {
+        self.acceptAudio = acceptAudio
+        self.accept = accept
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
-                Image(systemName: dictation.active ? "waveform" : "mic").font(.system(size: 50)).foregroundStyle(Color.nexusAccent)
-                TextEditor(text: $dictation.text).frame(minHeight: 140).nexusGlass(radius: 18)
-                if let problem = dictation.problem { Text(problem).foregroundStyle(.red) }
-                Button(dictation.active ? "停止录入" : "开始语音录入") {
-                    if dictation.active { dictation.stop() } else { Task { await dictation.start() } }
-                }.buttonStyle(.borderedProminent)
-                Button("添加到消息") { dictation.stop(); accept(dictation.text); dismiss() }
-                    .disabled(dictation.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Text("在本机识别为文字，确认后才加入草稿，不自动发送。").font(.caption).foregroundStyle(.secondary)
+                Picker("语音模式", selection: $rawMode) {
+                    Text("语音转文字").tag(false)
+                    Text("原始录音").tag(true)
+                }.pickerStyle(.segmented)
+                    .disabled(dictation.active || recorder.recording || recorder.starting || recorder.transcribing)
+                    .onChange(of: rawMode) { next in
+                        if next { dictation.stop() }
+                        else { recorder.stopPreview() }
+                    }
+                if rawMode {
+                    recordingControls
+                } else {
+                    Image(systemName: dictation.active ? "waveform" : "mic").font(.system(size: 50)).foregroundStyle(Color.nexusAccent)
+                    TextEditor(text: $dictation.text).frame(minHeight: 140).nexusGlass(radius: 18)
+                    if let problem = dictation.problem { Text(problem).foregroundStyle(.red) }
+                    Button(dictation.active ? "停止录入" : "开始语音录入") {
+                        if dictation.active { dictation.stop() } else { Task { await dictation.start() } }
+                    }.buttonStyle(.borderedProminent)
+                    Button("添加到消息") { dictation.stop(); accept(dictation.text); dismiss() }
+                        .disabled(dictation.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Text("在本机识别为文字，确认后才加入草稿，不自动发送。").font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
             }.padding(20).navigationTitle("语音输入")
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dictation.stop(); dismiss() } } }
-                .onDisappear { dictation.stop() }
+                .toolbar { ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dictation.stop(); recorder.discard(); dismiss() }
+                } }
+                .task {
+                    while !Task.isCancelled {
+                        recorder.tick()
+                        do { try await Task.sleep(nanoseconds: 100_000_000) } catch { break }
+                    }
+                }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .background { dictation.stop(); recorder.finish() }
+                }
+                .onDisappear { dictation.stop(); recorder.discard() }
+        }
+    }
+
+    private var recordingControls: some View {
+        VStack(spacing: 16) {
+            Image(systemName: recorder.recording ? "waveform.circle.fill" : "mic.circle").font(.system(size: 56))
+                .foregroundStyle(Color.nexusAccent)
+            Text(String(format: "%02d:%02d", Int(recorder.elapsed) / 60, Int(recorder.elapsed) % 60))
+                .font(.title.monospacedDigit())
+            HStack(alignment: .center, spacing: 3) {
+                ForEach(Array(recorder.samples.enumerated()), id: \.offset) { _, sample in
+                    Capsule().fill(Color.nexusAccent)
+                        .frame(width: 4, height: CGFloat(max(2, min(52, sample * 220))))
+                }
+            }.frame(height: 56)
+                .accessibilityLabel("实测录音波形")
+            ProgressView(value: min(1.0, max(0, recorder.level * 5)))
+                .accessibilityLabel("麦克风实时音量")
+            if let problem = recorder.problem { Text(problem).foregroundStyle(.red) }
+            if recorder.starting {
+                ProgressView("准备麦克风")
+            } else if recorder.recording {
+                Button("结束录音") { recorder.finish() }.buttonStyle(.borderedProminent)
+                Button("取消录音") { recorder.discard() }.buttonStyle(.bordered)
+            } else if recorder.hasRecording {
+                Button(recorder.playing ? "停止试听" : "试听录音") { recorder.preview() }.buttonStyle(.borderedProminent)
+                Button("重新录制") { Task { await recorder.start() } }.buttonStyle(.bordered)
+                if recorder.transcribing {
+                    ProgressView("正在本机转写")
+                    Button("停止转写") { recorder.cancelTranscription() }.buttonStyle(.bordered)
+                } else {
+                    Button("本机转写录音") { Task { await recorder.transcribe() } }.buttonStyle(.bordered)
+                }
+                if !recorder.transcript.isEmpty {
+                    TextEditor(text: $recorder.transcript).frame(minHeight: 105).nexusGlass(radius: 18)
+                    Button("添加确认后的转写") { accept(recorder.transcript); dismiss() }
+                        .disabled(recorder.transcribing)
+                }
+                if let file = recorder.exportURL {
+                    ShareLink(item: file) { Label("导出原始录音", systemImage: "square.and.arrow.up") }
+                }
+                if let acceptAudio {
+                    Button("添加原始录音到消息") {
+                        guard let data = recorder.data() else { return }
+                        acceptAudio(data)
+                        recorder.discard()
+                        dismiss()
+                    }.buttonStyle(.bordered)
+                } else {
+                    Text("当前服务器尚未支持原始语音附件。可转写后确认发送，或者导出原文件。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                Button("开始录制") { Task { await recorder.start() } }.buttonStyle(.borderedProminent)
+            }
+            Text("最长 2 分钟，AAC 文件。录音和转写均在本机完成，不自动上传。")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
+
 #endif
 
 import AVFoundation
@@ -182,8 +456,7 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
             cloud.append(message.text,client:host.client)
             return
         }
-        let next = AVSpeechUtterance(string: message.text)
-        if message.text.unicodeScalars.contains(where: { (0x4e00...0x9fff).contains($0.value) }) { next.voice = AVSpeechSynthesisVoice(language: "zh-CN") }
+        let next = NexusLocalSpeech.utterance(message.text)
         utterance = next; activeID = message.id; paused = false
         synthesizer.speak(next)
     }
@@ -204,9 +477,16 @@ struct NexusReplyReadButton: View {
     let message: ChatMessage
     @ObservedObject private var reader = NexusReplyReader.shared
     var body: some View {
-        Button { reader.toggle(message) } label: {
-            Image(systemName: reader.activeID == message.id ? (reader.paused ? "play.fill" : "pause.fill") : "speaker.wave.2")
-                .frame(width: 36, height: 36)
-        }.accessibilityLabel(reader.activeID == message.id ? (reader.paused ? "继续朗读" : "暂停朗读") : "朗读回复")
+        HStack(spacing: 0) {
+            Button { reader.toggle(message) } label: {
+                Image(systemName: reader.activeID == message.id ? (reader.paused ? "play.fill" : "pause.fill") : "speaker.wave.2")
+                    .frame(width: 36, height: 36)
+            }.accessibilityLabel(reader.activeID == message.id ? (reader.paused ? "继续朗读" : "暂停朗读") : "朗读回复")
+            if reader.activeID == message.id {
+                Button { reader.stop() } label: {
+                    Image(systemName: "stop.fill").frame(width: 36, height: 36)
+                }.accessibilityLabel("停止朗读")
+            }
+        }
     }
 }

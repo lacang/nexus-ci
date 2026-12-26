@@ -104,9 +104,12 @@ struct ModelChatView: View {
     @State private var pendingImages: [PendingImage] = []
     @State private var pendingFiles: [PendingAttachment] = []
     @State private var pickerError: String?
+    @State private var sharedScope: SharedScope?
+    @State private var showShared = false
 
     private var provider: Provider? { model.provider(providerId) }
     private var session: ChatSessionInfo? { model.providerCurrentSessionInfo(providerId) }
+    private var actualModel: String { session?.model ?? provider?.selected_model ?? provider?.models?.first ?? "" }
     private var messages: [ChatMessage] { model.providerMessages[providerId] ?? [] }
     private var streaming: Bool { model.providerStreaming[providerId] == true }
     private var draft: Binding<String> {
@@ -141,6 +144,11 @@ struct ModelChatView: View {
         .sheet(isPresented: $model.showChatHistory) {
             ProviderSessionsView(model: model, providerId: providerId)
         }
+        .sheet(isPresented:$showShared) {
+            SharedCapabilitiesSheet(app:model,provider:providerId,modelID:actualModel,prior:sharedScope) { sharedScope = $0 }
+        }
+        .onChange(of:session?.id) { _ in sharedScope = nil }
+        .onChange(of:actualModel) { _ in sharedScope = nil }
         .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
             handleImagePick(result)
         }
@@ -151,6 +159,14 @@ struct ModelChatView: View {
 
     private var composer: some View {
         VStack(spacing: NexusSpace.xs) {
+            HStack {
+                Button { showShared = true } label: { Label("共享权限",systemImage:"lock.doc") }
+                    .disabled(streaming || actualModel.isEmpty)
+                if let scope = sharedScope {
+                    Button("共享 \(scope.labels.count) 项 ×") { sharedScope = nil }
+                }
+                Spacer()
+            }.font(.caption).padding(.horizontal,NexusSpace.md)
             if !pendingImages.isEmpty || !pendingFiles.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: NexusSpace.xs) {
@@ -201,8 +217,10 @@ struct ModelChatView: View {
                     let text = model.providerDraft(for: providerId)
                     let imgs = pendingImages.map { ChatImagePayload(media_type: $0.mime, data: $0.data.base64EncodedString()) }
                     let files = pendingFiles
+                    let scope = sharedScope
+                    sharedScope = nil
                     Task {
-                        await model.sendProvider(providerId, text: text, images: imgs, files: files)
+                        await model.sendProvider(providerId, text: text, images: imgs, files: files, sharedScope: scope)
                         pendingImages = []
                         pendingFiles = []
                     }

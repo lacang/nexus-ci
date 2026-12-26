@@ -162,7 +162,7 @@ extension AppModel {
     public func setProviderDraft(_ text: String, for providerId: String) { providerDrafts[providerId] = text }
 
     // MARK: 模型对话发送
-    public func sendProvider(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = []) async {
+    public func sendProvider(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = [], sharedScope: SharedScope? = nil) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
         guard providerStreaming[providerId] != true else { return }
@@ -170,6 +170,8 @@ extension AppModel {
             guard await newProviderSession(providerId) != nil else { return }
         }
         guard let sid = providerCurrentSession[providerId], !sid.isEmpty else { return }
+        let selectedModel = providerCurrentSessionInfo(providerId)?.model ?? provider(providerId)?.selected_model ?? ""
+        if let sharedScope, !sharedScope.matches(providerId,selectedModel,provider(providerId)?.base_url ?? "") { providerError = "共享授权已失效，请重新选择"; return }
         providerError = nil
         var sendText = trimmed
         for f in files {
@@ -184,12 +186,17 @@ extension AppModel {
         providerPendingText[providerId] = ""
         providerPendingStatus[providerId] = "正在思考…"
         Haptics.impact()
-        var payload: [String: Any] = ["text": sendText, "system":personalContext]
+        var payload: [String: Any] = ["text": sendText]
+        if let sharedScope {
+            payload["shared_scope"] = sharedScope.payload
+            if !sharedScope.instructions.isEmpty { payload["system"] = sharedScope.instructions }
+        }
         if !images.isEmpty {
             payload["images"] = images.map { ["media_type": $0.media_type, "data": $0.data] }
         }
-        let body = jsonBody(payload)
         let turn = UUID(); providerTurns[providerId] = turn
+        payload["request_id"] = turn.uuidString
+        let body = jsonBody(payload)
         var finished = false
         var streamError: String?
         do {
@@ -251,9 +258,16 @@ extension AppModel {
 
     public func stopProvider(_ providerId: String) async {
         guard let sid = providerCurrentSession[providerId], providerStreaming[providerId] == true else { return }
-        providerTurns[providerId] = nil; providerStreaming[providerId] = false
-        providerPendingText[providerId] = ""; providerPendingStatus[providerId] = ""; Haptics.impact()
-        _ = try? await client.raw("api/chat/sessions/\(enc(sid))/stop", method: "POST", body: Data("{}".utf8))
+        let turn = providerTurns[providerId]
+        providerTurns[providerId] = nil; providerPendingStatus[providerId] = "正在确认取消…"; Haptics.impact()
+        defer { providerStreaming[providerId] = false; providerPendingText[providerId] = ""; providerPendingStatus[providerId] = "" }
+        guard let turn else { providerError = "已停止等待，服务器取消尚未确认。"; return }
+        do {
+            let (data,_) = try await client.raw("api/chat/sessions/\(enc(sid))/stop",method:"POST",
+                body:jsonBody(["request_id":turn.uuidString]),timeout:5.5)
+            let ack = try JSONDecoder().decode(SharedStopAck.self,from:data)
+            if !ack.confirmed(turn) { providerError = "已停止等待，服务器取消尚未确认。" }
+        } catch { providerError = "已停止等待，服务器取消尚未确认。" }
     }
 
     // MARK: 供应商管理

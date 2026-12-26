@@ -15,21 +15,33 @@ struct ProjectsView: View {
     var body: some View {
         NavigationStack {
             List {
-                NavigationLink { RepositoryHub(model:model) } label: { Label("GitHub 工程与跨端记录",systemImage:"externaldrive.connected.to.line.below").font(.headline) }
+                Section {
+                    NavigationLink { RepositoryHub(model: model) } label: {
+                        HStack(spacing: NexusSpace.md) {
+                            Image(systemName: "arrow.triangle.branch").font(.system(size: 23, weight: .medium))
+                                .foregroundStyle(Color.nexusAccent).frame(width: 44, height: 44)
+                                .background(Color.nexusAccent.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            VStack(alignment: .leading, spacing: NexusSpace.xs) {
+                                Text("GitHub 工程").font(NexusFont.headline)
+                                Text("跨设备会话、任务、提交与文档").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                            }
+                        }.padding(.vertical, NexusSpace.xs)
+                    }.accessibilityIdentifier("projects.github")
+                }
                 if let err = model.projectsV2Error {
                     Section { ErrorBanner(err) { Task { await model.refreshProjectsV2() } } }
                 }
                 Section {
                     HStack(spacing: NexusSpace.sm) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Color.nexusTextTertiary)
+                        Image(systemName: "magnifyingglass").foregroundStyle(Color.nexusTextSecondary)
                         TextField("搜索项目、目标、能力、问题", text: $query).autocorrectionDisabled()
                         if !query.isEmpty {
                             Button { query = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(Color.nexusTextTertiary)
+                                NexusControlIcon(symbol: "xmark.circle.fill", size: 17).foregroundStyle(Color.nexusTextSecondary)
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(NexusPressStyle()).accessibilityLabel("清空工程搜索")
                         }
-                    }
+                    }.padding(.horizontal, NexusSpace.sm).frame(minHeight: 44).nexusGlass(radius: 18)
                     HStack(spacing: NexusSpace.sm) {
                         Menu {
                             Button("全部状态") { statusFilter = "all" }
@@ -42,13 +54,14 @@ struct ProjectsView: View {
                                 Text(statusFilter == "all" ? "全部状态" : statusFilter)
                                 Image(systemName: "chevron.down").font(.caption2)
                             }
-                            .font(NexusFont.caption)
-                        }
+                            .font(NexusFont.callout.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
+                        }.accessibilityLabel("筛选工程状态")
                         Spacer()
+                        Text("\(projects.count) 个工程").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                         Button { Task { await model.refreshProjectsV2() } } label: {
-                            Image(systemName: "arrow.clockwise").font(.caption)
+                            NexusControlIcon(symbol: "arrow.clockwise", size: 17)
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(NexusPressStyle()).accessibilityLabel("刷新工程")
                     }
                 }
                 if model.projectsV2.isEmpty && model.projectsV2Error == nil {
@@ -75,7 +88,7 @@ struct ProjectsView: View {
                     }
                 }
             }
-            .listStyle(.plain)
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(NexusBackdrop())
             .navigationTitle("工程")
@@ -90,24 +103,39 @@ struct ProjectV2Row: View {
     let project: ProjectV2
 
     var body: some View {
-        VStack(alignment: .leading, spacing: NexusSpace.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: NexusSpace.xs) {
-                Text(project.displayName).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
-                Spacer(minLength: 0)
-                if let s = project.status, !s.isEmpty { StatusPill(s, tone: NexusTone.status(s)) }
+        HStack(alignment: .top, spacing: NexusSpace.md) {
+            Image(systemName: "folder").font(.system(size: 20, weight: .medium))
+                .foregroundStyle(Color.nexusAccent)
+                .frame(width: 42, height: 42)
+                .background(Color.nexusAccent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: NexusSpace.sm) {
+                HStack(alignment: .firstTextBaseline, spacing: NexusSpace.xs) {
+                    Text(project.displayName).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
+                        .lineLimit(2).layoutPriority(1)
+                    Spacer(minLength: 0)
+                    if let status = project.status, !status.isEmpty { StatusPill(status, tone: NexusTone.status(status)) }
+                }
+                if let goal = project.goal, !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(goal).font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary).lineLimit(2)
+                }
+                if let stage = project.stage, !stage.isEmpty {
+                    Label(stage, systemImage: "flag").font(NexusFont.caption.weight(.medium)).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: NexusSpace.sm) { metadata }
+                    VStack(alignment: .leading, spacing: NexusSpace.xs) { metadata }
+                }
             }
-            Text(project.goal?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? (project.goal ?? "") : "目标：未获取到")
-                .font(NexusFont.footnote)
-                .foregroundStyle(Color.nexusTextSecondary)
-                .lineLimit(2)
-            if let stage = project.stage, !stage.isEmpty { Text(stage).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1) }
-            HStack(spacing: NexusSpace.xs) {
-                if let p = project.priority, !p.isEmpty { Text("优先级 \(p)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
-                Spacer()
-                if let u = project.updated, !u.isEmpty { Text("更新 \(u)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, NexusSpace.xs)
+        .padding(.vertical, NexusSpace.sm)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var metadata: some View {
+        if let priority = project.priority, !priority.isEmpty { Text("优先级 \(priority)").font(NexusFont.caption).foregroundStyle(Color.nexusTextTertiary) }
+        if let updated = project.updated, !updated.isEmpty { Text("更新 \(updated)").font(NexusFont.caption).foregroundStyle(Color.nexusTextTertiary).lineLimit(1) }
     }
 
     private func names(_ list: [String?]?) -> String? {
@@ -173,10 +201,10 @@ struct ProjectDetailV2View: View {
                 }
             }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(NexusBackdrop())
-        .navigationTitle(project?.displayName ?? projectId)
+        .navigationTitle("工程详情")
         .refreshable { await load(force: true) }
         .task { await load(force: false) }
         .sheet(item: $selectedDeliverable) { sel in
@@ -186,16 +214,30 @@ struct ProjectDetailV2View: View {
 
     private func headerSection(_ p: ProjectV2) -> some View {
         Section {
-            HStack(spacing: NexusSpace.xs) {
-                StatusPill(p.status ?? "未获取到", tone: NexusTone.status(p.status))
-                if let stage = p.stage, !stage.isEmpty { StatusPill(stage, tone: .accent) }
-                if let priority = p.priority, !priority.isEmpty { Text("优先级 \(priority)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary) }
-            }
-            KeyValueRow("编号", p.id)
-            KeyValueRow("别名", (p.aliases ?? []).joined(separator: "、"))
-            KeyValueRow("目标", p.goal)
-            KeyValueRow("阶段", p.stage ?? p.status)
-            KeyValueRow("更新", p.updated)
+            VStack(alignment: .leading, spacing: NexusSpace.md) {
+                HStack(spacing: NexusSpace.sm) {
+                    Image(systemName: "folder.fill").font(.title3).foregroundStyle(Color.nexusAccent)
+                    Text(p.id).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary).textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    StatusPill(p.status ?? "未获取到", tone: NexusTone.status(p.status))
+                }
+                Text(p.displayName).font(NexusFont.title).foregroundStyle(Color.nexusTextPrimary)
+                if let goal = p.goal, !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(goal).font(NexusFont.body).foregroundStyle(Color.nexusTextPrimary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("尚未获取工程目标").font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary)
+                }
+                if let stage = p.stage, !stage.isEmpty { Label(stage, systemImage: "flag").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary) }
+                if let priority = p.priority, !priority.isEmpty { Label("优先级 \(priority)", systemImage: "exclamationmark.circle").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary) }
+                if let updated = p.updated, !updated.isEmpty { Text("更新 \(updated)").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary) }
+                if let aliases = p.aliases, !aliases.isEmpty { KeyValueRow("别名", aliases.joined(separator: "、")) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: NexusSpace.sm)], spacing: NexusSpace.sm) {
+                    NexusMetricTile(label: "能力", value: p.capabilities?.count, symbol: "sparkles", tone: .info)
+                    NexusMetricTile(label: "资产", value: p.assets?.count, symbol: "shippingbox", tone: .neutral)
+                    NexusMetricTile(label: "成果", value: p.outcomes?.count, symbol: "checkmark.seal", tone: .success)
+                    NexusMetricTile(label: "问题", value: p.issues?.count, symbol: "exclamationmark.circle", tone: .warning)
+                }
+            }.padding(.vertical, NexusSpace.sm)
         }
     }
 

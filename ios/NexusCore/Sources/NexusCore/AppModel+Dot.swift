@@ -169,6 +169,7 @@ extension AppModel {
         dotError = nil
         Haptics.impact()
         var accepted = false
+        var definitelyRejected = false
         var finished = false
         var streamError: String?
         let images = photos.map { ["data": $0.base64EncodedString(), "mediaType": "image/jpeg"] }
@@ -210,7 +211,10 @@ extension AppModel {
                 if !route.model.isEmpty && [404,409,504].contains(http) {
                     streamError = "\(route.label) 未获确认（HTTP \(http)）。可切回「跟随 Hermes」或在首页直接使用该模型。"
                 } else { streamError = "HTTP \(http) · " + error.localizedDescription }
-                if !accepted, dotMessages.count == baseline + 1 {
+                // Gateway timeout/connection loss can follow a successful send.
+                // Only definitive client rejection restores the draft; 409 may be a duplicate.
+                definitelyRejected = !accepted && [400,403,404,413,422].contains(http)
+                if definitelyRejected, dotMessages.count == baseline + 1 {
                     dotMessages.removeLast()
                     if dotDraft.isEmpty { dotDraft = trimmed }
                     dotPhotos = photos; dotFiles = files
@@ -220,9 +224,10 @@ extension AppModel {
             } else { streamError = error.localizedDescription }
         }
         guard authenticated, dotSessionId == sid, dotRun == run else { return }
-        if !finished && (!accepted || dotPendingStatus.hasPrefix("错误")) {
-            dotError = streamError ?? "服务器没有返回可识别的消息。"
+        if !finished && definitelyRejected {
+            dotError = streamError ?? "服务器拒绝了请求。"
         } else if !finished {
+            // Reconcile even when a timeout occurs before the first SSE event.
             dotPendingStatus = "正在核对本轮回复…"
             if let recovered = await recoverReply(agent: "hermes", sid: sid, sent: content, baseline: baseline,
                                                    stillCurrent: { self.authenticated && self.dotSessionId == sid && self.dotStreaming && self.dotRun == run }) {
@@ -256,9 +261,26 @@ extension AppModel {
         defer { job?.cancel() }
         guard sent, let sid else { return }
         do {
-            _ = try await client.raw("api/agents/hermes/sessions/\(enc(sid))/stop",method:"POST",body:jsonBody(["request_id":run.uuidString]),timeout:4)
+            let path = "api/agents/hermes/sessions/\(enc(sid))"
+            let (data, _) = try await client.raw(path + "/stop",method:"POST",body:jsonBody(["request_id":run.uuidString]),timeout:4)
+            var receipt = (try JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]
+            // Do not treat HTTP 2xx or a pending request as a confirmed cancellation.
+            for _ in 0..<1 {
+                guard dotRun == stopped && dotSessionId == sid else { return }
+                if receipt["terminal"] as? Bool == true { break }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                let (statusData, _) = try await client.raw(path + "/turn-status?request_id=" + run.uuidString, timeout:1.5)
+                receipt = (try JSONSerialization.jsonObject(with:statusData)) as? [String:Any] ?? [:]
+            }
+            guard dotRun == stopped && dotSessionId == sid else { return }
+            switch receipt["status"] as? String {
+            case "cancelled": dotError = nil
+            case "completed": dotError = "停止请求到达时，本轮已完成。请查看会话历史。"
+            case "stop_acknowledged": dotError = "服务器已接受停止请求，尚未确认取消完成。"
+            default: dotError = "已停止本地等待，服务器尚未确认取消。"
+            }
         } catch {
-            if dotRun == stopped && dotSessionId == sid { dotError = "已停止等待，服务器未确认取消。" }
+            if dotRun == stopped && dotSessionId == sid { dotError = "已停止本地等待，服务器未确认取消。" }
         }
     }
 }

@@ -101,6 +101,10 @@ struct AttachmentPreviewSheet: View {
     @State private var error: String?
     @State private var loading = true
     @State private var deleting = false
+    @State private var showImage = false
+    @State private var downloading = false
+    @State private var exported: URL?
+    @State private var exportDirectory: URL?
 
     var body: some View {
         NavigationStack {
@@ -124,6 +128,14 @@ struct AttachmentPreviewSheet: View {
                         if let text = pv.text, !text.isEmpty {
                             Button("复制文本") { NexusPlatform.copy(text) }
                         }
+                        if let exported {
+                            ShareLink(item: exported) { Label("保存或分享文件", systemImage: "square.and.arrow.up") }
+                        } else {
+                            Button { Task { await prepareDownload() } } label: {
+                                if downloading { LoadingRow("正在下载文件…") }
+                                else { Label("下载文件", systemImage: "arrow.down.circle") }
+                            }.disabled(downloading)
+                        }
                         Button("删除附件", role: .destructive) { deleting = true }
                     }
                 }
@@ -133,6 +145,13 @@ struct AttachmentPreviewSheet: View {
                 ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } }
             }
             .task { await load() }
+            .sheet(isPresented: $showImage) {
+                if let data = imageData, let image = nexusImageFromData(data) { NexusZoomImage(image: image) }
+            }
+            .onDisappear {
+                if let exportDirectory { try? FileManager.default.removeItem(at: exportDirectory) }
+                exported = nil; exportDirectory = nil
+            }
             .alert("删除这个附件？", isPresented: $deleting) {
                 Button("取消", role: .cancel) {}
                 Button("删除", role: .destructive) {
@@ -150,7 +169,13 @@ struct AttachmentPreviewSheet: View {
         switch pv.kind {
         case "image":
             if let data = imageData, let img = nexusImageFromData(data) {
-                img.resizable().scaledToFit().frame(maxWidth: .infinity)
+                Button { showImage = true } label: {
+                    VStack(alignment: .leading, spacing: NexusSpace.sm) {
+                        img.resizable().scaledToFit().frame(maxWidth: .infinity)
+                        Label("查看原图", systemImage: "arrow.up.left.and.arrow.down.right")
+                            .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(NexusPressStyle())
             } else {
                 Text("图片预览加载失败").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             }
@@ -181,6 +206,24 @@ struct AttachmentPreviewSheet: View {
         }
     }
 
+    private func prepareDownload() async {
+        guard !downloading else { return }
+        downloading = true; error = nil
+        defer { downloading = false }
+        do {
+            let data = try await model.attachmentData(agent: selection.agent, sid: selection.sid, id: selection.item.id, inline: false)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            exportDirectory = folder
+            let candidate = ((preview?.name ?? selection.item.name ?? "附件") as NSString).lastPathComponent
+            let fileName = ["", ".", "..", "/"].contains(candidate) ? "附件" : candidate
+            let url = folder.appendingPathComponent(fileName)
+            do { try data.write(to: url, options: .atomic) }
+            catch { try? FileManager.default.removeItem(at: folder); exportDirectory = nil; throw error }
+            exported = url; Haptics.success()
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func load() async {
         defer { loading = false }
         do {
@@ -191,6 +234,35 @@ struct AttachmentPreviewSheet: View {
             }
         } catch {
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+private struct NexusZoomImage: View {
+    let image: Image
+    @Environment(\.dismiss) private var dismiss
+    @State private var zoom: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+    private var scale: CGFloat { min(4, max(1, zoom * pinch)) }
+    var body: some View {
+        NavigationStack {
+            GeometryReader { geo in
+                ScrollView([.horizontal, .vertical], showsIndicators: true) {
+                    image.resizable().scaledToFit()
+                        .frame(width: geo.size.width * scale, height: geo.size.height * scale)
+                        .gesture(MagnificationGesture().updating($pinch) { value, state, _ in state = value }
+                            .onEnded { value in zoom = min(4, max(1, zoom * value)) })
+                        .onTapGesture(count: 2) { zoom = zoom > 1 ? 1 : 2; Haptics.tick() }
+                }
+            }.background(Color.nexusBackground)
+                .navigationTitle("图片预览")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { zoom = zoom >= 3 ? 1 : zoom + 1; Haptics.tick() } label: { Label(String(format: "%.0f×", zoom), systemImage: "plus.magnifyingglass") }
+                        .accessibilityLabel("放大图片")
+                    }
+                }
         }
     }
 }

@@ -61,7 +61,7 @@ public extension Color {
     static let nexusSeparator = Color.nexusDynamic(light: 0xD1D1D6, dark: 0x38383A)
     static let nexusTextPrimary = Color.nexusDynamic(light: 0x000000, dark: 0xFFFFFF)
     static let nexusTextSecondary = Color.nexusDynamic(light: 0x6C6C70, dark: 0x98989F)
-    static let nexusTextTertiary = Color.nexusDynamic(light: 0x8E8E93, dark: 0x636366)
+    static let nexusTextTertiary = Color.nexusDynamic(light: 0x73737A, dark: 0xA0A0A7)
     static var nexusAccent: Color { NexusBackdrop.tint(UserDefaults.standard.integer(forKey:"accentIndex")) }
     static let nexusSuccess = Color.nexusDynamic(light: 0x248A3D, dark: 0x30D158)
     static let nexusWarning = Color.nexusDynamic(light: 0xB2500E, dark: 0xFFD60A)
@@ -133,13 +133,15 @@ public enum NexusRadius {
     public static let sm: CGFloat = 8
     public static let md: CGFloat = 12
     public static let lg: CGFloat = 16
+    public static let xl: CGFloat = 24
+    public static let control: CGFloat = 44
 }
 
 public enum NexusFont {
     public static let largeTitle = Font.system(.largeTitle).weight(.bold)
     public static let title = Font.title2.weight(.semibold)
-    public static let headline = Font.headline
-    public static let body = Font.body
+    public static let headline = Font.headline.weight(.semibold)
+    public static let body = Font.body.weight(.regular)
     public static let callout = Font.callout
     public static let footnote = Font.footnote
     public static let caption = Font.caption
@@ -179,6 +181,67 @@ public enum Haptics {
     }
 }
 
+// MARK: - 触控样式
+// Decorative glass does not own any gesture. Apply this style to controls instead:
+// one selection feedback on touch-down, accessible 44-point targets at call sites,
+// and no spring motion when Reduce Motion is enabled.
+struct NexusPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PressedLabel(configuration: configuration)
+    }
+    private struct PressedLabel: View {
+        let configuration: ButtonStyle.Configuration
+        @Environment(\.accessibilityReduceMotion) private var reducedMotion
+        @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            configuration.label
+                .opacity(!enabled ? 0.56 : configuration.isPressed ? 0.72 : 1)
+                .scaleEffect(configuration.isPressed && enabled && !(reducedMotion || reduceAppMotion) ? 0.96 : 1)
+                .animation((reducedMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.13), value: configuration.isPressed)
+                .onChange(of: configuration.isPressed) { pressed in
+                    if pressed && enabled { Task { @MainActor in Haptics.tick() } }
+                }
+        }
+    }
+}
+
+// Standard icon, with a larger tappable rectangle than the symbol itself.
+struct NexusControlIcon: View {
+    let symbol: String
+    var size: CGFloat = 20
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size, weight: .medium))
+            .frame(minWidth: NexusRadius.control, minHeight: NexusRadius.control)
+            .contentShape(Rectangle())
+            .accessibilityHidden(true)
+    }
+}
+
+struct NexusMetricTile: View {
+    let label: String
+    let value: Int?
+    let symbol: String
+    let tone: NexusTone
+    var body: some View {
+        VStack(alignment: .leading, spacing: NexusSpace.xs) {
+            Label(label, systemImage: symbol)
+                .font(NexusFont.caption.weight(.medium))
+                .foregroundStyle(Color.nexusTextSecondary)
+            if let value {
+                Text(value.formatted()).font(NexusFont.numeric).monospacedDigit().foregroundStyle(tone.color)
+            } else {
+                Text("未获取").font(NexusFont.caption.weight(.medium)).foregroundStyle(Color.nexusTextTertiary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(NexusSpace.md)
+        .background(Color.nexusGroupedFill.opacity(0.42), in: RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - 基础组件
 public struct StatusPill: View {
     public let text: String
@@ -190,10 +253,11 @@ public struct StatusPill: View {
         Text(text)
             .font(NexusFont.caption2.weight(.medium))
             .foregroundStyle(tone.color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
             .background(Capsule().fill(tone.color.opacity(0.14)))
             .lineLimit(1)
+            .accessibilityLabel(text)
     }
 }
 
@@ -209,7 +273,8 @@ public struct ErrorBanner: View {
             Text(message).font(NexusFont.footnote).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
             if let retry {
-                Button("重试", action: retry).font(NexusFont.footnote.weight(.medium))
+                Button("重试", action: retry).font(NexusFont.footnote.weight(.semibold))
+                    .frame(minHeight: NexusRadius.control).buttonStyle(NexusPressStyle())
             }
         }
         .foregroundStyle(Color.nexusDanger)
@@ -338,6 +403,8 @@ public struct RowChevron: View {
 // MARK: - Markdown / 代码块
 public struct MarkdownText: View {
     public let text: String
+    @AppStorage("nexus.readingSize") private var readingSize = 0
+    @AppStorage("nexus.readingSpacing") private var readingSpacing = 1
     public init(_ text: String) { self.text = text }
     public var body: some View {
         let blocks = parseMarkdownBlocks(text)
@@ -347,13 +414,8 @@ public struct MarkdownText: View {
                 case .prose(let s):
                     let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty {
-                        let attr = (try? AttributedString(markdown: trimmed, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(trimmed)
-                        Text(attr)
-                            .lineSpacing(5)
-                            .font(NexusFont.body)
-                            .foregroundStyle(Color.nexusTextPrimary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        NexusMarkdownProse(text: trimmed, font: readingSize < 0 ? NexusFont.callout : readingSize > 0 ? .title3 : NexusFont.body,
+                                           lineSpacing: readingSpacing == 0 ? 2 : readingSpacing == 2 ? 8 : 5)
                     }
                 case .code(let lang, let code):
                     VStack(alignment: .leading, spacing: 0) {
@@ -382,13 +444,142 @@ public struct MarkdownText: View {
     }
 }
 
+// Block formatting uses native text selection and AttributedString links; no
+// arbitrary HTML, remote WebView, or third party renderer is introduced.
+private struct NexusMarkdownProse: View {
+    let text: String
+    let font: Font
+    let lineSpacing: CGFloat
+    private enum Block {
+        case paragraph(String)
+        case heading(Int, String)
+        case list([String])
+        case quote([String])
+        case table([String], [[String]])
+    }
+    private func inline(_ value: String) -> Text {
+        Text((try? AttributedString(markdown: value, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(value))
+    }
+    private func heading(_ line: String) -> (Int, String)? {
+        let count = line.prefix(while: { $0 == "#" }).count
+        guard (1...6).contains(count), line.dropFirst(count).first == " " else { return nil }
+        return (count, String(line.dropFirst(count + 1)))
+    }
+    private func isList(_ line: String) -> Bool {
+        line.range(of: #"^\s*([-*+]|[0-9]+[.)])\s+"#, options: .regularExpression) != nil
+    }
+    private func quoteText(_ line: String) -> String? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasPrefix(">") else { return nil }
+        return String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+    }
+    private func cells(_ line: String) -> [String]? {
+        var parts = line.split(separator: "|", omittingEmptySubsequences: false).map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }
+        guard parts.count >= 2, !line.contains("\\|") else { return nil }
+        if parts.first == "" { parts.removeFirst() }
+        if parts.last == "" { parts.removeLast() }
+        return parts.count > 1 ? parts : nil
+    }
+    private func separator(_ parts: [String]) -> Bool {
+        parts.allSatisfy { $0.range(of: #"^:?-{3,}:?$"#, options: .regularExpression) != nil }
+    }
+    private var blocks: [Block] {
+        let lines = text.components(separatedBy: .newlines)
+        var result: [Block] = []
+        var i = 0
+        while i < lines.count {
+            let line = lines[i]
+            if line.trimmingCharacters(in: .whitespaces).isEmpty { i += 1; continue }
+            if let (level, title) = heading(line) {
+                result.append(.heading(level, title)); i += 1
+            } else if i + 1 < lines.count, let header = cells(line), let delim = cells(lines[i + 1]), delim.count == header.count, separator(delim) {
+                var rows: [[String]] = []; i += 2
+                while i < lines.count, let row = cells(lines[i]), row.count == header.count {
+                    rows.append(row); i += 1
+                }
+                result.append(.table(header, rows))
+            } else if isList(line) {
+                var rows: [String] = []
+                while i < lines.count && isList(lines[i]) { rows.append(lines[i]); i += 1 }
+                result.append(.list(rows))
+            } else if quoteText(line) != nil {
+                var rows: [String] = []
+                while i < lines.count, let value = quoteText(lines[i]) { rows.append(value); i += 1 }
+                result.append(.quote(rows))
+            } else {
+                var rows = [line]; i += 1
+                while i < lines.count && !lines[i].trimmingCharacters(in: .whitespaces).isEmpty
+                    && heading(lines[i]) == nil && !isList(lines[i]) && quoteText(lines[i]) == nil {
+                    // Preserve a table header for the following outer iteration.
+                    if i + 1 < lines.count, let header = cells(lines[i]), let delim = cells(lines[i + 1]), header.count == delim.count, separator(delim) { break }
+                    rows.append(lines[i]); i += 1
+                }
+                result.append(.paragraph(rows.joined(separator: "\n")))
+            }
+        }
+        return result
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: NexusSpace.md) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .paragraph(let value):
+                    inline(value).font(font).lineSpacing(lineSpacing)
+                case .heading(let level, let value):
+                    inline(value).font(level == 1 ? NexusFont.title : NexusFont.headline)
+                        .accessibilityAddTraits(.isHeader)
+                case .list(let rows):
+                    VStack(alignment: .leading, spacing: NexusSpace.xs) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                            inline(row.replacingOccurrences(of: #"^\s*[-*+]\s+"#, with: "• ", options: .regularExpression))
+                                .font(font).lineSpacing(lineSpacing)
+                        }
+                    }
+                case .quote(let rows):
+                    HStack(alignment: .top, spacing: NexusSpace.sm) {
+                        Rectangle().fill(Color.nexusSeparator).frame(width: 3).accessibilityHidden(true)
+                        inline(rows.joined(separator: "\n")).font(font).foregroundStyle(Color.nexusTextSecondary)
+                    }.fixedSize(horizontal: false, vertical: true)
+                case .table(let header, let rows):
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            tableRow(header, header: true)
+                            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                                Divider()
+                                tableRow(row, header: false)
+                            }
+                        }.background(Color.nexusSurface, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.nexusSeparator, lineWidth: 0.5).allowsHitTesting(false) }
+                    }
+                }
+            }
+        }
+        .foregroundStyle(Color.nexusTextPrimary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+    private func tableRow(_ cells: [String], header: Bool) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                inline(cell).font(header ? NexusFont.caption.weight(.semibold) : NexusFont.footnote)
+                    .frame(width: 140, alignment: .leading)
+                    .padding(NexusSpace.sm)
+            }
+        }.background(header ? Color.nexusGroupedFill.opacity(0.56) : Color.clear)
+    }
+}
+
 // MARK: - 消息气泡
 public struct ChatMessageBubble: View {
     public let message: ChatMessage
     @State private var localRating = 0
     public var onAttachment: ((AttachmentItem) -> Void)?
-    public init(message: ChatMessage, onAttachment: ((AttachmentItem) -> Void)? = nil) {
-        self.message = message; self.onAttachment = onAttachment
+    public var onEditUserMessage: ((String) -> Void)?
+    public init(message: ChatMessage, onAttachment: ((AttachmentItem) -> Void)? = nil,
+                onEditUserMessage: ((String) -> Void)? = nil) {
+        self.message = message; self.onAttachment = onAttachment; self.onEditUserMessage = onEditUserMessage
     }
     public var body: some View {
         if message.role == "user" {
@@ -407,10 +598,16 @@ public struct ChatMessageBubble: View {
                         Text(message.text)
                             .font(NexusFont.body)
                             .foregroundStyle(Color.nexusTextPrimary)
-                            .padding(.horizontal, NexusSpace.md)
-                            .padding(.vertical, NexusSpace.sm)
-                            .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.chatFill))
+                            .padding(.horizontal, NexusSpace.lg)
+                            .padding(.vertical, 11)
+                            .background(RoundedRectangle(cornerRadius: 21, style: .continuous).fill(Color.chatFill))
                             .textSelection(.enabled)
+                            .contextMenu {
+                                Button { NexusPlatform.copy(message.text); Haptics.success() } label: { Label("复制", systemImage: "doc.on.doc") }
+                                if let edit = onEditUserMessage {
+                                    Button { edit(message.text) } label: { Label("复制到输入框", systemImage: "square.and.pencil") }
+                                }
+                            }
                     }
                     ForEach(message.attachments) { a in
                         Button { onAttachment?(a) } label: {
@@ -433,29 +630,29 @@ public struct ChatMessageBubble: View {
                         Text("已中断").font(NexusFont.caption2).foregroundStyle(Color.nexusWarning)
                     }
                     if !message.text.isEmpty {
-                        Button { NexusPlatform.copy(message.text) } label: {
-                            Image(systemName: "doc.on.doc").frame(width: 36, height: 36)
+                        Button { NexusPlatform.copy(message.text); Haptics.success() } label: {
+                            Image(systemName: "doc.on.doc").frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("复制回复")
                         Button { localRating = localRating == 1 ? 0 : 1 } label: {
-                            Image(systemName: localRating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup").frame(width: 32, height: 36)
+                            Image(systemName: localRating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup").frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("本机评价：赞")
                         Button { localRating = localRating == -1 ? 0 : -1 } label: {
-                            Image(systemName: localRating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown").frame(width: 32, height: 36)
+                            Image(systemName: localRating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown").frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("本机评价：不赞")
                         NexusReplyReadButton(message: message)
                         ShareLink(item: message.text) {
-                            Image(systemName: "square.and.arrow.up").frame(width: 36, height: 36)
+                            Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("分享回复")
                         Menu {
                             Text(nexusClock(message.ts))
                             if let name = message.model { Text(name) }
                         } label: {
-                            Image(systemName: "ellipsis").frame(width: 36, height: 36)
+                            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("回复信息")
                     }
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .buttonStyle(NexusPressStyle())
+                .foregroundStyle(Color.nexusTextSecondary)
                 .font(.subheadline)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
