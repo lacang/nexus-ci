@@ -655,9 +655,10 @@ public struct ChatMessageBubble: View {
     public var onAttachment: ((AttachmentItem) -> Void)?
     public var onEditUserMessage: ((String) -> Void)?
     public var ratingKey: String?
+    public var onSaveReply: ((String) -> Void)?
     public init(message: ChatMessage, onAttachment: ((AttachmentItem) -> Void)? = nil,
-                onEditUserMessage: ((String) -> Void)? = nil, ratingKey: String? = nil) {
-        self.message = message; self.onAttachment = onAttachment; self.onEditUserMessage = onEditUserMessage; self.ratingKey = ratingKey
+                onEditUserMessage: ((String) -> Void)? = nil, ratingKey: String? = nil, onSaveReply: ((String) -> Void)? = nil) {
+        self.message = message; self.onAttachment = onAttachment; self.onEditUserMessage = onEditUserMessage; self.ratingKey = ratingKey; self.onSaveReply = onSaveReply
     }
     private func rate(_ value: Int) {
         localRating = localRating == value ? 0 : value
@@ -726,6 +727,11 @@ public struct ChatMessageBubble: View {
                             NexusGlyph(symbol: "square.and.arrow.up", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("分享回复")
                         Menu {
+                            if message.role == "assistant", let save = onSaveReply {
+                                Button { save(message.text) } label: {
+                                    Label("保存到本机资料空间", systemImage: "bookmark")
+                                }
+                            }
                             Text(nexusClock(message.ts))
                             if let name = message.model { Text(name) }
                         } label: {

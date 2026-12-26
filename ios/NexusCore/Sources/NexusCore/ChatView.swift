@@ -113,6 +113,9 @@ struct ModelChatView: View {
     @State private var sharedMention: SharedMention?
     @State private var sharedSession: String?
     @State private var pickerSid: String?
+    @State private var savedReply:NexusSavedDocument?
+    @State private var savedReplySession:String?
+    @State private var savedReplyServer=""
 
     private var provider: Provider? { model.provider(providerId) }
     private var session: ChatSessionInfo? { model.providerCurrentSessionInfo(providerId) }
@@ -121,6 +124,21 @@ struct ModelChatView: View {
     private var streaming: Bool { model.providerStreaming[providerId] == true }
     private var draft: Binding<String> {
         Binding(get: { model.providerDraft(for: providerId) }, set: { model.setProviderDraft($0, for: providerId) })
+    }
+    private var replySaveAction:((String)->Void)? {
+        guard let sid=session?.id,let key=model.chatPrivacyKey("provider:"+providerId,sid),!privacy.isProtected(key),
+              model.chatPrivacyPermits("provider:"+providerId,sid) else {return nil}
+        return {text in
+            guard model.providerCurrentSession[providerId]==sid,!privacy.isProtected(key),model.chatPrivacyPermits("provider:"+providerId,sid) else{return}
+            savedReplySession=sid;savedReplyServer=model.serverURL
+            savedReply=NexusSavedDocument(title:String(text.prefix(48)),text:text,source:"模型回复")
+        }
+    }
+    private func saveReply(_ doc:NexusSavedDocument)->Bool {
+        guard let sid=savedReplySession,model.providerCurrentSession[providerId]==sid,savedReplyServer==model.serverURL,
+            let key=model.chatPrivacyKey("provider:"+providerId,sid),!privacy.isProtected(key),model.chatPrivacyPermits("provider:"+providerId,sid) else{return false}
+        do{try NexusDocumentStore.add(doc,server:savedReplyServer);return true}
+        catch{pickerError="资料保存失败："+error.localizedDescription;return false}
     }
     private func openShared(kind: String? = nil, mention: SharedMention? = nil) {
         guard !streaming, !actualModel.isEmpty, model.chatPrivacyPermits("provider:" + providerId,session?.id) else { return }
@@ -149,13 +167,14 @@ struct ModelChatView: View {
             }
             ConversationFeed(messages: messages, pending: model.providerPendingText[providerId] ?? "",
                              status: model.providerPendingStatus[providerId] ?? "", streaming: streaming,
-                             conversationKey:session.map { "provider:"+providerId+":"+$0.id })
+                             conversationKey:session.map { "provider:"+providerId+":"+$0.id },onSaveReply:replySaveAction)
                 .id(model.providerCurrentSession[providerId])
             composer
         }
         .sheet(isPresented: $model.showChatHistory) {
             ProviderSessionsView(model: model, providerId: providerId)
         }
+        .sheet(item:$savedReply){reply in NexusDocumentEditor(draft:reply,onSave:saveReply)}
         .sheet(isPresented:$showShared) {
             SharedCapabilitiesSheet(app:model,provider:providerId,modelID:actualModel,prior:sharedScope,initialSearch:sharedQuery,initialKind:sharedKind) { scope in
                 guard sharedSession == session?.id, model.chatPrivacyPermits("provider:" + providerId,session?.id) else { return }
@@ -164,7 +183,7 @@ struct ModelChatView: View {
             }
         }
         .onAppear { movePicker(to: model.providerCurrentSession[providerId]) }
-        .onChange(of: model.providerCurrentSession[providerId]) { sid in movePicker(to: sid); sharedScope = nil }
+        .onChange(of: model.providerCurrentSession[providerId]) { sid in movePicker(to: sid); sharedScope = nil;savedReply=nil }
         .onDisappear { movePicker(to: nil) }
         .onChange(of:actualModel) { _ in sharedScope = nil }
         .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
@@ -422,6 +441,9 @@ struct HermesChatView: View {
     @State private var showRename = false
     @State private var renameSid = ""
     @State private var renameText = ""
+    @State private var savedReply:NexusSavedDocument?
+    @State private var savedReplySession:String?
+    @State private var savedReplyServer=""
 
     private let agent = "hermes"
     private var messages: [ChatMessage] { model.messages[agent] ?? [] }
@@ -433,6 +455,20 @@ struct HermesChatView: View {
         Binding(get: { model.draft(for: agent) }, set: { model.setDraft($0, for: agent) })
     }
 
+    private var replySaveAction:((String)->Void)? {
+        guard let sid=model.currentSessionId[agent],let key=model.chatPrivacyKey(agent,sid),!privacy.isProtected(key),model.chatPrivacyPermits(agent,sid) else{return nil}
+        return {text in
+            guard model.currentSessionId[agent]==sid,!privacy.isProtected(key),model.chatPrivacyPermits(agent,sid) else{return}
+            savedReplySession=sid;savedReplyServer=model.serverURL
+            savedReply=NexusSavedDocument(title:String(text.prefix(48)),text:text,source:"Hermes 回复")
+        }
+    }
+    private func saveReply(_ doc:NexusSavedDocument)->Bool {
+        guard let sid=savedReplySession,model.currentSessionId[agent]==sid,savedReplyServer==model.serverURL,
+            let key=model.chatPrivacyKey(agent,sid),!privacy.isProtected(key),model.chatPrivacyPermits(agent,sid) else{return false}
+        do{try NexusDocumentStore.add(doc,server:savedReplyServer);return true}
+        catch{pickerError="资料保存失败："+error.localizedDescription;return false}
+    }
     var body: some View {
         VStack(spacing: 0) {
             if let err = model.chatError {
@@ -441,16 +477,17 @@ struct HermesChatView: View {
                     .padding(.bottom, NexusSpace.sm)
             }
             ConversationFeed(messages: messages, pending: model.pendingText[agent] ?? "",
-                             status: model.pendingStatus[agent] ?? "", streaming: streaming, conversationKey:model.currentSessionId[agent].map { "hermes:"+$0 }) { item in
+                             status: model.pendingStatus[agent] ?? "", streaming: streaming, conversationKey:model.currentSessionId[agent].map { "hermes:"+$0 },onSaveReply:replySaveAction) { item in
                 let sid = item.session_id ?? model.currentSessionId[agent] ?? ""
                 selectedAttachment = SelectedAttachment(item: item, agent: item.agent ?? agent, sid: sid)
             }.id(model.currentSessionId[agent])
             composer
         }
         .onAppear { movePicker(to: model.currentSessionId[agent]) }
-        .onChange(of: model.currentSessionId[agent]) { movePicker(to: $0) }
+        .onChange(of: model.currentSessionId[agent]) { movePicker(to: $0);savedReply=nil }
         .onDisappear { movePicker(to: nil) }
         .sheet(isPresented: $model.showChatHistory) { sessionsSheet }
+        .sheet(item:$savedReply){reply in NexusDocumentEditor(draft:reply,onSave:saveReply)}
         .sheet(item: $selectedAttachment) { sel in
             AttachmentPreviewSheet(model: model, selection: sel)
         }

@@ -23,10 +23,12 @@ import AVFoundation
     /// Optional local synthesis for the unplayed portion when the remote TTS
     /// fails. The normal message reader may choose to show the failure instead.
     var fallback: ((String) -> Void)?
+    var unauthorized: (() -> Void)?
+    var canPlay: (() -> Bool)?
 
     func append(_ text: String, client: APIClient) {
         let chunks = DuplexText.ttsChunks(text)
-        guard !chunks.isEmpty else { return }
+        guard !chunks.isEmpty, canPlay?() != false else { return }
         if failed {
             if let fallback { chunks.forEach { fallback($0) } }
             else { finished?() }
@@ -40,10 +42,11 @@ import AVFoundation
     }
 
     private func prepareNext(client: APIClient) {
-        guard !paused, prefetch == nil, !queue.isEmpty else { return }
+        guard !paused, prefetch == nil, !queue.isEmpty, canPlay?() != false else { return }
         let value = queue.removeFirst()
         let task = Task<Data, Error> {
             try Task.checkCancellation()
+            guard self.canPlay?() != false else { throw CancellationError() }
             let body = try JSONEncoder().encode(["text": value])
             // Unicode scalar count matches this server's Python len(text)
             // better than Swift grapheme count. This is observed client-side
@@ -76,6 +79,7 @@ import AVFoundation
         }
         do {
             while token == epoch {
+                guard canPlay?() != false else { stop(); return }
                 try Task.checkCancellation()
                 while paused { try await Task.sleep(nanoseconds: 60_000_000) }
                 prepareNext(client: client)
@@ -86,11 +90,13 @@ import AVFoundation
                 let data = try await job.task.value
                 try Task.checkCancellation()
                 guard epoch == token else { return }
+                guard canPlay?() != false else { stop(); return }
                 fetching = nil
                 let audio = try AVAudioPlayer(data: data)
                 audio.isMeteringEnabled = true
                 player = audio
                 while paused { try await Task.sleep(nanoseconds: 60_000_000) }
+                guard canPlay?() != false else { stop(); return }
                 guard audio.play() else { throw URLError(.cannotDecodeContentData) }
                 audibleText = job.text
                 unplayed = "" // never replay a segment once playback started
@@ -98,6 +104,7 @@ import AVFoundation
                 // This keeps playback smooth without synthesizing unbounded
                 // future text the user may cancel.
                 while audio.isPlaying || paused {
+                    guard canPlay?() != false else { stop(); return }
                     audio.updateMeters()
                     audioLevel = paused ? 0 : pow(10.0, Double(audio.averagePower(forChannel: 0)) / 20.0)
                     prepareNext(client: client)
@@ -120,6 +127,12 @@ import AVFoundation
             audibleText = ""
             audioLevel = 0
             failed = true
+            if let error = error as? APIError, error.statusCode == 401 {
+                problem = "登录已失效，已停止朗读。"
+                unauthorized?()
+                return
+            }
+            guard canPlay?() != false else { return }
             if let fallback {
                 problem = "豆包语音暂不可用，已切换本机朗读。"
                 outstanding.filter { !$0.isEmpty }.forEach { fallback($0) }
@@ -130,6 +143,7 @@ import AVFoundation
     }
 
     func pause(_ on: Bool) {
+        guard canPlay?() != false else { stop(); return }
         paused = on
         if on { player?.pause() } else { player?.play() }
     }
@@ -174,6 +188,56 @@ enum NexusLocalSpeech {
     }
 }
 
+/// Settings audition owns a distinct lease until actual playback ends.
+/// Stale delegate callbacks cannot deactivate another audio owner.
+@MainActor private final class VoicePreviewPlayback: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+    private let synth = AVSpeechSynthesizer()
+    private let lease = UUID()
+    private var current: AVSpeechUtterance?
+    override init() { super.init(); synth.delegate = self }
+    func begin() -> Bool {
+        #if os(iOS)
+        guard NexusAudioLease.claim(lease) else { return false }
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch { release(); return false }
+        #endif
+        return true
+    }
+    func owns() -> Bool {
+        #if os(iOS)
+        return NexusAudioLease.owns(lease)
+        #else
+        return true
+        #endif
+    }
+    func play(_ text: String) {
+        let utterance = NexusLocalSpeech.utterance(text)
+        current = utterance
+        synth.speak(utterance)
+    }
+    func release() {
+        #if os(iOS)
+        NexusAudioLease.release(lease)
+        #endif
+    }
+    func stop() {
+        current = nil
+        synth.stopSpeaking(at: .immediate)
+        release()
+    }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { finish(utterance) }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { finish(utterance) }
+    nonisolated private func finish(_ utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in
+            guard let self, self.current === utterance else { return }
+            self.current = nil
+            self.release()
+        }
+    }
+}
+
 struct VoicePreferences:View {
     @ObservedObject var model:AppModel
     @AppStorage("useDoubaoVoice") var enabled = false
@@ -182,7 +246,8 @@ struct VoicePreferences:View {
     @AppStorage("nexus.voice.local.id") private var localVoice = ""
     @AppStorage("nexus.voice.local.rate") private var localRate = Double(AVSpeechUtteranceDefaultSpeechRate)
     @AppStorage("nexus.voice.local.pitch") private var localPitch = 1.0
-    @State private var localPreview = AVSpeechSynthesizer()
+    @StateObject private var localPreview = VoicePreviewPlayback()
+    @Environment(\.scenePhase) private var scenePhase
     private var availableVoices: [AVSpeechSynthesisVoice] {
         AVSpeechSynthesisVoice.speechVoices()
             .filter { $0.language.hasPrefix("zh") || $0.identifier == localVoice }
@@ -200,12 +265,12 @@ struct VoicePreferences:View {
                     #if os(iOS)
                     guard !LiveCallController.ownsAudio else { note = "通话中不能单独试听；请先挂断。"; return }
                     #endif
-                    localPreview.stopSpeaking(at: .immediate)
                     voice.stop()
-                    #if os(iOS)
-                    try? AVAudioSession.sharedInstance().setCategory(.playback,mode:.spokenAudio)
-                    try? AVAudioSession.sharedInstance().setActive(true)
-                    #endif
+                    localPreview.stop()
+                    guard localPreview.begin() else { note = "其他音频正在使用，无法试听。"; return }
+                    voice.canPlay = { [weak owner = localPreview] in owner?.owns() == true }
+                    voice.finished = { [weak owner = localPreview] in owner?.release() }
+                    voice.unauthorized = { [weak host = model] in host?.handleUnauthorized() }
                     voice.append("你好，我是天枢。现在可以边听边聊了。",client:model.client)
                 }
             }
@@ -225,19 +290,28 @@ struct VoicePreferences:View {
                     guard !LiveCallController.ownsAudio else { note = "通话中不能单独试听；请先挂断。"; return }
                     #endif
                     voice.stop()
-                    localPreview.stopSpeaking(at: .immediate)
-                    #if os(iOS)
-                    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-                    try? AVAudioSession.sharedInstance().setActive(true)
-                    #endif
-                    localPreview.speak(NexusLocalSpeech.utterance("你好，我是天枢。可以选择你喜欢的本机声音。"))
+                    localPreview.stop()
+                    guard localPreview.begin() else { note = "其他音频正在使用，无法试听。"; return }
+                    localPreview.play("你好，我是天枢。可以选择你喜欢的本机声音。")
                 }
                 Text("这里的音色、语速和语调用于系统朗读；豆包云音色由已授权服务器配置。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }.navigationTitle("语音与朗读").onDisappear {
             voice.stop()
-            localPreview.stopSpeaking(at: .immediate)
+            localPreview.stop()
+            voice.canPlay = nil
+            voice.finished = nil
+            voice.unauthorized = nil
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { voice.stop(); localPreview.stop() }
+        }
+        .onChange(of: model.authenticated) { authenticated in
+            if !authenticated { voice.stop(); localPreview.stop() }
+        }
+        .onChange(of: model.locked) { locked in
+            if locked { voice.stop(); localPreview.stop() }
         }
         .task {
             do {

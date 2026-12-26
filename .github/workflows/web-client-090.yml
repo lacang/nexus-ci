@@ -183,6 +183,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Test UI privacy, markdown and endpoint contracts
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+        run: bash ios/run-ui-contracts.sh
+      - name: Test image request, job and persistence contracts
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+        run: |
+          swiftc ios/NexusCore/Sources/NexusCore/NexusImageWork.swift ios/tests/NexusImageContractCheck.swift -o /tmp/nexus-image-check
+          /tmp/nexus-image-check
       - name: Test session, streaming and DSH navigation contracts
         working-directory: ios/NexusCore
         env:

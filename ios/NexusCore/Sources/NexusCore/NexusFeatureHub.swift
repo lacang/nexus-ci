@@ -65,7 +65,7 @@ struct NexusFeatureHub: View {
     // One authoritative registry for discovery, search, favourites and ordering.
     // IDs remain stable when labels change; new tools append automatically.
     private enum Tool: String, CaseIterable, Identifiable {
-        case images, schedules, skills, hermes, projects, devices, ops, providers, settings
+        case images, schedules, skills, hermes, projects, documents, devices, ops, providers, settings
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -74,6 +74,7 @@ struct NexusFeatureHub: View {
             case .skills: return "技能与连接"
             case .hermes: return "Hermes 手机版"
             case .projects: return "工程"
+            case .documents: return "资料空间"
             case .devices: return "设备"
             case .ops: return "运维中心"
             case .providers: return "模型连接"
@@ -87,6 +88,7 @@ struct NexusFeatureHub: View {
             case .skills: return "puzzlepiece.extension"
             case .hermes: return "globe"
             case .projects: return "folder"
+            case .documents: return "doc.text"
             case .devices: return "desktopcomputer"
             case .ops: return "waveform.path.ecg"
             case .providers: return "point.3.connected.trianglepath.dotted"
@@ -100,6 +102,7 @@ struct NexusFeatureHub: View {
             case .skills: return "本地技能与连接器"
             case .hermes: return "原版网页入口"
             case .projects: return "GitHub 与跨端任务"
+            case .documents: return "本机私有资料与回复收藏"
             case .devices: return "设备与在线状态"
             case .ops: return "太医与待办消息"
             case .providers: return "供应商与模型"
@@ -112,7 +115,8 @@ struct NexusFeatureHub: View {
             case .schedules: return "日程 自动化"
             case .skills: return "插件 GPT 智能体 工具"
             case .hermes: return "网页 智能体"
-            case .projects: return "资料空间 文件 仓库"
+            case .projects: return "文件 仓库"
+            case .documents: return "资料 收藏 回复 文档 搜索"
             case .devices: return "服务器 Mac"
             case .ops: return "通知 消息 监控"
             case .providers: return "API Key 供应商"
@@ -250,6 +254,8 @@ struct NexusFeatureHub: View {
             #endif
         case .projects:
             Button { model.showFeatureHub = false; model.selectedTab = .projects } label: { tile(tool) }.accessibilityIdentifier("hub.projects")
+        case .documents:
+            NavigationLink { NexusDocumentsView(model:model) } label:{tile(tool)}
         case .devices:
             Button { model.showFeatureHub = false; model.selectedTab = .devices } label: { tile(tool) }
         case .ops:
@@ -462,6 +468,7 @@ struct NexusSkillsView: View {
     @ObservedObject var model: AppModel
     @State private var skills = NexusSkillStore.read()
     @State private var query = ""
+    @State private var category = "技能"
     @State private var name = ""
     @State private var instruction = ""
     @State private var source = ""
@@ -477,6 +484,7 @@ struct NexusSkillsView: View {
     @State private var zipName = ""
     @State private var zipBusy = false
     @State private var gitImport = false
+    @State private var trustedImport = false
     @State private var batchReview = false
     @State private var candidates = [NexusLocalSkill]()
     @State private var chosen = Set<UUID>()
@@ -502,7 +510,18 @@ struct NexusSkillsView: View {
     }
     var body: some View { mainList }
     private var mainList: some View {
-        List { connectionSection; localSkillSection }
+        List {
+            Section {
+                Picker("技能中心",selection:$category) {
+                    Text("技能").tag("技能")
+                    Text("连接器/插件").tag("连接器")
+                    Text("自定义助手").tag("助手")
+                }.pickerStyle(.menu)
+            }
+            if category=="技能" {localSkillSection;serverSkillSection}
+            if category=="连接器" {connectionSection}
+            if category=="助手" {Section {NavigationLink("创建、导入与搜索自定义助手"){NexusAssistantsView()}}}
+        }
             .searchable(text:$query,prompt:"搜索技能")
             .navigationTitle("技能与连接")
             .task { registry = try? await model.client.decode(Registry.self,path:"api/nexus/catalog") }
@@ -515,6 +534,9 @@ struct NexusSkillsView: View {
             } message: {
                 Text(zipName+" 将发送给当前登录的私有 Nexus 服务器解析，不发送给模型，不安装、不执行、不保留压缩包。")
             }
+            .sheet(isPresented:$trustedImport,onDismiss:finishGitImport) {
+                TrustedSkillDirectoryView(model:model) {skill in candidates=[skill];chosen=[skill.id];trustedImport=false}
+            }
             .sheet(isPresented:$gitImport,onDismiss:finishGitImport) {
                 GitHubSkillImportView(model:model) { skill in candidates=[skill];chosen=[skill.id];gitImport=false }
             }
@@ -523,6 +545,7 @@ struct NexusSkillsView: View {
     }
     private var connectionSection: some View {
         Section("连接") {
+            NavigationLink("自定义助手配置") { NexusAssistantsView() }
             NavigationLink("真实连接器授权与测试") { ConnectorManagementView(model:model) }
             NavigationLink("GitHub · 仓库与最近提交") { RepositoryHub(model:model) }
             NavigationLink("浏览服务器工具和技能") { ToolDirectory(model:model) }
@@ -530,8 +553,13 @@ struct NexusSkillsView: View {
             #if os(iOS)
             Button("DSH 工作区") { model.openDSHWebHub() }
             #endif
+            if let problem { Text(problem).foregroundStyle(.red) }
+        }
+    }
+    @ViewBuilder private var serverSkillSection: some View {
+        Section("服务器技能") {
             if let registry {
-                ForEach(registry.skills,id:\.self) { item in serverSkillRow(item) }
+                ForEach(registry.skills.filter{query.isEmpty || $0.localizedCaseInsensitiveContains(query)},id:\.self) { item in serverSkillRow(item) }
                 if registry.skills.isEmpty { Text("服务端未发现可读取技能") }
             } else { Text("服务端目录不可用，仍可导入本机技能").font(.caption) }
             if let problem { Text(problem).foregroundStyle(.red) }
@@ -551,6 +579,7 @@ struct NexusSkillsView: View {
             Button { importing=true } label: { Label("导入 SKILL.md、多个文件或文件夹",systemImage:"square.and.arrow.down") }
             Button { zipImport=true } label: { Label(zipBusy ? "正在安全预览 ZIP" : "导入 ZIP 文本技能",systemImage:"doc.zipper") }.disabled(zipBusy)
             Button { gitImport=true } label: { Label("从已授权 GitHub 仓库导入",systemImage:"arrow.down.doc") }
+            Button {trustedImport=true} label:{Label("可信已安装技能目录",systemImage:"checkmark.shield")}
             ForEach(skills.filter(matches)) { skill in skillRow(skill) }
             Button { edit(NexusLocalSkill(name:"",instruction:"",source:"本机手写"),existing:false);editID=nil } label: {
                 Label("新增技能",systemImage:"plus")
@@ -753,5 +782,55 @@ struct GitHubSkillImportView: View {
                   data.count<=256000,let text=String(data:data,encoding:.utf8) else { throw URLError(.cannotDecodeContentData) }
             imported(NexusSkillStore.candidate(text,fallback:parts.last ?? "SKILL.md",source:"GitHub · "+repo+"/"+path,version:value.sha))
         } catch { self.error="读取未成功："+error.localizedDescription }
+    }
+}
+
+struct TrustedSkillDirectoryView:View {
+    @ObservedObject var model:AppModel
+    let imported:(NexusLocalSkill)->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var items:[Item]=[]
+    @State private var query=""
+    @State private var error:String?
+    @State private var busy=false
+    struct Item:Identifiable,Decodable {
+        let name:String;let sha256:String;let status:String;let source:String
+        var id:String{name+sha256}
+    }
+    struct Directory:Decodable {let items:[Item];let scope:String}
+    var body:some View{
+        NavigationStack{
+            List{
+                Section{
+                    Text("仅显示服务器管理员明确确认内容摘要的已安装文本技能。未配置时为空，不伪造市场，不安装或执行外部代码。").font(.caption).foregroundStyle(.secondary)
+                    if busy{ProgressView()}
+                    if let error{Text(error).foregroundStyle(.red)}
+                    if items.isEmpty{Text("无获批的可信技能").foregroundStyle(.secondary)}
+                }
+                ForEach(items.filter{query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)}){ item in
+                    VStack(alignment:.leading,spacing:4){
+                        Text(item.name).font(.headline)
+                        Text(item.source).font(.caption2)
+                        Text(item.status=="approved_installed_text" ? "摘要一致，允许预览":"已变更或不可用").font(.caption)
+                        Button("读取已批准文本并审核"){Task{await load(item)}}.disabled(busy || item.status != "approved_installed_text")
+                    }
+                }
+            }.navigationTitle("可信技能目录").searchable(text:$query).task{await refresh()}
+                .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}}
+        }
+    }
+    @MainActor private func refresh() async{
+        busy=true;defer{busy=false}
+        do{let directory=try await model.client.decode(Directory.self,path:"api/nexus/trusted-skill-catalog");items=directory.items}
+        catch{items=[];self.error="服务器目录不可用："+error.localizedDescription}
+    }
+    @MainActor private func load(_ item:Item) async{
+        busy=true;defer{busy=false}
+        do{
+            let path="api/nexus/trusted-skill-preview?name="+nexusQueryEncode(item.name)+"&sha256="+item.sha256
+            let response=try await model.client.decode([String:String].self,path:path)
+            guard let text=response["text"],response["sha256"]==item.sha256 else {throw URLError(.badServerResponse)}
+            imported(NexusSkillStore.candidate(text,fallback:item.name,source:"已批准服务器技能 · "+item.name,version:item.sha256))
+        }catch{self.error="预览失败："+error.localizedDescription}
     }
 }

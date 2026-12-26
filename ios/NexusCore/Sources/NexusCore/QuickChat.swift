@@ -120,10 +120,10 @@ struct QuickThread: Identifiable {
         }
         if cancelled == run { busy = false; pending = ""; status = "" }
     }
-    func send(_ app:AppModel, allowHistoryTransfer: Bool = false, onToolDispatch: ((String) -> Void)? = nil) async {
+    func send(_ app:AppModel, allowHistoryTransfer: Bool = false, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil) async {
         let question = current.draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard app.chatPrivacyPermits("quick", current.id.uuidString) else { return }
-        guard !busy, !model.isEmpty, !question.isEmpty || !images.isEmpty else { return }
+        guard !Task.isCancelled, app.authenticated, !busy, !model.isEmpty, !question.isEmpty || !images.isEmpty else { return }
         if !current.lastProvider.isEmpty && current.lastProvider != provider && !current.rows.isEmpty && !allowHistoryTransfer {
             error = "切换供应商后需要确认是否向新供应商发送历史。请从首页发送并确认。"
             return
@@ -135,7 +135,7 @@ struct QuickThread: Identifiable {
         }
         let scope = sharedScope
         sharedScope = nil
-        let token = UUID(); run = token
+        let token = requestID ?? UUID(); run = token
         failed = nil; failedImages = []; busy = true; error = nil; status = "正在思考…"
         defer { if run == token { busy = false; pending = ""; status = ""; sid = nil } }
         let limit = UserDefaults.standard.integer(forKey:"quickTurns")
@@ -152,7 +152,13 @@ struct QuickThread: Identifiable {
             let r:ChatSessionResponse = try await app.decode(ChatSessionResponse.self,path:"api/chat/sessions",method:"POST",payload:["provider":route,"model":selection,"title":"短对话"])
             guard let id = r.session?.id else { throw URLError(.badServerResponse) }
             defer { Task { _ = try? await app.client.raw("api/chat/sessions/\(id)",method:"DELETE") } }
-            guard token == run, app.authenticated else { return }
+            guard token == run else {return}
+            guard !Task.isCancelled,app.authenticated else {
+                if current.rows.last?.role=="user" && current.draft.isEmpty {
+                    current.rows.removeLast();failed=question;failedImages=photos
+                }
+                return
+            }
             sid = id
             var body:[String:Any] = ["text":question,"request_id":token.uuidString]
             if let scope { body["shared_scope"] = scope.payload }
@@ -199,6 +205,9 @@ struct QuickChat: View {
     @State private var picker = false
     @State private var archive = false
     @State private var compareModels = false
+    @State private var savedReply:NexusSavedDocument?
+    @State private var savedReplySession:UUID?
+    @State private var savedReplyServer=""
     @State private var importing = false
 
     @State private var skills = false
@@ -224,6 +233,20 @@ struct QuickChat: View {
         guard currentPermits, !q.busy, !q.model.isEmpty else { return }
         sharedThread = q.current.id; sharedKind = kind; sharedQuery = mention?.query ?? ""; sharedMention = mention; skills = true
     }
+    private var replySaveAction:((String)->Void)? {
+        guard currentPermits,let key=currentKey,!privacy.isProtected(key),!q.current.temporary else {return nil}
+        return {text in
+            guard currentPermits,let currentKey,!privacy.isProtected(currentKey),!q.current.temporary else {return}
+            savedReplySession=q.current.id;savedReplyServer=model.serverURL
+            savedReply=NexusSavedDocument(title:String(text.prefix(48)),text:text,source:"普通短对话回复")
+        }
+    }
+    private func saveReply(_ doc:NexusSavedDocument)->Bool {
+        guard savedReplySession==q.current.id,savedReplyServer==model.serverURL,currentPermits,
+              let key=currentKey,!privacy.isProtected(key),!q.current.temporary else {return false}
+        do{try NexusDocumentStore.add(doc,server:savedReplyServer);return true}
+        catch{q.error="资料保存失败："+error.localizedDescription;return false}
+    }
     private func relockCurrent(_ key: String) {
         guard privacy.protect(key) else { q.error = privacy.lastError; return }
         #if os(iOS)
@@ -238,19 +261,20 @@ struct QuickChat: View {
             if let key = currentKey, !currentPermits {
                 NexusChatPrivacyGate(key: key, onUnlocked: {})
             } else if currentPermits {
-                ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,conversationKey:"quick:"+q.current.id.uuidString,onEditUserMessage:{ text in if q.current.draft.isEmpty && !q.busy { q.current.draft = text } })
+                ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,conversationKey:"quick:"+q.current.id.uuidString,onEditUserMessage:{ text in if q.current.draft.isEmpty && !q.busy { q.current.draft = text } },onSaveReply:replySaveAction)
                     .id(q.current.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped().contentShape(Rectangle())
                 composer.zIndex(1)
             } else { Text("无法确认会话身份，暂不可访问。").foregroundStyle(.secondary) }
         }
             .background(NexusBackdrop())
             .onChange(of: currentPermits) { allowed in
-                if !allowed { git = false; picker = false; skills = false; syncHistory = false; crossProvider = false; naming = false; importing = false }
+                if !allowed { savedReply=nil; git = false; picker = false; skills = false; syncHistory = false; crossProvider = false; naming = false; importing = false }
             }
             .sheet(isPresented:$git) { NavigationStack { RepositoryHub(model:model).toolbar { Button("完成") { git = false } } } }
             .sheet(isPresented:$picker) { selection }
             .sheet(isPresented:$archive) { threads }
             .sheet(isPresented:$compareModels) { ModelComparisonView(app:model) }
+            .sheet(item:$savedReply) { reply in NexusDocumentEditor(draft:reply,onSave:saveReply) }
             .sheet(isPresented:$syncHistory) { QuickHistorySyncView(app:model,q:q) }
 
             .sheet(isPresented:$skills) {

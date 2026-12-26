@@ -1,15 +1,30 @@
-#if os(iOS)
+#if os(iOS) || os(macOS)
 import SwiftUI
 import SceneKit
+import CoreGraphics
+#if os(iOS)
 import UIKit
+private typealias AvatarColor=UIColor
+private typealias AvatarImage=UIImage
+private typealias AvatarPath=UIBezierPath
+#else
+import AppKit
+private typealias AvatarColor=NSColor
+private typealias AvatarImage=NSImage
+private typealias AvatarPath=NSBezierPath
+private extension NSBezierPath {
+    func addLine(to point:CGPoint){line(to:point)}
+}
+#endif
 
 /// Persistent native scene. Changing a business state does not rebuild meshes,
 /// discard the camera, restart the idle clock or drop the user's customization.
-struct Sculpture: UIViewRepresentable {
+struct Sculpture {
     let style: Persona
     let mood: DotMood
     let still: Bool
     let feedback: Int
+    let detail:AvatarRenderTier
 
     final class Coordinator {
         var key = ""
@@ -19,27 +34,31 @@ struct Sculpture: UIViewRepresentable {
         var feedback = 0
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeUIView(context: Context) -> SCNView {
+    @MainActor private func makeSceneView() -> SCNView {
         let view=SCNView()
         view.backgroundColor = .clear
+        #if os(iOS)
         view.isOpaque=false
         view.isUserInteractionEnabled=false
-        view.antialiasingMode = .multisampling4X
-        view.preferredFramesPerSecond=30
+        #endif
+        view.antialiasingMode = detail == .full ? .multisampling4X:.multisampling2X
+        view.preferredFramesPerSecond=detail == .full ? 30:18
         view.autoenablesDefaultLighting=false
         return view
     }
-    func updateUIView(_ view: SCNView, context: Context) {
+    @MainActor private func updateSceneView(_ view:SCNView,coordinator c:Coordinator) {
         let p=style.normalized
-        let c=context.coordinator
-        if c.key != p.renderKey || c.rig == nil {
+        let key=p.renderKey+":"+String(detail.rawValue)
+        if c.key != key || c.rig == nil {
             c.rig?.stop()
-            let rig=AvatarRig(p)
-            c.key=p.renderKey; c.rig=rig
+            let rig=AvatarRig(p,detail:detail)
+            c.key=key; c.rig=rig
+            view.antialiasingMode=detail == .full ? .multisampling4X:.multisampling2X
+            view.preferredFramesPerSecond=detail == .full ? 30:18
             c.mood=nil; c.still=nil
             view.scene=rig.scene; view.pointOfView=rig.camera
         }
-        let frozen=still || p.motion == 3
+        let frozen=still || p.motion == 3 || detail == .frozen
         if c.mood != mood || c.still != frozen {
             c.rig?.animate(mood: mood, still: frozen, style:p.motion)
             c.mood=mood; c.still=frozen
@@ -50,15 +69,35 @@ struct Sculpture: UIViewRepresentable {
         }
         view.rendersContinuously = !frozen
         view.isPlaying = !frozen
-        if frozen { view.setNeedsDisplay() }
+        if frozen {
+            #if os(iOS)
+            view.setNeedsDisplay()
+            #else
+            view.needsDisplay=true
+            #endif
+        }
     }
-    static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {
+    @MainActor private static func dismantleSceneView(_ view:SCNView,coordinator:Coordinator) {
         view.isPlaying=false; view.rendersContinuously=false
         coordinator.rig?.stop()
         view.scene=nil; view.pointOfView=nil
         coordinator.rig=nil
     }
 }
+
+#if os(iOS)
+extension Sculpture:UIViewRepresentable {
+    func makeUIView(context:Context)->SCNView {makeSceneView()}
+    func updateUIView(_ view:SCNView,context:Context){updateSceneView(view,coordinator:context.coordinator)}
+    static func dismantleUIView(_ view:SCNView,coordinator:Coordinator){dismantleSceneView(view,coordinator:coordinator)}
+}
+#else
+extension Sculpture:NSViewRepresentable {
+    func makeNSView(context:Context)->SCNView {makeSceneView()}
+    func updateNSView(_ view:SCNView,context:Context){updateSceneView(view,coordinator:context.coordinator)}
+    static func dismantleNSView(_ view:SCNView,coordinator:Coordinator){dismantleSceneView(view,coordinator:coordinator)}
+}
+#endif
 
 fileprivate final class AvatarRig {
     let scene=SCNScene()
@@ -73,29 +112,46 @@ fileprivate final class AvatarRig {
     private var humanMouth:SCNNode?
     private var statusBars=[SCNNode]()
     private var articulated=[(node:SCNNode,rest:SCNVector3,kind:Int)]()
-    private let ink=UIColor(red:0.026,green:0.028,blue:0.035,alpha:1)
+    private let ink=AvatarColor(red:0.026,green:0.028,blue:0.035,alpha:1)
     private let p: Persona
-    private static let studio: UIImage = {
+    private let detail:AvatarRenderTier
+    private static let studio: AvatarImage = {
+        #if os(iOS)
         // A compact equirectangular studio reflection map: large softboxes,
         // no external texture, network dependency, or model generation.
         let format=UIGraphicsImageRendererFormat()
         format.opaque=true; format.scale=1
         return UIGraphicsImageRenderer(size:CGSize(width:512,height:256),format:format).image { ctx in
-            UIColor(white:0.14,alpha:1).setFill()
+            AvatarColor(white:0.14,alpha:1).setFill()
             ctx.fill(CGRect(x:0,y:0,width:512,height:256))
             let cg=ctx.cgContext, cs=CGColorSpaceCreateDeviceRGB()
-            func box(_ x:CGFloat,_ y:CGFloat,_ r:CGFloat,_ color:UIColor) {
+            func box(_ x:CGFloat,_ y:CGFloat,_ r:CGFloat,_ color:AvatarColor) {
                 guard let gradient=CGGradient(colorsSpace:cs,colors:[color.cgColor,color.withAlphaComponent(0).cgColor] as CFArray,locations:[0,1]) else { return }
                 cg.drawRadialGradient(gradient,startCenter:CGPoint(x:x,y:y),startRadius:r*0.18,endCenter:CGPoint(x:x,y:y),endRadius:r,options:[])
             }
-            box(162,57,100,UIColor(white:0.98,alpha:1))
-            box(382,94,68,UIColor(red:0.68,green:0.82,blue:1,alpha:1))
-            box(11,138,60,UIColor(white:0.68,alpha:1))
-            box(501,138,60,UIColor(white:0.68,alpha:1))
+            box(162,57,100,AvatarColor(white:0.98,alpha:1))
+            box(382,94,68,AvatarColor(red:0.68,green:0.82,blue:1,alpha:1))
+            box(11,138,60,AvatarColor(white:0.68,alpha:1))
+            box(501,138,60,AvatarColor(white:0.68,alpha:1))
         }
+        #else
+        let width=512,height=256,cs=CGColorSpaceCreateDeviceRGB()
+        guard let ctx=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:cs,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {return NSImage(size:CGSize(width:CGFloat(width),height:CGFloat(height)))}
+        ctx.setFillColor(AvatarColor(white:0.14,alpha:1).cgColor)
+        ctx.fill(CGRect(x:0,y:0,width:CGFloat(width),height:CGFloat(height)))
+        func box(_ x:CGFloat,_ y:CGFloat,_ r:CGFloat,_ color:AvatarColor) {
+            guard let gradient=CGGradient(colorsSpace:cs,colors:[color.cgColor,color.withAlphaComponent(0).cgColor] as CFArray,locations:[0,1]) else{return}
+            ctx.drawRadialGradient(gradient,startCenter:CGPoint(x:x,y:y),startRadius:r*0.18,endCenter:CGPoint(x:x,y:y),endRadius:r,options:[])
+        }
+        box(162,199,100,AvatarColor(white:0.98,alpha:1))
+        box(382,162,68,AvatarColor(red:0.68,green:0.82,blue:1,alpha:1))
+        box(11,118,60,AvatarColor(white:0.68,alpha:1));box(501,118,60,AvatarColor(white:0.68,alpha:1))
+        guard let image=ctx.makeImage() else{return NSImage(size:CGSize(width:512,height:256))}
+        return NSImage(cgImage:image,size:CGSize(width:512,height:256))
+        #endif
     }()
 
-    private static let microGrain: UIImage? = {
+    private static let microGrain: AvatarImage? = {
         let side=128
         var pixels=[UInt8](); pixels.reserveCapacity(side*side*4)
         var state: UInt32=193567
@@ -107,11 +163,15 @@ fileprivate final class AvatarRig {
               let image=CGImage(width:side,height:side,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:side*4,
                 space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.last.rawValue),
                 provider:data,decode:nil,shouldInterpolate:true,intent:.defaultIntent) else { return nil }
-        return UIImage(cgImage:image)
+        #if os(iOS)
+        return AvatarImage(cgImage:image)
+        #else
+        return AvatarImage(cgImage:image,size:CGSize(width:CGFloat(side),height:CGFloat(side)))
+        #endif
     }()
 
-    init(_ style: Persona) {
-        p=style
+    init(_ style: Persona,detail:AvatarRenderTier = .full) {
+        p=style;self.detail=detail
         let root=scene.rootNode
         scene.lightingEnvironment.contents=Self.studio
         scene.lightingEnvironment.intensity=0.9
@@ -121,8 +181,8 @@ fileprivate final class AvatarRig {
         camera.camera?.zNear=0.1; camera.camera?.zFar=30
         camera.position=SCNVector3(0,0.22,6)
         root.addChildNode(camera)
-        let keyColor: UIColor = p.light == 1 ? UIColor(red:1,green:0.86,blue:0.73,alpha:1) : .white
-        let rimColor: UIColor = p.light == 2 ? UIColor(red:0.51,green:0.77,blue:1,alpha:1) : UIColor(red:0.83,green:0.89,blue:1,alpha:1)
+        let keyColor: AvatarColor = p.light == 1 ? AvatarColor(red:1,green:0.86,blue:0.73,alpha:1) : .white
+        let rimColor: AvatarColor = p.light == 2 ? AvatarColor(red:0.51,green:0.77,blue:1,alpha:1) : AvatarColor(red:0.83,green:0.89,blue:1,alpha:1)
         addLight(.directional, at:SCNVector3(-3,5,5), power:780, color:keyColor)
         addLight(.directional, at:SCNVector3(4,1,5), power:215, color:.white)
         addLight(.directional, at:SCNVector3(1,3,-4), power:540, color:rimColor)
@@ -131,7 +191,7 @@ fileprivate final class AvatarRig {
         motionRoot.addChildNode(responseRoot)
         responseRoot.addChildNode(doll)
         // Neutral framing that leaves space for the tallest hat and the breathing motion.
-        let pigment=UIColor(Persona.palette[p.hue])
+        let pigment=AvatarColor(Persona.palette[p.hue])
         let finish: CGFloat = p.material == 1 ? 0.44 : (p.material == 2 ? 0.18 : 0.28)
         let texture=(p.mode==1 || p.mode==3) ? 0:p.texture
         let material=surface(pigment,roughness:texture == 1 ? 0.59 : finish,metalness:p.material == 2 ? 0.36 : 0.0)
@@ -158,14 +218,14 @@ fileprivate final class AvatarRig {
         }
     }
 
-    private func addLight(_ type: SCNLight.LightType, at: SCNVector3, power: CGFloat, color: UIColor) {
+    private func addLight(_ type: SCNLight.LightType, at: SCNVector3, power: CGFloat, color: AvatarColor) {
         let node=SCNNode(), light=SCNLight()
         light.type=type; light.intensity=power; light.color=color
         node.light=light; node.position=at
         if type == .directional { node.look(at:SCNVector3Zero) }
         scene.rootNode.addChildNode(node)
     }
-    private func surface(_ color: UIColor, roughness: CGFloat=0.32, metalness: CGFloat=0) -> SCNMaterial {
+    private func surface(_ color: AvatarColor, roughness: CGFloat=0.32, metalness: CGFloat=0) -> SCNMaterial {
         let m=SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents=color; m.roughness.contents=roughness; m.metalness.contents=metalness
@@ -173,8 +233,8 @@ fileprivate final class AvatarRig {
         return m
     }
     private func geometry(_ mesh: AvatarGeometry.Mesh) -> SCNGeometry {
-        let vs=mesh.vertices.map { SCNVector3($0.x,$0.y,$0.z) }
-        let ns=mesh.normals.map { SCNVector3($0.x,$0.y,$0.z) }
+        let vs=mesh.vertices.map { SCNVector3(SCNFloat($0.x),SCNFloat($0.y),SCNFloat($0.z)) }
+        let ns=mesh.normals.map { SCNVector3(SCNFloat($0.x),SCNFloat($0.y),SCNFloat($0.z)) }
         let uv=mesh.vertices.map { v -> CGPoint in
             CGPoint(x:(atan2(Double(v.x),Double(v.y))+Double.pi)/(2*Double.pi),
                     y:acos(max(-1,min(1,Double(v.z)/0.68)))/Double.pi)
@@ -186,8 +246,8 @@ fileprivate final class AvatarRig {
         geometry.materials=[material]
         let node=SCNNode(geometry:geometry); node.position=position; parent.addChildNode(node); return node
     }
-    @discardableResult private func ellipsoid(_ x:Float,_ y:Float,_ z:Float,_ pos:SCNVector3,_ mat:SCNMaterial,_ parent:SCNNode) -> SCNNode {
-        let sphere=SCNSphere(radius:1); sphere.segmentCount=40
+    @discardableResult private func ellipsoid(_ x:SCNFloat,_ y:SCNFloat,_ z:SCNFloat,_ pos:SCNVector3,_ mat:SCNMaterial,_ parent:SCNNode) -> SCNNode {
+        let sphere=SCNSphere(radius:1); sphere.segmentCount=detail == .full ? 40:20
         let n=add(sphere,mat,pos,parent)
         n.scale=SCNVector3(x,y,z)
         return n
@@ -196,12 +256,12 @@ fileprivate final class AvatarRig {
         let dx=to.x-from.x,dy=to.y-from.y,dz=to.z-from.z
         let length=sqrt(dx*dx+dy*dy+dz*dz)
         let capsule=SCNCapsule(capRadius:r,height:CGFloat(length)+2*r)
-        capsule.radialSegmentCount=12; capsule.capSegmentCount=6
+        capsule.radialSegmentCount=detail == .full ? 12:8; capsule.capSegmentCount=detail == .full ? 6:4
         let n=add(capsule,mat,SCNVector3((from.x+to.x)/2,(from.y+to.y)/2,(from.z+to.z)/2),parent)
         // A capsule is y-aligned. Convert a shortest-arc quaternion to rotation.
         if length > 0.0001 {
             let dot=dy/length
-            if dot < -0.9999 { n.rotation=SCNVector4(1,0,0,Float.pi) }
+            if dot < -0.9999 { n.rotation=SCNVector4(1,0,0,SCNFloat.pi) }
             else if dot < 0.9999 {
                 let x=dz/length, z = -dx/length, axis=sqrt(x*x+z*z)
                 n.rotation=SCNVector4(x/axis,0,z/axis,acos(max(-1,min(1,dot))))
@@ -217,11 +277,11 @@ fileprivate final class AvatarRig {
     }
     private func torus(_ radius: CGFloat,_ thickness: CGFloat,_ mat:SCNMaterial,_ position:SCNVector3,_ parent:SCNNode) -> SCNNode {
         let shape=SCNTorus(ringRadius:radius,pipeRadius:thickness)
-        shape.ringSegmentCount=72; shape.pipeSegmentCount=16
+        shape.ringSegmentCount=detail == .full ? 72:36; shape.pipeSegmentCount=detail == .full ? 16:8
         return add(shape,mat,position,parent)
     }
-    private func starPath(points:Int, outer:CGFloat, inner:CGFloat) -> UIBezierPath {
-        let path=UIBezierPath()
+    private func starPath(points:Int, outer:CGFloat, inner:CGFloat) -> AvatarPath {
+        let path=AvatarPath()
         for i in 0..<(points*2) {
             let a=CGFloat(i)*CGFloat.pi/CGFloat(points),r=i%2 == 0 ? outer:inner
             let point=CGPoint(x:r*sin(a),y:r*cos(a))
@@ -229,57 +289,57 @@ fileprivate final class AvatarRig {
         }
         path.close(); return path
     }
-    private func sculptedBadge(_ path:UIBezierPath, thickness:CGFloat, bevel:CGFloat, mat:SCNMaterial, at:SCNVector3, parent:SCNNode) -> SCNNode {
+    private func sculptedBadge(_ path:AvatarPath, thickness:CGFloat, bevel:CGFloat, mat:SCNMaterial, at:SCNVector3, parent:SCNNode) -> SCNNode {
         let shape=SCNShape(path:path,extrusionDepth:thickness); shape.chamferRadius=bevel
         return add(shape,mat,at,parent)
     }
     private func makeSprite(_ material:SCNMaterial) {
         doll.name="avatar.mode.sprite"
-        let body=geometry(AvatarGeometry.body(p.body))
+        let body=geometry(AvatarGeometry.body(p.body,rings:detail == .full ? 48:28,steps:detail == .full ? 96:56))
         add(body,material,SCNVector3Zero,doll).name="avatar.body"
-        for side in [Float(-1),Float(1)]{makeEye(side:side)}
+        for side in [SCNFloat(-1),SCNFloat(1)]{makeEye(side:side)}
         makeGlasses();makeOrnament()
     }
-    private func luminous(_ color:UIColor, strength:CGFloat=0.65) -> SCNMaterial {
+    private func luminous(_ color:AvatarColor, strength:CGFloat=0.65) -> SCNMaterial {
         let m=surface(color,roughness:0.24,metalness:0.13)
         m.emission.contents=color;m.emission.intensity=strength
         return m
     }
     // Original separate orb, orbital ring system, 3D particles and state wave.
-    private func makeMinimal(pigment:UIColor,finish:SCNMaterial) {
+    private func makeMinimal(pigment:AvatarColor,finish:SCNMaterial) {
         doll.name="avatar.mode.minimal"
         finish.emission.contents=pigment;finish.emission.intensity=0.12
-        let core=SCNSphere(radius:0.64);core.segmentCount=80
+        let core=SCNSphere(radius:0.64);core.segmentCount=detail == .full ? 80:36
         add(core,finish,SCNVector3(0,0.05,0),doll)
         let orbit=SCNNode();doll.addChildNode(orbit);orbital=orbit
         orbit.name="avatar.minimal.orbits"
         let lit=luminous(pigment,strength:0.5)
-        let soft=luminous(UIColor.white.withAlphaComponent(0.82),strength:0.50)
+        let soft=luminous(AvatarColor.white.withAlphaComponent(0.82),strength:0.50)
         for (i,r) in [CGFloat(0.80),0.91,1.01].enumerated() {
             let ring=torus(r,i==0 ? 0.016:0.011,i==1 ? soft:lit,SCNVector3(0,0.05,0),orbit)
-            ring.eulerAngles=SCNVector3(0.63+Float(i)*0.43,Float(i)*0.69,0.13+Float(i)*0.51)
+            ring.eulerAngles=SCNVector3(0.63+SCNFloat(i)*0.43,SCNFloat(i)*0.69,0.13+SCNFloat(i)*0.51)
         }
         for i in 0..<24 {
-            let a=Float(i)*2*Float.pi/24,r:Float=i%2==0 ? 0.88:0.99
-            let y:Float=sin(a*2+0.4)*0.41,size:Float=i%5==0 ? 0.034:0.016
+            let a=SCNFloat(i)*2*SCNFloat.pi/24,r:SCNFloat=i%2==0 ? 0.88:0.99
+            let y:SCNFloat=sin(a*2+0.4)*0.41,size:SCNFloat=i%5==0 ? 0.034:0.016
             ellipsoid(size,size,size,SCNVector3(cos(a)*r,y+0.05,sin(a)*r*0.52),i%5==0 ? soft:lit,orbit)
         }
         let wave=SCNNode();doll.addChildNode(wave);wave.name="avatar.minimal.stateWave"
         for i in 0..<13 {
             let bar=SCNBox(width:0.033,height:0.095,length:0.035,chamferRadius:0.014)
-            statusBars.append(add(bar,lit,SCNVector3(Float(i-6)*0.079,-0.94,0.26),wave))
+            statusBars.append(add(bar,lit,SCNVector3(SCNFloat(i-6)*0.079,-0.94,0.26),wave))
         }
     }
     // Original animal: real separate ears, paws, snout and articulated tail.
-    private func makeAnimal(pigment:UIColor,finish:SCNMaterial) {
+    private func makeAnimal(pigment:AvatarColor,finish:SCNMaterial) {
         doll.name="avatar.mode.animal"
-        let cream=surface(UIColor(red:0.99,green:0.89,blue:0.80,alpha:1),roughness:0.48)
+        let cream=surface(AvatarColor(red:0.99,green:0.89,blue:0.80,alpha:1),roughness:0.48)
         let dark=surface(ink,roughness:0.46)
         let paw=surface(pigment,roughness:0.48)
         ellipsoid(0.52,0.53,0.43,SCNVector3(0,-0.46,-0.045),finish,doll).name="animal.body"
         ellipsoid(0.30,0.33,0.11,SCNVector3(0,-0.48,0.34),cream,doll)
         ellipsoid(0.77,0.66,0.64,SCNVector3(0,0.27,0),finish,doll).name="animal.head"
-        for side:Float in [-1,1] {
+        for side:SCNFloat in [-1,1] {
             let ear=SCNNode();doll.addChildNode(ear)
             ear.position=SCNVector3(side*0.56,0.77,-0.045);ear.eulerAngles.z = -side*0.15
             ellipsoid(0.24,0.27,0.15,SCNVector3(0,0.095,0),finish,ear)
@@ -294,7 +354,7 @@ fileprivate final class AvatarRig {
         line([SCNVector3(0,0.095,0.645),SCNVector3(0,-0.012,0.632)],r:0.016,mat:dark,parent:doll)
         let face=SCNNode();face.position=SCNVector3(0,0.28,-0.036);face.scale=SCNVector3(0.87,0.87,1)
         doll.addChildNode(face)
-        for side:Float in [-1,1]{makeEye(side:side,parent:face)}
+        for side:SCNFloat in [-1,1]{makeEye(side:side,parent:face)}
         let tail=SCNNode();tail.position=SCNVector3(0.39,-0.63,-0.16);tail.eulerAngles.z=0.36
         doll.addChildNode(tail)
         ellipsoid(0.28,0.13,0.14,SCNVector3(0.20,0,0),finish,tail)
@@ -302,25 +362,25 @@ fileprivate final class AvatarRig {
         articulated.append((tail,tail.eulerAngles,2))
     }
     // Original rounded robot with a dark visor, luminous eyes and moving joints.
-    private func makeRobot(pigment:UIColor,finish:SCNMaterial) {
+    private func makeRobot(pigment:AvatarColor,finish:SCNMaterial) {
         doll.name="avatar.mode.robot"
         finish.roughness.contents=CGFloat(p.material==1 ? 0.48:0.24)
         finish.metalness.contents=CGFloat(p.material==2 ? 0.78:0.32)
-        let visor=surface(UIColor(red:0.027,green:0.046,blue:0.064,alpha:1),roughness:0.22,metalness:0.16)
-        let joint=surface(UIColor(white:0.16,alpha:1),roughness:0.38,metalness:0.46)
-        let lightColor=p.eyeHue<0 ? UIColor(red:0.52,green:0.98,blue:0.92,alpha:1):UIColor(Persona.palette[p.eyeHue])
+        let visor=surface(AvatarColor(red:0.027,green:0.046,blue:0.064,alpha:1),roughness:0.22,metalness:0.16)
+        let joint=surface(AvatarColor(white:0.16,alpha:1),roughness:0.38,metalness:0.46)
+        let lightColor=p.eyeHue<0 ? AvatarColor(red:0.52,green:0.98,blue:0.92,alpha:1):AvatarColor(Persona.palette[p.eyeHue])
         let led=luminous(lightColor,strength:0.75)
         add(SCNBox(width:1.50,height:1.13,length:0.86,chamferRadius:0.22),finish,SCNVector3(0,0.27,0),doll).name="robot.head"
         add(SCNBox(width:1.25,height:0.83,length:0.10,chamferRadius:0.15),visor,SCNVector3(0,0.27,0.435),doll)
         add(SCNCylinder(radius:0.18,height:0.19),joint,SCNVector3(0,-0.37,0),doll)
         add(SCNBox(width:0.82,height:0.64,length:0.57,chamferRadius:0.17),finish,SCNVector3(0,-0.64,0),doll)
         add(SCNBox(width:0.32,height:0.11,length:0.03,chamferRadius:0.035),visor,SCNVector3(0,-0.56,0.294),doll)
-        for j in 0..<3{ellipsoid(0.024,0.024,0.014,SCNVector3(Float(j-1)*0.075,-0.56,0.320),led,doll)}
-        for side:Float in [-1,1]{
+        for j in 0..<3{ellipsoid(0.024,0.024,0.014,SCNVector3(SCNFloat(j-1)*0.075,-0.56,0.320),led,doll)}
+        for side:SCNFloat in [-1,1]{
             let eye=SCNNode();doll.addChildNode(eye);eyes.append(eye)
             eye.position=SCNVector3(side*0.268,0.29,0.495)
             let gaze=SCNNode();eye.addChildNode(gaze);gazes.append(gaze)
-            let sizes:[(Float,Float)]=[(0.104,0.175),(0.061,0.062),(0.116,0.116),(0.13,0.16),(0.11,0.178),(0.071,0.17),(0.12,0.14),(0.12,0.045)]
+            let sizes:[(SCNFloat,SCNFloat)]=[(0.104,0.175),(0.061,0.062),(0.116,0.116),(0.13,0.16),(0.11,0.178),(0.071,0.17),(0.12,0.14),(0.12,0.045)]
             let(w,h)=sizes[p.eyes]
             if p.eyes==3 {sculptedBadge(starPath(points:4,outer:0.15,inner:0.064),thickness:0.028,bevel:0.012,mat:led,at:SCNVector3Zero,parent:gaze)}
             else{ellipsoid(w,h,0.032,SCNVector3Zero,led,gaze)}
@@ -344,23 +404,23 @@ fileprivate final class AvatarRig {
     /// no phoneme timing is invented.
     private func makeHuman(clothing:SCNMaterial) {
         doll.name="avatar.mode.human"
-        let skin=surface(UIColor(red:0.98,green:0.79,blue:0.68,alpha:1),roughness:0.47)
-        let hair=surface(UIColor(red:0.18,green:0.11,blue:0.11,alpha:1),roughness:0.37)
-        let iris=surface(p.eyeHue<0 ? UIColor(red:0.29,green:0.19,blue:0.15,alpha:1):UIColor(Persona.palette[p.eyeHue]),roughness:0.29)
-        let lip=surface(UIColor(red:0.49,green:0.19,blue:0.22,alpha:1),roughness:0.5)
-        let white=surface(UIColor(white:0.97,alpha:1),roughness:0.28)
-        let shoe=surface(UIColor(red:0.13,green:0.15,blue:0.20,alpha:1),roughness:0.36)
+        let skin=surface(AvatarColor(red:0.98,green:0.79,blue:0.68,alpha:1),roughness:0.47)
+        let hair=surface(AvatarColor(red:0.18,green:0.11,blue:0.11,alpha:1),roughness:0.37)
+        let iris=surface(p.eyeHue<0 ? AvatarColor(red:0.29,green:0.19,blue:0.15,alpha:1):AvatarColor(Persona.palette[p.eyeHue]),roughness:0.29)
+        let lip=surface(AvatarColor(red:0.49,green:0.19,blue:0.22,alpha:1),roughness:0.5)
+        let white=surface(AvatarColor(white:0.97,alpha:1),roughness:0.28)
+        let shoe=surface(AvatarColor(red:0.13,green:0.15,blue:0.20,alpha:1),roughness:0.36)
         let head=SCNNode();head.position=SCNVector3(0,0.42,0);doll.addChildNode(head)
         head.name="human.head"
         ellipsoid(0.52,0.56,0.40,SCNVector3(0,0.015,-0.09),hair,head)
         ellipsoid(0.47,0.49,0.36,SCNVector3(0,-0.04,0.10),skin,head)
-        for side in [Float(-1),Float(1)] {
+        for side in [SCNFloat(-1),SCNFloat(1)] {
             ellipsoid(0.11,0.15,0.10,SCNVector3(side*0.45,-0.12,0.08),skin,head)
             let temple=ellipsoid(0.13,0.32,0.16,SCNVector3(side*0.40,0.09,-0.01),hair,head)
             temple.eulerAngles.z=side*0.22
             let eye=SCNNode();head.addChildNode(eye);eyes.append(eye)
             eye.position=SCNVector3(side*0.19,-0.085,0.435)
-            let scale:Float=p.eyes==7 ? 0.27:(p.eyes==1 ? 0.72:1.0)
+            let scale:SCNFloat=p.eyes==7 ? 0.27:(p.eyes==1 ? 0.72:1.0)
             ellipsoid(0.115,0.135*scale,0.035,SCNVector3Zero,white,eye)
             let gaze=SCNNode();eye.addChildNode(gaze);gazes.append(gaze)
             ellipsoid(0.075,0.103*scale,0.021,SCNVector3(0,-0.002,0.035),iris,gaze)
@@ -370,8 +430,8 @@ fileprivate final class AvatarRig {
         }
         // Layered hair volumes: separate curved fringe and back silhouette.
         for j in 0..<4 {
-            let strand=ellipsoid(0.16,0.23,0.18,SCNVector3(-0.27+Float(j)*0.15,0.27+(j==1 ? 0.06:0),0.24),hair,head)
-            strand.eulerAngles.z=Float(j-1)*0.30
+            let strand=ellipsoid(0.16,0.23,0.18,SCNVector3(-0.27+SCNFloat(j)*0.15,0.27+(j==1 ? 0.06:0),0.24),hair,head)
+            strand.eulerAngles.z=SCNFloat(j-1)*0.30
         }
         ellipsoid(0.053,0.067,0.06,SCNVector3(0,-0.195,0.448),skin,head)
         let mouth=ellipsoid(0.070,0.032,0.015,SCNVector3(0,-0.30,0.405),lip,head)
@@ -382,7 +442,7 @@ fileprivate final class AvatarRig {
         // Collar and jacket seam.
         line([SCNVector3(-0.16,-0.14,0.20),SCNVector3(0,-0.32,0.211),SCNVector3(0.16,-0.14,0.20)],r:0.018,mat:white,parent:doll)
         pill(SCNVector3(0,-0.32,0.21),SCNVector3(0,-0.59,0.21),r:0.012,mat:white,parent:doll)
-        for side in [Float(-1),Float(1)] {
+        for side in [SCNFloat(-1),SCNFloat(1)] {
             let arm=SCNNode();arm.position=SCNVector3(side*0.28,-0.23,0);arm.eulerAngles.z=side*0.30;doll.addChildNode(arm)
             arm.name=side<0 ? "human.arm.left":"human.arm.right"
             pill(SCNVector3Zero,SCNVector3(0,-0.24,0),r:0.091,mat:clothing,parent:arm)
@@ -399,7 +459,7 @@ fileprivate final class AvatarRig {
         }
     }
 
-    private func makeEye(side:Float,parent:SCNNode?=nil) {
+    private func makeEye(side:SCNFloat,parent:SCNNode?=nil) {
         let anchor=SCNNode()
         anchor.position=SCNVector3(side*0.273,0.025,0.635)
         (parent ?? doll).addChildNode(anchor)
@@ -407,25 +467,25 @@ fileprivate final class AvatarRig {
         let gaze=SCNNode(); anchor.addChildNode(gaze); gazes.append(gaze)
         // Dark, vertically oval inset eyes with one large softbox highlight,
         // no cherry cheeks or floating eyeballs. Alternate expressions keep scale stable.
-        let sizes:[(Float,Float)]=[(0.174,0.255),(0.088,0.090),(0.162,0.163),(0.16,0.228),(0.167,0.243),(0.103,0.243),(0.171,0.231),(0.168,0.062)]
+        let sizes:[(SCNFloat,SCNFloat)]=[(0.174,0.255),(0.088,0.090),(0.162,0.163),(0.16,0.228),(0.167,0.243),(0.103,0.243),(0.171,0.231),(0.168,0.062)]
         let (w,h)=sizes[p.eyes]
         let base=surface(ink,roughness:0.42)
         if p.eyes == 7 {
             line((-6...6).map { j in
-                let x=Float(j)/6*w
+                let x=SCNFloat(j)/6*w
                 return SCNVector3(x,0.035-0.07*(x/w)*(x/w),0.045)
             },r:0.025,mat:base,parent:gaze)
             return
         }
         ellipsoid(w,h,0.068,SCNVector3Zero,base,gaze)
         if p.eyeHue >= 0 || p.eyes == 6 {
-            let iris:UIColor=p.eyeHue >= 0 ? UIColor(Persona.palette[p.eyeHue]) : UIColor(red:0.16,green:0.43,blue:0.67,alpha:1)
+            let iris:AvatarColor=p.eyeHue >= 0 ? AvatarColor(Persona.palette[p.eyeHue]) : AvatarColor(red:0.16,green:0.43,blue:0.67,alpha:1)
             ellipsoid(w*0.61,h*0.60,0.019,SCNVector3(0,-0.016,0.055),surface(iris,roughness:0.29),gaze)
             ellipsoid(w*0.32,h*0.36,0.016,SCNVector3(0,-0.012,0.074),base,gaze)
         }
         let glint=SCNMaterial()
         glint.lightingModel = .constant
-        glint.diffuse.contents=UIColor(white:0.99,alpha:1)
+        glint.diffuse.contents=AvatarColor(white:0.99,alpha:1)
         if p.eyes == 3 {
             sculptedBadge(starPath(points:4,outer:0.092,inner:0.036),thickness:0.008,bevel:0.002,mat:glint,at:SCNVector3(-0.02,0.065,0.070),parent:gaze)
         } else if p.eyes != 1 {
@@ -433,30 +493,30 @@ fileprivate final class AvatarRig {
         }
         if p.eyes == 4 {
             for i in 0..<3 {
-                let x=side*(w*0.51+Float(i)*0.036)
-                pill(SCNVector3(x,h*0.79-Float(i)*0.026,0.041),SCNVector3(x+side*0.036,h*1.02-Float(i)*0.012,0.052),r:0.014,mat:base,parent:gaze)
+                let x=side*(w*0.51+SCNFloat(i)*0.036)
+                pill(SCNVector3(x,h*0.79-SCNFloat(i)*0.026,0.041),SCNVector3(x+side*0.036,h*1.02-SCNFloat(i)*0.012,0.052),r:0.014,mat:base,parent:gaze)
             }
         }
     }
     private func makeGlasses() {
         guard p.glasses != 0 else { return }
         let frame=surface(ink,roughness:0.39)
-        let shades=surface(UIColor(red:0.065,green:0.073,blue:0.09,alpha:1),roughness:0.19)
-        for side:Float in [-1,1] {
+        let shades=surface(AvatarColor(red:0.065,green:0.073,blue:0.09,alpha:1),roughness:0.19)
+        for side:SCNFloat in [-1,1] {
             if p.glasses == 2 && side == -1 { continue }
             let cx=side*0.273
             if p.glasses == 4 || p.glasses == 5 {
-                let rx:Float=0.225, ry:Float=0.215
+                let rx:SCNFloat=0.225, ry:SCNFloat=0.215
                 var vertices=[SCNVector3]()
                 for i in 0..<40 {
-                    let a=Float(i)*2*Float.pi/40
+                    let a=SCNFloat(i)*2*SCNFloat.pi/40
                     let x=cos(a),y=sin(a)
                     let sx=(x<0 ? -1:1)*pow(abs(x),0.58)
                     let sy=(y<0 ? -1:1)*pow(abs(y),0.58)
                     vertices.append(SCNVector3(cx+sx*rx,0.025+sy*ry+(p.glasses == 5 ? sx*side*0.055:0),0.728))
                 }
                 line(vertices,r:0.031,mat:frame,parent:doll,closed:true)
-                let path=UIBezierPath()
+                let path=AvatarPath()
                 for (i,v) in vertices.enumerated() {
                     let point=CGPoint(x:CGFloat(v.x-cx),y:CGFloat(v.y-0.025))
                     if i == 0 { path.move(to:point) } else { path.addLine(to:point) }
@@ -472,11 +532,11 @@ fileprivate final class AvatarRig {
             }
             pill(SCNVector3(cx+side*0.222,0.02,0.738),SCNVector3(cx+side*0.278,0.02,0.712),r:0.028,mat:frame,parent:doll)
             if p.glasses == 2 {
-                let chain=surface(UIColor(Persona.palette[p.metal]),roughness:0.3,metalness:0.60)
+                let chain=surface(AvatarColor(Persona.palette[p.metal]),roughness:0.3,metalness:0.60)
                 for j in 0..<7 {
-                    let t=Float(j)/6
+                    let t=SCNFloat(j)/6
                     let loop=torus(0.026,0.009,chain,SCNVector3(cx+0.224+0.06*t,-0.19-0.30*t,0.62-0.06*t),doll)
-                    loop.eulerAngles.x=Float.pi/2; loop.eulerAngles.y=j%2 == 0 ? 0:Float.pi/2
+                    loop.eulerAngles.x=SCNFloat.pi/2; loop.eulerAngles.y=j%2 == 0 ? 0:SCNFloat.pi/2
                 }
             }
         }
@@ -484,7 +544,7 @@ fileprivate final class AvatarRig {
     }
     private func makeOrnament() {
         guard p.ornament != 0 else { return }
-        let vivid=UIColor(Persona.palette[p.metal])
+        let vivid=AvatarColor(Persona.palette[p.metal])
         let metal=surface(vivid,roughness:0.19,metalness:0.78)
         let fabric=surface(vivid,roughness:0.56)
         let rubber=surface(ink,roughness:0.63)
@@ -496,21 +556,21 @@ fileprivate final class AvatarRig {
         case 1:
             // A single continuous hollow crown and rounded lower rim, not a row
             // of cones. PBR reflection follows the curvature as the head turns.
-            add(geometry(AvatarGeometry.crown()),metal,SCNVector3Zero,cap)
+            add(geometry(AvatarGeometry.crown(steps:detail == .full ? 128:64)),metal,SCNVector3Zero,cap)
             torus(0.374,0.047,metal,SCNVector3(0,0.025,0),cap)
             torus(0.401,0.019,metal,SCNVector3(0,0.091,0),cap)
             for i in 0..<4 {
-                let a=Float(i)*Float.pi/2
-                ellipsoid(0.061,0.061,0.061,SCNVector3(sin(a)*0.428,Float(AvatarGeometry.crownHeight(Double(a)))+0.05,cos(a)*0.428),metal,cap)
+                let a=SCNFloat(i)*SCNFloat.pi/2
+                ellipsoid(0.061,0.061,0.061,SCNVector3(sin(a)*0.428,SCNFloat(AvatarGeometry.crownHeight(Double(a)))+0.05,cos(a)*0.428),metal,cap)
             }
         case 2:
             cap.position=SCNVector3Zero; cap.eulerAngles=SCNVector3Zero
             let band=(0...26).map { i -> SCNVector3 in
-                let a=Float(i)*Float.pi/26
+                let a=SCNFloat(i)*SCNFloat.pi/26
                 return SCNVector3(cos(a)*1.005,sin(a)*1.055+0.01,-0.07)
             }
             line(band,r:0.066,mat:metal,parent:cap)
-            for side:Float in [-1,1] {
+            for side:SCNFloat in [-1,1] {
                 ellipsoid(0.175,0.290,0.214,SCNVector3(side*0.96,-0.015,0),rubber,cap)
                 ellipsoid(0.116,0.253,0.19,SCNVector3(side*1.08,0.005,0.02),metal,cap)
                 ellipsoid(0.037,0.083,0.084,SCNVector3(side*1.18,0.005,0.025),fabric,cap)
@@ -525,12 +585,12 @@ fileprivate final class AvatarRig {
             pill(SCNVector3(0.29,0.268,0.07),SCNVector3(0.35,0.044,0.09),r:0.022,mat:metal,parent:cap)
         case 5:
             pill(SCNVector3(0,0.01,0),SCNVector3(0,0.25,0),r:0.034,mat:fabric,parent:cap)
-            for side:Float in [-1,1] {
+            for side:SCNFloat in [-1,1] {
                 let leaf=ellipsoid(0.124,0.26,0.081,SCNVector3(side*0.136,0.25,0.025),fabric,cap)
                 leaf.eulerAngles.z = -side*0.63
             }
         case 6:
-            let path=UIBezierPath()
+            let path=AvatarPath()
             for i in 0...80 {
                 let a=CGFloat(i)*2*CGFloat.pi/80
                 let q=CGPoint(x:0.019*16*pow(sin(a),3),y:0.019*(13*cos(a)-5*cos(2*a)-2*cos(3*a)-cos(4*a)))
@@ -538,7 +598,7 @@ fileprivate final class AvatarRig {
             }
             path.close(); sculptedBadge(path,thickness:0.15,bevel:0.035,mat:metal,at:SCNVector3(0,0.28,0.22),parent:cap)
         case 7:
-            for side:Float in [-1,1] {
+            for side:SCNFloat in [-1,1] {
                 let bow=ellipsoid(0.29,0.19,0.13,SCNVector3(side*0.20,0.19,0.19),fabric,cap)
                 bow.eulerAngles.z=side*0.16
             }
@@ -548,7 +608,7 @@ fileprivate final class AvatarRig {
             add(SCNCone(topRadius:0.48,bottomRadius:0.60,height:0.10),fabric,SCNVector3(0,-0.035,0),cap)
             torus(0.467,0.035,metal,SCNVector3(0,0.015,0),cap)
         case 9:
-            let top=SCNCylinder(radius:0.31,height:0.37); top.radialSegmentCount=64
+            let top=SCNCylinder(radius:0.31,height:0.37); top.radialSegmentCount=detail == .full ? 64:32
             add(top,fabric,SCNVector3(0,0.18,0),cap)
             add(SCNCylinder(radius:0.48,height:0.07),fabric,SCNVector3(0,-0.015,0),cap)
             add(SCNCylinder(radius:0.324,height:0.06),metal,SCNVector3(0,0.036,0),cap)
@@ -571,21 +631,21 @@ fileprivate final class AvatarRig {
         let root=SCNNode()
         root.name="avatar.mood."+mood.rawValue
         root.position=SCNVector3(0,-0.53,0.56)
-        let dark=surface(UIColor(red:0.14,green:0.19,blue:0.26,alpha:1),roughness:0.34,metalness:0.15)
-        let ivory=surface(UIColor(red:0.98,green:0.92,blue:0.80,alpha:1),roughness:0.54)
-        let blue=surface(UIColor(red:0.25,green:0.57,blue:0.85,alpha:1),roughness:0.26,metalness:0.25)
-        let glow=luminous(UIColor(red:0.47,green:0.86,blue:0.98,alpha:1),strength:0.50)
-        let hand=surface(UIColor(Persona.palette[p.hue]),roughness:0.32)
+        let dark=surface(AvatarColor(red:0.14,green:0.19,blue:0.26,alpha:1),roughness:0.34,metalness:0.15)
+        let ivory=surface(AvatarColor(red:0.98,green:0.92,blue:0.80,alpha:1),roughness:0.54)
+        let blue=surface(AvatarColor(red:0.25,green:0.57,blue:0.85,alpha:1),roughness:0.26,metalness:0.25)
+        let glow=luminous(AvatarColor(red:0.47,green:0.86,blue:0.98,alpha:1),strength:0.50)
+        let hand=surface(AvatarColor(Persona.palette[p.hue]),roughness:0.32)
         var moving:SCNNode?
         switch mood {
         case .reading:
-            for side:Float in [-1,1] {
+            for side:SCNFloat in [-1,1] {
                 let page=SCNNode();page.position=SCNVector3(side*0.20,0,0);page.eulerAngles.y=side*0.22
                 root.addChildNode(page)
                 add(SCNBox(width:0.40,height:0.34,length:0.05,chamferRadius:0.018),blue,SCNVector3(0,0,-0.024),page)
                 add(SCNBox(width:0.37,height:0.31,length:0.026,chamferRadius:0.014),ivory,SCNVector3(0,0,0.012),page)
                 for n in 0..<4 {
-                    let y=0.092-Float(n)*0.055
+                    let y=0.092-SCNFloat(n)*0.055
                     pill(SCNVector3(-0.125,y,0.029),SCNVector3(n==3 ? 0.05:0.125,y,0.029),r:0.007,mat:dark,parent:page)
                 }
             }
@@ -595,28 +655,28 @@ fileprivate final class AvatarRig {
             add(SCNBox(width:0.73,height:0.40,length:0.045,chamferRadius:0.035),dark,SCNVector3Zero,screen)
             add(SCNBox(width:0.65,height:0.32,length:0.013,chamferRadius:0.016),blue,SCNVector3(0,0,0.029),screen)
             for n in 0..<3 {
-                let y=0.085-Float(n)*0.082
+                let y=0.085-SCNFloat(n)*0.082
                 pill(SCNVector3(-0.22,y,0.041),SCNVector3(n==1 ? 0.10:0.17,y,0.041),r:0.010,mat:glow,parent:screen)
             }
             let keyboard=SCNNode();keyboard.position=SCNVector3(0,-0.18,0.14);keyboard.eulerAngles.x=0.88;root.addChildNode(keyboard)
             add(SCNBox(width:0.77,height:0.28,length:0.040,chamferRadius:0.025),dark,SCNVector3Zero,keyboard)
             for row in 0..<3 {for col in 0..<7{
-                add(SCNBox(width:0.074,height:0.050,length:0.013,chamferRadius:0.006),ivory,SCNVector3(-0.28+Float(col)*0.093,-0.085+Float(row)*0.08,0.027),keyboard)
+                add(SCNBox(width:0.074,height:0.050,length:0.013,chamferRadius:0.006),ivory,SCNVector3(-0.28+SCNFloat(col)*0.093,-0.085+SCNFloat(row)*0.08,0.027),keyboard)
             }}
             let finger=ellipsoid(0.075,0.052,0.083,SCNVector3(0.22,-0.13,0.24),hand,root);moving=finger
         case .searching:
             root.position=SCNVector3(0.42,-0.37,0.58)
-            torus(0.15,0.032,blue,SCNVector3(0,0.10,0),root).eulerAngles.x=Float.pi/2
+            torus(0.15,0.032,blue,SCNVector3(0,0.10,0),root).eulerAngles.x=SCNFloat.pi/2
             pill(SCNVector3(0.10,0,0),SCNVector3(0.25,-0.18,0),r:0.034,mat:dark,parent:root)
             moving=root
         case .tool:
             root.position=SCNVector3(0.43,-0.42,0.58)
             pill(SCNVector3(-0.13,-0.16,0),SCNVector3(0.10,0.09,0),r:0.046,mat:blue,parent:root)
-            torus(0.083,0.035,blue,SCNVector3(0.14,0.14,0),root).eulerAngles.x=Float.pi/2
+            torus(0.083,0.035,blue,SCNVector3(0.14,0.14,0),root).eulerAngles.x=SCNFloat.pi/2
             moving=root
         case .dispatching:
             root.position=SCNVector3(0.42,-0.31,0.56)
-            let plane=UIBezierPath()
+            let plane=AvatarPath()
             plane.move(to:CGPoint(x:-0.25,y:-0.12));plane.addLine(to:CGPoint(x:0.29,y:0.17));plane.addLine(to:CGPoint(x:0.09,y:-0.28));plane.addLine(to:CGPoint(x:-0.01,y:-0.07));plane.close()
             let air=sculptedBadge(plane,thickness:0.036,bevel:0.009,mat:ivory,at:SCNVector3Zero,parent:root)
             pill(SCNVector3(-0.01,-0.07,0.024),SCNVector3(0.25,0.15,0.024),r:0.008,mat:blue,parent:root)
@@ -626,7 +686,7 @@ fileprivate final class AvatarRig {
             pill(SCNVector3(-0.06,-0.29,0),SCNVector3(0.04,-0.07,0),r:0.055,mat:hand,parent:root)
             ellipsoid(0.10,0.12,0.070,SCNVector3(0.04,0.015,0),hand,root)
             for n in 0..<4 {
-                let x=Float(n)*0.046-0.025
+                let x=SCNFloat(n)*0.046-0.025
                 pill(SCNVector3(x,0.045,0),SCNVector3(x,0.18+(n==1 ? 0.027:0),0),r:0.023,mat:hand,parent:root)
             }
             moving=root
@@ -636,7 +696,7 @@ fileprivate final class AvatarRig {
         if !still,let moving {
             let rest=moving.position,angle=moving.eulerAngles.z
             moving.runAction(.repeatForever(.customAction(duration:1.8){node,t in
-                let w=sin(Float(t/1.8)*2*Float.pi)
+                let w=sin(SCNFloat(t/1.8)*2*SCNFloat.pi)
                 node.position=SCNVector3(rest.x,rest.y+(mood == .coding ? 0.025:0.045)*w,rest.z)
                 node.eulerAngles.z=angle+(mood == .approval ? 0.15:0.075)*w
             }),forKey:"avatar.prop")
@@ -656,9 +716,10 @@ fileprivate final class AvatarRig {
         responseRoot.scale=SCNVector3(1,1,1); responseRoot.eulerAngles=SCNVector3Zero; responseRoot.position=SCNVector3Zero
         makeMoodProp(mood,still:still)
         let sleepy = mood == .sleeping || mood == .offline
-        let expressionScale:Float=p.expression == 1 ? 1.08:(p.expression == 2 ? 0.82:1.0)
-        let slumber: Float = sleepy ? 0.15:expressionScale
-        let aim=mood.gaze
+        let expressionScale:SCNFloat=p.expression == 1 ? 1.08:(p.expression == 2 ? 0.82:1.0)
+        let slumber: SCNFloat = sleepy ? 0.15:expressionScale
+        let gazeDirection=mood.gaze
+        let aim=(SCNFloat(gazeDirection.0),SCNFloat(gazeDirection.1))
         for eye in eyes { eye.scale=SCNVector3(1,slumber,1) }
         for gaze in gazes { gaze.position=SCNVector3(aim.0,aim.1,0) }
         humanMouth?.scale.y=0.032*(mood == .completed ? 1.4:(mood == .speaking ? 1.8:0.72))
@@ -668,23 +729,23 @@ fileprivate final class AvatarRig {
             motionRoot.scale=SCNVector3(1,1,1)
             return
         }
-        let lively: Float = style == 2 ? 1.36 : (style == 1 ? 0.56:1)
-        let amp: Float = sleepy ? 0.016 : (mood == .thinking || mood == .speaking || mood == .completed ? 0.057:0.031)
+        let lively: SCNFloat = style == 2 ? 1.36 : (style == 1 ? 0.56:1)
+        let amp: SCNFloat = sleepy ? 0.016 : (mood == .thinking || mood == .speaking || mood == .completed ? 0.057:0.031)
         let period:Double = sleepy ? 4.0 : (mood == .speaking || mood == .completed ? 2.0:3.0)
         let start=motionRoot.presentation.position
         let startRotation=motionRoot.presentation.eulerAngles
         let transition=SCNAction.customAction(duration:0.30) { node,t in
-            let q=min(Float(t/0.30),1), e=q*q*(3-2*q)
+            let q=min(SCNFloat(t/0.30),1), e=q*q*(3-2*q)
             node.position=SCNVector3(start.x*(1-e),start.y*(1-e),start.z*(1-e))
             node.eulerAngles=SCNVector3(startRotation.x*(1-e),startRotation.y*(1-e),startRotation.z*(1-e))
             node.scale=SCNVector3(1,1,1)
         }
         let breathe=SCNAction.customAction(duration:period) { node,t in
-            let phase=(Float(t)/Float(period))*2*Float.pi
+            let phase=(SCNFloat(t)/SCNFloat(period))*2*SCNFloat.pi
             let wave=sin(phase)
-            let yaw=(mood == .searching ? Float(0.22):Float(0.10))*lively*wave
-            let tilt=(mood == .error ? Float(0.11):Float(0.034))*lively*wave
-            let puff=(mood == .thinking ? Float(0.020):Float(0.012))*lively*wave
+            let yaw=(mood == .searching ? SCNFloat(0.22):SCNFloat(0.10))*lively*wave
+            let tilt=(mood == .error ? SCNFloat(0.11):SCNFloat(0.034))*lively*wave
+            let puff=(mood == .thinking ? SCNFloat(0.020):SCNFloat(0.012))*lively*wave
             node.position=SCNVector3(0,amp*lively*wave,0)
             node.eulerAngles=SCNVector3(puff,yaw,tilt)
             node.scale=SCNVector3(1+puff,1-puff*0.75,1+puff*0.35)
@@ -694,8 +755,8 @@ fileprivate final class AvatarRig {
             let delays=(0..<4).map{ _ in Double.random(in:2.8...5.4) }
             for eye in eyes {
                 func blink(_ delay:Double) -> SCNAction {
-                    let close=SCNAction.customAction(duration:0.092) { n,t in n.scale.y=expressionScale*(1-0.94*Float(t/0.092)) }
-                    let open=SCNAction.customAction(duration:0.12) { n,t in n.scale.y=expressionScale*(0.06+0.94*Float(t/0.12)) }
+                    let close=SCNAction.customAction(duration:0.092) { n,t in n.scale.y=expressionScale*(1-0.94*SCNFloat(t/0.092)) }
+                    let open=SCNAction.customAction(duration:0.12) { n,t in n.scale.y=expressionScale*(0.06+0.94*SCNFloat(t/0.12)) }
                     return .sequence([.wait(duration:delay),close,.wait(duration:0.035),open])
                 }
                 eye.runAction(.repeatForever(.sequence(delays.map{blink($0)})),forKey:"avatar.blink")
@@ -703,9 +764,9 @@ fileprivate final class AvatarRig {
         }
         for gaze in gazes {
             let glance=SCNAction.customAction(duration:period) { node,t in
-                let phase=(Float(t)/Float(period))*2*Float.pi
-                let x=(mood == .searching ? Float(0.043):Float(0.012))*sin(phase)
-                let y=(mood == .speaking ? Float(0.009):Float(0.004))*sin(phase*2)
+                let phase=(SCNFloat(t)/SCNFloat(period))*2*SCNFloat.pi
+                let x=(mood == .searching ? SCNFloat(0.043):SCNFloat(0.012))*sin(phase)
+                let y=(mood == .speaking ? SCNFloat(0.009):SCNFloat(0.004))*sin(phase*2)
                 node.position=SCNVector3(aim.0+x,aim.1+y,0)
             }
             gaze.runAction(.repeatForever(glance),forKey:"avatar.gaze")
@@ -715,9 +776,9 @@ fileprivate final class AvatarRig {
             orbital.runAction(.repeatForever(.rotateBy(x:0,y:0,z:2*CGFloat.pi,duration:speed)),forKey:"avatar.orbit")
         }
         for (index,bar) in statusBars.enumerated(){
-            let activity:Float=(mood == .speaking || mood == .thinking || mood == .listening) ? 1.2:0.26
+            let activity:SCNFloat=(mood == .speaking || mood == .thinking || mood == .listening) ? 1.2:0.26
             let wave=SCNAction.customAction(duration:period) { node,t in
-                let theta=Float(t)/Float(period)*2*Float.pi+Float(index)*0.47
+                let theta=SCNFloat(t)/SCNFloat(period)*2*SCNFloat.pi+SCNFloat(index)*0.47
                 // State waveform, not a fabricated microphone measurement.
                 node.scale.y=0.4+activity*abs(sin(theta*2))
             }
@@ -726,15 +787,15 @@ fileprivate final class AvatarRig {
         if let mouth=humanMouth,mood == .speaking {
             mouth.runAction(.repeatForever(.customAction(duration:0.48){node,t in
                 // Speech-state motion; not phoneme-level lip synchronization.
-                node.scale.y=0.032*(0.65+1.15*abs(sin(Float(t/0.48)*Float.pi)))
+                node.scale.y=0.032*(0.65+1.15*abs(sin(SCNFloat(t/0.48)*SCNFloat.pi)))
             }),forKey:"avatar.speakingMouth")
         }
         for item in articulated {
-            let strength:Float=mood == .listening || mood == .completed || mood == .speaking ? 0.26:0.07
-            let side:Float=(item.kind==0 || item.kind==3 || item.kind==6) ? -1:1
-            let rest=item.rest.z,frequency:Float=item.kind==2 ? 2:1
+            let strength:SCNFloat=mood == .listening || mood == .completed || mood == .speaking ? 0.26:0.07
+            let side:SCNFloat=(item.kind==0 || item.kind==3 || item.kind==6) ? -1:1
+            let rest=item.rest.z,frequency:SCNFloat=item.kind==2 ? 2:1
             let articulation=SCNAction.customAction(duration:period) { node,t in
-                let theta=Float(t)/Float(period)*2*Float.pi
+                let theta=SCNFloat(t)/SCNFloat(period)*2*SCNFloat.pi
                 node.eulerAngles.z=rest+side*(item.kind>=6 ? strength*0.32:strength)*sin(theta*frequency)
             }
             item.node.runAction(.repeatForever(articulation),forKey:"avatar.articulation")
@@ -743,9 +804,9 @@ fileprivate final class AvatarRig {
     }
     func tap(variant: Int) {
         responseRoot.removeAllActions()
-        let tilt:Float=variant == 1 ? -0.10 : (variant == 2 ? 0.10:0)
+        let tilt:SCNFloat=variant == 1 ? -0.10 : (variant == 2 ? 0.10:0)
         let bounce=SCNAction.customAction(duration:0.54) { n,t in
-            let q=min(max(Float(t/0.54),0),1), wave=sin(Float.pi*q)
+            let q=min(max(SCNFloat(t/0.54),0),1), wave=sin(SCNFloat.pi*q)
             n.scale=SCNVector3(1+0.035*wave,1-0.07*wave,1+0.025*wave)
             n.position=SCNVector3(0,0.102*wave,0)
             n.eulerAngles.z=tilt*wave
@@ -754,10 +815,17 @@ fileprivate final class AvatarRig {
     }
 }
 public enum NexusAvatarMoodCheck {
-    /// iOS renderer contract: actual geometry prop exists only in the active
+    /// Apple renderer contract: actual geometry prop exists only in the active
     /// state. No network or screenshot claim.
     public static func run() {
         let rig=AvatarRig(Persona())
+        let reduced=AvatarRig(Persona(),detail:.economy)
+        let fullGeometry=rig.scene.rootNode.childNode(withName:"avatar.body",recursively:true)?.geometry
+        let reducedGeometry=reduced.scene.rootNode.childNode(withName:"avatar.body",recursively:true)?.geometry
+        let fullCount=fullGeometry?.sources(for:.vertex).first?.vectorCount ?? 0
+        let reducedCount=reducedGeometry?.sources(for:.vertex).first?.vectorCount ?? 0
+        precondition(fullCount>reducedCount && reducedCount>1000)
+        reduced.stop()
         for mood in [DotMood.reading,.coding,.searching,.tool,.dispatching,.approval] {
             rig.animate(mood:mood,still:true,style:0)
             let prop=rig.scene.rootNode.childNode(withName:"avatar.mood."+mood.rawValue,recursively:true)

@@ -112,6 +112,7 @@ struct AttachmentPreviewSheet: View {
     @State private var checkingAudio = false
     @State private var playbackTask: Task<Void, Never>?
     @State private var audioGeneration = UUID()
+    @Environment(\.scenePhase) private var scenePhase
 
     private var permitted: Bool { model.chatPrivacyPermits(selection.agent, selection.sid) }
     var body: some View {
@@ -123,6 +124,7 @@ struct AttachmentPreviewSheet: View {
                         .toolbar { ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } } }
                 } else { Button("关闭") { dismiss() } }
             }
+            .onChange(of: scenePhase) { phase in if phase == .background { stopPlayback() } }
             .onChange(of: permitted) { allowed in
                 if !allowed {
                     showImage = false; deleting = false
@@ -247,13 +249,17 @@ struct AttachmentPreviewSheet: View {
     }
 
     private func stopPlayback() {
+        let previous = audioGeneration
         audioGeneration = UUID()
         playbackTask?.cancel()
         playbackTask = nil
         player?.stop(); player = nil; checkingAudio = false; playingAudio = false
+        #if os(iOS)
+        NexusAudioLease.release(previous)
+        #endif
     }
     private func preparePlayback(_ pv: AttachmentPreview) {
-        guard let size = pv.size, size > 0, size <= 10_000_000 else {
+        guard permitted, let size = pv.size, size > 0, size <= 10_000_000 else {
             error = "无法确认录音大小，或文件超过 10 MB。"; return
         }
         stopPlayback()
@@ -261,17 +267,25 @@ struct AttachmentPreviewSheet: View {
         checkingAudio = true; error = nil
         playbackTask = Task {
             defer {
+                #if os(iOS)
+                NexusAudioLease.release(generation)
+                #endif
                 if audioGeneration == generation { checkingAudio = false; playingAudio = false; player = nil; playbackTask = nil }
             }
             do {
                 let data = try await model.attachmentData(agent: selection.agent, sid: selection.sid, id: selection.item.id, inline: true)
-                guard !Task.isCancelled, audioGeneration == generation else { return }
+                guard !Task.isCancelled, audioGeneration == generation, permitted else { return }
                 guard data.count > 0 && data.count <= 10_000_000 else { self.error = "录音大小超限。"; return }
+                #if os(iOS)
+                guard NexusAudioLease.claim(generation) else { self.error = "其他录音或通话正在使用音频，请先停止。"; return }
+                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [])
+                try AVAudioSession.sharedInstance().setActive(true)
+                #endif
                 let audio = try AVAudioPlayer(data: data)
                 audio.prepareToPlay()
                 guard audio.play() else { self.error = "无法播放录音。"; return }
                 player = audio; checkingAudio = false; playingAudio = true
-                while !Task.isCancelled && audio.isPlaying {
+                while !Task.isCancelled && audio.isPlaying && permitted {
                     try? await Task.sleep(nanoseconds: 150_000_000)
                     if audioGeneration != generation { audio.stop(); return }
                 }

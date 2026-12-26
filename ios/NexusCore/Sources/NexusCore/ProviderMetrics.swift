@@ -56,6 +56,9 @@ struct ProviderUsageRow: Decodable, Identifiable {
     let estimated_count: Int
     let reported_total: Int?
     let estimated_total: Int?
+    struct Cost:Decodable {let currency:String;let amount:String;let count:Int;let max_request:String}
+    let quoted_costs:[Cost]?
+    let cost_unknown_count:Int?
     var id: String { provider+"/"+model }
 }
 struct ProviderUsageStats: Decodable {
@@ -79,7 +82,11 @@ struct ProviderMetricsView: View {
                     Text("近30天").tag(720)
                 }.pickerStyle(.segmented)
                 Text("只统计天枢此服务实际尝试的普通模型请求轮次和实际尝试的上游请求数；工具循环可能产生多次上游请求。缺失用量显示未知，估算与上游回执独立，非供应商账单。").font(.caption).foregroundStyle(.secondary)
-                Text("账户余额、节省包剩余、实际费用：暂无可验证账单接口。").font(.caption).foregroundStyle(.secondary)
+                Text("账户余额、节省包剩余、实际账单：暂无可验证接口。报价计算仅用于参考提醒，不会自动拒绝未知费用请求。").font(.caption).foregroundStyle(.secondary)
+                TextField("预算币种 ISO（如 CNY）",text:$budgetCurrency)
+                TextField("当前时间窗口费用提醒",text:$budgetWindow)
+                TextField("单次费用提醒（非硬限额）",text:$budgetSingle)
+                if let stats {budgetNotice(stats)}
                 if loading { ProgressView("读取真实调用记录") }
                 if let error { Text(error).foregroundStyle(.red) }
             }
@@ -98,9 +105,25 @@ struct ProviderMetricsView: View {
     }
     private func value(_ raw:Int?) -> String { raw.map { String($0) } ?? "未知" }
     private func millis(_ raw:Double?) -> String { raw.map { "\(Int($0.rounded())) ms" } ?? "未知" }
+    @ViewBuilder private func budgetNotice(_ value:ProviderUsageStats)->some View {
+        let costs=value.items.flatMap{$0.quoted_costs ?? []}.filter{$0.currency==budgetCurrency.uppercased()}
+        let partial=value.items.contains{($0.cost_unknown_count ?? $0.calls)>0}
+        let total=costs.compactMap{Decimal(string:$0.amount)}.reduce(Decimal.zero,+)
+        let maxRequest=costs.compactMap{Decimal(string:$0.max_request)}.max() ?? .zero
+        if costs.isEmpty {Text("当前币种没有可核实的报价计算结果。").font(.caption).foregroundStyle(.secondary)}
+        else {
+            Text("已知报价小计 "+NSDecimalNumber(decimal:total).stringValue+" "+budgetCurrency.uppercased()+(partial ? "（仍有未知费用）":"")).font(.caption)
+            if let cap=Decimal(string:budgetWindow),cap>0,total>=cap {Text("已知报价小计达到窗口提醒阈值。").font(.caption).foregroundStyle(.orange)}
+            if let cap=Decimal(string:budgetSingle),cap>0,maxRequest>=cap {Text("有单次已知报价达到提醒阈值。").font(.caption).foregroundStyle(.orange)}
+        }
+    }
     private func metricRow(_ row:ProviderUsageRow) -> some View {
         Section(model.providerName(row.provider)+" · "+row.model) {
             KeyValueRow("请求轮次",String(row.calls),missingIfEmpty:false)
+            ForEach(row.quoted_costs ?? [],id:\.currency) { value in
+                KeyValueRow("报价计算（"+value.currency+" · "+String(value.count)+"次）",value.amount,missingIfEmpty:false)
+            }
+            KeyValueRow("费用未知轮次",String(row.cost_unknown_count ?? row.calls),missingIfEmpty:false)
             KeyValueRow("上游请求尝试",value(row.upstream_attempts),missingIfEmpty:false)
             if (row.attempts_recorded_count ?? 0)<row.calls { Text("部分旧轮次没有上游尝试次数记录。").font(.caption).foregroundStyle(.secondary) }
             KeyValueRow("完成 / 取消", "\(row.completed) / \(row.cancelled)",missingIfEmpty:false)

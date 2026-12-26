@@ -20,7 +20,7 @@ final class NexusVoiceRecorder: ObservableObject {
     private var speechTask: SFSpeechRecognitionTask?
     private var speechRecognizer: SFSpeechRecognizer?
     private var recorder: AVAudioRecorder?
-    private var ownsSession = false
+    private let lease = UUID()
     private var player: AVAudioPlayer?
     private var url: URL?
     private var generation = UUID()
@@ -42,11 +42,11 @@ final class NexusVoiceRecorder: ObservableObject {
         guard generation == token, !Task.isCancelled else { return }
         guard !LiveCallController.ownsAudio else { problem = "通话进行中，请先挂断。"; return }
         guard authorized else { problem = "未授权麦克风。"; return }
+        guard NexusAudioLease.claim(lease) else { problem = "其他音频正在使用，无法录音。"; return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .default)
             try session.setActive(true)
-            ownsSession = true
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("nexus-voice-\(UUID().uuidString).m4a")
             url = file
             let settings: [String: Any] = [
@@ -104,6 +104,14 @@ final class NexusVoiceRecorder: ObservableObject {
         releaseSession()
     }
 
+    func suspend() {
+        // Invalidate a pending permission or file-ASR callback on background.
+        cancelTranscription()
+        starting = false
+        stopPreview()
+        finish()
+    }
+
     func stopPreview() {
         if playing {
             player?.stop()
@@ -120,11 +128,11 @@ final class NexusVoiceRecorder: ObservableObject {
             return
         }
         guard hasRecording, !recording, let url else { return }
+        guard NexusAudioLease.claim(lease) else { problem = "其他音频正在使用，无法试听。"; return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio)
             try session.setActive(true)
-            ownsSession = true
             let audio = try AVAudioPlayer(contentsOf: url)
             guard audio.play() else { throw URLError(.cannotDecodeContentData) }
             player = audio
@@ -152,7 +160,9 @@ final class NexusVoiceRecorder: ObservableObject {
                 continuation.resume(returning: status == .authorized)
             }
         }
-        guard generation == token, !Task.isCancelled else { return }
+        guard generation == token else { return }
+        guard !Task.isCancelled else { transcribing = false; return }
+        guard !LiveCallController.ownsAudio else { transcribing = false; problem = "通话已开始，请结束后再转写。"; return }
         guard authorized, let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")),
               recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
             transcribing = false
@@ -217,13 +227,13 @@ final class NexusVoiceRecorder: ObservableObject {
     }
 
     private func releaseSession() {
-        guard ownsSession else { return }
-        ownsSession = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        NexusAudioLease.release(lease)
     }
 
     deinit {
         if let url { try? FileManager.default.removeItem(at: url) }
+        let owner = lease
+        Task { @MainActor in NexusAudioLease.release(owner) }
     }
 }
 #endif

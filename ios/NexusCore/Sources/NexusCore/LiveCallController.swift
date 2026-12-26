@@ -17,13 +17,16 @@ final class LiveCallController: ObservableObject, Identifiable {
     let provider: String
     let cloud = VoiceQueue()
     let input = NexusDictation()
+    let backgroundTasks = VoiceBackgroundClient()
     private let speaker = DuplexLocalSpeaker()
     private let useCloud: Bool
     private let serverAtStart: String
+    private let credentialAtStart: String?
     private var boundSession: String?
     private let quickThreadAtStart: UUID
     private var subscriptions = Set<AnyCancellable>()
     private var engineTask: Task<Void, Never>?
+    private var authorizationTask: Task<Void, Never>?
     private var started = false
     private var startedAt = Date()
     var onEnded: ((UUID) -> Void)?
@@ -99,13 +102,22 @@ final class LiveCallController: ObservableObject, Identifiable {
         self.provider = provider
         self.useCloud = UserDefaults.standard.bool(forKey: "useDoubaoVoice")
         self.serverAtStart = model.serverURL
+        self.credentialAtStart = model.cookie
         self.quickThreadAtStart = model.quickStore.current.id
         self.boundSession = mode == "dot" ? model.dotSessionId : model.providerCurrentSession[provider]
     }
 
     func start() {
-        guard !started, Self.audioOwner == nil, model.authenticated, !model.locked,
-              privacyPermits, lifecycle.begin() else { return }
+        guard !started, Self.audioOwner == nil, model.authenticated, model.cookie != nil, !model.locked, privacyPermits else { return }
+        NexusReplyReader.shared.stop()
+        guard NexusAudioLease.claim(id) else {
+            let error = "其他录音、听写或试听正在使用音频，请先结束。"
+            if mode == "quick" { q.error = error }
+            else if mode == "provider" { model.providerError = error }
+            else { model.dotError = error }
+            return
+        }
+        guard lifecycle.begin() else { NexusAudioLease.release(id); return }
         Self.audioOwner = id
         started = true
         startedAt = Date()
@@ -114,6 +126,10 @@ final class LiveCallController: ObservableObject, Identifiable {
         }.store(in: &subscriptions)
         model.$authenticated.dropFirst().sink { [weak self] loggedIn in
             if !loggedIn { self?.end(reason: "认证失效", stopRemote: false) }
+        }.store(in: &subscriptions)
+        model.$cookie.dropFirst().sink { [weak self] value in
+            guard let self, value != self.credentialAtStart else { return }
+            self.end(reason: "登录凭据已变化", stopRemote: false)
         }.store(in: &subscriptions)
         model.$serverURL.dropFirst().sink { [weak self] value in
             guard let self, value != self.serverAtStart else { return }
@@ -132,6 +148,11 @@ final class LiveCallController: ObservableObject, Identifiable {
                 self.end(reason: "切换原会话", stopRemote: false)
             }.store(in: &subscriptions)
         }
+        NexusChatPrivacy.shared.$policy.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self, self.active else { return }
+            if !self.privacyPermits { self.end(reason: "会话已锁定") }
+            else if self.privacyProtected { self.enforceProtectedPolicy() }
+        }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
             .receive(on: RunLoop.main).sink { [weak self] notification in
                 guard let self, let reason = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
@@ -146,9 +167,37 @@ final class LiveCallController: ObservableObject, Identifiable {
                 if self.inBackground { self.end(reason: "后台音频设备断开") }
                 else { self.pauseForAudioLoss() }
             }.store(in: &subscriptions)
+        authorizationTask = Task { [weak self] in
+            guard let self else { return }
+            await self.monitorAuthorization()
+        }
         engineTask = Task { [weak self] in
             guard let self else { return }
             await self.runCall()
+        }
+    }
+
+    /// A valid long-running SSE connection alone does not prove that the
+    /// server login has not since expired/revoked. Lightweight status only,
+    /// no paid model call, independent from the audio loop.
+    private func monitorAuthorization() async {
+        while active && !Task.isCancelled {
+            do {
+                try await Task.sleep(nanoseconds: 60_000_000_000)
+                guard active, !Task.isCancelled, model.serverURL == serverAtStart,
+                      model.cookie == credentialAtStart else { return }
+                let (data, _) = try await model.client.raw("api/me", timeout: 3)
+                guard active, !Task.isCancelled, model.cookie == credentialAtStart else { return }
+                if try JSONDecoder().decode(MeResponse.self, from: data).authenticated == false {
+                    model.handleUnauthorized(); return
+                }
+            } catch let error as APIError where error.statusCode == 401 {
+                if active, !Task.isCancelled, model.cookie == credentialAtStart { model.handleUnauthorized() }
+                return
+            } catch {
+                if Task.isCancelled { return }
+                // Connectivity loss is not proof of authentication revocation.
+            }
         }
     }
 
@@ -163,7 +212,20 @@ final class LiveCallController: ObservableObject, Identifiable {
         else if privacyProtected { enforceProtectedPolicy() }
     }
 
+    var backgroundTasksAvailable: Bool {
+        VoiceBackgroundPolicy.permits(active: active, inBackground: inBackground, authenticated: model.authenticated, locked: model.locked, privacyPermits: privacyPermits, protected: privacyProtected, mode: mode, hasSession: privacySession != nil)
+    }
+
+    func openBackgroundTasks() async {
+        guard backgroundTasksAvailable, let sid = privacySession else { return }
+        await backgroundTasks.open(model: model, scope: privacyScope, session: sid, call: id) { [weak self] in
+            guard let self else { return false }
+            return self.backgroundTasksAvailable && self.privacySession == sid
+        }
+    }
+
     private func enforceProtectedPolicy() {
+        if backgroundTasks.hasBinding { backgroundTasks.close() }
         if lifecycle.backgroundAllowed { lifecycle.allowBackground(false) }
         if saveTranscript { saveTranscript = false }
         transcript.removeAll()
@@ -256,12 +318,17 @@ final class LiveCallController: ObservableObject, Identifiable {
         NexusReplyReader.shared.stop()
         // A TTS failure falls back to Apple synthesis only for the not-yet-played
         // text. Recognition stays local and no second billable API is requested.
+        cloud.unauthorized = { [weak self] in self?.model.handleUnauthorized() }
+        cloud.canPlay = { [weak self] in
+            guard let self else { return false }
+            return self.active && self.model.authenticated && self.privacyPermits && NexusAudioLease.owns(self.id) && (!self.inBackground || !self.privacyProtected)
+        }
         cloud.fallback = { [weak self] value in
             guard let self, self.active else { return }
             self.speakLocally(value)
         }
         while active && !Task.isCancelled {
-            guard model.authenticated, model.serverURL == serverAtStart else {
+            guard model.authenticated, model.serverURL == serverAtStart, model.cookie == credentialAtStart else {
                 end(reason: "认证或服务器发生变化", stopRemote: false)
                 return
             }
@@ -273,14 +340,14 @@ final class LiveCallController: ObservableObject, Identifiable {
                 if inBackground { end(reason: "受保护会话不在前台"); return }
                 enforceProtectedPolicy()
             }
-            if inBackground && !paused && !input.active {
+            if (inBackground || model.locked) && !paused && !input.active {
                 // Never start a new microphone session or permission prompt
                 // when hidden/locked. A lost session must end the call.
                 end(reason: "后台麦克风已释放")
                 return
             }
             if !paused && !input.active && input.problem == nil {
-                await input.start(duplex: true, route: route)
+                await input.start(duplex: true, route: route, ownerID: id)
                 if !active || paused { input.stop(keepSession: active); continue }
             }
             // A queued TTS HTTP request is not yet audible. The local system
@@ -295,6 +362,15 @@ final class LiveCallController: ObservableObject, Identifiable {
             if currentRoute != outputs { currentRoute = outputs }
             if phaseSnapshot != phase { phaseSnapshot = phase }
             if dispatching && streaming { speak(output, final: false) }
+            if backgroundTasksAvailable { backgroundTasks.resumePolling() }
+            if backgroundTasksAvailable && !dispatching && !streaming && !cancelPending &&
+                !speaker.playing && !cloud.playing && capture.phrase.isEmpty && queuedPhrase.isEmpty,
+                let notice = backgroundTasks.takeAnnouncement() {
+                // A verified terminal receipt is announced only in an idle
+                // foreground call. It never interrupts conversation or reads data.
+                if useCloud { cloud.append(notice, client: model.client) }
+                else { speakLocally(notice) }
+            }
             if !queuedPhrase.isEmpty && !audioSuspended && (!paused || queuedManually) && capture.phrase.isEmpty && !streaming && !dispatching && !cancelPending && !heldForStop {
                 let phrase = queuedPhrase
                 let manual = queuedManually
@@ -390,12 +466,12 @@ final class LiveCallController: ObservableObject, Identifiable {
                 let thread = q.current.id
                 q.current.draft = phrase
                 q.images = []
-                await q.send(model, onToolDispatch: onToolDispatch)
+                await q.send(model, onToolDispatch: onToolDispatch, requestID: request)
                 if q.current.id == thread && q.current.draft.isEmpty { q.current.draft = draft; q.images = photos }
             } else if mode == "provider" {
-                await model.sendProvider(provider, text: phrase, onToolDispatch: onToolDispatch)
+                await model.sendProvider(provider, text: phrase, onToolDispatch: onToolDispatch, requestID: request)
             } else {
-                await model.sendDot(phrase)
+                await model.sendDot(phrase, requestID: request)
             }
             guard active, turn == request, !Task.isCancelled else { return }
             guard let row = rows.last, row.role == "assistant", row.id != previous, !row.interrupted else {
@@ -424,6 +500,7 @@ final class LiveCallController: ObservableObject, Identifiable {
     }
 
     private func speakLocally(_ text: String) {
+        guard active, model.authenticated, privacyPermits, NexusAudioLease.owns(id), !inBackground || !privacyProtected else { return }
         speaker.append(text)
     }
 
@@ -433,27 +510,56 @@ final class LiveCallController: ObservableObject, Identifiable {
         speaking = false
     }
 
+    private func ownsModelRequest(_ expected: UUID) -> Bool {
+        guard model.authenticated, model.serverURL == serverAtStart, model.cookie == credentialAtStart else { return false }
+        if mode == "quick" { return q.current.id == quickThreadAtStart && q.run == expected && q.busy }
+        if mode == "provider" {
+            return model.providerTurns[provider] == expected && model.providerStreaming[provider] == true &&
+                model.providerCurrentSession[provider] == boundSession
+        }
+        return (model.dotPreparing || model.dotStreaming) && model.dotRun == expected &&
+            (boundSession == nil || model.dotSessionId == boundSession)
+    }
+
     func interruptTurn(record: Bool = true) {
-        // Immediate local barge-in. The next user phrase is retained but is
-        // never sent while cancellation of the old request is outstanding.
         if record, canInterrupt { interruptions += 1 }
         stopPlayback()
         guard !cancelPending, dispatching || requestTask != nil else { return }
         let oldTask = requestTask
-        let stoppedDot = mode == "dot" && model.dotStreaming
-            ? model.dotSessionId.map { (sid: $0, request: model.dotRun) } : nil
+        let oldRequest = turn
+        let hadOwnedRequest = ownsModelRequest(oldRequest)
+        let stoppedDot = mode == "dot" && hadOwnedRequest && model.dotStreaming
+            ? model.dotSessionId.map { (sid: $0, request: oldRequest) } : nil
         turn = UUID()
         requestTask = nil
         dispatching = false
+        // If a provider session is still being prepared, no remote request has
+        // been created with our UUID yet. Cancel locally immediately and do
+        // not call a generic stop on a subsequently-started user request.
+        guard hadOwnedRequest else {
+            oldTask?.cancel()
+            return
+        }
         cancelPending = true
         Haptics.tick()
         cancellationTask = Task {
-            if mode == "quick" { await q.cancel(model) }
-            else if mode == "provider" { await model.stopProvider(provider) }
-            else { await model.stopDot() }
+            // The Task can be scheduled after a hangup or conversation change.
+            // Only the exact voice request may be stopped, never a new turn.
+            let stillOwned = ownsModelRequest(oldRequest)
+            if stillOwned {
+                if mode == "quick" { await q.cancel(model) }
+                else if mode == "provider" { await model.stopProvider(provider) }
+                else { await model.stopDot() }
+            }
             oldTask?.cancel()
             cancellationTask = nil
             cancelPending = false
+            if active, !stillOwned {
+                notice = "上一轮状态已变化；不会停止新的请求，请先核对会话。"
+                heldForStop = true
+                pendingDotStop = nil
+                return
+            }
             if active, let error = problem,
                error.contains("未确认取消") || error.contains("未确认停止") || error.contains("取消尚未确认") {
                 heldForStop = true
@@ -489,6 +595,9 @@ final class LiveCallController: ObservableObject, Identifiable {
                         notice = status == "cancelled" ? "上一轮已确认取消。" : "上一轮已结束，可继续对话。"
                         return
                     }
+                } catch let error as APIError where error.statusCode == 401 {
+                    if active && !Task.isCancelled { model.handleUnauthorized() }
+                    return
                 } catch {
                     if Task.isCancelled { return }
                 }
@@ -542,8 +651,13 @@ final class LiveCallController: ObservableObject, Identifiable {
     func end(reason: String = "用户挂断", stopRemote: Bool = true) {
         guard active else { return }
         lifecycle.end()
+        // Hanging up only closes the local receipt lane, never claims a
+        // remote task is cancelled. Explicit task cancellation is separate.
+        backgroundTasks.close()
         engineTask?.cancel()
         engineTask = nil
+        authorizationTask?.cancel()
+        authorizationTask = nil
         verificationTask?.cancel()
         verificationTask = nil
         endpointTask?.cancel()
@@ -554,6 +668,7 @@ final class LiveCallController: ObservableObject, Identifiable {
         if stopRemote {
             interruptTurn(record: false)
         } else {
+            if mode == "dot" && model.dotRun == turn { model.dotJob?.cancel() }
             turn = UUID()
             requestTask?.cancel()
             requestTask = nil
@@ -561,8 +676,11 @@ final class LiveCallController: ObservableObject, Identifiable {
             stopPlayback()
         }
         cloud.fallback = nil
+        cloud.unauthorized = nil
+        cloud.canPlay = nil
         input.stop() // release the microphone synchronously before saving history
         if Self.audioOwner == id { Self.audioOwner = nil }
+        NexusAudioLease.release(id)
         subscriptions.removeAll()
         if !privacyProtected, let session = privacySession {
             let record = LocalVoiceCallRecord(id: id, started: startedAt, ended: Date(),

@@ -20,7 +20,7 @@ extension AppModel {
             dotStatus = s
             if let e = s.error, !e.isEmpty { errors.append(e) }
             if !dotStreaming && !dotPreparing, let id = s.session_id, !id.isEmpty {
-                if dotSessionId != id { stashDotDraft(dotSessionId) }
+                if dotSessionId != id { stashDotDraft(dotSessionId); dotCompletionStamp = nil }
                 dotSessionId = id
             }
             if dotMemory == nil { dotMemory = s.memory }
@@ -52,7 +52,7 @@ extension AppModel {
         } catch {
             if dotMemory == nil { dotMemory = dotStatus?.memory }
         }
-        if !errors.isEmpty && !dotStreaming { dotError = errors.joined(separator: "；") }
+        if !errors.isEmpty && !dotStreaming { dotCompletionStamp = nil; dotError = errors.joined(separator: "；") }
     }
 
     public func refreshDotBriefingOnly() async {
@@ -101,6 +101,7 @@ extension AppModel {
             try Task.checkCancellation()
             guard let s = r.session, let sid = s.id, !sid.isEmpty else { return "服务端未返回 Dot 会话" }
             stashDotDraft(dotSessionId)
+            dotCompletionStamp = nil
             dotSessionId = sid
             dotMessages = []
             dotError = nil
@@ -114,12 +115,13 @@ extension AppModel {
         }
     }
 
-    public func sendDot(_ text: String, photos: [Data] = [], files: [PendingAttachment] = []) async {
+    public func sendDot(_ text: String, photos: [Data] = [], files: [PendingAttachment] = [], requestID: UUID? = nil) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard chatPrivacyPermits("hermes", dotSessionId) else { return }
-        guard !dotStreaming, !dotPreparing, !trimmed.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
-        let run = UUID()
+        guard !Task.isCancelled, !dotStreaming, !dotPreparing, !trimmed.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
+        let run = requestID ?? UUID()
         dotRun = run
+        dotCompletionStamp = nil
         dotPreparing = true
         dotError = nil
         let route = dotRoute
@@ -253,6 +255,13 @@ extension AppModel {
         dotStreaming = false
         if finished { Haptics.success() } else { Haptics.warning() }
         if finished && streamError == nil {
+            let stamp = Date()
+            dotCompletionStamp = stamp
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard let self, self.dotRun == run, self.dotSessionId == sid, self.dotCompletionStamp == stamp else { return }
+                self.dotCompletionStamp = nil
+            }
             if dotSessionId == sid { Task { await refreshDotBriefingOnly() } }
         }
     }
@@ -261,6 +270,7 @@ extension AppModel {
         guard dotPreparing || dotStreaming else { return }
         let job = dotJob, run = dotRun, sid = dotSessionId, sent = dotStreaming
         dotRun = UUID()
+        dotCompletionStamp = nil
         let stopped = dotRun
         dotJob = nil
         if !dotPendingText.isEmpty { dotMessages.append(ChatMessage(role:"assistant",text:dotPendingText,interrupted:true)) }
@@ -290,5 +300,26 @@ extension AppModel {
         } catch {
             if dotRun == stopped && dotSessionId == sid { dotError = "已停止本地等待，服务器未确认取消。" }
         }
+    }
+}
+
+
+extension AppModel {
+    var currentDotMood: DotMood {
+        let active = dotStreaming || dotPreparing
+        let drafting = !active && !dotDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let completed = !active && dotCompletionStamp != nil
+        let approval: Bool
+        if let sid = dotSessionId {
+            approval = attention.contains { item in
+                guard item.need_user == true, item.kind?.lowercased() == "approval",
+                      let target = item.target, ["session", "chat"].contains(target.type),
+                      ["hermes", "dot"].contains(target.agent ?? "hermes") else { return false }
+                return target.id == sid
+            }
+        } else { approval = false }
+        return DotMood.resolve(active: active, status: dotPendingStatus, error: dotError,
+                               online: dotStatus?.online, drafting: drafting,
+                               completed: completed, requiresApproval: approval)
     }
 }

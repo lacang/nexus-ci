@@ -13,7 +13,7 @@ struct DotView: View {
             }
             NavigationLink { FaceStudio(model: model) } label: {
                 VStack {
-                    DotFace(active:model.dotStreaming).frame(height:130)
+                    DotFace(active:model.dotStreaming || model.dotPreparing, mood: model.currentDotMood).frame(height:130)
                     Label("编辑形象",systemImage:"pencil")
                 }.frame(maxWidth:.infinity)
             }.listRowBackground(Color.clear)

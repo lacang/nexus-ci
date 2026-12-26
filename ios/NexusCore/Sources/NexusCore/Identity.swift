@@ -171,6 +171,16 @@ public enum NexusAvatarProfileCheck {
         let (profile,id)=try decoded.validatedProfile()
         precondition(profile.mode==3 && profile.name==original.name && profile.customAssetID.isEmpty && id==nil)
         var human=Persona();human.mode=5
+        precondition(AvatarRenderTier.resolve(0,quiet:false,desktop:true) == .economy)
+        precondition(AvatarRenderTier.resolve(1,quiet:true,desktop:false) == .frozen)
+        precondition(DotMood.resolve(active:false,status:nil,drafting:true) == .typing)
+        precondition(DotMood.resolve(active:false,status:nil,completed:true) == .completed)
+        precondition(DotMood.resolve(active:true,status:"工具完成") != .completed)
+        precondition(DotMood.resolve(active:true,status:"approval_requested") == .approval)
+        precondition(DotMood.resolve(active:false,status:nil,online:false,completed:true) == .offline)
+        let portable=AvatarRenderManifest(original)
+        let manifestData=try portable.encoded(),manifestText=String(decoding:manifestData,as:UTF8.self)
+        precondition(portable.modeID=="robot" && portable.previewSVG.hasPrefix("<svg ") && !portable.previewSVG.contains("<script") && !manifestText.contains(original.name))
         let humanArchive=try AvatarProfileArchive(profile:human)
         precondition(humanArchive.schemaVersion==2 && humanArchive.supportsCurrentApp)
         let (humanProfile,humanAssetID)=try humanArchive.validatedProfile()
@@ -186,6 +196,103 @@ public enum NexusAvatarProfileCheck {
     }
 }
 
+
+/** Standalone non-renderer transport descriptor. Exported by explicit action,
+    deliberately excludes account, character name/prefs, local UUID and files.
+    SVG is an original static low-detail illustration, not a rendered screenshot. */
+struct AvatarRenderManifest:Codable {
+    let schemaVersion:Int
+    let rigVersion:Int
+    let modeID:String
+    let body:Int
+    let eyes:Int
+    let glasses:Int
+    let ornament:Int
+    let material:Int
+    let texture:Int
+    let motion:Int
+    let bodyColor:String
+    let eyeColor:String
+    let ornamentColor:String
+    let geometry:AvatarAssetDescriptor?
+    let supportedTiers:[String]
+    let previewSVG:String
+    static let colorHex=["#E83D7D","#7A6EED","#1975BD","#33B39E","#FFBA3D","#C279F0","#333345","#F2DBC4","#B5D940","#FFFFFF","#613DDB"]
+    init(_ profile:Persona) {
+        let p=profile.normalized
+        schemaVersion=1;rigVersion=1
+        modeID=["sprite","orb","animal","robot","obj-geometry-v1","human"][p.mode]
+        body=p.body;eyes=p.eyes;glasses=p.glasses;ornament=p.ornament;material=p.material;texture=p.texture;motion=p.motion
+        let base=Self.colorHex[p.hue],iris=p.eyeHue<0 ? "#171A20":Self.colorHex[p.eyeHue],metal=Self.colorHex[p.metal]
+        bodyColor=base;eyeColor=iris;ornamentColor=metal
+        geometry=p.mode==4 ? AvatarAssetStore.descriptor(p.customAssetID):nil
+        supportedTiers=["full","economy","frozen","static_svg"]
+        previewSVG=Self.preview(p,bodyColor:base,eyeColor:iris,ornamentColor:metal)
+    }
+    private static func preview(_ p:Persona,bodyColor c:String,eyeColor eye:String,ornamentColor metal:String)->String {
+        func n(_ x:Double)->String {String(format:"%.2f",locale:Locale(identifier:"en_US_POSIX"),x)}
+        func ellipse(_ x:Int,_ y:Int,_ rx:Int,_ ry:Int,_ fill:String,_ extra:String="")->String {
+            "<ellipse cx=\"\(x)\" cy=\"\(y)\" rx=\"\(rx)\" ry=\"\(ry)\" fill=\"\(fill)\" \(extra)/>"
+        }
+        func rect(_ x:Int,_ y:Int,_ w:Int,_ h:Int,_ r:Int,_ fill:String)->String {
+            "<rect x=\"\(x)\" y=\"\(y)\" width=\"\(w)\" height=\"\(h)\" rx=\"\(r)\" fill=\"\(fill)\"/>"
+        }
+        var shapes=ellipse(100,184,53,5,"#000000","opacity=\"0.10\"")
+        switch p.mode {
+        case 0:
+            let points=(0..<96).map {i -> String in
+                let a=Double(i)*2*Double.pi/96,r=72*AvatarGeometry.contour(p.body,a)
+                return (i==0 ? "M":"L")+n(100+sin(a)*r)+" "+n(102-cos(a)*r)
+            }.joined(separator:" ")+" Z"
+            shapes+="<path d=\"\(points)\" fill=\"\(c)\"/>"
+            let ew=p.eyes==1 ? 9:15,eh=p.eyes==7 ? 5:21
+            for x in [77,123] {
+                shapes+=ellipse(x,99,ew,eh,eye)+ellipse(x-4,90,4,4,"#FFFFFF")
+                if p.glasses != 0 {shapes+=ellipse(x,99,21,26,"none","stroke=\"#171A20\" stroke-width=\"4\"")}
+            }
+            if p.glasses != 0 {shapes+=rect(98,97,4,4,2,"#171A20")}
+            if p.ornament==1 {
+                shapes+="<path d=\"M54 22 L79 35 L100 12 L121 35 L146 22 L136 57 L64 57 Z\" fill=\"\(metal)\"/>"
+                for (x,y) in [(54,22),(100,12),(146,22)] {shapes+=ellipse(x,y,5,5,metal)}
+            }
+        case 1:
+            shapes+=ellipse(100,100,44,44,c)
+            shapes+=ellipse(100,100,84,31,"none","stroke=\"\(metal)\" stroke-width=\"3\" transform=\"rotate(-28 100 100)\"")
+            shapes+=ellipse(100,100,84,31,"none","stroke=\"\(c)\" stroke-width=\"2\" transform=\"rotate(43 100 100)\"")
+            shapes+=ellipse(30,65,4,4,metal)+ellipse(167,133,4,4,metal)
+        case 2:
+            shapes+=ellipse(100,143,42,32,c)+ellipse(55,46,18,21,c)+ellipse(145,46,18,21,c)
+            shapes+=ellipse(100,94,62,55,c)+ellipse(100,119,22,13,"#FFE7CD")
+            shapes+=ellipse(80,89,9,13,eye)+ellipse(120,89,9,13,eye)+ellipse(100,111,5,4,"#171A20")
+        case 3:
+            shapes+=rect(64,132,72,42,13,c)+rect(31,40,138,91,23,c)+rect(45,54,110,63,13,"#1C2432")
+            shapes+=rect(68,70,17,32,8,eye == "#171A20" ? "#78EEE0":eye)+rect(115,70,17,32,8,eye == "#171A20" ? "#78EEE0":eye)
+            shapes+=rect(97,17,6,24,3,metal)+ellipse(100,16,7,7,metal)
+        case 4:
+            if let mesh=AvatarAssetStore.load(p.customAssetID) {
+                let count=mesh.indices.count/3,step=max(1,(count+799)/800)
+                var paths=""
+                for index in Swift.stride(from:0,to:count,by:step) {
+                    let corners=(0..<3).map { mesh.vertices[Int(mesh.indices[index*3+$0])] }
+                    let coords=corners.enumerated().map { i,point in (i==0 ? "M":"L")+n(100+Double(point.x)*70)+" "+n(100-Double(point.y)*70) }.joined(separator:" ")
+                    paths+=coords+" Z "
+                }
+                shapes+="<path d=\"\(paths)\" fill=\"none\" stroke=\"\(c)\" stroke-width=\"0.65\" opacity=\"0.8\"/>"
+            }else{shapes+=rect(48,48,104,104,18,c)}
+        default:
+            shapes+=rect(65,123,70,48,15,c)+ellipse(100,73,58,60,"#382023")+ellipse(100,78,50,50,"#FAC9AD")
+            shapes+=ellipse(79,78,9,12,eye)+ellipse(121,78,9,12,eye)+ellipse(100,102,6,3,"#82414D")
+            for x in [64,88,112,136]{shapes+=ellipse(x,36,18,21,"#382023")}
+        }
+        return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\">"+shapes+"</svg>"
+    }
+    func encoded()throws->Data {
+        let data=try JSONEncoder().encode(self)
+        guard data.count<=128*1024 else {throw AvatarTransferError.invalid}
+        return data
+    }
+}
+
 private struct AvatarProfileDocument:FileDocument {
     static var readableContentTypes:[UTType] { [.json] }
     let bytes:Data
@@ -197,19 +304,40 @@ private struct AvatarProfileDocument:FileDocument {
     func fileWrapper(configuration:WriteConfiguration)throws->FileWrapper {FileWrapper(regularFileWithContents:bytes)}
 }
 
+/// Device-local render preference: never synchronized as part of appearance.
+enum AvatarRenderTier:Int,CaseIterable {
+    case auto=0,full=1,economy=2,frozen=3
+    var title:String {
+        switch self {case .auto:return "自动";case .full:return "完整 3D";case .economy:return "轻量 3D";case .frozen:return "静态 3D"}
+    }
+    static func resolve(_ preference:Int,quiet:Bool,desktop:Bool)->Self {
+        if quiet {return .frozen}
+        switch Self(rawValue:preference) ?? .auto {
+        case .auto:return desktop ? .economy:.full
+        case .full:return .full
+        case .economy:return .economy
+        case .frozen:return .frozen
+        }
+    }
+}
+
 enum DotMood: String, CaseIterable, Hashable {
     case idle, typing, thinking, reading, searching, coding, tool, dispatching, listening, speaking, completed, approval, error, sleeping, offline
-    static func resolve(active: Bool,status: String?,error: String? = nil,online: Bool? = nil) -> Self {
-        if online == false { return .offline }
-        if !active, let error, !error.isEmpty { return .error }
-        guard active else { return .idle }
+    static func resolve(active:Bool,status:String?,error:String?=nil,online:Bool?=nil,drafting:Bool=false,completed:Bool=false,requiresApproval:Bool=false)->Self {
+        if online == false {return .offline}
+        if !active,let error,!error.isEmpty {return .error}
+        if requiresApproval {return .approval}
+        if !active {
+            if drafting {return .typing}
+            return completed ? .completed:.idle
+        }
         let s=status?.lowercased() ?? ""
-        if s.contains("审批") || s.contains("approval") { return .approval }
-        if s.contains("派发") || s.contains("delegate") { return .dispatching }
-        if s.contains("搜索") || s.contains("search") || s.contains("联网") { return .searching }
-        if s.contains("阅读") || s.contains("读文件") || s.contains("read_file") { return .reading }
-        if s.contains("编程") || s.contains("代码") || s.contains("编译") || s.contains("code") { return .coding }
-        if s.contains("工具") || s.contains("tool") { return .tool }
+        if s.contains("待审批") || s.contains("等待审批") || s.contains("approval_required") || s.contains("approval pending") || s.contains("approval_requested") {return .approval}
+        if s.contains("派发") || s.contains("delegate") || s.contains("dispatch") {return .dispatching}
+        if s.contains("搜索") || s.contains("search") || s.contains("联网") || s.contains("web_lookup") {return .searching}
+        if s.contains("阅读") || s.contains("读文件") || s.contains("读取文件") || s.contains("read_file") {return .reading}
+        if s.contains("编程") || s.contains("代码") || s.contains("编译") || s.contains("code") || s.contains("build") {return .coding}
+        if s.contains("工具") || s.contains("tool") {return .tool}
         return .thinking
     }
     var previewTitle:String {
@@ -262,6 +390,7 @@ private struct Petal: Shape {
 
 struct DotFace: View {
     @AppStorage("dot.face") private var stored=Data()
+    @AppStorage("nexus.avatar.render-tier") private var renderPreference=0
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var phase
     @State private var lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -278,6 +407,13 @@ struct DotFace: View {
     private var state: DotMood { mood ?? (active ? .thinking : .idle) }
     private var visibleState: DotMood { state == .idle && rested ? .sleeping:state }
     private var still: Bool { reduced || lowPower || phase != .active || appearance.motion == 3 || thumbnail }
+    private var renderTier:AvatarRenderTier {
+        #if os(macOS)
+        return .resolve(renderPreference,quiet:still,desktop:true)
+        #else
+        return .resolve(renderPreference,quiet:still,desktop:false)
+        #endif
+    }
     var body: some View {
         ZStack(alignment:.bottom) {
             if !thumbnail {
@@ -285,12 +421,12 @@ struct DotFace: View {
                     .frame(height:8).padding(.horizontal,24).blur(radius:5)
                     .padding(.bottom,3)
             }
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             if thumbnail {
                 if appearance.mode == 0 {portrait(appearance,0)}
                 else {modeThumbnail(appearance)}
             }
-            else { Sculpture(style:appearance,mood:visibleState,still:still,feedback:tapToken) }
+            else { Sculpture(style:appearance,mood:visibleState,still:still,feedback:tapToken,detail:renderTier) }
             #else
             TimelineView(.animation(minimumInterval:1/24,paused:still)) { context in
                 let t=still ? 0:context.date.timeIntervalSinceReferenceDate
@@ -403,6 +539,7 @@ struct FaceStudio: View {
     init(model:AppModel?=nil){self.model=model}
     @State private var showProfileSync=false
     @State private var showPersonaPreferences=false
+    @AppStorage("nexus.avatar.render-tier") private var renderPreference=0
     @AppStorage("dot.face") private var saved=Data()
     @AppStorage("dot.presets.v1") private var storedPresets=Data()
     @State private var draft=Persona()
@@ -418,6 +555,7 @@ struct FaceStudio: View {
     @State private var importingProfile=false
     @State private var exportingProfile=false
     @State private var profileDocument:AvatarProfileDocument?
+    @State private var exportName="Nexus-avatar"
     @State private var transferStatus:String?
     @State private var assetError:String?
     @State private var draftAssets=Set<String>()
@@ -514,7 +652,11 @@ struct FaceStudio: View {
                 Button { showOutfits=true } label: { Label("形象库",systemImage:"square.grid.2x2") }
                 Menu {
                     Button("名称与交流偏好") { showPersonaPreferences=true }
+                    Menu("本机渲染等级") {
+                        ForEach(AvatarRenderTier.allCases,id:\.rawValue){tier in Button(tier.title+(renderPreference==tier.rawValue ? " ✓":"")){renderPreference=tier.rawValue}}
+                    }
                     Button("导出当前形象配置（JSON）") { exportProfile() }
+                    Button("导出轻量角色资产说明（含SVG）") { exportManifest() }
                     Button("导入形象配置（JSON）") { importingProfile=true;importingAsset=true }
                     Button("设备间共享配置") { showProfileSync=true }.disabled(model==nil)
                 } label:{Image(systemName:"arrow.up.arrow.down.circle")}.accessibilityLabel("形象配置迁移")
@@ -545,7 +687,7 @@ struct FaceStudio: View {
                 update{$0.customAssetID=id;$0.mode=4};part=0;Haptics.success()
             } catch { assetError=(error as? LocalizedError)?.errorDescription ?? "文件未能读取。"}
         }
-        .fileExporter(isPresented:$exportingProfile,document:profileDocument,contentType:.json,defaultFilename:"Nexus-avatar") { result in
+        .fileExporter(isPresented:$exportingProfile,document:profileDocument,contentType:.json,defaultFilename:exportName) { result in
             profileDocument=nil
             switch result {
             case .success:transferStatus="形象配置已导出。";Haptics.success()
@@ -701,8 +843,12 @@ struct FaceStudio: View {
             }.navigationTitle("形象库").toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { showOutfits=false } } }
         }
     }
+    private func exportManifest() {
+        do {exportName="Nexus-avatar-render-v1";profileDocument=AvatarProfileDocument(bytes:try AvatarRenderManifest(draft).encoded());assetError=nil;exportingProfile=true}
+        catch {assetError="无法导出轻量角色资产说明。"}
+    }
     private func exportProfile() {
-        do {profileDocument=AvatarProfileDocument(bytes:try AvatarProfileArchive(profile:draft).encoded());assetError=nil;exportingProfile=true}
+        do {exportName="Nexus-avatar";profileDocument=AvatarProfileDocument(bytes:try AvatarProfileArchive(profile:draft).encoded());assetError=nil;exportingProfile=true}
         catch {assetError=(error as? LocalizedError)?.errorDescription ?? "无法导出当前形象。"}
     }
     private func sample(_ index:Int) -> Persona { var p=draft; p[keyPath:keys[part]]=index; return p.normalized }

@@ -7,6 +7,7 @@ struct SharedConnectorItem: Decodable, Identifiable {
     let preview: String
     let source: String
     let revoked: Bool
+    let registered:Bool?
     let status: String
     let checked_at: Int?
     let latency_ms: Int?
@@ -36,6 +37,7 @@ struct ConnectorManagementView: View {
     struct ConnectorAction {
         let item: SharedConnectorItem
         let test: Bool
+        var registration:Bool? = nil
     }
     func matches(_ name: String) -> Bool { query.isEmpty || name.localizedCaseInsensitiveContains(query) }
     var body: some View {
@@ -56,14 +58,14 @@ struct ConnectorManagementView: View {
             .refreshable { await refresh() }
             .confirmationDialog("确认操作",isPresented:$confirmation,titleVisibility:.visible) {
                 if let pending {
-                    Button(pending.test ? "测试已批准的实际只读范围" : (pending.item.revoked ? "启用普通模型共享":"停用普通模型共享")) {
+                    Button(actionLabel(pending)) {
                         Task { await perform(pending) }
                     }
                 }
                 Button("取消",role:.cancel) {}
             } message: {
                 if let pending {
-                    Text(pending.test ? "将使用服务器已有授权执行一次只读操作；不将结果发送给模型、不写入第三方数据。":"仅影响天枢普通模型新调用；不会变更第三方账号授权。")
+                    Text(pending.registration != nil ? "仅改变天枢本身的注册状态；不安装、卸载或执行外部软件，不变更账号权限。重新注册仍需单独启用。" : (pending.test ? "将使用服务器已有授权执行一次只读操作；不将结果发送给模型、不写入第三方数据。":"仅影响天枢普通模型新调用；不会变更第三方账号授权。"))
                 }
             }
     }
@@ -100,7 +102,12 @@ struct ConnectorManagementView: View {
             rowActions(item)
         }.padding(.vertical,5)
     }
+    private func actionLabel(_ action:ConnectorAction)->String {
+        if let register=action.registration {return register ? "重新注册已批准能力":"移除天枢注册"}
+        return action.test ? "测试已批准的实际只读范围" : (action.item.revoked ? "启用普通模型共享":"停用普通模型共享")
+    }
     private func statusText(_ item:SharedConnectorItem) -> String {
+        if item.registered==false {return "已移除天枢注册（服务器原配置未删除）"}
         if item.revoked { return "已停用共享" }
         if item.status=="verified_read" { return "上次只读测试通过" }
         if item.status=="failed" { return "上次只读测试失败" }
@@ -109,10 +116,13 @@ struct ConnectorManagementView: View {
     private func rowActions(_ item:SharedConnectorItem) -> some View {
         HStack {
             Button("执行只读测试") { pending=ConnectorAction(item:item,test:true);confirmation=true }
-                .disabled(item.revoked || busy)
+                .disabled(item.revoked || item.registered==false || busy)
             Spacer()
             Button(item.revoked ? "重新启用共享":"停用共享") { pending=ConnectorAction(item:item,test:false);confirmation=true }
-                .disabled(busy)
+                .disabled(busy || item.registered==false)
+            Menu {
+                Button(item.registered==false ? "重新注册":"移除天枢注册") {pending=ConnectorAction(item:item,test:false,registration:item.registered==false);confirmation=true}
+            } label:{Image(systemName:"ellipsis.circle")}.disabled(busy)
         }.buttonStyle(.borderless).font(.subheadline)
     }
     @ViewBuilder private var discoveredSection: some View {
@@ -146,9 +156,10 @@ struct ConnectorManagementView: View {
         guard !busy else { return }
         busy=true;error=nil
         do {
-            let path = action.test ? "api/nexus/shared-connectors/test":"api/nexus/shared-connectors/enable"
+            let path = action.registration != nil ? "api/nexus/shared-connectors/registration" : (action.test ? "api/nexus/shared-connectors/test":"api/nexus/shared-connectors/enable")
             var payload:[String:Any] = ["id":action.item.id,"confirmed":true]
-            if !action.test { payload["enabled"] = action.item.revoked }
+            if let registered=action.registration {payload["registered"]=registered}
+            else if !action.test { payload["enabled"] = action.item.revoked }
             let result: SharedConnectorResult = try await model.decode(SharedConnectorResult.self,path:path,method:"POST",payload:payload)
             if !result.ok { error = "真实连接器测试未通过，未标记为已连接。" }
             else { Haptics.success() }

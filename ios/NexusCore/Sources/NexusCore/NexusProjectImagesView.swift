@@ -1,40 +1,9 @@
 import SwiftUI
-import CryptoKit
 import UniformTypeIdentifiers
 
-struct NexusProjectImageAsset: Decodable, Identifiable {
-    let project_id: String
-    let asset_id: String
-    let sha256: String
-    let name: String
-    let size_bytes: Int
-    let stored_at: Int64
-    var id: String { asset_id }
-
-    func valid(for projectID: String) -> Bool {
-        project_id == projectID && asset_id == sha256 &&
-        sha256.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil &&
-        (1...(12*1024*1024)).contains(size_bytes) &&
-        !name.isEmpty && name.count <= 120 &&
-        !name.contains("/") && !name.contains("\\") &&
-        !name.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
-    }
-
-    func matches(_ data: Data) -> Bool {
-        guard data.count == size_bytes, data.count <= 12 * 1024 * 1024, data.count >= 33 else { return false }
-        let prefix = [UInt8](data.prefix(24))
-        guard prefix.prefix(8).elementsEqual([137,80,78,71,13,10,26,10]),
-              prefix[12..<16].elementsEqual([73,72,68,82]) else { return false }
-        func dimension(_ offset: Int) -> Int { prefix[offset..<offset+4].reduce(0) { ($0 << 8) + Int($1) } }
-        guard (1...4096).contains(dimension(16)), (1...4096).contains(dimension(20)) else { return false }
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == sha256
-    }
-}
 private struct ProjectImageListReply: Decodable { let assets: [NexusProjectImageAsset] }
 
-private func projectImageQuery(_ raw: String) -> String? {
-    raw.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"))
-}
+
 
 struct NexusProjectImagesView: View {
     @ObservedObject var model: AppModel
@@ -92,7 +61,7 @@ struct NexusProjectImagesView: View {
     }
     @MainActor private func load() async {
         guard !loading, model.authenticated, !model.locked,
-              !projectID.isEmpty, let encoded = projectImageQuery(projectID) else { return }
+              !projectID.isEmpty, projectID.count <= 200, let encoded = projectImageQuery(projectID) else { return }
         loading = true; loaded = false; error = nil
         defer { loading = false }
         do {
@@ -156,13 +125,17 @@ private struct NexusProjectImagePreview: View {
             .toolbar { ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } } }
             .task { await load() }
             .fileExporter(isPresented: $exporting, document: bytes.map(ProjectImageDocument.init(bytes:)),
-                          contentType: .png, defaultFilename: item.name) { result in
+                          contentType: .png, defaultFilename: exportName) { result in
                 if case .failure(let err) = result { error = err.localizedDescription }
             }
             .onDisappear { bytes = nil }
             .onChange(of: model.locked) { locked in if locked { bytes = nil; exporting = false; dismiss() } }
             .onChange(of: model.authenticated) { signedIn in if !signedIn { bytes = nil; exporting = false; dismiss() } }
         }
+    }
+    private var exportName: String {
+        let safe = [".", ".."].contains(item.name) ? "project-image-" + String(item.sha256.prefix(12)) : item.name
+        return safe.lowercased().hasSuffix(".png") ? safe : safe + ".png"
     }
     @MainActor private func load() async {
         guard !loading, item.valid(for: projectID), model.authenticated, !model.locked,

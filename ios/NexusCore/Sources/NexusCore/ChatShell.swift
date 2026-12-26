@@ -274,7 +274,7 @@ struct ChatRootView: View {
                     #endif
                     if dot && currentPermits {
                         Button { showBriefing = true } label: {
-                            DotFace(active: model.dotStreaming || model.dotPreparing, mood: DotMood.resolve(active: model.dotStreaming || model.dotPreparing, status: model.dotPendingStatus, error: model.dotError, online: model.dotStatus?.online))
+                            DotFace(active: model.dotStreaming || model.dotPreparing, mood: model.currentDotMood)
                                 .frame(width: 64, height: 64).offset(y: -6).allowsHitTesting(false)
                                 .frame(width: 44, height: 46).contentShape(Rectangle())
                         }.accessibilityLabel("Dot 简报与形象").accessibilityIdentifier("chat.avatar")
@@ -446,10 +446,34 @@ struct ChatRootView: View {
     }
 }
 
+private struct DotReplySaveRequest: Identifiable {
+    let id = UUID()
+    let document: NexusSavedDocument
+    let session: String
+    let server: String
+}
+
 struct DotChat: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     var findTarget: UUID? = nil
     @State private var selected: SelectedAttachment?
+    @State private var saveRequest: DotReplySaveRequest?
+    @State private var saveError: String?
+    private func sameAllowedSession(_ sid: String, _ server: String) -> Bool {
+        model.authenticated && !model.locked && model.serverURL == server && model.dotSessionId == sid &&
+            model.chatPrivacyPermits("hermes", sid) && !model.chatPrivacyProtected("hermes", sid)
+    }
+    private var saveReply: ((String) -> Void)? {
+        guard let sid = model.dotSessionId, sameAllowedSession(sid, model.serverURL) else { return nil }
+        let server = model.serverURL
+        return { text in
+            guard sameAllowedSession(sid, server), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let title = String((text.split(separator: "\n").first.map { String($0) } ?? "Dot 回复").prefix(80))
+            saveRequest = .init(document: NexusSavedDocument(title: title, text: text, source: "Dot 回复"),
+                                session: sid, server: server)
+        }
+    }
     var body: some View {
         VStack(spacing: 0) {
             if let err = model.dotError { ErrorBanner(err) { Task { await model.refreshDot() } } }
@@ -462,7 +486,7 @@ struct DotChat: View {
                              status: model.dotPendingStatus, streaming: model.dotStreaming,
                              conversationKey: model.dotSessionId.map { "dot:" + $0 }, scrollTarget: findTarget, onEditUserMessage: model.dotDraft.isEmpty && model.dotFiles.isEmpty && model.dotPhotos.isEmpty ? { text in
                                  if model.dotDraft.isEmpty { model.dotDraft = text }
-                             } : nil) { item in
+                             } : nil, onSaveReply: saveReply) { item in
                 selected = SelectedAttachment(item: item, agent: "hermes", sid: model.dotSessionId ?? "")
             }.id(model.dotSessionId)
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -470,6 +494,24 @@ struct DotChat: View {
             }
         }
         .sheet(item: $selected) { AttachmentPreviewSheet(model: model, selection: $0) }
+        .sheet(item: $saveRequest) { request in
+            if sameAllowedSession(request.session, request.server) {
+                NexusDocumentEditor(draft: request.document) { document in
+                    guard sameAllowedSession(request.session, request.server) else { return false }
+                    do { try NexusDocumentStore.add(document, server: request.server); return true }
+                    catch { saveError = "本机资料空间写入失败。"; return false }
+                }
+            }
+        }
+        .alert("保存未完成", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+            Button("知道了") { saveError = nil }
+        } message: { Text(saveError ?? "") }
+        .onChange(of: model.dotSessionId) { _ in saveRequest = nil }
+        .onChange(of: model.locked) { locked in if locked { saveRequest = nil } }
+        .onChange(of: model.authenticated) { signedIn in if !signedIn { saveRequest = nil } }
+        .onChange(of: privacy.policy.epoch) { _ in
+            if let request = saveRequest, !sameAllowedSession(request.session, request.server) { saveRequest = nil }
+        }
         .task {
             if !model.dotLoaded && !model.dotRefreshing { await model.refreshDot() }
             while !Task.isCancelled && model.authenticated {
@@ -541,6 +583,7 @@ struct ConversationFeed: View {
     var conversationKey: String? = nil
     var scrollTarget: UUID? = nil
     var onEditUserMessage: ((String) -> Void)? = nil
+    var onSaveReply: ((String) -> Void)? = nil
     var attachment: ((AttachmentItem) -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
@@ -592,7 +635,7 @@ struct ConversationFeed: View {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
                         ChatMessageBubble(message: message, onAttachment: attachment, onEditUserMessage: onEditUserMessage,
-                                          ratingKey: NexusLocalRatings.key(session: conversationKey, index: index, message: message))
+                                          ratingKey: NexusLocalRatings.key(session: conversationKey, index: index, message: message), onSaveReply: onSaveReply)
                             .id(visualID(index))
                             .background {
                                 GeometryReader { geo in

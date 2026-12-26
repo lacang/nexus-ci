@@ -86,6 +86,8 @@ extension AppModel {
     }
 
     public func newProviderSession(_ providerId: String, title: String? = nil, model: String? = nil) async -> String? {
+        guard authenticated,!Task.isCancelled else {return nil}
+        let origin=providerCurrentSession[providerId], originServer=serverURL
         let p = provider(providerId)
         let chosen = model ?? p?.selected_model ?? p?.models?.first
         var payload: [String: Any] = ["provider": providerId]
@@ -93,6 +95,7 @@ extension AppModel {
         if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payload["title"] = title }
         do {
             let r: ChatSessionResponse = try await decode(ChatSessionResponse.self, path: "api/chat/sessions", method: "POST", payload: payload)
+            guard !Task.isCancelled,authenticated,serverURL==originServer,providerCurrentSession[providerId]==origin else {return nil}
             guard let s = r.session else { providerError = "服务端未返回会话"; return nil }
             var list = providerSessions[providerId] ?? []
             list.insert(s, at: 0)
@@ -174,14 +177,16 @@ extension AppModel {
     public func setProviderDraft(_ text: String, for providerId: String) { providerDrafts[providerId] = text }
 
     // MARK: 模型对话发送
-    public func sendProvider(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = [], sharedScope: SharedScope? = nil, onToolDispatch: ((String) -> Void)? = nil) async {
+    public func sendProvider(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = [], sharedScope: SharedScope? = nil, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
-        guard providerStreaming[providerId] != true else { return }
+        guard !Task.isCancelled,authenticated,providerStreaming[providerId] != true else { return }
+        let targetServer=serverURL
         if providerCurrentSession[providerId] == nil || providerCurrentSession[providerId]?.isEmpty == true {
-            guard await newProviderSession(providerId) != nil else { return }
+            guard let created=await newProviderSession(providerId),providerCurrentSession[providerId]==created else { return }
         }
-        guard let sid = providerCurrentSession[providerId], !sid.isEmpty else { return }
+        guard !Task.isCancelled,authenticated,serverURL==targetServer,providerStreaming[providerId] != true,
+              let sid = providerCurrentSession[providerId], !sid.isEmpty else { return }
         guard chatPrivacyPermits("provider:" + providerId, sid) else { return }
         let selectedModel = providerCurrentSessionInfo(providerId)?.model ?? provider(providerId)?.selected_model ?? ""
         if let sharedScope, !sharedScope.matches(providerId,selectedModel,provider(providerId)?.base_url ?? "") { providerError = "共享授权已失效，请重新选择"; return }
@@ -207,7 +212,7 @@ extension AppModel {
         if !images.isEmpty {
             payload["images"] = images.map { ["media_type": $0.media_type, "data": $0.data] }
         }
-        let turn = UUID(); providerTurns[providerId] = turn
+        let turn = requestID ?? UUID(); providerTurns[providerId] = turn
         payload["request_id"] = turn.uuidString
         let body = jsonBody(payload)
         var finished = false
@@ -272,16 +277,22 @@ extension AppModel {
 
     public func stopProvider(_ providerId: String) async {
         guard let sid = providerCurrentSession[providerId], providerStreaming[providerId] == true else { return }
-        let turn = providerTurns[providerId]
+        guard let turn = providerTurns[providerId] else { return }
+        let originServer=serverURL
         providerTurns[providerId] = nil; providerPendingStatus[providerId] = "正在确认取消…"; Haptics.impact()
-        defer { providerStreaming[providerId] = false; providerPendingText[providerId] = ""; providerPendingStatus[providerId] = "" }
-        guard let turn else { providerError = "已停止等待，服务器取消尚未确认。"; return }
+        defer {
+            if serverURL==originServer,providerCurrentSession[providerId]==sid,providerTurns[providerId]==nil {
+                providerStreaming[providerId] = false; providerPendingText[providerId] = ""; providerPendingStatus[providerId] = ""
+            }
+        }
         do {
             let (data,_) = try await client.raw("api/chat/sessions/\(enc(sid))/stop",method:"POST",
                 body:jsonBody(["request_id":turn.uuidString]),timeout:5.5)
             let ack = try JSONDecoder().decode(SharedStopAck.self,from:data)
-            if !ack.confirmed(turn) { providerError = "已停止等待，服务器取消尚未确认。" }
-        } catch { providerError = "已停止等待，服务器取消尚未确认。" }
+            if !ack.confirmed(turn),serverURL==originServer,providerCurrentSession[providerId]==sid,providerTurns[providerId]==nil { providerError = "已停止等待，服务器取消尚未确认。" }
+        } catch {
+            if serverURL==originServer,providerCurrentSession[providerId]==sid,providerTurns[providerId]==nil { providerError = "已停止等待，服务器取消尚未确认。" }
+        }
     }
 
     // MARK: 供应商管理

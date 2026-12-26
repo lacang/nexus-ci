@@ -130,6 +130,8 @@ final class NexusDictation: ObservableObject {
     private let router = SpeechRequestRouter()
     private var duplex = false
     private var ownsSession = false
+    private let standaloneOwner = UUID()
+    private var boundAudioOwner: UUID?
     private var starting = false
     private var lifecycle = UUID()
     private var segment = UUID()
@@ -137,8 +139,11 @@ final class NexusDictation: ObservableObject {
     private var consecutiveFailures = 0
     var level: Double { router.level }
 
-    func start(duplex: Bool = false, route: NexusDuplexRoute = .automatic) async {
+    func start(duplex: Bool = false, route: NexusDuplexRoute = .automatic, ownerID: UUID? = nil) async {
         guard !starting, !active, audio == nil else { return }
+        if duplex {
+            guard let ownerID, NexusAudioLease.owns(ownerID) else { problem = "通话音频权限已失效。"; return }
+        }
         guard duplex || !LiveCallController.ownsAudio else {
             problem = "已有进行中的通话，请先挂断再使用独立语音输入。"
             return
@@ -165,11 +170,19 @@ final class NexusDictation: ObservableObject {
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")), recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
             problem = "设备的离线中文语音识别不可用。请使用系统键盘听写。"; return
         }
+        if duplex {
+            guard let ownerID, NexusAudioLease.owns(ownerID) else { problem = "通话音频权限已失效。"; return }
+            boundAudioOwner = ownerID
+        } else {
+            guard NexusAudioLease.claim(standaloneOwner) else { problem = "当前有其他录音或播放，请先停止。"; return }
+            boundAudioOwner = standaloneOwner
+        }
         self.duplex = duplex
         self.recognizer = recognizer
         do {
             let session = AVAudioSession.sharedInstance()
             try Task.checkCancellation()
+            guard let boundAudioOwner, NexusAudioLease.owns(boundAudioOwner) else { throw URLError(.cancelled) }
             if duplex {
                 // Keep a single voice-chat session through ASR rollovers and
                 // pauses; VPIO performs hardware/OS acoustic echo cancellation.
@@ -205,7 +218,7 @@ final class NexusDictation: ObservableObject {
             try engine.start()
             active = true
         } catch {
-            stop(keepSession: duplex)
+            stop()
             problem = duplex && route == .bluetooth ? "蓝牙通话路线不可用。请连接耳机或切换到系统自动。" :
                 (duplex ? "无法启动全双工麦克风与回声处理。" : "无法启动麦克风。")
         }
@@ -316,9 +329,15 @@ final class NexusDictation: ObservableObject {
         audio = nil
         recognizer = nil
         active = false
-        if !keepSession && ownsSession {
-            ownsSession = false
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if !keepSession || !duplex {
+            if let owner = boundAudioOwner, NexusAudioLease.owns(owner) {
+                if duplex {
+                    // The call owns the lease; only its matching dictation
+                    // session may deactivate the engine. Call end releases lease.
+                    if ownsSession { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+                } else { NexusAudioLease.release(owner) }
+            }
+            ownsSession = false; boundAudioOwner = nil
         }
     }
 }
@@ -374,7 +393,7 @@ struct NexusDictationSheet: View {
                     }
                 }
                 .onChange(of: scenePhase) { phase in
-                    if phase == .background { dictation.stop(); recorder.finish() }
+                    if phase == .background { dictation.stop(); recorder.suspend() }
                 }
                 .onDisappear { dictation.stop(); recorder.discard() }
         }
@@ -470,6 +489,8 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
     @Published var voiceProblem:String?
     private let synthesizer = AVSpeechSynthesizer()
     private var utterance: AVSpeechUtterance?
+    private let leaseID = UUID()
+    private var playGeneration = UUID()
     override private init() {
         super.init()
         synthesizer.delegate = self
@@ -482,6 +503,9 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
         }
         #endif
         if activeID == message.id {
+            #if os(iOS)
+            guard NexusAudioLease.owns(leaseID) else { stop(); voiceProblem = "朗读资源已释放。"; return }
+            #endif
             if cloud.playing { paused.toggle(); cloud.pause(paused); return }
             if paused { synthesizer.continueSpeaking(); paused = false }
             else { synthesizer.pauseSpeaking(at: .immediate); paused = true }
@@ -489,15 +513,27 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
         }
         stop()
         #if os(iOS)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [])
-        try? AVAudioSession.sharedInstance().setActive(true)
+        guard NexusAudioLease.claim(leaseID) else { voiceProblem = "其他录音或播放正在使用音频，请先停止。"; return }
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [])
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            releaseAudioLease()
+            voiceProblem = "无法启动朗读音频。"
+            return
+        }
         #endif
+        playGeneration = UUID()
+        let generation = playGeneration
         voiceProblem = nil
         if UserDefaults.standard.bool(forKey:"useDoubaoVoice"), let host {
             activeID = message.id
+            cloud.unauthorized = { [weak host] in host?.handleUnauthorized() }
             cloud.finished = { [weak self] in
-                self?.activeID = nil
-                self?.voiceProblem = self?.cloud.problem
+                guard let self, self.playGeneration == generation else { return }
+                self.activeID = nil; self.paused = false
+                self.voiceProblem = self.cloud.problem
+                self.releaseAudioLease()
             }
             cloud.append(message.text,client:host.client)
             return
@@ -506,16 +542,30 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
         utterance = next; activeID = message.id; paused = false
         synthesizer.speak(next)
     }
+    private func releaseAudioLease() {
+        #if os(iOS)
+        NexusAudioLease.release(leaseID)
+        #endif
+    }
     func stop() {
-        cloud.stop()
+        playGeneration = UUID()
         utterance = nil; activeID = nil; paused = false
+        cloud.unauthorized = nil
+        cloud.finished = nil
+        cloud.stop()
         synthesizer.stopSpeaking(at: .immediate)
+        releaseAudioLease()
+    }
+    private func finishUtterance(_ value: AVSpeechUtterance) {
+        guard utterance === value else { return }
+        utterance = nil; activeID = nil; paused = false
+        releaseAudioLease()
     }
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor [weak self] in
-            guard self?.utterance === utterance else { return }
-            self?.utterance = nil; self?.activeID = nil; self?.paused = false
-        }
+        Task { @MainActor [weak self] in self?.finishUtterance(utterance) }
+    }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in self?.finishUtterance(utterance) }
     }
 }
 

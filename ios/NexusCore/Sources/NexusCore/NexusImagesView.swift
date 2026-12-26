@@ -18,6 +18,7 @@ private struct NexusImageProviderProfile:Codable,Identifiable {
     var model:String
     var pricePerImage:Double?
     var currency:String
+    var jobs:NexusImageJobSettings?=nil
     var keyName:String {id=="legacy" ? "nexus_image_key":"nexus_image_key."+id}
 }
 struct NexusImagesView: View {
@@ -28,12 +29,16 @@ struct NexusImagesView: View {
     @AppStorage("nexus.image.size") private var defaultSize="auto"
     @AppStorage("nexus.image.quality") private var defaultQuality="auto"
     @AppStorage("nexus.image.count") private var defaultCount=1
+    @AppStorage("nexus.image.pending-jobs.v1") private var pendingJobs=Data()
     @AppStorage("nexus.image.providerProfiles.v1") private var storedProfiles=Data()
     @AppStorage("nexus.image.providerActive.v1") private var activeID="legacy"
     @State private var draftProviderID="legacy"
     @State private var draftProviderName=""
     @State private var draftPrice=""
     @State private var draftCurrency="CNY"
+    @State private var draftAsync=false
+    @State private var draftJobStatus=""
+    @State private var draftJobCancel=""
     @AppStorage("nexus.image.favorites") private var favoriteString=""
     @State private var apiKey=""
     @State private var draftEndpoint=""
@@ -57,11 +62,12 @@ struct NexusImagesView: View {
     private func loadProvider(_ provider:NexusImageProviderProfile) {
         draftProviderID=provider.id;draftProviderName=provider.name;draftEndpoint=provider.endpoint;draftEdits=provider.edits;draftModel=provider.model
         draftPrice=provider.pricePerImage.map{String($0)} ?? "";draftCurrency=provider.currency
+        draftAsync=provider.jobs != nil;draftJobStatus=provider.jobs?.statusEndpoint ?? "";draftJobCancel=provider.jobs?.cancelEndpoint ?? ""
         apiKey=KeychainStore.load(key:provider.keyName) ?? "";configError=nil
     }
     private func newProvider() {
         draftProviderID=UUID().uuidString;draftProviderName="";draftEndpoint="";draftEdits="";draftModel=""
-        draftPrice="";draftCurrency="CNY";apiKey="";configError=nil
+        draftPrice="";draftCurrency="CNY";draftAsync=false;draftJobStatus="";draftJobCancel="";apiKey="";configError=nil
     }
     private var favorites:Set<String> { Set(favoriteString.split(separator:",").map(String.init)) }
     private var options:NexusImageOptions { NexusImageOptions(size:defaultSize,quality:defaultQuality,count:defaultCount).normalized }
@@ -86,6 +92,9 @@ struct NexusImagesView: View {
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
+                if (try? JSONDecoder().decode([String:NexusImagePendingJob].self,from:pendingJobs))?[activeProvider.keyName] != nil {
+                    Label("此供应商有未结束或未取回的任务。打开创作方案可主动恢复查询，不会重新提交。",systemImage:"clock.arrow.circlepath").font(.caption).foregroundStyle(.secondary)
+                }
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack {
                         ForEach(["全部","精选","收藏","最近","历史"],id:\.self) { value in
@@ -143,7 +152,7 @@ struct NexusImagesView: View {
         }
         .onAppear { history=NexusImageHistory.list() }
         .sheet(item:$selected,onDismiss:{ previous=nil;history=NexusImageHistory.list() }) { item in
-            NexusImageEditor(template:item,endpoint:activeProvider.endpoint,editsEndpoint:activeProvider.edits,modelName:activeProvider.model,initial:descriptionText,defaults:options,previous:previous,model:model,credentialKey:activeProvider.keyName,estimatedUnitPrice:activeProvider.pricePerImage,currency:activeProvider.currency)
+            NexusImageEditor(template:item,endpoint:activeProvider.endpoint,editsEndpoint:activeProvider.edits,modelName:activeProvider.model,initial:descriptionText,defaults:options,previous:previous,model:model,credentialKey:activeProvider.keyName,estimatedUnitPrice:activeProvider.pricePerImage,currency:activeProvider.currency,jobSettings:activeProvider.jobs)
         }
         .sheet(isPresented:$showConfig,onDismiss:{apiKey=""}) { configuration }
     }
@@ -165,6 +174,14 @@ struct NexusImagesView: View {
                     SecureField("API Key",text:$apiKey)
                     if let configError { Text(configError).foregroundStyle(.red) }
                     Text("仅在你明确按下生成时访问该服务。参考图只会发送给你填写的编辑接口。可能产生费用；未提供定价时不猜测价格。").font(.caption)
+                }
+                Section("可选异步任务协议") {
+                    Toggle("使用支持真实 job_id 的服务",isOn:$draftAsync)
+                    if draftAsync {
+                        TextField("HTTPS 状态接口",text:Binding(get:{draftJobStatus},set:{draftJobStatus=$0;apiKey=""})).autocorrectionDisabled()
+                        TextField("HTTPS 取消接口（可选）",text:Binding(get:{draftJobCancel},set:{draftJobCancel=$0;apiKey=""})).autocorrectionDisabled()
+                        Text("仅适用于实现该协议的供应商或 Nexus 中转：生成 POST 返回 job_id/status，状态 GET?job_id=...，取消 POST {job_id}。必须使用同源 HTTPS，关闭时仍走普通同步生成。").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Section("可选参考价格（由你填写）") {
                     TextField("每张价格，留空表示未知",text:$draftPrice)
@@ -188,7 +205,11 @@ struct NexusImagesView: View {
                         let priceText=draftPrice.trimmingCharacters(in:.whitespacesAndNewlines)
                         let price=Double(priceText)
                         guard priceText.isEmpty || (price.map{$0.isFinite && $0>=0 && $0<=1_000_000} ?? false) else {configError="请输入有效的非负参考价格";return}
-                        let provider=NexusImageProviderProfile(id:draftProviderID,name:name,endpoint:clean,edits:edits,model:draftModel,pricePerImage:price,currency:draftCurrency)
+                        let jobStatus=draftJobStatus.trimmingCharacters(in:.whitespacesAndNewlines)
+                        let jobCancel=draftJobCancel.trimmingCharacters(in:.whitespacesAndNewlines)
+                        let jobs=draftAsync ? NexusImageJobSettings(statusEndpoint:jobStatus,cancelEndpoint:jobCancel.isEmpty ? nil:jobCancel):nil
+                        guard jobs?.valid(for:clean) ?? true else {configError="异步状态与取消接口须和生成接口同源 HTTPS。";return}
+                        let provider=NexusImageProviderProfile(id:draftProviderID,name:name,endpoint:clean,edits:edits,model:draftModel,pricePerImage:price,currency:draftCurrency,jobs:jobs)
                         var items=providers.filter{$0.id != provider.id}
                         guard items.count < 16 else{configError="本机最多 16 个图像服务配置";return}
                         items.append(provider)
@@ -206,7 +227,14 @@ struct NexusImagesView: View {
     }
     private var historyContent: some View {
         VStack(alignment:.leading,spacing:12) {
-            if visibleHistory.isEmpty && legacy.isEmpty { Text("还没有生成作品。").foregroundStyle(.secondary) }
+            let gifs=NexusImageGIF.list()
+            if visibleHistory.isEmpty && legacy.isEmpty && gifs.isEmpty { Text("还没有生成作品。").foregroundStyle(.secondary) }
+            if !gifs.isEmpty && query.isEmpty {
+                Text("本机 GIF").font(.headline)
+                ForEach(gifs,id:\.self){url in
+                    ShareLink(item:url){Label("GIF · "+((try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate)?.formatted(date:.abbreviated,time:.shortened) ?? "本机作品"),systemImage:"photo.on.rectangle.angled")}
+                }
+            }
             LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:12) {
                 ForEach(visibleHistory) { record in
                     Button {
@@ -306,6 +334,7 @@ struct NexusImageEditor:View {
     let credentialKey:String
     let estimatedUnitPrice:Double?
     let currency:String
+    let jobSettings:NexusImageJobSettings?
     @State private var projectRecord:NexusGeneratedImage?
     @State private var subject=""
     @State private var prompt=""
@@ -320,12 +349,22 @@ struct NexusImageEditor:View {
     @State private var canvasUndo:CanvasUndo?
     @State private var canvasExpansion:CanvasExpansion?
     @State private var savingPhotos=false
+    @State private var gifURL:URL?
+    @State private var makingGIF=false
+    @State private var confirmGIF=false
+    @State private var gifDelay=0.38
     private struct CanvasUndo { let original:Data;let mask:Data?;let size:String }
     private struct CanvasExpansion {let placement:NexusImageCanvas.Placement;let size:String}
     @State private var error:String?
     @State private var status:String?
     @State private var generation:Task<Void,Never>?
     @State private var runID=UUID()
+    @State private var remoteJob:NexusImageJobReceipt?
+    @State private var remoteContext:NexusImagePendingJob?
+    @AppStorage("nexus.image.pending-jobs.v1") private var pendingJobData=Data()
+    @State private var cancellingJob=false
+    @State private var confirmRemoteCancel=false
+    @State private var confirmForgetJob=false
     @State private var loadingReferences=false
     @State private var loadingMask=false
     @State private var referenceToken=UUID()
@@ -334,8 +373,8 @@ struct NexusImageEditor:View {
     @State private var maskItem:PhotosPickerItem?
     #endif
     @Environment(\.dismiss) private var dismiss
-    init(template:NexusImageTemplate,endpoint:String,editsEndpoint:String="",modelName:String,initial:String="",defaults:NexusImageOptions=NexusImageOptions(),previous:NexusGeneratedImage?=nil,model:AppModel?=nil,credentialKey:String="nexus_image_key",estimatedUnitPrice:Double?=nil,currency:String="CNY") {
-        self.template=template;self.endpoint=endpoint;self.editsEndpoint=editsEndpoint;self.modelName=modelName;self.model=model;self.credentialKey=credentialKey;self.estimatedUnitPrice=estimatedUnitPrice;self.currency=currency
+    init(template:NexusImageTemplate,endpoint:String,editsEndpoint:String="",modelName:String,initial:String="",defaults:NexusImageOptions=NexusImageOptions(),previous:NexusGeneratedImage?=nil,model:AppModel?=nil,credentialKey:String="nexus_image_key",estimatedUnitPrice:Double?=nil,currency:String="CNY",jobSettings:NexusImageJobSettings?=nil) {
+        self.template=template;self.endpoint=endpoint;self.editsEndpoint=editsEndpoint;self.modelName=modelName;self.model=model;self.credentialKey=credentialKey;self.estimatedUnitPrice=estimatedUnitPrice;self.currency=currency;self.jobSettings=jobSettings
         _subject=State(initialValue:previous?.subject ?? initial);_prompt=State(initialValue:previous?.prompt ?? template.prompt)
         _options=State(initialValue:(previous?.options ?? defaults).normalized);_results=State(initialValue:previous.map{[$0]} ?? [])
     }
@@ -370,28 +409,75 @@ struct NexusImageEditor:View {
                             }
                         }
                     }
+                    if results.count>=2 {
+                        VStack(alignment:.leading,spacing:7) {
+                            Text("本机 GIF 分镜").font(.headline)
+                            Text("按当前作品顺序合成 384×384 GIF；不做 AI 插帧，不会请求模型。").font(.caption).foregroundStyle(.secondary)
+                            Picker("每帧时长",selection:$gifDelay){Text("快速 0.25秒").tag(0.25);Text("标准 0.38秒").tag(0.38);Text("慢速 0.7秒").tag(0.7)}
+                            Button(makingGIF ? "正在制作 GIF…":"将当前作品制作 GIF"){confirmGIF=true}.disabled(busy || makingGIF)
+                            if let gifURL {ShareLink(item:gifURL){Label("分享 / 保存真实 GIF",systemImage:"square.and.arrow.up")}}
+                        }.padding(10).nexusGlass(radius:14)
+                    }
+                    if let context=remoteContext {
+                        VStack(alignment:.leading,spacing:8) {
+                            Text("服务端任务 · "+context.templateName).font(.headline)
+                            Text("job_id: "+context.jobID).font(.caption2).textSelection(.enabled)
+                            Text(remoteJob?.displayProgress ?? "尚未读取服务器状态").font(.footnote).foregroundStyle(.secondary)
+                            if remoteJob == nil || !busy {
+                                Button("恢复查询此任务") {resumeRemote()}.disabled(busy || cancellingJob || !matches(context))
+                            }
+                            if context.settings.cancelEndpoint != nil {
+                                Button(cancellingJob ? "等待取消回执…":"请求服务端取消",role:.destructive){confirmRemoteCancel=true}.disabled(cancellingJob || !matches(context))
+                            }
+                            if !matches(context) {Text("任务的原服务配置已更改；不会把当前密钥发送到旧接口。请恢复原配置，或复制任务编号后移除本机回执。").font(.caption).foregroundStyle(.secondary)}
+                            if !busy {Button("移除本机回执（不取消服务端）"){confirmForgetJob=true}.font(.caption)}
+                        }.padding(10).nexusGlass(radius:14)
+                    }
                     if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
                     if let error { Text(error).font(.footnote).foregroundStyle(.red) }
                     if busy {
                         HStack { ProgressView();Text("等待服务商返回，本机不会虚构进度");Spacer();Button("停止等待",role:.cancel){stop()} }
                             .font(.footnote)
-                    } else {
+                    } else if remoteContext==nil {
                         Button { start() } label: {
                             Text(results.isEmpty ? (referenceImages.isEmpty ? "生成图像":"编辑图像"):"再次生成").frame(maxWidth:.infinity)
                         }.buttonStyle(.borderedProminent)
-                            .disabled(loadingReferences || loadingMask || (canvasExpansion==nil && (subject+prompt).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
+                            .disabled(makingGIF || loadingReferences || loadingMask || (canvasExpansion==nil && (subject+prompt).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
                     }
+                    if jobSettings != nil {Text("异步协议仅用于纯文本生成；参考图编辑仍走明确配置的同步编辑入口。").font(.caption2).foregroundStyle(.secondary)}
                     Text("目标模型："+modelName+" · "+(NexusImageRequest.endpoint(endpoint)?.host ?? "未配置")).font(.caption2).foregroundStyle(.secondary)
                     Text(costEstimate).font(.caption2).foregroundStyle(.secondary)
                 }.padding(18)
-            }.navigationTitle(template.name).toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { if busy { stop() };dismiss() } } }
+            }.navigationTitle(template.name).toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { if busy { stop() };dismiss() }.disabled(makingGIF) } }
+            .confirmationDialog("向服务端发送取消请求？",isPresented:$confirmRemoteCancel,titleVisibility:.visible){Button("请求取消",role:.destructive){Task{await cancelRemote()}};Button("继续等待",role:.cancel){}}
+            .alert("移除本机任务回执？",isPresented:$confirmForgetJob){Button("移除",role:.destructive){forgetRemote()};Button("保留",role:.cancel){}}message:{Text("服务端仍可能继续处理或计费。此操作不发送取消请求。")}
+            .confirmationDialog("将当前作品按顺序合成为本机 GIF？",isPresented:$confirmGIF,titleVisibility:.visible){Button("制作 GIF"){Task{await makeGIF()}};Button("取消",role:.cancel){}}
             .sheet(isPresented:$showCanvas){canvasEditor}
             .sheet(item:$projectRecord) { record in
                 if let model { NexusImageProjectPicker(model:model,record:record) }
                 else { Text("工程服务尚未连接，作品仍保存在本机。请从已登录的天枢入口打开图像工坊。").padding() }
             }
+            .interactiveDismissDisabled(makingGIF)
+            .onAppear {restoreRemote()}
             .onDisappear { if busy { stop() };referenceToken=UUID() }
         }
+    }
+    @MainActor private func makeGIF() async {
+        guard !makingGIF,!busy,(2...3).contains(results.count) else {return}
+        makingGIF=true;error=nil;defer{makingGIF=false}
+        let urls=results.compactMap{NexusImageHistory.imageURL($0)},delay=gifDelay
+        do {
+            guard urls.count==results.count else {throw NexusImageRequestError.invalidImage}
+            let output=try await Task.detached(priority:.userInitiated){
+                let frames=try urls.map{url -> Data in
+                    let attrs=try FileManager.default.attributesOfItem(atPath:url.path)
+                    guard let size=attrs[.size] as? NSNumber,size.intValue<=24*1024*1024 else {throw NexusImageRequestError.tooLarge}
+                    return try Data(contentsOf:url)
+                }
+                return try NexusImageGIF.save(NexusImageGIF.build(frames,delay:delay))
+            }.value
+            gifURL=output;status="本机 GIF 已生成；可分享文件。";Haptics.success()
+        }catch {self.error="GIF 未能生成，原始作品仍保留。"}
     }
     private var costEstimate:String {
         let n=options.normalized.count
@@ -578,8 +664,8 @@ struct NexusImageEditor:View {
     }
     #endif
     @MainActor private func start() {
-        guard !busy,!loadingReferences,!loadingMask else {return}
-        let token=UUID();runID=token;busy=true;error=nil;status=nil
+        guard !busy,!makingGIF,!loadingReferences,!loadingMask,remoteContext==nil else {return}
+        let token=UUID();runID=token;busy=true;error=nil;status=nil;gifURL=nil
         let subjectText=subject,promptText=prompt,settings=options.normalized,isEdit = !referenceImages.isEmpty
         let expansion=canvasExpansion
         let expansionHint=expansion == nil ? "":"对透明新增画布自然延伸背景与主体边缘，保持遮罩不透明区域的人物身份、颜色和结构。"
@@ -590,6 +676,15 @@ struct NexusImageEditor:View {
             do {
                 let key=KeychainStore.load(key:credentialKey) ?? ""
                 let request=try NexusImageRequest.make(generations:endpoint,edits:editsEndpoint,model:modelName,key:key,prompt:full,options:settings,references:refs,mask:selectedMask)
+                if let jobs=jobSettings,!isEdit {
+                    guard jobs.valid(for:endpoint) else {throw NexusImageRequestError.configuration}
+                    let receipt=try await NexusImageService.job(request)
+                    guard runID==token else{return}
+                    let context=NexusImagePendingJob(jobID:receipt.job_id,state:receipt.status,subject:subjectText,prompt:promptText,options:settings,templateID:template.id,templateName:template.name,endpoint:endpoint,modelName:modelName,credentialKey:credentialKey,settings:jobs)
+                    remoteContext=context;remoteJob=receipt;persistRemote(context)
+                    try await watchRemote(context:context,initial:receipt,key:key,token:token)
+                    return
+                }
                 let outputs=try await NexusImageService.generate(request,maximum:settings.count)
                 try Task.checkCancellation()
                 guard runID==token else {return}
@@ -608,12 +703,118 @@ struct NexusImageEditor:View {
             } catch {
                 guard runID==token else {return}
                 self.error=(error as? NexusImageRequestError)?.errorDescription ?? "图像请求或本机保存未完成，请检查服务配置和网络。"
+                if remoteContext != nil {status="保留已确认的任务编号，可恢复查询；未再次提交。"}
+                else if jobSettings != nil && !isEdit {status="提交未收到任务编号；服务端可能仍处理或计费，请勿盲目重试。"}
             }
         }
     }
+
+    private var savedJobs:[String:NexusImagePendingJob] {
+        (try? JSONDecoder().decode([String:NexusImagePendingJob].self,from:pendingJobData)) ?? [:]
+    }
+    @MainActor private func restoreRemote() {
+        guard remoteContext==nil,let pending=savedJobs[credentialKey],NexusImageJobSettings.validID(pending.jobID) else{return}
+        remoteContext=pending
+        status="已恢复本机任务编号；需主动查询，不会重新生成。"
+    }
+    private func matches(_ context:NexusImagePendingJob)->Bool {
+        context.credentialKey==credentialKey && context.endpoint==endpoint && context.modelName==modelName && jobSettings==context.settings
+    }
+    @MainActor private func persistRemote(_ context:NexusImagePendingJob) {
+        var all=savedJobs;all[credentialKey]=context
+        if let data=try? JSONEncoder().encode(all){pendingJobData=data}
+    }
+    @MainActor private func clearRemote() {
+        var all=savedJobs;all.removeValue(forKey:credentialKey)
+        if let data=try? JSONEncoder().encode(all){pendingJobData=data}
+        remoteContext=nil;remoteJob=nil
+    }
+    @MainActor private func forgetRemote() {
+        guard !busy,!cancellingJob else{return}
+        clearRemote();status="已移除本机任务回执；没有向服务端发送取消请求。"
+    }
+    @MainActor private func resumeRemote() {
+        guard !busy,!cancellingJob,let context=remoteContext,matches(context) else{return}
+        let token=UUID();runID=token;busy=true;error=nil;status=nil
+        generation=Task {
+            defer{if runID==token {busy=false;generation=nil}}
+            do {
+                let key=KeychainStore.load(key:credentialKey) ?? ""
+                try await watchRemote(context:context,initial:nil,key:key,token:token)
+            }catch is CancellationError {} catch {
+                guard runID==token else{return}
+                self.error="服务端任务状态未确认，本机任务编号保留，可重试查询；未再次提交。"
+            }
+        }
+    }
+    @MainActor private func watchRemote(context:NexusImagePendingJob,initial:NexusImageJobReceipt?,key:String,token:UUID)async throws {
+        guard matches(context) else{throw NexusImageRequestError.configuration}
+        var receipt=initial
+        var updated=context
+        for _ in 0..<90 {
+            try Task.checkCancellation()
+            guard runID==token,remoteContext?.jobID==context.jobID else{return}
+            if receipt==nil {
+                let request=try context.settings.request(submit:context.endpoint,key:key,jobID:context.jobID,cancel:false)
+                receipt=try await NexusImageService.job(request,expectedID:context.jobID)
+            }
+            guard runID==token,remoteContext?.jobID==context.jobID,let current=receipt,current.job_id==context.jobID else{return}
+            remoteJob=current
+            if updated.state != current.status {updated.state=current.status;remoteContext=updated;persistRemote(updated)}
+            switch current.status {
+            case .succeeded:
+                let frames=try await NexusImageService.jobOutputs(current,maximum:context.options.count)
+                try Task.checkCancellation()
+                guard runID==token else{return}
+                let history=NexusImageHistory.list()
+                var made:[NexusGeneratedImage]=[]
+                for (index,frame) in frames.enumerated() {
+                    try Task.checkCancellation()
+                    guard runID==token else{return}
+                    if let existing=history.first(where:{$0.sourceJobID==context.jobID && $0.sourceJobEndpoint==context.endpoint && $0.sourceJobProvider==context.credentialKey && $0.sourceJobIndex==index}) {
+                        guard let url=NexusImageHistory.imageURL(existing),(try? Data(contentsOf:url))==frame else{throw NexusImageRequestError.malformed}
+                        made.append(existing)
+                    }else{
+                        let record=NexusGeneratedImage(id:UUID(),created:Date(),templateID:context.templateID,templateName:context.templateName,subject:context.subject,prompt:context.prompt,modelName:context.modelName,options:context.options,isEdit:false,sourceJobID:context.jobID,sourceJobEndpoint:context.endpoint,sourceJobProvider:context.credentialKey,sourceJobIndex:index)
+                        try NexusImageHistory.save(frame,record:record);made.append(record)
+                    }
+                    results=made
+                }
+                clearRemote();status="任务 "+context.jobID+" 已实际返回并保存 "+String(made.count)+" 张作品。";Haptics.success();return
+            case .failed:
+                clearRemote();status="服务端确认任务 "+context.jobID+" 失败；实际费用以服务端为准。";return
+            case .cancelled:
+                clearRemote();status="服务端确认已取消任务 "+context.jobID+"；不代表已停止或退回计费。";return
+            case .queued,.running,.cancelling:
+                receipt=nil
+                try await Task.sleep(nanoseconds:2_500_000_000)
+            }
+        }
+        status="本机查询达到本轮上限；任务编号保留，可主动恢复。服务端未确认完成或取消。"
+    }
+    @MainActor private func cancelRemote()async {
+        guard !cancellingJob,let context=remoteContext,matches(context),context.settings.cancelEndpoint != nil else{return}
+        cancellingJob=true;error=nil;defer{cancellingJob=false}
+        do {
+            let key=KeychainStore.load(key:credentialKey) ?? ""
+            let request=try context.settings.request(submit:context.endpoint,key:key,jobID:context.jobID,cancel:true)
+            let receipt=try await NexusImageService.job(request,expectedID:context.jobID)
+            guard remoteContext?.jobID==context.jobID else{return}
+            if receipt.status == .cancelled {
+                runID=UUID();generation?.cancel();generation=nil;busy=false
+                clearRemote();status="服务端确认已取消任务 "+context.jobID+"；不保证退费或停止计费。";Haptics.tick()
+            }else if receipt.status == .cancelling {
+                remoteJob=receipt
+                var updated=context;updated.state = .cancelling;remoteContext=updated;persistRemote(updated)
+                status="服务端返回正在取消；尚未确认完成。可继续查询。"
+            }else {
+                error="服务器未返回取消确认；任务编号保留，可继续查询。"
+            }
+        }catch {self.error="未收到服务端取消回执；任务可能仍运行或计费。"}
+    }
     @MainActor private func stop() {
         runID=UUID();generation?.cancel();generation=nil;busy=false
-        status="已停止本机等待。服务商未确认取消，可能仍继续处理或计费。";Haptics.tick()
+        status=remoteContext != nil ? "已暂停本机查询，任务回执已保留，可恢复查询或主动取消。":"已停止本机等待。服务商未确认取消，可能仍继续处理或计费。";Haptics.tick()
     }
 }
 

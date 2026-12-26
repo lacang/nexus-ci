@@ -227,3 +227,50 @@ struct VoiceToolFeedbackGate {
         return "我正在调用工具，稍等一下。"
     }
 }
+
+enum VoiceBackgroundPolicy {
+    static func permits(active: Bool, inBackground: Bool, authenticated: Bool, locked: Bool,
+                        privacyPermits: Bool, protected: Bool, mode: String, hasSession: Bool) -> Bool {
+        active && !inBackground && authenticated && !locked && privacyPermits && !protected &&
+            ["dot", "provider"].contains(mode) && hasSession
+    }
+}
+
+struct VoiceBackgroundNoticeQueue {
+    private var seen = Set<String>()
+    private var pending: [String] = []
+    mutating func observe(id: String, status: String, enabled: Bool) {
+        let label: String
+        switch status {
+        case "completed": label = "已完成"
+        case "failed": label = "已失败"
+        case "cancelled": label = "已确认取消"
+        default: return
+        }
+        guard seen.insert(id).inserted, enabled else { return }
+        pending.append("后台任务" + label + "，可以查看任务回执。")
+    }
+    mutating func next(enabled: Bool) -> String? {
+        guard enabled else { pending.removeAll(); return nil }
+        guard !pending.isEmpty else { return nil }
+        return pending.removeFirst()
+    }
+    mutating func discard() { pending.removeAll() }
+}
+
+/// A stale close must not release a later device/audio owner. The actual
+/// AVAudioSession lease wraps this deterministic policy on the main actor.
+struct VoiceAudioOwnership {
+    private(set) var owner: UUID?
+    mutating func claim(_ id: UUID) -> Bool {
+        guard owner == nil || owner == id else { return false }
+        owner = id
+        return true
+    }
+    func owns(_ id: UUID) -> Bool { owner == id }
+    mutating func release(_ id: UUID) -> Bool {
+        guard owner == id else { return false }
+        owner = nil
+        return true
+    }
+}

@@ -1,0 +1,148 @@
+import Foundation
+import SwiftUI
+import CryptoKit
+import UniformTypeIdentifiers
+
+struct NexusSavedDocument:Identifiable,Codable {
+    let id:UUID
+    var title:String
+    var text:String
+    var source:String
+    let createdAt:Date
+    init(title:String,text:String,source:String) {
+        self.id=UUID();self.title=title;self.text=text;self.source=source;self.createdAt=Date()
+    }
+}
+enum NexusDocumentStore {
+    static func namespace(_ server:String)->String {
+        SHA256.hash(data:Data(server.utf8)).map{String(format:"%02x",$0)}.joined()
+    }
+    private static func path(_ namespace:String) throws -> URL {
+        guard namespace.count==64,namespace.allSatisfy({ "0123456789abcdef".contains($0) }) else {throw URLError(.badURL)}
+        let root=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+        return root.appendingPathComponent("NexusDocuments-"+namespace+".json")
+    }
+    static func readChecked(_ server:String) throws -> [NexusSavedDocument] {
+        try readNamespace(namespace(server))
+    }
+    private static func readNamespace(_ ns:String) throws -> [NexusSavedDocument] {
+        let url=try path(ns)
+        guard FileManager.default.fileExists(atPath:url.path) else {return []}
+        let data=try Data(contentsOf:url)
+        guard data.count<=20_000_000 else {throw URLError(.dataLengthExceedsMaximum)}
+        return try JSONDecoder().decode([NexusSavedDocument].self,from:data)
+    }
+    static func write(_ values:[NexusSavedDocument],server:String) throws {
+        _=try readChecked(server) // never overwrite unreadable older archive
+        guard values.count<=250,values.allSatisfy({!$0.title.isEmpty && $0.title.count<=160 && !$0.text.isEmpty && $0.text.utf8.count<=256_000 && $0.source.count<=180}) else {throw URLError(.dataLengthExceedsMaximum)}
+        let data=try JSONEncoder().encode(values)
+        guard data.count<=20_000_000 else {throw URLError(.dataLengthExceedsMaximum)}
+        var url=try path(namespace(server))
+        #if os(iOS)
+        try data.write(to:url,options:[.atomic,.completeFileProtection])
+        #else
+        try data.write(to:url,options:.atomic)
+        try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
+        #endif
+        var attrs=URLResourceValues();attrs.isExcludedFromBackup=true;try? url.setResourceValues(attrs)
+    }
+    static func add(_ value:NexusSavedDocument,server:String) throws {
+        var docs=try readChecked(server)
+        docs.insert(value,at:0)
+        try write(docs,server:server)
+    }
+    static func sharedID(_ doc:NexusSavedDocument,server:String)->String {
+        "local.document."+namespace(server)+"."+doc.id.uuidString
+    }
+    static func selectedStillValid(_ item:SharedItem)->Bool {
+        let parts=item.id.split(separator:".")
+        guard parts.count==4,parts[0]=="local",parts[1]=="document",let id=UUID(uuidString:String(parts[3])),
+              let docs=try? readNamespace(String(parts[2])) else{return false}
+        return docs.contains{$0.id==id && $0.title==item.label && String($0.text.prefix(5000))==item.preview}
+    }
+}
+struct NexusDocumentsView:View {
+    @ObservedObject var model:AppModel
+    @State private var docs:[NexusSavedDocument]=[]
+    @State private var query=""
+    @State private var selected:NexusSavedDocument?
+    @State private var draft:NexusSavedDocument?
+    @State private var draftServer=""
+    @State private var importing=false
+    @State private var removing:NexusSavedDocument?
+    @State private var confirmRemove=false
+    @State private var error:String?
+    var body:some View {
+        List {
+            Section {
+                Text("本机私有资料空间。仅保存明确选择的文字，不自动同步、读取历史或向模型发送。普通模型共享权限中可另行选择。").font(.caption).foregroundStyle(.secondary)
+                Button("新建文字资料"){draftServer=model.serverURL;draft=NexusSavedDocument(title:"",text:"",source:"本机新建")}
+                Button("导入 UTF-8 文本"){importing=true}
+                if let error {Text(error).foregroundStyle(.red).font(.caption)}
+            }
+            Section("服务器知识库") {NavigationLink("Basic Memory · 真实状态与同步"){NexusKnowledgeView(model:model)}}
+            Section("已保存资料") {
+                ForEach(docs.filter{query.isEmpty || ($0.title+" "+$0.text).localizedCaseInsensitiveContains(query)}) { doc in
+                    Button {
+                        selected=doc
+                    } label:{
+                        VStack(alignment:.leading,spacing:4){
+                            Text(doc.title).font(.headline)
+                            Text(doc.source+" · "+String(doc.text.utf8.count)+" bytes").font(.caption2).foregroundStyle(.secondary)
+                            Text(doc.text).font(.caption).lineLimit(2).foregroundStyle(.secondary)
+                        }
+                    }.swipeActions {Button("删除",role:.destructive){removing=doc;confirmRemove=true}}
+                }
+            }
+        }.navigationTitle("资料空间").searchable(text:$query,prompt:"搜索标题与正文")
+            .task(id:model.serverURL){selected=nil;draft=nil;removing=nil;confirmRemove=false;reload()}
+            .sheet(item:$selected){doc in
+                NavigationStack{ScrollView{Text(doc.text).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding()}.navigationTitle(doc.title).toolbar{Button("关闭"){selected=nil}}}
+            }
+            .sheet(item:$draft){ doc in
+                NexusDocumentEditor(draft:doc,onSave:{value in
+                    guard model.serverURL==draftServer else {self.error="资料所属服务器已切换，请重新选择。";return false}
+                    do{try NexusDocumentStore.add(value,server:draftServer);reload();return true}catch{self.error="保存失败："+error.localizedDescription;return false}
+                })
+            }
+            .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.json,.sourceCode]){result in
+                do {
+                    let url=try result.get()
+                    let accessed=url.startAccessingSecurityScopedResource()
+                    defer{if accessed{url.stopAccessingSecurityScopedResource()}}
+                    let info=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+                    guard info.isRegularFile==true,info.isSymbolicLink != true, let size=info.fileSize,size<=256_000 else{throw URLError(.dataLengthExceedsMaximum)}
+                    let text=try readNexusText(url)
+                    draftServer=model.serverURL;draft=NexusSavedDocument(title:String(url.lastPathComponent.prefix(160)),text:text,source:"本机选择文件")
+                } catch {self.error="导入失败："+error.localizedDescription}
+            }
+            .confirmationDialog("删除本机资料？",isPresented:$confirmRemove,titleVisibility:.visible){
+                Button("删除",role:.destructive){if let removing{
+                    do{try NexusDocumentStore.write(docs.filter{$0.id != removing.id},server:model.serverURL);reload()}catch{self.error="删除未完成："+error.localizedDescription}
+                }}
+                Button("取消",role:.cancel){}
+            }
+    }
+    private func reload(){
+        do {docs=try NexusDocumentStore.readChecked(model.serverURL);error=nil}
+        catch {docs=[];self.error="无法读取现有资料："+error.localizedDescription}
+    }
+}
+struct NexusDocumentEditor:View {
+    @Environment(\.dismiss) private var dismiss
+    @State var draft:NexusSavedDocument
+    @State private var failed=false
+    let onSave:(NexusSavedDocument)->Bool
+    var body:some View {
+        NavigationStack{
+            Form{
+                TextField("资料标题",text:$draft.title)
+                TextEditor(text:$draft.text).frame(minHeight:180)
+                Text("仅保存到本机资料空间，不会自动发送给模型。").font(.caption).foregroundStyle(.secondary)
+                if failed{Text("本机保存未成功，保留编辑内容。").foregroundStyle(.red)}
+                Button("确认保存到本机"){if onSave(draft){dismiss()}else{failed=true}}
+                    .disabled(draft.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || draft.title.count>160 || draft.text.isEmpty || draft.text.utf8.count>256_000)
+            }.navigationTitle("审核资料").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}}
+        }
+    }
+}

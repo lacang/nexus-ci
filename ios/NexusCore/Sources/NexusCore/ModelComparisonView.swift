@@ -110,40 +110,74 @@ struct ModelComparisonView: View {
     private var valid:Bool {choice.count==2 && choice[0] != choice[1] && !question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
     var body:some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment:.leading,spacing:12) {
-                    Text("只发送这里输入的同一道题。不会共享已有对话、个人记忆、技能、连接器或附件。两个模型各自形成独立服务器会话。").font(.caption).foregroundStyle(.secondary)
-                    TextEditor(text:$question).frame(minHeight:100).disabled(run.busy)
-                    routePicker("模型 A",value:$first)
-                    routePicker("模型 B",value:$second)
-                    ForEach(choice) { route in
-                        Text(app.providerName(route.provider)+" · "+route.model+" · "+(details[route.provider]?[route.model]?.priceText ?? "价格未知")).font(.caption).foregroundStyle(.secondary)
+            content
+                .navigationTitle("模型同题对比")
+                .toolbar {
+                    ToolbarItem(placement:.cancellationAction) {
+                        Button("关闭"){dismiss()}.disabled(run.busy)
                     }
-                    Button("确认发送同题至两个模型") {
-                        pendingRoutes=choice;pendingQuestion=question;confirmed=true
-                    }.buttonStyle(.borderedProminent).disabled(!valid || run.busy)
-                    if !run.lanes.isEmpty {
-                        HStack(alignment:.top,spacing:10) {
-                            ForEach(run.lanes) { lane in laneCard(lane) }
-                        }
-                    }
-                    Text("各模型费用独立，实时账单未知。结果保存在对应供应商的会话记录，未自动转发给其他模型。").font(.caption2).foregroundStyle(.secondary)
-                }.padding()
-            }
-            .navigationTitle("模型同题对比")
-            .toolbar {ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(run.busy)}}
-            .interactiveDismissDisabled(run.busy)
-            .confirmationDialog("同意发送两次实际模型请求？",isPresented:$confirmed,titleVisibility:.visible) {
-                Button("同意两次发送及各自费用") {run.start(app:app,question:pendingQuestion,routes:pendingRoutes)}
-                Button("取消",role:.cancel){}
-            } message:{
-                Text(pendingRoutes.map{"\($0.provider) · \($0.model) · \($0.baseURL)"}.joined(separator:"\n")+"\n实际费用可能未知，不会自动切换或额外重试。")
-            }
-            .task {
-                await app.refreshProviders()
-                details=(try? await app.client.decode([String:[String:ProviderModelDetail]].self,path:"api/providers/model-details")) ?? [:]
+                }
+                .interactiveDismissDisabled(run.busy)
+                .confirmationDialog("同意发送两次实际模型请求？",isPresented:$confirmed,titleVisibility:.visible,actions:confirmationActions,message:confirmationMessage)
+                .task {await refreshRoutes()}
+        }
+    }
+    private var content:some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:12) {
+                questionSection
+                routeSection
+                submitButton
+                resultSection
+                Text("各模型费用独立，实时账单未知。结果保存在对应供应商的会话记录，未自动转发给其他模型。").font(.caption2).foregroundStyle(.secondary)
+            }.padding()
+        }
+    }
+    private var questionSection:some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text("只发送这里输入的同一道题。不会共享已有对话、个人记忆、技能、连接器或附件。两个模型各自形成独立服务器会话。").font(.caption).foregroundStyle(.secondary)
+            TextEditor(text:$question).frame(minHeight:100).disabled(run.busy)
+        }
+    }
+    private var routeSection:some View {
+        VStack(alignment:.leading,spacing:6) {
+            routePicker("模型 A",value:$first)
+            routePicker("模型 B",value:$second)
+            ForEach(choice) { route in
+                Text(routePriceText(route)).font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+    private func routePriceText(_ route:ComparisonRoute)->String {
+        let price=details[route.provider]?[route.model]?.priceText ?? "价格未知"
+        return app.providerName(route.provider)+" · "+route.model+" · "+price
+    }
+    private var submitButton:some View {
+        Button("确认发送同题至两个模型",action:prepare)
+            .buttonStyle(.borderedProminent).disabled(!valid || run.busy)
+    }
+    private func prepare() {
+        pendingRoutes=choice;pendingQuestion=question;confirmed=true
+    }
+    @ViewBuilder private var resultSection:some View {
+        if !run.lanes.isEmpty {
+            HStack(alignment:.top,spacing:10) {
+                ForEach(run.lanes) { lane in laneCard(lane) }
+            }
+        }
+    }
+    @ViewBuilder private func confirmationActions()->some View {
+        Button("同意两次发送及各自费用") {run.start(app:app,question:pendingQuestion,routes:pendingRoutes)}
+        Button("取消",role:.cancel){}
+    }
+    private func confirmationMessage()->Text {
+        let addresses=pendingRoutes.map{"\($0.provider) · \($0.model) · \($0.baseURL)"}
+        return Text(addresses.joined(separator:"\n")+"\n实际费用可能未知，不会自动切换或额外重试。")
+    }
+    @MainActor private func refreshRoutes() async {
+        await app.refreshProviders()
+        typealias Details=[String:[String:ProviderModelDetail]]
+        details=(try? await app.client.decode(Details.self,path:"api/providers/model-details")) ?? [:]
     }
     private func routePicker(_ label:String,value:Binding<String>)->some View {
         Picker(label,selection:value) {

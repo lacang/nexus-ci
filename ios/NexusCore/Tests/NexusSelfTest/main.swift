@@ -196,7 +196,7 @@ do {
 
 // MARK: 工程中心 v2
 do {
-    let raw = "{\"id\":\"PROJ-2026-123\",\"name\":\"天枢 Nexus\",\"aliases\":[\"Nexus\"],\"status\":\"active\",\"stage\":\"开发\",\"priority\":\"P0\",\"updated\":\"2026-12-24\",\"goal\":\"统一控制中心\",\"capabilities\":[{\"name\":\"iOS\",\"detail\":\"原生客户端\",\"evidence\":\"/opt/data/nexus/ios\"}],\"assets\":[{\"name\":\"仓库\",\"kind\":\"repo\",\"location\":\"/opt/data/nexus\",\"evidence\":\"/opt/data/nexus\"}],\"outcomes\":[{\"name\":\"v0.4\",\"evidence\":\"/opt/data/nexus/docs/30\"}],\"issues\":[{\"title\":\"缺真机\",\"detail\":\"需 iPhone\",\"evidence\":\"/opt/data/nexus/docs\"}],\"next_actions\":[{\"action\":\"真机验收\",\"evidence\":\"/opt/data/nexus/docs\"}],\"evidence\":[{\"label\":\"仓库\",\"path\":\"/opt/data/nexus\"}],\"secondary\":{\"docs\":[{\"title\":\"README\",\"path\":\"/opt/data/nexus/README.md\"}],\"sessions\":[],\"git\":[{\"hash\":\"abc\",\"at\":1798000000000,\"subject\":\"v0.4\"}],\"updated_at\":1},\"source\":\"projects_v2\"}"
+    let raw = "{\"id\":\"DEMO-001\",\"name\":\"天枢 Nexus\",\"aliases\":[\"Nexus\"],\"status\":\"active\",\"stage\":\"开发\",\"priority\":\"P0\",\"updated\":\"2026-12-24\",\"goal\":\"统一控制中心\",\"capabilities\":[{\"name\":\"iOS\",\"detail\":\"原生客户端\",\"evidence\":\"/opt/data/nexus/ios\"}],\"assets\":[{\"name\":\"仓库\",\"kind\":\"repo\",\"location\":\"/opt/data/nexus\",\"evidence\":\"/opt/data/nexus\"}],\"outcomes\":[{\"name\":\"v0.4\",\"evidence\":\"/opt/data/nexus/docs/30\"}],\"issues\":[{\"title\":\"缺真机\",\"detail\":\"需 iPhone\",\"evidence\":\"/opt/data/nexus/docs\"}],\"next_actions\":[{\"action\":\"真机验收\",\"evidence\":\"/opt/data/nexus/docs\"}],\"evidence\":[{\"label\":\"仓库\",\"path\":\"/opt/data/nexus\"}],\"secondary\":{\"docs\":[{\"title\":\"README\",\"path\":\"/opt/data/nexus/README.md\"}],\"sessions\":[],\"git\":[{\"hash\":\"abc\",\"at\":1798000000000,\"subject\":\"v0.4\"}],\"updated_at\":1},\"source\":\"projects_v2\"}"
     let p = decode(ProjectV2.self, raw)
     check(p?.goal == "统一控制中心" && p?.stage == "开发", "ProjectV2 目标/阶段")
     check(p?.capabilities?.first?.evidence == "/opt/data/nexus/ios" && p?.assets?.first?.location == "/opt/data/nexus", "ProjectV2 能力/资产")
@@ -334,6 +334,7 @@ for sep in ["\n","\r\n","\r"] {
 check(activityLabel("正在连接 Hermes…") == "正在思考…", "连接提示")
 check(Persona.read(Data()).name == "Dot","形象默认值")
 runVoiceDuplexChecks(check)
+NexusAvatarMoodCheck.run()
 do { try NexusAvatarProfileCheck.run(); check(true, "avatar profile roundtrip") } catch { check(false, "avatar profile roundtrip") }
 print("NexusSelfTest: \(checks - failures)/\(checks) checks passed, failures=\(failures)")
 

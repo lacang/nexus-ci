@@ -111,6 +111,7 @@ public final class AppModel: ObservableObject {
     }
     #endif
     @Published var dotRun = UUID()
+    @Published var dotCompletionStamp: Date?
     @Published var dotSteps = [String]()
     @Published public var selectedTab: NexusTab = .dot { didSet { quick = false } }
     public func openDSHWebHub() {
@@ -393,7 +394,7 @@ public final class AppModel: ObservableObject {
         tasksV2 = nil; tasksV2Error = nil; projectsV2 = []; projectsV2Error = nil; projectDetails = [:]
         dotPhotos = []; dotFiles = []; dotPreparing = false
         dotStatus = nil; dotBriefing = nil; dotMemory = nil; dotLoaded = false; dotError = nil
-        dotJob?.cancel(); dotJob = nil; dotRun = UUID(); providerTurns.removeAll(); showDSHWebHub = false
+        dotJob?.cancel(); dotJob = nil; dotRun = UUID(); dotCompletionStamp = nil; providerTurns.removeAll(); showDSHWebHub = false
         dotSessionId = nil; dotMessages = []; dotStreaming = false; dotPendingText = ""; dotPendingStatus = ""; dotDraft = ""
         providers = []; providerPresets = []; providersError = nil
         quickStore.run = UUID(); quickStore = QuickStore(); quick = !UserDefaults.standard.bool(forKey:"startDot")

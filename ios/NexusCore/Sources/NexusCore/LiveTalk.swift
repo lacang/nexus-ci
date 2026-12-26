@@ -9,6 +9,7 @@ struct LiveTalk: View {
     @ObservedObject private var q: QuickStore
     @ObservedObject private var input: NexusDictation
     @ObservedObject private var cloud: VoiceQueue
+    @State private var showBackgroundTasks = false
     @AppStorage("dot.face") private var storedPersona = Data()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -37,6 +38,8 @@ struct LiveTalk: View {
                 Text(call.modelLabel).font(.title3.bold()).lineLimit(1)
                 Spacer()
                 Menu {
+                    Button("独立后台任务") { showBackgroundTasks = true }
+                        .disabled(!call.backgroundTasksAvailable)
                     Toggle("本次保存文字记录", isOn: $call.saveTranscript)
                         .disabled(call.privacyProtected)
                     Toggle("本次允许后台、锁屏通话", isOn: Binding(
@@ -134,6 +137,12 @@ struct LiveTalk: View {
             }.ignoresSafeArea()
         }
         .interactiveDismissDisabled(true)
+        .sheet(isPresented: $showBackgroundTasks) {
+            VoiceBackgroundSheet(call: call, client: call.backgroundTasks)
+        }
+        .onChange(of: call.backgroundTasksAvailable) { _, allowed in
+            if !allowed { showBackgroundTasks = false }
+        }
     }
 }
 

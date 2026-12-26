@@ -96,6 +96,82 @@ enum NexusImageRequest {
     }
 }
 
+
+/// Explicit optional asynchronous image protocol. This is never enabled by
+/// default; configure only a provider or Nexus adapter implementing this shape.
+struct NexusImageJobSettings:Codable,Equatable {
+    let statusEndpoint:String
+    let cancelEndpoint:String?
+    func valid(for submit:String)->Bool {
+        NexusImageRequest.sameOrigin(submit,statusEndpoint) &&
+        (cancelEndpoint.map{NexusImageRequest.sameOrigin(submit,$0)} ?? true)
+    }
+    static func validID(_ id:String)->Bool {
+        (1...128).contains(id.utf8.count) && id.utf8.allSatisfy{ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0==45 || $0==95 }
+    }
+    func request(submit:String,key:String,jobID:String,cancel:Bool)throws->URLRequest {
+        guard valid(for:submit),Self.validID(jobID),!key.isEmpty,key.utf8.count<=8192,key.rangeOfCharacter(from:.newlines)==nil,
+              let endpoint=NexusImageRequest.endpoint(cancel ? (cancelEndpoint ?? ""):statusEndpoint) else {throw NexusImageRequestError.configuration}
+        if cancel {
+            var request=URLRequest(url:endpoint,timeoutInterval:30);request.httpMethod="POST"
+            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            request.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")
+            request.httpBody=try JSONSerialization.data(withJSONObject:["job_id":jobID])
+            return request
+        }
+        guard var parts=URLComponents(url:endpoint,resolvingAgainstBaseURL:false) else {throw NexusImageRequestError.configuration}
+        parts.queryItems=[URLQueryItem(name:"job_id",value:jobID)]
+        guard let url=parts.url else {throw NexusImageRequestError.configuration}
+        var request=URLRequest(url:url,timeoutInterval:30);request.httpMethod="GET"
+        request.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")
+        return request
+    }
+}
+struct NexusImageJobItem:Decodable {
+    let b64_json:String?;let url:String?
+}
+struct NexusImageJobReceipt:Decodable {
+    enum State:String,Codable {case queued,running,cancelling,succeeded,failed,cancelled}
+    let job_id:String
+    let status:State
+    let progress:Int?
+    let data:[NexusImageJobItem]?
+    var progressText:String {
+        switch status {
+        case .queued:return "服务端排队中"
+        case .running:return "服务端正在生成"
+        case .cancelling:return "服务端正在取消，尚未确认"
+        case .succeeded:return "服务端已完成"
+        case .failed:return "服务端报告失败"
+        case .cancelled:return "服务端确认取消"
+        }
+    }
+    var displayProgress:String {
+        guard let progress,(0...100).contains(progress) else{return progressText+"（无百分比回执）"}
+        return progressText+" · "+String(progress)+"%"
+    }
+    static func decode(_ data:Data,expectedID:String?=nil)throws->Self {
+        guard let receipt=try? JSONDecoder().decode(Self.self,from:data),
+              NexusImageJobSettings.validID(receipt.job_id),
+              expectedID==nil || expectedID==receipt.job_id,
+              receipt.progress==nil || (0...100).contains(receipt.progress!) else {throw NexusImageRequestError.malformed}
+        return receipt
+    }
+}
+
+struct NexusImagePendingJob:Codable {
+    let jobID:String
+    var state:NexusImageJobReceipt.State
+    let subject:String
+    let prompt:String
+    let options:NexusImageOptions
+    let templateID:String
+    let templateName:String
+    let endpoint:String
+    let modelName:String
+    let credentialKey:String // Keychain lookup label only, never secret material
+    let settings:NexusImageJobSettings
+}
 struct NexusGeneratedImage: Codable, Identifiable, Equatable {
     let id:UUID
     let created:Date
@@ -108,6 +184,10 @@ struct NexusGeneratedImage: Codable, Identifiable, Equatable {
     let isEdit:Bool
     var canvasPlacement:String?=nil
     var canvasSize:String?=nil
+    var sourceJobID:String?=nil
+    var sourceJobEndpoint:String?=nil
+    var sourceJobProvider:String?=nil
+    var sourceJobIndex:Int?=nil
 }
 
 /// Separate immutable result folders; a regenerated template never overwrites a
@@ -215,8 +295,7 @@ enum NexusImageService {
         func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,newRequest request:URLRequest,completionHandler:@escaping (URLRequest?)->Void) { completionHandler(nil) }
     }
     private struct Response:Decodable {
-        let data:[Item]
-        struct Item:Decodable { let b64_json:String?;let url:String? }
+        let data:[NexusImageJobItem]
     }
     private static func bounded(_ session:URLSession,_ request:URLRequest,limit:Int) async throws -> Data {
         let (stream,response)=try await session.bytes(for:request)
@@ -233,29 +312,45 @@ enum NexusImageService {
         }
         try Task.checkCancellation();return data
     }
-    static func generate(_ request:URLRequest,maximum:Int) async throws -> [Data] {
+
+    private static func session()->URLSession {
         let config=URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest=180;config.timeoutIntervalForResource=240
-        let session=URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
-        defer { session.invalidateAndCancel() }
-        let json=try await bounded(session,request,limit:48*1024*1024)
-        guard let decoded=try? JSONDecoder().decode(Response.self,from:json) else { throw NexusImageRequestError.malformed }
-        guard !decoded.data.isEmpty else { throw NexusImageRequestError.empty }
+        return URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
+    }
+    private static func normalized(_ items:[NexusImageJobItem],session:URLSession,maximum:Int)async throws->[Data] {
+        guard !items.isEmpty else {throw NexusImageRequestError.empty}
         var results=[Data]()
-        for item in decoded.data.prefix(maximum) {
+        for item in items.prefix(min(3,max(1,maximum))) {
             try Task.checkCancellation()
             var raw:Data?
-            if let b64=item.b64_json,b64.utf8.count<=32*1024*1024+4 { raw=Data(base64Encoded:b64) }
+            if let b64=item.b64_json,b64.utf8.count<=32*1024*1024+4{raw=Data(base64Encoded:b64)}
             else if let address=item.url,let remote=URL(string:address),remote.scheme?.lowercased()=="https",remote.host != nil,remote.user==nil,remote.password==nil {
-                // A separately returned HTTPS image URL receives no API key.
                 raw=try await bounded(session,URLRequest(url:remote,timeoutInterval:60),limit:maxImageBytes)
             }
-            guard let raw,let normalized=png(raw) else { throw NexusImageRequestError.invalidImage }
+            guard let raw,let normalized=png(raw) else {throw NexusImageRequestError.invalidImage}
             results.append(normalized)
         }
-        guard !results.isEmpty else { throw NexusImageRequestError.empty }
+        guard !results.isEmpty else {throw NexusImageRequestError.empty}
         return results
     }
+    static func generate(_ request:URLRequest,maximum:Int) async throws -> [Data] {
+        let session=Self.session();defer {session.invalidateAndCancel()}
+        let json=try await bounded(session,request,limit:48*1024*1024)
+        guard let decoded=try? JSONDecoder().decode(Response.self,from:json) else {throw NexusImageRequestError.malformed}
+        return try await normalized(decoded.data,session:session,maximum:maximum)
+    }
+    static func job(_ request:URLRequest,expectedID:String?=nil)async throws->NexusImageJobReceipt {
+        let session=Self.session();defer{session.invalidateAndCancel()}
+        let data=try await bounded(session,request,limit:48*1024*1024)
+        return try NexusImageJobReceipt.decode(data,expectedID:expectedID)
+    }
+    static func jobOutputs(_ receipt:NexusImageJobReceipt,maximum:Int)async throws->[Data] {
+        guard receipt.status == .succeeded,let items=receipt.data else{throw NexusImageRequestError.malformed}
+        let session=Self.session();defer{session.invalidateAndCancel()}
+        return try await normalized(items,session:session,maximum:maximum)
+    }
+
 }
 
 /// Data-only expansion preparation. Generates an actual padded RGBA PNG and
@@ -321,6 +416,52 @@ enum NexusImageCanvas {
               canvas.count<=8*1024*1024,mask.count<=8*1024*1024,
               NexusImageService.maskCompatible(mask,reference:canvas) else {throw NexusImageRequestError.invalidImage}
         return Prepared(canvas:canvas,mask:mask,size:size)
+    }
+}
+
+/// Build a real animated GIF from explicit user-selected existing stills.
+/// There is no AI interpolation and no network call. Frames retain input order.
+enum NexusImageGIF {
+    static func build(_ frames:[Data],delay:Double=0.38) throws -> Data {
+        guard (2...3).contains(frames.count),delay.isFinite,(0.2...2.0).contains(delay) else {throw NexusImageRequestError.references}
+        let output=NSMutableData()
+        guard let dest=CGImageDestinationCreateWithData(output as CFMutableData,"com.compuserve.gif" as CFString,frames.count,nil) else {throw NexusImageRequestError.invalidImage}
+        CGImageDestinationSetProperties(dest,[kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)
+        let side=384
+        for raw in frames {
+            guard let source=NexusImageService.safeImageSource(raw),
+                  let thumbnail=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:side] as CFDictionary),
+                  let context=CGContext(data:nil,width:side,height:side,bitsPerComponent:8,bytesPerRow:side*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {throw NexusImageRequestError.invalidImage}
+            context.setFillColor(red:1,green:1,blue:1,alpha:1)
+            context.fill(CGRect(x:0,y:0,width:CGFloat(side),height:CGFloat(side)))
+            let factor=min(CGFloat(side)/CGFloat(thumbnail.width),CGFloat(side)/CGFloat(thumbnail.height))
+            let w=CGFloat(thumbnail.width)*factor,h=CGFloat(thumbnail.height)*factor
+            context.interpolationQuality = .high
+            context.draw(thumbnail,in:CGRect(x:(CGFloat(side)-w)/2,y:(CGFloat(side)-h)/2,width:w,height:h))
+            guard let image=context.makeImage() else {throw NexusImageRequestError.invalidImage}
+            CGImageDestinationAddImage(dest,image,[kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFDelayTime:delay,kCGImagePropertyGIFUnclampedDelayTime:delay]] as CFDictionary)
+        }
+        guard CGImageDestinationFinalize(dest),output.length<=4*1024*1024 else {throw NexusImageRequestError.invalidImage}
+        let data=output as Data
+        guard let source=CGImageSourceCreateWithData(data as CFData,nil),CGImageSourceGetCount(source)==frames.count else {throw NexusImageRequestError.invalidImage}
+        return data
+    }
+    static func root() throws -> URL {try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:false).appendingPathComponent("NexusImageGIFs",isDirectory:true)}
+    static func list()->[URL] {
+        guard let dir=try? root(),let files=try? FileManager.default.contentsOfDirectory(at:dir,includingPropertiesForKeys:[.isRegularFileKey,.isSymbolicLinkKey,.contentModificationDateKey]) else{return []}
+        return files.filter{url in
+            guard url.pathExtension=="gif",UUID(uuidString:url.deletingPathExtension().lastPathComponent) != nil,let values=try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey]) else{return false}
+            return values.isRegularFile==true && values.isSymbolicLink != true
+        }.sorted{((try? $0.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > ((try? $1.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast)}
+    }
+    static func save(_ data:Data) throws -> URL {
+        let root=try Self.root()
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        let count=try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil).count
+        guard count<64,data.count<=4*1024*1024 else {throw NexusImageRequestError.tooLarge}
+        let url=root.appendingPathComponent(UUID().uuidString+".gif")
+        try data.write(to:url,options:.atomic)
+        return url
     }
 }
 

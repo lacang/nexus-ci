@@ -11,7 +11,17 @@ public struct SharedScope {
     let local: [SharedItem]
     let labels: [String]
     func matches(_ provider: String, _ model: String, _ baseURL: String? = nil) -> Bool {
-        self.provider == provider && self.model == model && (baseURL == nil || self.baseURL == baseURL)
+        guard self.provider == provider && self.model == model && (baseURL == nil || self.baseURL == baseURL) else {return false}
+        for item in local {
+            if item.id.hasPrefix("local.assistant.") {
+                guard NexusAssistantStore.read().contains(where:{$0.enabled && "local.assistant."+$0.id.uuidString==item.id && $0.instructions==item.preview && $0.name==item.label}) else {return false}
+            } else if item.id.hasPrefix("local.document.") {
+                guard NexusDocumentStore.selectedStillValid(item) else {return false}
+            } else if item.id.hasPrefix("local.skill.") {
+                guard NexusSkillStore.read().contains(where:{$0.isEnabled && "local.skill."+String(describing:$0.id)==item.id && String($0.instruction.prefix(5000))==item.preview && $0.name==item.label}) else {return false}
+            }
+        }
+        return true
     }
     var payload: [String:Any] { ["confirmed":true, "provider":provider, "model":model, "base_url":baseURL, "nonce":nonce, "confirmed_at":confirmedAt, "ids":ids] }
     var instructions: String {
@@ -62,6 +72,12 @@ struct SharedCapabilitiesSheet: View {
         }
         for skill in NexusSkillStore.read().filter({$0.isEnabled && shareable($0.instruction)}) {
             list.append(SharedItem(id:"local.skill."+String(describing:skill.id),kind:"skill",label:skill.name,preview:String(skill.instruction.prefix(5000))))
+        }
+        for assistant in NexusAssistantStore.read().filter({$0.enabled && shareable($0.instructions)}) {
+            list.append(SharedItem(id:"local.assistant."+assistant.id.uuidString,kind:"assistant",label:assistant.name,preview:assistant.instructions))
+        }
+        for doc in (try? NexusDocumentStore.readChecked(app.serverURL)) ?? [] where shareable(doc.text) {
+            list.append(SharedItem(id:NexusDocumentStore.sharedID(doc,server:app.serverURL),kind:"document",label:doc.title,preview:String(doc.text.prefix(5000))))
         }
         return list
     }
@@ -120,7 +136,9 @@ struct SharedCapabilitiesSheet: View {
                 if let error { Text(error).foregroundStyle(.red).font(.footnote); Button("重试") { Task { await refresh() } } }
                 if initialKind == nil || initialKind == "reference" || initialKind == "memory" { section("memory","个人记忆") }
                 if initialKind == nil || initialKind == "reference" || initialKind == "project" { section("project","工程") }
+                if initialKind == nil || initialKind == "reference" || initialKind == "document" { section("document","资料空间（最多5000字/项）") }
                 if initialKind == nil || initialKind == "skill" { section("skill","技能") }
+                if initialKind == nil || initialKind == "assistant" || initialKind == "reference" { section("assistant","自定义助手配置") }
                 if initialKind == nil || initialKind == "reference" || initialKind == "connector" { section("connector","连接器") }
                 Section { NavigationLink("管理与导入本地技能") { NexusSkillsView(model:app) } }
             }
