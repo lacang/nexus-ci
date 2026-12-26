@@ -8,7 +8,7 @@ command -v xcodebuild >/dev/null
 command -v xcrun >/dev/null
 command -v python3 >/dev/null
 MODE="${NEXUS_PREVIEW_MODE:-full}"
-case "$MODE" in smoke|dock-accessibility|full) ;; *) echo "NEXUS_PREVIEW_MODE must be smoke, dock-accessibility or full" >&2; exit 2;; esac
+case "$MODE" in web|smoke|dock-accessibility|full) ;; *) echo "NEXUS_PREVIEW_MODE must be web, smoke, dock-accessibility or full" >&2; exit 2;; esac
 RECORD_DOCK="${NEXUS_PREVIEW_RECORD_DOCK:-0}"
 case "$RECORD_DOCK" in 0|1) ;; *) echo "NEXUS_PREVIEW_RECORD_DOCK must be 0 or 1" >&2; exit 2;; esac
 if [ "$MODE" = full ] && [ "$RECORD_DOCK" = 1 ]; then echo "Record dock only in smoke/dock-accessibility mode" >&2; exit 2; fi
@@ -56,6 +56,24 @@ assert "PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus" in s
 s = s.replace("com.tianshu.nexus", "com.tianshu.nexus.syntheticpreview").replace("              - nexus\n", "              - nexus-preview\n")
 p.write_text(s)
 PY
+if [ "$MODE" = web ]; then
+    # Only the disposable simulator project receives offline HTML in place of a network load.
+    python3 - <<'WEBFIX'
+from pathlib import Path
+p = Path("NexusCore/Sources/NexusCore/DSHMobileView.swift")
+s = p.read_text()
+assert s.count("        view = web\n        load(home)") == 1
+p.write_text(s.replace("        view = web\n        load(home)", r'''        view = web
+        let html = """
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>body{padding:24px;font:20px system-ui}button,input{font:inherit;margin:8px;min-height:48px}</style>
+        <p>Offline \(site.rawValue)</p>
+        <input id="draft" aria-label="draft-\(site.rawValue)">
+        <button onclick="document.getElementById('draft').value='kept-\(site.rawValue)';this.innerText='Saved-\(site.rawValue)'">Write-\(site.rawValue)</button>
+        """
+        activeNavigation = web.loadHTMLString(html, baseURL:home)'''))
+WEBFIX
+fi
 cat > NexusCore/Sources/NexusCore/PreviewOnly.swift <<'SWIFT'
 import SwiftUI
 
@@ -83,6 +101,10 @@ extension AppModel {
         chatSessions["hermes"] = []
         if scene == "quick" { quick = true }
         if scene == "harness" { openDSHWebHub() }
+        if scene == "webfixture" {
+            openDSHWebHub()
+            for page in mobile.pages.values { page.start() }
+        }
         if scene == "hub" { showFeatureHub = true }
         if scene == "projects" { selectedTab = .projects }
         if scene == "tasks" { selectedTab = .tasks }
@@ -113,7 +135,7 @@ struct PreviewApp: App {
     @StateObject private var model: AppModel
     let scene: String
     init() {
-        let allowed = Set(["login", "lock", "harness", "quick", "empty", "message", "long", "drawer", "studio", "gallery", "hub", "projects", "tasks", "devices"])
+        let allowed = Set(["login", "lock", "harness", "webfixture", "quick", "empty", "message", "long", "drawer", "studio", "gallery", "hub", "projects", "tasks", "devices"])
         scene = CommandLine.arguments.first(where: { allowed.contains($0) }) ?? "empty"
         let prefs = UserDefaults.standard
         // Assign before AppModel initializes or any retained WebKit object exists.
@@ -476,6 +498,49 @@ final class TapTests:XCTestCase {
         shot(gallery, "03-image-service-unsaved")
     }
 
+    @MainActor func testWebRetention() {
+        let app = openScene("webfixture")
+        func press(_ id:String) {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout:12), id)
+            button.tap()
+        }
+        func retained(_ site:String) {
+            let field = app.webViews.textFields["draft-"+site].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout:12),site)
+            XCTAssertEqual(field.value as? String, "kept-"+site)
+        }
+        press("web.server")
+        press("Write-server")
+        retained("server")
+        press("web.switch.hermes")
+        press("Write-hermes")
+        retained("hermes")
+        press("web.switch.mac")
+        press("Write-mac")
+        retained("mac")
+        for site in ["server","hermes","mac","server"] {
+            press("web.switch."+site)
+            retained(site)
+        }
+        press("web.close")
+        press("web.server")
+        retained("server")
+        print("NEXUS_WEB_RETAINED_THREE_DRAFTS")
+    }
+    @MainActor func testPrimaryControls() {
+        let app = openScene("quick")
+        for id in ["home.history", "home.new", "home.more", "home.voice", "home.model"] {
+            assertRoute(app, id, id)
+        }
+        app.buttons["home.model"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["选择模型"].waitForExistence(timeout:10))
+        app.buttons["取消"].firstMatch.tap()
+        tapDock(app, "circle.grid.2x2.fill")
+        assertRoute(app, "hub.arrange", "hub")
+        app.buttons["web.hermes"].firstMatch.tap()
+        assertRoute(app, "web.close", "hermes")
+    }
     @MainActor func testHome() {
         let app = openScene("quick")
         func tap(_ id:String) {
@@ -657,6 +722,7 @@ for appearance in $APPEARANCES; do
     fi
     run_selected() {
         case "$MODE" in
+            web) run_tests -only-testing:ControlTests/TapTests/testWebRetention -only-testing:ControlTests/TapTests/testPrimaryControls;;
             smoke) run_tests -only-testing:ControlTests/TapTests/testCriticalRoutes -only-testing:ControlTests/TapTests/testDrawerMotion;;
             dock-accessibility) run_tests -only-testing:ControlTests/TapTests/testDockAccessibilityFallback -only-testing:ControlTests/TapTests/testDrawerAccessibilityFallback;;
             *) run_tests;;
