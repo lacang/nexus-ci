@@ -107,6 +107,7 @@ struct ModelChatView: View {
     @State private var pendingFiles: [PendingAttachment] = []
     @State private var pickerError: String?
     @State private var sharedScope: SharedScope?
+    @State private var reanswer:ReanswerSelection?
     @State private var showShared = false
     @State private var sharedKind: String?
     @State private var sharedQuery = ""
@@ -124,6 +125,19 @@ struct ModelChatView: View {
     private var streaming: Bool { model.providerStreaming[providerId] == true }
     private var draft: Binding<String> {
         Binding(get: { model.providerDraft(for: providerId) }, set: { model.setProviderDraft($0, for: providerId) })
+    }
+    private var alternateQuestion:ReanswerSelection? {
+        guard let sid=session?.id,let key=model.chatPrivacyKey("provider:"+providerId,sid),!privacy.isProtected(key),
+              model.chatPrivacyPermits("provider:"+providerId,sid),messages.count>=2,
+              let answer=messages.last,answer.role=="assistant",let question=messages.dropLast().last,question.role=="user",!question.text.isEmpty else{return nil}
+        let source=answer.model ?? actualModel
+        guard !source.isEmpty else{return nil}
+        return ReanswerSelection(server:model.serverURL,session:sid,provider:providerId,model:source,question:question.text,original:answer.text)
+    }
+    private func canReanswer(_ value:ReanswerSelection)->Bool {
+        value.server==model.serverURL && model.providerCurrentSession[providerId]==value.session &&
+        model.chatPrivacyPermits("provider:"+providerId,value.session) &&
+        model.chatPrivacyKey("provider:"+providerId,value.session).map{!privacy.isProtected($0)}==true
     }
     private var replySaveAction:((String)->Void)? {
         guard let sid=session?.id,let key=model.chatPrivacyKey("provider:"+providerId,sid),!privacy.isProtected(key),
@@ -175,6 +189,7 @@ struct ModelChatView: View {
             ProviderSessionsView(model: model, providerId: providerId)
         }
         .sheet(item:$savedReply){reply in NexusDocumentEditor(draft:reply,onSave:saveReply)}
+        .sheet(item:$reanswer){value in ModelReanswerView(app:model,sourceProvider:value.provider,sourceModel:value.model,question:value.question,originalAnswer:value.original,permits:{canReanswer(value)})}
         .sheet(isPresented:$showShared) {
             SharedCapabilitiesSheet(app:model,provider:providerId,modelID:actualModel,prior:sharedScope,initialSearch:sharedQuery,initialKind:sharedKind) { scope in
                 guard sharedSession == session?.id, model.chatPrivacyPermits("provider:" + providerId,session?.id) else { return }
@@ -197,6 +212,7 @@ struct ModelChatView: View {
     private var composer: some View {
         VStack(spacing: NexusSpace.xs) {
             HStack {
+                if let value=alternateQuestion {Button("其他模型回答"){reanswer=value}.disabled(streaming)}
                 Button { openShared() } label: { Label("共享权限",systemImage:"lock.doc") }
                     .disabled(streaming || actualModel.isEmpty)
                 if let scope = sharedScope {
@@ -319,6 +335,7 @@ struct ProviderSessionsView: View {
     let providerId: String
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
+    @AppStorage("nexus.autoProviderTitle") private var autoTitle = true
     @State private var showRename = false
     @State private var renameSid = ""
     @State private var renameText = ""
@@ -341,6 +358,7 @@ struct ProviderSessionsView: View {
                         Image(systemName: "magnifyingglass").foregroundStyle(Color.nexusTextTertiary)
                         TextField("搜索会话标题或模型", text: $search).autocorrectionDisabled()
                     }
+                    Toggle("新会话自动使用首条文字标题",isOn:$autoTitle)
                 }
                 if sessions.isEmpty {
                     Section {

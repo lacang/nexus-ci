@@ -462,6 +462,7 @@ private struct NexusMarkdownProse: View {
     let text: String
     let font: Font
     let lineSpacing: CGFloat
+    @ScaledMetric(relativeTo: .body) private var tableColumnWidth: CGFloat = 140
     private enum Block {
         case paragraph(String)
         case heading(Int, String)
@@ -585,7 +586,7 @@ private struct NexusMarkdownProse: View {
                 let frameAlignment: Alignment = column == .trailing ? .trailing : column == .center ? .center : .leading
                 inline(cell).font(header ? NexusFont.caption.weight(.semibold) : NexusFont.footnote)
                     .multilineTextAlignment(textAlignment)
-                    .frame(width: 140, alignment: frameAlignment)
+                    .frame(width: min(280, max(120, tableColumnWidth)), alignment: frameAlignment)
                     .padding(NexusSpace.sm)
             }
         }.background(header ? Color.nexusGroupedFill.opacity(0.56) : Color.clear)
@@ -664,6 +665,42 @@ public struct ChatMessageBubble: View {
         localRating = localRating == value ? 0 : value
         NexusLocalRatings.store(localRating, key: ratingKey)
     }
+    private var replyActions: some View {
+        HStack(spacing: 2) {
+            if message.interrupted {
+                Text("已中断").font(NexusFont.caption2).foregroundStyle(Color.nexusWarning)
+            }
+            if !message.text.isEmpty {
+                Button { NexusPlatform.copy(message.text); Haptics.success() } label: {
+                    NexusGlyph(symbol: "doc.on.doc", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("复制回复")
+                Button { rate(1) } label: {
+                    Image(systemName: localRating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("本机评价：赞")
+                Button { rate(-1) } label: {
+                    Image(systemName: localRating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("本机评价：不赞")
+                NexusReplyReadButton(message: message)
+                ShareLink(item: message.text) {
+                    NexusGlyph(symbol: "square.and.arrow.up", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("分享回复")
+                Menu {
+                    if message.role == "assistant", let save = onSaveReply {
+                        Button { save(message.text) } label: {
+                            Label("保存到本机资料空间", systemImage: "bookmark")
+                        }
+                    }
+                    Text(nexusClock(message.ts))
+                    if let name = message.model { Text(name) }
+                } label: {
+                    NexusGlyph(symbol: "ellipsis", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("回复信息")
+            }
+        }
+        .buttonStyle(NexusPressStyle())
+        .foregroundStyle(Color.nexusTextSecondary)
+        .font(.subheadline)
+    }
     public var body: some View {
         if message.role == "user" {
             HStack {
@@ -697,6 +734,7 @@ public struct ChatMessageBubble: View {
                             Label(a.name ?? "附件", systemImage: "paperclip")
                                 .font(NexusFont.caption2).foregroundStyle(Color.nexusAccent).lineLimit(1)
                                 .padding(.horizontal, NexusSpace.sm).padding(.vertical, NexusSpace.xs)
+                                .frame(minHeight: NexusRadius.control).contentShape(Rectangle())
                                 .background(RoundedRectangle(cornerRadius: NexusRadius.sm, style: .continuous).fill(Color.nexusGroupedFill))
                         }.buttonStyle(.plain)
                     }
@@ -708,40 +746,13 @@ public struct ChatMessageBubble: View {
         } else {
             VStack(alignment: .leading, spacing: NexusSpace.xs) {
                 MarkdownText(message.text)
-                HStack(spacing: 2) {
-                    if message.interrupted {
-                        Text("已中断").font(NexusFont.caption2).foregroundStyle(Color.nexusWarning)
-                    }
-                    if !message.text.isEmpty {
-                        Button { NexusPlatform.copy(message.text); Haptics.success() } label: {
-                            NexusGlyph(symbol: "doc.on.doc", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("复制回复")
-                        Button { rate(1) } label: {
-                            Image(systemName: localRating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup").frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("本机评价：赞")
-                        Button { rate(-1) } label: {
-                            Image(systemName: localRating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown").frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("本机评价：不赞")
-                        NexusReplyReadButton(message: message)
-                        ShareLink(item: message.text) {
-                            NexusGlyph(symbol: "square.and.arrow.up", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("分享回复")
-                        Menu {
-                            if message.role == "assistant", let save = onSaveReply {
-                                Button { save(message.text) } label: {
-                                    Label("保存到本机资料空间", systemImage: "bookmark")
-                                }
-                            }
-                            Text(nexusClock(message.ts))
-                            if let name = message.model { Text(name) }
-                        } label: {
-                            NexusGlyph(symbol: "ellipsis", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
-                        }.accessibilityLabel("回复信息")
-                    }
+                ViewThatFits(in: .horizontal) {
+                    replyActions.fixedSize(horizontal: true, vertical: false)
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        replyActions.fixedSize(horizontal: true, vertical: false)
+                    }.accessibilityElement(children: .contain)
+                        .accessibilityHint("横向滑动查看更多回复操作")
                 }
-                .buttonStyle(NexusPressStyle())
-                .foregroundStyle(Color.nexusTextSecondary)
-                .font(.subheadline)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, NexusSpace.xxs)

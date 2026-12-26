@@ -21,4 +21,11 @@ check(!link.ready(authenticated:true, locked:true, booting:false, currentServer:
 check(!link.ready(authenticated:true, locked:false, booting:true, currentServer:"https://example.org/nexus"), "bootstrap first")
 check(link.ready(authenticated:true, locked:false, booting:false, currentServer:"https://example.org/nexus"), "authorized route")
 check(!link.ready(authenticated:true, locked:false, booting:false, currentServer:"https://other.example/nexus"), "wrong server")
-print("17 startup/deep-link contracts passed")
+check(NexusDisplayDensity.resolve(0, accessibility:true) == .comfortable, "dynamic type wins")
+check(NexusDisplayDensity.resolve(0, accessibility:false) == .compact, "compact explicit")
+check(NexusDisplayDensity.resolve(666, accessibility:false) == .standard, "invalid density fallback")
+for value in [NexusDisplayDensity.compact, .standard, .comfortable] {
+    check(value.rowHeight >= 44, "hit height")
+}
+check(NexusDisplayDensity.compact.conversationSpacing < NexusDisplayDensity.comfortable.conversationSpacing, "visible density")
+print("24 navigation and density contracts passed")

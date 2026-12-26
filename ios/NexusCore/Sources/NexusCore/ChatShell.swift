@@ -23,7 +23,13 @@ struct DrawerButton: View {
 struct ChatDrawer: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var privacy = NexusChatPrivacy.shared
+    @ObservedObject private var quickHistory: QuickStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage("nexus.displayDensity") private var densityValue = 1
     @State private var search = ""
+    init(model: AppModel) { self.model = model; self.quickHistory = model.quickStore }
+    private var density: NexusDisplayDensity { .resolve(densityValue, accessibility: dynamicTypeSize.isAccessibilitySize) }
+    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
     private func row(_ title: String, _ symbol: String, active: Bool = false,
                      action: @escaping () -> Void) -> some View {
         Button {
@@ -33,10 +39,10 @@ struct ChatDrawer: View {
         } label: {
             HStack(spacing: 13) {
                 NexusGlyph(symbol: symbol, size: 20, selected: active).frame(width: 23)
-                Text(title).lineLimit(1)
+                Text(title).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12).frame(minHeight: 46)
+            .padding(.horizontal, 12).padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 4 : 0).frame(minHeight: density.rowHeight)
             .background(RoundedRectangle(cornerRadius: 13).fill(active ? Color.chatFill : .clear))
             .contentShape(Rectangle())
         }.buttonStyle(NexusPressStyle()).accessibilityAddTraits(active ? .isSelected : [])
@@ -47,13 +53,18 @@ struct ChatDrawer: View {
             HStack {
                 NexusGlyph(symbol: "magnifyingglass", size: 18).foregroundStyle(.secondary)
                 TextField("搜索对话", text: $search).textFieldStyle(.plain)
+                    .accessibilityLabel("搜索已加载的原生对话")
+                if !search.isEmpty {
+                    Button { search = "" } label: { NexusControlIcon(symbol: "xmark.circle.fill", size: 15) }
+                        .buttonStyle(NexusPressStyle()).accessibilityLabel("清空对话搜索")
+                }
                 Button { model.drawerOpen = false } label: {
                     NexusControlIcon(symbol: "xmark", size: 17)
-                }.buttonStyle(NexusPressStyle()).accessibilityLabel("关闭侧栏").accessibilityIdentifier("drawer.close")
+                }.buttonStyle(NexusPressStyle()).accessibilityLabel("关闭侧栏").accessibilityIdentifier("drawer.close").keyboardShortcut(.cancelAction)
             }.padding(.leading, 12).padding(.trailing, 4).nexusGlass(radius: 24)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if search.isEmpty {
+                    if query.isEmpty {
                         row("Dot", "sparkles", active: model.selectedTab == .dot && !model.quick) { model.selectedTab = .dot }
                         row("自由对话", "bubble.left", active: model.quick) {
                             model.selectedTab = .dot; model.quick = true
@@ -66,23 +77,30 @@ struct ChatDrawer: View {
                         row("工程", "folder", active: model.selectedTab == .projects) { model.selectedTab = .projects }
                         row("设备", "desktopcomputer", active: model.selectedTab == .devices) { model.selectedTab = .devices }
                         Divider().padding(.vertical, 10)
+                    } else {
+                        Text("搜索已加载的原生短对话、Hermes 与普通模型会话；独立原版网页不在此范围。")
+                            .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).padding(12)
                     }
                     recent
                 }
             }.scrollDismissesKeyboard(.interactively)
             Divider()
             HStack {
-                row("设置", "gearshape") { model.showSettings = true }
+                VStack(alignment: .leading, spacing: 0) {
+                    row("设置", "gearshape") { model.showSettings = true }
+                    if model.authenticated { Text("本机已登录").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).padding(.leading, 48) }
+                }
                 Button {
                     model.drawerOpen = false
                     model.presentOps(.attention)
                 } label: {
                     NexusControlIcon(symbol: model.unread > 0 ? "bell.badge" : "bell")
-                }.buttonStyle(NexusPressStyle()).accessibilityLabel("运维消息")
+                }.buttonStyle(NexusPressStyle()).accessibilityLabel(model.unread > 0 ? "运维消息，未读 \(model.unread) 条" : "运维消息，无未读")
             }
         }
         .padding(.horizontal, 14).padding(.top, 10)
         .foregroundStyle(Color.primary)
+        .accessibilityAction(.escape) { model.drawerOpen = false }
         .task {
             if model.chatSessions["hermes"] == nil { await model.loadSessions("hermes") }
         }
@@ -104,32 +122,57 @@ struct ChatDrawer: View {
             .padding(.leading, 12).padding(.top, NexusSpace.sm)
             .accessibilityAddTraits(.isHeader)
     }
-    @ViewBuilder private var recent: some View {
-        if case .provider(let id) = model.selectedEngine {
-            let rows = (model.providerSessions[id] ?? []).filter {
-                search.isEmpty || (model.chatPrivacyPermits("provider:" + id, $0.id) && ($0.title ?? "").localizedCaseInsensitiveContains(search))
-            }
-            if !rows.isEmpty {
-                periodLabel(model.providerName(id))
-                ForEach(periods, id: \.self) { name in
-                    let section = rows.filter { period($0.updated_at) == name }
-                    if !section.isEmpty {
-                        periodLabel(name)
-                        ForEach(section) { session in
-                            row(model.chatPrivacyPermits("provider:" + id, session.id) ? (session.title ?? "新对话") : "受保护会话", model.chatPrivacyPermits("provider:" + id, session.id) ? "bubble.left" : "lock",
-                                active: model.selectedTab == .chat && model.providerCurrentSession[id] == session.id) {
-                                model.selectedTab = .chat
-                                Task { await model.selectProviderSession(id, session.id) }
-                            }.disabled(model.providerStreaming[id] == true)
-                        }
+    private var visibleProviderIDs: [String] {
+        if !query.isEmpty { return model.providerSessions.keys.sorted() }
+        if case .provider(let id) = model.selectedEngine { return [id] }
+        return []
+    }
+    @ViewBuilder private func providerSection(_ id: String) -> some View {
+        let rows = (model.providerSessions[id] ?? []).filter {
+            query.isEmpty || (model.chatPrivacyPermits("provider:" + id, $0.id) && ($0.title ?? "").localizedCaseInsensitiveContains(query))
+        }
+        if !rows.isEmpty {
+            periodLabel(model.providerName(id))
+            ForEach(periods, id: \.self) { name in
+                let section = rows.filter { period($0.updated_at) == name }
+                if !section.isEmpty {
+                    periodLabel(name)
+                    ForEach(section) { session in
+                        let permitted = model.chatPrivacyPermits("provider:" + id, session.id)
+                        row(permitted ? (session.title ?? "新对话") : "受保护会话", permitted ? "bubble.left" : "lock",
+                            active: model.selectedTab == .chat && model.selectedEngine == .provider(id) &&
+                                model.providerCurrentSession[id] == session.id) {
+                            model.selectedTab = .chat; model.showDSHWebHub = false
+                            model.selectedEngine = .provider(id)
+                            UserDefaults.standard.set(ChatEngine.provider(id).storageKey, forKey: "nexus.selectedEngine")
+                            model.providerError = nil
+                            Task { await model.selectProviderSession(id, session.id) }
+                        }.disabled(model.providerStreaming[id] == true)
                     }
                 }
             }
         }
+    }
+    @ViewBuilder private var recent: some View {
+        ForEach(visibleProviderIDs, id: \.self) { id in providerSection(id) }
+        if !query.isEmpty {
+            let threads = ([quickHistory.current] + quickHistory.history.filter { $0.id != quickHistory.current.id }).filter {
+                !$0.temporary && (!$0.rows.isEmpty || !$0.draft.isEmpty) && quickHistory.privacyPermits($0) && $0.name.localizedCaseInsensitiveContains(query)
+            }
+            if !threads.isEmpty {
+                periodLabel("已加载的短对话")
+                ForEach(threads) { thread in
+                    row(thread.name, "bubble.left", active: model.quick && quickHistory.current.id == thread.id) {
+                        if quickHistory.current.id != thread.id { quickHistory.change(thread) }
+                        model.selectedTab = .dot; model.quick = true
+                    }.disabled(quickHistory.busy)
+                }
+            }
+        }
         periodLabel("Hermes")
-        let sessions = model.visibleSessions("hermes", search: search)
+        let sessions = model.visibleSessions("hermes", search: query)
         if sessions.isEmpty {
-            Text("暂无匹配的会话").foregroundStyle(Color.nexusTextSecondary).padding(12)
+            Text("Hermes 暂无匹配的会话").foregroundStyle(Color.nexusTextSecondary).padding(12)
         }
         ForEach(periods, id: \.self) { name in
             let section = sessions.filter { period($0.updated_at ?? $0.created_at) == name }
@@ -138,13 +181,11 @@ struct ChatDrawer: View {
                 ForEach(section) { session in
                     row(model.sessionTitle("hermes", session), model.chatPrivacyPermits("hermes", session.id) ? "bubble.left" : "lock",
                         active: model.selectedTab == .chat && model.selectedEngine == .hermes && model.currentSessionId["hermes"] == session.id) {
-                        model.selectedTab = .chat
-                        Task {
-                            model.selectedEngine = .hermes
-                            UserDefaults.standard.set(ChatEngine.hermes.storageKey, forKey: "nexus.selectedEngine")
-                            model.chatError = nil
-                            await model.selectSession("hermes", session.id)
-                        }
+                        model.selectedTab = .chat; model.showDSHWebHub = false
+                        model.selectedEngine = .hermes
+                        UserDefaults.standard.set(ChatEngine.hermes.storageKey, forKey: "nexus.selectedEngine")
+                        model.chatError = nil
+                        Task { await model.selectSession("hermes", session.id) }
                     }.disabled(model.streaming["hermes"] == true)
                 }
             }
@@ -274,7 +315,8 @@ struct ChatRootView: View {
                     #endif
                     if dot && currentPermits {
                         Button { showBriefing = true } label: {
-                            DotFace(active: model.dotStreaming || model.dotPreparing, mood: model.currentDotMood)
+                            DotFace(active: model.dotStreaming || model.dotPreparing, mood: model.currentDotMood,
+                                    toolPose: DotToolPose.resolve(status: model.dotPendingStatus), connectionOnline: model.dotStatus?.online)
                                 .frame(width: 64, height: 64).offset(y: -6).allowsHitTesting(false)
                                 .frame(width: 44, height: 46).contentShape(Rectangle())
                         }.accessibilityLabel("Dot 简报与形象").accessibilityIdentifier("chat.avatar")
@@ -587,6 +629,9 @@ struct ConversationFeed: View {
     var attachment: ((AttachmentItem) -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
+    @AppStorage("nexus.displayDensity") private var densityValue = 1
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var density: NexusDisplayDensity { .resolve(densityValue, accessibility: dynamicTypeSize.isAccessibilitySize) }
     @State private var following = true
     @State private var atEnd = true
     @State private var restorationPending = true
@@ -632,7 +677,7 @@ struct ConversationFeed: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: density.conversationSpacing) {
                     ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
                         ChatMessageBubble(message: message, onAttachment: attachment, onEditUserMessage: onEditUserMessage,
                                           ratingKey: NexusLocalRatings.key(session: conversationKey, index: index, message: message), onSaveReply: onSaveReply)
@@ -656,7 +701,7 @@ struct ConversationFeed: View {
                             }.allowsHitTesting(false)
                         }
                 }
-                .padding(.horizontal, 20).padding(.top, 16)
+                .padding(.horizontal, density.conversationInset).padding(.top, max(8, density.rowPadding * 2))
             }
             .coordinateSpace(name: viewportID)
             .background {
@@ -729,7 +774,18 @@ struct ChatInput: View {
     var microphone: (() -> Void)? = nil
     var pasteImage: (() -> Void)? = nil
     @State private var expandedEditor = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
+    @AppStorage("nexus.displayDensity") private var densityValue = 1
+    @AppStorage("nexus.readingSize") private var readingSize = 0
     let submit: () -> Void
+    private var density: NexusDisplayDensity { .resolve(densityValue, accessibility: dynamicTypeSize.isAccessibilitySize) }
+    private var draftFont: Font { readingSize > 0 ? .title3 : readingSize < 0 && !dynamicTypeSize.isAccessibilitySize ? NexusFont.callout : NexusFont.body }
+    private var lineBucket: Int {
+        let sample = text.prefix(400)
+        return min(7, max(sample.filter { $0 == "\n" }.count + 1, (sample.count + 35) / 36))
+    }
     private var ready: Bool {
         streaming || hasFiles || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -749,10 +805,14 @@ struct ChatInput: View {
                     NexusControlIcon(symbol: "plus", size: 22)
                         .frame(width: 48, height: 48).nexusGlass(radius: 20)
                 }.accessibilityLabel("附件").accessibilityIdentifier("composer.attach")
+            } else {
+                Button { expandedEditor = true } label: { NexusControlIcon(symbol: "arrow.up.left.and.arrow.down.right", size: 17) }
+                    .buttonStyle(NexusPressStyle()).accessibilityLabel("展开消息编辑器")
+                    .accessibilityIdentifier("composer.expand")
             }
             HStack(alignment: .bottom, spacing: 6) {
                 TextField("发消息", text: $text, axis: .vertical)
-                    .textFieldStyle(.plain).font(NexusFont.body).lineLimit(1...7)
+                    .textFieldStyle(.plain).font(draftFont).lineLimit(1...7)
                     .padding(.leading, 16).padding(.vertical, 13)
                     .accessibilityIdentifier("composer.text")
                 if !streaming, let microphone, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -769,10 +829,11 @@ struct ChatInput: View {
             }
             .nexusGlass(radius: 25)
         }
-        .buttonStyle(NexusPressStyle()).padding(.horizontal, 14).padding(.vertical, 8)
+        .buttonStyle(NexusPressStyle()).padding(.horizontal, density.composerInset).padding(.vertical, 8)
+        .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.15), value: lineBucket)
         .sheet(isPresented: $expandedEditor) {
             NavigationStack {
-                TextEditor(text: $text).font(NexusFont.body).padding(NexusSpace.md)
+                TextEditor(text: $text).font(draftFont).padding(NexusSpace.md)
                     .scrollContentBackground(.hidden).background(Color.nexusSurface)
                     .accessibilityIdentifier("composer.expandedText")
                     .navigationTitle("编辑消息")

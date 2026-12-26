@@ -13,5 +13,5 @@ swiftc "$SRC/NexusChatPrivacyPolicy.swift" "$TEST/privacy/main.swift" -o "$TMP/p
 swiftc "$SRC/NexusProjectImageContract.swift" "$SRC/NexusDSHNode.swift" "$TEST/interfaces/main.swift" -o "$TMP/interfaces"
 "$TMP/interfaces"
 
-swiftc "$SRC/NexusStartupDestination.swift" "$TEST/navigation/main.swift" -o "$TMP/navigation"
+swiftc "$SRC/NexusStartupDestination.swift" "$SRC/NexusDisplayDensity.swift" "$TEST/navigation/main.swift" -o "$TMP/navigation"
 "$TMP/navigation"

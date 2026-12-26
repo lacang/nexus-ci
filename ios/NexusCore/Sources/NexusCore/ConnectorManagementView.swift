@@ -46,6 +46,8 @@ struct ConnectorManagementView: View {
         List {
             introSection
             if category=="全部" || category=="已授权" {approvedSection}
+            if category=="需重授权" {problemStatusSection("needs_reauth")}
+            if category=="暂不可用" {problemStatusSection("unavailable")}
             if category=="全部" || category=="待接线" {discoveredSection}
             if category=="推荐" {recommendationSection}
             if category=="热门" {popularitySection}
@@ -74,11 +76,12 @@ struct ConnectorManagementView: View {
     private var introSection: some View {
         Section {
             Picker("目录",selection:$category) {
-                ForEach(["全部","已授权","待接线","推荐","热门"],id:\.self) {Text($0).tag($0)}
+                ForEach(["全部","已授权","待接线","推荐","热门","需重授权","暂不可用"],id:\.self) {Text($0).tag($0)}
             }.pickerStyle(.menu)
             Text("只管理天枢普通模型当前允许的只读共享。服务器实际授权先由管理员接线；不会将配置名称当成在线状态。停用不会撤销 Hermes 第三方账号。").font(.footnote).foregroundStyle(.secondary)
             if busy { ProgressView("正在读取或测试真实服务…") }
             if let error { Text(error).foregroundStyle(.red).font(.footnote) }
+            NavigationLink("共享与工具调用审计"){NexusSharedAuditView(model:model)}
             Button("刷新真实授权目录") { Task { await refresh() } }.disabled(busy)
         }
     }
@@ -112,8 +115,12 @@ struct ConnectorManagementView: View {
     private func statusText(_ item:SharedConnectorItem) -> String {
         if item.registered==false {return "已移除天枢注册（服务器原配置未删除）"}
         if item.revoked { return "已停用共享" }
-        if item.status=="verified_read" { return "上次只读测试通过" }
-        if item.status=="failed" { return "上次只读测试失败" }
+        if item.status=="verified_read" { return "上次真实只读调用通过" }
+        if item.status=="failed" { return "上次只读操作失败" }
+        if item.status=="needs_reauth" {return "上次真实请求 HTTP 401：需核对授权"}
+        if item.status=="permission_denied" {return "上次真实请求 HTTP 403：权限不足或受限"}
+        if item.status=="rate_limited" {return "上次真实请求 HTTP 429：限流"}
+        if item.status=="unavailable" {return "上次真实请求失败：不可用"}
         return "未验证"
     }
     private func rowActions(_ item:SharedConnectorItem) -> some View {
@@ -137,6 +144,17 @@ struct ConnectorManagementView: View {
                 }
             }
         }
+    }
+    @ViewBuilder private func problemStatusSection(_ status:String)->some View {
+        if let directory{
+            Section(status=="needs_reauth" ? "实际 HTTP 401" : "实际异常或停止共享"){
+                let values=directory.items.filter{item in
+                    matches(item.label) && (status=="needs_reauth" ? item.status=="needs_reauth" : (item.revoked || ["failed","permission_denied","rate_limited","unavailable"].contains(item.status)))
+                }
+                if values.isEmpty {Text("没有相应已观测异常；未测试或缺配置的状态仍未知。").foregroundStyle(.secondary)}
+                ForEach(values){item in connectorRow(item)}
+            }
+        }else{Text("未读取到真实状态").foregroundStyle(.secondary)}
     }
     @ViewBuilder private var popularitySection:some View {
         Section("本服务已观察使用量（不是全网热度）"){

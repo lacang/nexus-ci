@@ -16,7 +16,14 @@ struct QuickThread: Identifiable {
     var attachedImages = [Data]()
     var failedText: String?
     var failedAttachments = [Data]()
-    var name: String { title.isEmpty ? String((rows.first?.text ?? "新对话").prefix(30)) : title }
+    var name: String {
+        if !title.isEmpty {return title}
+        let enabled=UserDefaults.standard.object(forKey:"nexus.autoQuickTitle") as? Bool ?? true
+        guard enabled,let text=rows.first(where:{$0.role=="user" && !$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty})?.text else {return "新对话"}
+        let sensitive = #"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:password|密码|密钥|secret|api[_ -]?key|token)\s*[:=]|\b(?:sk-|ghp_|github_pat_)\S+)"#
+        if text.range(of:sensitive,options:.regularExpression) != nil {return "新对话"}
+        return String(text.split(whereSeparator:{$0.isWhitespace}).joined(separator:" ").prefix(30))
+    }
 }
 @MainActor final class QuickStore: ObservableObject {
     @Published var current = QuickThread() { didSet { scheduleSave() } }
@@ -205,6 +212,8 @@ struct QuickChat: View {
     @State private var picker = false
     @State private var archive = false
     @State private var compareModels = false
+    @State private var reanswer:ReanswerSelection?
+    @AppStorage("nexus.autoQuickTitle") private var autoQuickTitle = true
     @State private var savedReply:NexusSavedDocument?
     @State private var savedReplySession:UUID?
     @State private var savedReplyServer=""
@@ -232,6 +241,18 @@ struct QuickChat: View {
     private func openShared(kind: String? = nil, mention: SharedMention? = nil) {
         guard currentPermits, !q.busy, !q.model.isEmpty else { return }
         sharedThread = q.current.id; sharedKind = kind; sharedQuery = mention?.query ?? ""; sharedMention = mention; skills = true
+    }
+    private var alternateQuestion:ReanswerSelection? {
+        guard currentPermits,let key=currentKey,!privacy.isProtected(key),!q.current.temporary,
+              q.current.rows.count>=2,let answer=q.current.rows.last,answer.role=="assistant",
+              let question=q.current.rows.dropLast().last,question.role=="user",!question.text.isEmpty,!q.current.lastProvider.isEmpty,
+              let sourceModel=answer.model,!sourceModel.isEmpty else{return nil}
+        return ReanswerSelection(server:model.serverURL,session:q.current.id.uuidString,provider:q.current.lastProvider,model:sourceModel,question:question.text,original:answer.text)
+    }
+    private func canReanswer(_ value:ReanswerSelection)->Bool {
+        guard value.server==model.serverURL,value.session==q.current.id.uuidString,currentPermits,
+              let key=currentKey,!privacy.isProtected(key),!q.current.temporary else {return false}
+        return true
     }
     private var replySaveAction:((String)->Void)? {
         guard currentPermits,let key=currentKey,!privacy.isProtected(key),!q.current.temporary else {return nil}
@@ -274,6 +295,7 @@ struct QuickChat: View {
             .sheet(isPresented:$picker) { selection }
             .sheet(isPresented:$archive) { threads }
             .sheet(isPresented:$compareModels) { ModelComparisonView(app:model) }
+            .sheet(item:$reanswer){value in ModelReanswerView(app:model,sourceProvider:value.provider,sourceModel:value.model,question:value.question,originalAnswer:value.original,permits:{canReanswer(value)})}
             .sheet(item:$savedReply) { reply in NexusDocumentEditor(draft:reply,onSave:saveReply) }
             .sheet(isPresented:$syncHistory) { QuickHistorySyncView(app:model,q:q) }
 
@@ -331,7 +353,9 @@ struct QuickChat: View {
                             q.current.draft = question.text; q.images = question.localImages; submit()
                         }.disabled(q.busy || !q.current.draft.isEmpty || !q.images.isEmpty)
                     }
+                    if let value=alternateQuestion {Button("其他模型重新回答"){reanswer=value}.disabled(q.busy)}
                     if currentPermits {
+                        Toggle("自动短对话标题",isOn:$autoQuickTitle)
                         Button("重命名") { naming = true }
                         Button(q.current.pinned ? "取消置顶" : "置顶") { q.current.pinned.toggle() }
                         ShareLink(item:q.current.rows.map{$0.text}.joined(separator:"\n\n")) { Label("分享",systemImage:"square.and.arrow.up") }

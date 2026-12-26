@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import CryptoKit
 
 public struct SharedScope {
     let provider: String
@@ -23,7 +24,14 @@ public struct SharedScope {
         }
         return true
     }
-    var payload: [String:Any] { ["confirmed":true, "provider":provider, "model":model, "base_url":baseURL, "nonce":nonce, "confirmed_at":confirmedAt, "ids":ids] }
+    var payload: [String:Any] {
+        let meta:[[String:String]]=local.map { item in
+            let bytes=Data((nonce+"\n"+item.id).utf8)
+            let digest=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
+            return ["kind":item.kind,"digest":digest]
+        }
+        return ["confirmed":true, "provider":provider, "model":model, "base_url":baseURL, "nonce":nonce, "confirmed_at":confirmedAt, "ids":ids,"local_items":meta]
+    }
     var instructions: String {
         guard !local.isEmpty else { return "" }
         let content = local.map { ["kind":$0.kind,"label":$0.label,"text":$0.preview] }
@@ -37,6 +45,8 @@ struct SharedItem: Decodable, Identifiable {
     let kind: String
     let label: String
     let preview: String
+    var source: String? = nil
+    var permission: String? = nil
 }
 struct SharedCatalog: Decodable {
     let items: [SharedItem]
@@ -102,6 +112,7 @@ struct SharedCapabilitiesSheet: View {
             ForEach(rows(kind)) { item in
                 DisclosureGroup {
                     Text(item.preview).font(.footnote).textSelection(.enabled)
+                    Text("来源："+(item.source ?? "本机明确选择")+" · 权限："+(item.permission ?? "本轮所选文本")).font(.caption).foregroundStyle(.secondary)
                     if kind == "connector" {
                         Text("真实调用只允许此工具的既定只读范围；结果会发送给选定模型。").font(.caption).foregroundStyle(.secondary)
                     }

@@ -101,6 +101,9 @@ struct ProjectsView: View {
 
 struct ProjectV2Row: View {
     let project: ProjectV2
+    @AppStorage("nexus.displayDensity") private var densityValue = 1
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var density: NexusDisplayDensity { .resolve(densityValue, accessibility: dynamicTypeSize.isAccessibilitySize) }
 
     var body: some View {
         HStack(alignment: .top, spacing: NexusSpace.md) {
@@ -129,7 +132,8 @@ struct ProjectV2Row: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, NexusSpace.sm)
+        .padding(.vertical, density.rowPadding)
+        .frame(minHeight: NexusRadius.control, alignment: .leading)
         .contentShape(Rectangle())
     }
 

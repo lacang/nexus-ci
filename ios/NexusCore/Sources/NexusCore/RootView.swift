@@ -98,7 +98,7 @@ public struct MainTabs: View {
                     .transition(.opacity)
                 GeometryReader { geo in
                     ChatDrawer(model: model)
-                        .frame(width: min(354, geo.size.width * 0.86))
+                        .frame(width: min(dynamicTypeSize.isAccessibilitySize ? 420 : 354, geo.size.width * (dynamicTypeSize.isAccessibilitySize ? 0.92 : 0.86)))
                         .frame(maxHeight: .infinity)
                         .nexusGlass(radius: 0)
                         .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in

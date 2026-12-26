@@ -21,11 +21,11 @@ private struct ComparisonLane: Identifiable {
     var busy:Bool {lanes.contains{$0.active}}
     private func index(_ id:UUID)->Int? {lanes.firstIndex{$0.id==id}}
     func start(app:AppModel,question:String,routes:[ComparisonRoute]) {
-        guard !busy,routes.count==2,routes[0] != routes[1],app.authenticated else {return}
+        guard !busy,(1...2).contains(routes.count),Set(routes).count==routes.count,app.authenticated else {return}
         lanes=routes.map{ComparisonLane(route:$0)}
         let pair=String(UUID().uuidString.prefix(8))
         for (i,lane) in lanes.enumerated() {
-            Task {await run(app:app,id:lane.id,question:question,title:"模型对比 "+pair+" · "+(i==0 ? "A":"B"))}
+            Task {await run(app:app,id:lane.id,question:question,title:(routes.count==1 ? "其他模型回答 ":"模型对比 ")+pair+" · "+(i==0 ? "A":"B"))}
         }
     }
     private func run(app:AppModel,id:UUID,question:String,title:String) async {
@@ -194,5 +194,99 @@ struct ModelComparisonView: View {
             if lane.active {Button("取消此模型"){Task{await run.stop(lane.id,app:app)}}.font(.caption).disabled(lane.cancelRequested)}
             if !lane.answer.isEmpty {Text(lane.answer).font(.body).textSelection(.enabled)}
         }.frame(maxWidth:.infinity,alignment:.leading).padding(8).nexusGlass(radius:16)
+    }
+}
+
+struct ReanswerSelection:Identifiable {
+    let id=UUID()
+    let server:String
+    let session:String
+    let provider:String
+    let model:String
+    let question:String
+    let original:String
+}
+/// Request one alternate model without changing the original thread or sending its answer.
+struct ModelReanswerView:View {
+    @ObservedObject var app:AppModel
+    let sourceProvider:String
+    let sourceModel:String
+    let question:String
+    let originalAnswer:String
+    let permits:()->Bool
+    @StateObject private var run=ComparisonRun()
+    @State private var selection=""
+    @State private var details=[String:[String:ProviderModelDetail]]()
+    @State private var approval=false
+    @State private var approved:ComparisonRoute?
+    @State private var outgoing=""
+    @State private var approvedText=""
+    @Environment(\.dismiss) private var dismiss
+    private var routes:[ComparisonRoute] {
+        app.providers.filter{$0.isEnabled && $0.isConfigured}.flatMap {p in
+            (p.models ?? []).compactMap {m in
+                guard let endpoint=p.base_url,!endpoint.isEmpty, p.id != sourceProvider || m != sourceModel else {return nil}
+                return ComparisonRoute(provider:p.id,model:m,baseURL:endpoint)
+            }
+        }
+    }
+    private var chosen:ComparisonRoute? {routes.first{$0.id==selection}}
+    var body:some View {
+        NavigationStack{
+            ScrollView{
+                if permits(){content}
+                else{VStack {
+                    Text("原会话已切换、锁定或不可访问，不能发送。")
+                    if let lane=run.lanes.first,lane.active{Button("停止已发送请求"){Task{await run.stop(lane.id,app:app)}}}
+                }}
+            }.navigationTitle("其他模型重新回答")
+                .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(run.busy)}}
+                .interactiveDismissDisabled(run.busy)
+                .confirmationDialog("确认独立发送一条问题？",isPresented:$approval,titleVisibility:.visible,actions:approveActions,message:approveMessage)
+                .task{if outgoing.isEmpty{outgoing=question};await refresh()}
+        }
+    }
+    @ViewBuilder private func approveActions()->some View{
+        Button("同意发送并承担该模型费用"){if permits(),let approved{run.start(app:app,question:approvedText,routes:[approved])}}
+        Button("取消",role:.cancel){}
+    }
+    private func approveMessage()->Text{
+        guard let approved else{return Text("接收方未知")}
+        return Text("接收方："+approved.provider+" · "+approved.model+" · "+approved.baseURL)
+    }
+    private var content:some View{
+        VStack(alignment:.leading,spacing:12){
+            Text("审核下方将发送的确切文字；如果原问题含附件转成的文字，可先删除。不会自动发送原回答、其它历史、附件对象、记忆或工具。原会话和原回答不变。").font(.caption).foregroundStyle(.secondary)
+            TextEditor(text:$outgoing).frame(minHeight:120).disabled(run.busy)
+            Picker("其他模型",selection:$selection){
+                Text("请选择").tag("")
+                ForEach(routes){r in Text(app.providerName(r.provider)+" · "+r.model).tag(r.id)}
+            }.disabled(run.busy)
+            if let chosen{Text(details[chosen.provider]?[chosen.model]?.priceText ?? "价格未知").font(.caption).foregroundStyle(.secondary)}
+            Button("确认重新回答"){approved=chosen;approvedText=outgoing;approval=true}.buttonStyle(.borderedProminent).disabled(chosen==nil || run.busy || outgoing.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            responseSection
+            Text("新回复独立存于对应供应商的会话记录，实际费用以供应商账单为准。").font(.caption2).foregroundStyle(.secondary)
+        }.padding()
+    }
+    private var responseSection:some View{
+        HStack(alignment:.top,spacing:10){
+            VStack(alignment:.leading,spacing:5){
+                Text("原回答 · "+sourceModel).font(.caption.weight(.semibold))
+                Text(originalAnswer).textSelection(.enabled)
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(8).nexusGlass(radius:16)
+            if let lane=run.lanes.first{
+                VStack(alignment:.leading,spacing:5){
+                    Text(lane.route.model).font(.caption.weight(.semibold))
+                    Text(lane.phase).font(.caption2)
+                    if lane.active{Button("取消"){Task{await run.stop(lane.id,app:app)}}.disabled(lane.cancelRequested)}
+                    Text(lane.answer).textSelection(.enabled)
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(8).nexusGlass(radius:16)
+            }
+        }
+    }
+    @MainActor private func refresh() async{
+        await app.refreshProviders()
+        typealias Details=[String:[String:ProviderModelDetail]]
+        details=(try? await app.client.decode(Details.self,path:"api/providers/model-details")) ?? [:]
     }
 }

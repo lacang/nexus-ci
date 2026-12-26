@@ -149,9 +149,10 @@ jobs:
             if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
           } >> "$GITHUB_STEP_SUMMARY"
   previews:
-    if: github.ref == 'refs/heads/mirror/0.9.1-test20'
+    needs: [build, self-test]
+    if: github.ref == 'refs/heads/mirror/0.9.1-test20' && needs.build.result == 'success' && needs.self-test.result == 'success'
     runs-on: macos-26
-    timeout-minutes: 18
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
@@ -174,18 +175,23 @@ jobs:
       - name: Inspect chat screens with synthetic data
         if: github.ref == 'refs/heads/mirror/0.9.1-test20'
         working-directory: ios
-        timeout-minutes: 14
+        timeout-minutes: 34
         run: bash preview-chat.sh
       - name: Upload simulator screenshots
         if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
         uses: actions/upload-artifact@v4
         with:
           name: chat-previews
-          path: ios/previews/*.png
+          path: |
+            ios/previews/**/*.png
+            ios/previews/**/*.xcresult
+            ios/previews/**/*.log
+            ios/previews/**/*.json
   self-test:
-    if: github.ref == 'refs/heads/mirror/0.9.1-test20'
+    needs: build
+    if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
     runs-on: macos-26
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Test UI privacy, markdown and endpoint contracts

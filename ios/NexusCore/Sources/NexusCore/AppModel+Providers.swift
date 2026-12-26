@@ -90,7 +90,7 @@ extension AppModel {
         let origin=providerCurrentSession[providerId], originServer=serverURL
         let p = provider(providerId)
         let chosen = model ?? p?.selected_model ?? p?.models?.first
-        var payload: [String: Any] = ["provider": providerId]
+        var payload: [String: Any] = ["provider": providerId, "auto_title": UserDefaults.standard.object(forKey:"nexus.autoProviderTitle") as? Bool ?? true]
         if let chosen, !chosen.isEmpty { payload["model"] = chosen }
         if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payload["title"] = title }
         do {
@@ -204,7 +204,7 @@ extension AppModel {
         providerPendingText[providerId] = ""
         providerPendingStatus[providerId] = "正在思考…"
         Haptics.impact()
-        var payload: [String: Any] = ["text": sendText]
+        var payload: [String: Any] = ["text": sendText, "auto_title_text":trimmed]
         if let sharedScope {
             payload["shared_scope"] = sharedScope.payload
             if !sharedScope.instructions.isEmpty { payload["system"] = sharedScope.instructions }

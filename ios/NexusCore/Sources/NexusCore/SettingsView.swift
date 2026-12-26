@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage("quickTurns") private var turns = 5
     @AppStorage("startDot") private var startDot = false
     @AppStorage("nexus.startupDestination") private var startup = ""
+    @AppStorage("nexus.displayDensity") private var density = 1
     @AppStorage("personal.bio") private var about = "请用简体中文直接回答，区分事实、推测和未验证的内容。"
     @State private var daysSinceInstall = 0
     @State private var showUnlock = false
@@ -75,6 +76,10 @@ struct SettingsView: View {
                         Text("不透明").tag(0); Text("标准").tag(1); Text("通透").tag(2)
                     }
                     Toggle("减少应用动态效果", isOn: $reduceMotion)
+                    Picker("界面显示密度", selection: $density) {
+                        Text("紧凑").tag(0); Text("标准").tag(1); Text("宽松").tag(2)
+                    }
+                    Text("系统辅助大字优先；紧凑模式仍保留至少44点操作区域。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                     Picker("聊天正文", selection: $readingSize) {
                         Text("紧凑").tag(-1); Text("标准").tag(0); Text("大字").tag(1)
                     }
