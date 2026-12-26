@@ -465,9 +465,9 @@ private struct NexusMarkdownProse: View {
     private enum Block {
         case paragraph(String)
         case heading(Int, String)
-        case list([String])
+        case list([NexusMarkdownStructure.ListItem])
         case quote([String])
-        case table([String], [[String]])
+        case table([String], [[String]], [NexusMarkdownStructure.ColumnAlignment])
     }
     private func inline(_ value: String) -> Text {
         Text((try? AttributedString(markdown: value, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(value))
@@ -477,26 +477,14 @@ private struct NexusMarkdownProse: View {
         guard (1...6).contains(count), line.dropFirst(count).first == " " else { return nil }
         return (count, String(line.dropFirst(count + 1)))
     }
-    private func isList(_ line: String) -> Bool {
-        line.range(of: #"^\s*([-*+]|[0-9]+[.)])\s+"#, options: .regularExpression) != nil
-    }
+    private func isList(_ line: String) -> Bool { NexusMarkdownStructure.listItem(line) != nil }
     private func quoteText(_ line: String) -> String? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasPrefix(">") else { return nil }
         return String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
     }
-    private func cells(_ line: String) -> [String]? {
-        var parts = line.split(separator: "|", omittingEmptySubsequences: false).map {
-            $0.trimmingCharacters(in: .whitespaces)
-        }
-        guard parts.count >= 2, !line.contains("\\|") else { return nil }
-        if parts.first == "" { parts.removeFirst() }
-        if parts.last == "" { parts.removeLast() }
-        return parts.count > 1 ? parts : nil
-    }
-    private func separator(_ parts: [String]) -> Bool {
-        parts.allSatisfy { $0.range(of: #"^:?-{3,}:?$"#, options: .regularExpression) != nil }
-    }
+    private func cells(_ line: String) -> [String]? { NexusMarkdownStructure.cells(line) }
+    private func separator(_ parts: [String]) -> Bool { NexusMarkdownStructure.alignments(parts) != nil }
     private var blocks: [Block] {
         let lines = text.components(separatedBy: .newlines)
         var result: [Block] = []
@@ -506,15 +494,21 @@ private struct NexusMarkdownProse: View {
             if line.trimmingCharacters(in: .whitespaces).isEmpty { i += 1; continue }
             if let (level, title) = heading(line) {
                 result.append(.heading(level, title)); i += 1
-            } else if i + 1 < lines.count, let header = cells(line), let delim = cells(lines[i + 1]), delim.count == header.count, separator(delim) {
+            } else if i + 1 < lines.count, let header = cells(line), let delim = cells(lines[i + 1]), delim.count == header.count, let align = NexusMarkdownStructure.alignments(delim) {
                 var rows: [[String]] = []; i += 2
                 while i < lines.count, let row = cells(lines[i]), row.count == header.count {
                     rows.append(row); i += 1
                 }
-                result.append(.table(header, rows))
+                result.append(.table(header, rows, align))
             } else if isList(line) {
-                var rows: [String] = []
-                while i < lines.count && isList(lines[i]) { rows.append(lines[i]); i += 1 }
+                var rows: [NexusMarkdownStructure.ListItem] = []
+                while i < lines.count {
+                    if let row = NexusMarkdownStructure.listItem(lines[i]) { rows.append(row); i += 1; continue }
+                    guard let last = rows.last, !lines[i].trimmingCharacters(in: .whitespaces).isEmpty,
+                          NexusMarkdownStructure.indentation(lines[i]) > last.indent else { break }
+                    rows[rows.count - 1].text += "\n" + lines[i].trimmingCharacters(in: .whitespaces)
+                    i += 1
+                }
                 result.append(.list(rows))
             } else if quoteText(line) != nil {
                 var rows: [String] = []
@@ -545,8 +539,19 @@ private struct NexusMarkdownProse: View {
                 case .list(let rows):
                     VStack(alignment: .leading, spacing: NexusSpace.xs) {
                         ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                            inline(row.replacingOccurrences(of: #"^\s*[-*+]\s+"#, with: "• ", options: .regularExpression))
-                                .font(font).lineSpacing(lineSpacing)
+                            HStack(alignment: .firstTextBaseline, spacing: NexusSpace.xs) {
+                                if let checked = row.checked {
+                                    Image(systemName: checked ? "checkmark.square.fill" : "square")
+                                        .foregroundStyle(checked ? Color.nexusSuccess : Color.nexusTextSecondary)
+                                        .accessibilityLabel(checked ? "已完成" : "未完成")
+                                } else {
+                                    Text(row.marker).foregroundStyle(Color.nexusTextSecondary)
+                                        .frame(minWidth: 18, alignment: .trailing)
+                                }
+                                inline(row.text).lineSpacing(lineSpacing)
+                            }
+                            .font(font).padding(.leading, min(64, CGFloat(row.indent) * 5))
+                            .accessibilityElement(children: .combine)
                         }
                     }
                 case .quote(let rows):
@@ -554,13 +559,13 @@ private struct NexusMarkdownProse: View {
                         Rectangle().fill(Color.nexusSeparator).frame(width: 3).accessibilityHidden(true)
                         inline(rows.joined(separator: "\n")).font(font).foregroundStyle(Color.nexusTextSecondary)
                     }.fixedSize(horizontal: false, vertical: true)
-                case .table(let header, let rows):
+                case .table(let header, let rows, let align):
                     ScrollView(.horizontal, showsIndicators: true) {
                         VStack(alignment: .leading, spacing: 0) {
-                            tableRow(header, header: true)
+                            tableRow(header, header: true, alignments: align)
                             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                                 Divider()
-                                tableRow(row, header: false)
+                                tableRow(row, header: false, alignments: align)
                             }
                         }.background(Color.nexusSurface, in: RoundedRectangle(cornerRadius: 12))
                             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.nexusSeparator, lineWidth: 0.5).allowsHitTesting(false) }
@@ -572,11 +577,15 @@ private struct NexusMarkdownProse: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
     }
-    private func tableRow(_ cells: [String], header: Bool) -> some View {
+    private func tableRow(_ cells: [String], header: Bool, alignments: [NexusMarkdownStructure.ColumnAlignment]) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+            ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
+                let column = alignments.indices.contains(index) ? alignments[index] : .leading
+                let textAlignment: TextAlignment = column == .trailing ? .trailing : column == .center ? .center : .leading
+                let frameAlignment: Alignment = column == .trailing ? .trailing : column == .center ? .center : .leading
                 inline(cell).font(header ? NexusFont.caption.weight(.semibold) : NexusFont.footnote)
-                    .frame(width: 140, alignment: .leading)
+                    .multilineTextAlignment(textAlignment)
+                    .frame(width: 140, alignment: frameAlignment)
                     .padding(NexusSpace.sm)
             }
         }.background(header ? Color.nexusGroupedFill.opacity(0.56) : Color.clear)

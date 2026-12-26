@@ -37,6 +37,8 @@ struct SharedCapabilitiesSheet: View {
     let provider: String
     let modelID: String
     let prior: SharedScope?
+    var initialSearch = ""
+    var initialKind: String? = nil
     let apply: (SharedScope?) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var catalog: SharedCatalog?
@@ -111,14 +113,15 @@ struct SharedCapabilitiesSheet: View {
                     Text(baseURL).font(.caption).foregroundStyle(.secondary)
                     if !secureDestination { Text("此供应商未配置安全的 HTTPS 地址，不能共享资料。").foregroundStyle(.red).font(.caption) }
                     Text("仅将选择的资料和实际工具结果发送给此模型。默认不共享个人记忆；只授权下一次请求（15 分钟内），切换模型须重新选择。当前聊天历史仍随上下文发送。").font(.footnote).foregroundStyle(.secondary)
+                    if initialKind != nil { Text("本次定向选择会替换之前的共享授权。").font(.caption).foregroundStyle(.secondary) }
                     Text("展开条目可核对实际内容；含明显凭据的文本会排除。连接器仅限明确批准的只读操作，不执行写入、发送或任意命令。").font(.footnote).foregroundStyle(.secondary)
                 }
                 if loading { ProgressView("读取可选共享资料") }
                 if let error { Text(error).foregroundStyle(.red).font(.footnote); Button("重试") { Task { await refresh() } } }
-                section("memory","个人记忆")
-                section("project","工程")
-                section("skill","技能")
-                section("connector","连接器")
+                if initialKind == nil || initialKind == "reference" || initialKind == "memory" { section("memory","个人记忆") }
+                if initialKind == nil || initialKind == "reference" || initialKind == "project" { section("project","工程") }
+                if initialKind == nil || initialKind == "skill" { section("skill","技能") }
+                if initialKind == nil || initialKind == "reference" || initialKind == "connector" { section("connector","连接器") }
                 Section { NavigationLink("管理与导入本地技能") { NexusSkillsView(model:app) } }
             }
             .searchable(text:$query,prompt:"搜索可共享资料")
@@ -137,7 +140,8 @@ struct SharedCapabilitiesSheet: View {
                 }
             }
             .task {
-                if let prior, prior.matches(provider,modelID,baseURL) {
+                query=initialSearch
+                if initialKind==nil, let prior, prior.matches(provider,modelID,baseURL) {
                     selected = Set(prior.ids + prior.local.map(\.id))
                 }
                 await refresh()

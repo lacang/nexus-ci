@@ -69,6 +69,7 @@ extension AppModel {
             chatSessions[agent] = list
             if currentSessionId[agent] == nil || !list.contains(where: { $0.id == currentSessionId[agent] }) {
                 let pick = list.first(where: { !sessionArchived(agent, $0) }) ?? list.first
+                stashHermesDraft(agent, currentSessionId[agent])
                 currentSessionId[agent] = pick?.id
             }
             if let sid = currentSessionId[agent] {
@@ -83,9 +84,14 @@ extension AppModel {
     }
 
     public func loadMessages(_ agent: String, sid: String) async {
+        guard chatPrivacyPermits(agent, sid) else {
+            if currentSessionId[agent] == sid && streaming[agent] != true { messages[agent] = [] }
+            return
+        }
+        restoreHermesDraft(agent, sid)
         do {
             let r: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/\(agent)/sessions/\(enc(sid))/messages")
-            guard currentSessionId[agent] == sid, streaming[agent] != true else { return }
+            guard currentSessionId[agent] == sid, streaming[agent] != true, chatPrivacyPermits(agent, sid) else { return }
             messages[agent] = (r.messages ?? []).compactMap { row in
                 guard let role = row.role else { return nil }
                 let text = row.text ?? ""
@@ -105,6 +111,7 @@ extension AppModel {
     }
 
     public func sessionTitle(_ agent: String, _ s: SessionItem) -> String {
+        guard chatPrivacyPermits(agent, s.id) else { return "受保护会话" }
         if let o = sessionOverlay["\(agent):\(s.id)"], let t = o.title, !t.isEmpty { return t }
         let t = (s.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? "未命名会话" : t
@@ -120,6 +127,7 @@ extension AppModel {
         let filtered = (chatSessions[agent] ?? []).filter { s in
             if !showArchivedSessions && sessionArchived(agent, s) { return false }
             if q.isEmpty { return true }
+            guard chatPrivacyPermits(agent, s.id) else { return false }
             return sessionTitle(agent, s).lowercased().contains(q) || (s.preview ?? "").lowercased().contains(q)
         }
         return filtered.sorted { a, b in
@@ -143,6 +151,7 @@ extension AppModel {
     }
 
     private func updateOverlay(_ agent: String, _ sid: String, title: String?, archived: Bool?) async -> String? {
+        guard chatPrivacyPermits(agent, sid) else { return "请先解锁受保护会话" }
         var payload: [String: Any] = [:]
         if let title { payload["title"] = title }
         if let archived { payload["archived"] = archived }
@@ -160,8 +169,10 @@ extension AppModel {
     public func attachmentsKey(_ agent: String, _ sid: String) -> String { "\(agent):\(sid)" }
 
     public func loadAttachments(_ agent: String, _ sid: String) async {
+        guard chatPrivacyPermits(agent, sid) else { return }
         do {
             let r: AttachmentListResponse = try await client.decode(AttachmentListResponse.self, path: "api/agents/\(agent)/sessions/\(enc(sid))/attachments")
+            guard chatPrivacyPermits(agent, sid) else { return }
             attachments[attachmentsKey(agent, sid)] = r.items ?? []
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
@@ -169,16 +180,22 @@ extension AppModel {
     }
 
     public func attachmentPreview(agent: String, sid: String, id: String) async throws -> AttachmentPreview {
-        try await client.decode(AttachmentPreview.self, path: "api/agents/\(agent)/sessions/\(enc(sid))/attachments/\(enc(id))/preview")
+        guard chatPrivacyPermits(agent, sid) else { throw URLError(.userAuthenticationRequired) }
+        let item = try await client.decode(AttachmentPreview.self, path: "api/agents/\(agent)/sessions/\(enc(sid))/attachments/\(enc(id))/preview")
+        guard chatPrivacyPermits(agent, sid) else { throw URLError(.userAuthenticationRequired) }
+        return item
     }
 
     public func attachmentData(agent: String, sid: String, id: String, inline: Bool = false) async throws -> Data {
+        guard chatPrivacyPermits(agent, sid) else { throw URLError(.userAuthenticationRequired) }
         let suffix = inline ? "?inline=1" : ""
         let (data, _) = try await client.raw("api/agents/\(agent)/sessions/\(enc(sid))/attachments/\(enc(id))/download\(suffix)")
+        guard chatPrivacyPermits(agent, sid) else { throw URLError(.userAuthenticationRequired) }
         return data
     }
 
     public func deleteAttachment(agent: String, sid: String, id: String) async -> String? {
+        guard chatPrivacyPermits(agent, sid) else { return "请先解锁受保护会话" }
         do {
             _ = try await client.raw("api/agents/\(agent)/sessions/\(enc(sid))/attachments/\(enc(id))", method: "DELETE")
             await loadAttachments(agent, sid)
@@ -190,7 +207,7 @@ extension AppModel {
 
     public func selectSession(_ agent: String, _ sid: String) async {
         guard streaming[agent] != true else { return }
-        if currentSessionId[agent] != sid { messages[agent] = [] }
+        if currentSessionId[agent] != sid { stashHermesDraft(agent, currentSessionId[agent]); messages[agent] = [] }
         currentSessionId[agent] = sid
         await loadMessages(agent, sid: sid)
         if agent == "dsh" { await refreshDshSessionExtras(sid) }
@@ -213,6 +230,7 @@ extension AppModel {
                 var list = chatSessions[agent] ?? []
                 list.insert(s, at: 0)
                 chatSessions[agent] = list
+                stashHermesDraft(agent, currentSessionId[agent])
                 currentSessionId[agent] = s.id
                 messages[agent] = []
                 chatError = nil
@@ -229,7 +247,8 @@ extension AppModel {
     public func draft(for agent: String) -> String { drafts[agent] ?? "" }
     public func setDraft(_ text: String, for agent: String) {
         drafts[agent] = text
-        UserDefaults.standard.set(text, forKey: "nexus.draft.\(agent)")
+        if chatPrivacyProtected(agent, currentSessionId[agent]) { UserDefaults.standard.removeObject(forKey: "nexus.draft.\(agent)") }
+        else { UserDefaults.standard.set(text, forKey: "nexus.draft.\(agent)") }
     }
 
     public func send(_ agent: String, text: String, images: [Data] = [], files: [PendingAttachment] = []) async {
@@ -240,6 +259,7 @@ extension AppModel {
             _ = await newSession(agent)
         }
         guard let sid = currentSessionId[agent], !sid.isEmpty else { return }
+        guard chatPrivacyPermits(agent, sid) else { return }
         chatError = nil
         var uploaded: [AttachmentItem] = []
         for f in files {

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DotView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     @State private var memoryQuery = ""
     @State private var creating = false
 
@@ -45,8 +46,8 @@ struct DotView: View {
                 if let err = s.error, !err.isEmpty, s.online != true {
                     Text(err).font(NexusFont.caption).foregroundStyle(Color.nexusWarning)
                 }
-                KeyValueRow("当前会话", s.session_title)
-                if let sid = s.session_id, !sid.isEmpty {
+                KeyValueRow("当前会话", model.chatPrivacyPermits("hermes", s.session_id) ? s.session_title : "受保护会话")
+                if let sid = s.session_id, !sid.isEmpty, model.chatPrivacyPermits("hermes", sid) {
                     CopyablePathRow(label: "会话 ID", path: sid)
                 }
                 HStack {
@@ -118,16 +119,17 @@ struct DotView: View {
     }
 
     private func briefingRow(_ item: AttentionItem) -> some View {
-        VStack(alignment: .leading, spacing: NexusSpace.xs) {
+        let permitted = model.chatPrivacyTargetPermits(item.target)
+        return VStack(alignment: .leading, spacing: NexusSpace.xs) {
             HStack(alignment: .firstTextBaseline, spacing: NexusSpace.xs) {
-                Text(nexusOrMissing(item.title)).font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
+                Text(permitted ? nexusOrMissing(item.title) : "受保护会话").font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
                 Spacer(minLength: 0)
                 StatusPill(item.need_user == true ? "需处理" : "关注", tone: item.need_user == true ? .warning : .info)
             }
-            if let what = item.what, !what.isEmpty {
+            if permitted, let what = item.what, !what.isEmpty {
                 Text(what).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).lineLimit(3)
             }
-            if let how = item.how_to_handle, !how.isEmpty {
+            if permitted, let how = item.how_to_handle, !how.isEmpty {
                 Text(how).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary).lineLimit(2)
             }
             if item.target != nil {

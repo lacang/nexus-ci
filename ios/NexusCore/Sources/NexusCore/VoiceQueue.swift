@@ -3,6 +3,7 @@ import AVFoundation
 
 @MainActor final class VoiceQueue: ObservableObject {
     @Published var problem: String?
+    @Published private(set) var usage = VoiceSynthesisUsage()
     private var queue = [String]()
     private var player: AVAudioPlayer?
     private var worker: Task<Void, Never>?
@@ -44,11 +45,16 @@ import AVFoundation
         let task = Task<Data, Error> {
             try Task.checkCancellation()
             let body = try JSONEncoder().encode(["text": value])
+            // Unicode scalar count matches this server's Python len(text)
+            // better than Swift grapheme count. This is observed client-side
+            // request input, not guaranteed billed characters.
+            self.usage.attempted(value.unicodeScalars.count)
             let (data, response) = try await client.raw("api/nexus/speech", method: "POST", body: body, timeout: 22)
             guard response.statusCode == 200, !data.isEmpty, data.count <= 6_000_000,
                   response.mimeType?.lowercased().hasPrefix("audio/") == true else {
                 throw URLError(.cannotDecodeContentData)
             }
+            self.usage.completed(value.unicodeScalars.count)
             try Task.checkCancellation()
             return data
         }
@@ -191,6 +197,9 @@ struct VoicePreferences:View {
                 Text(note).font(.callout)
                 if let problem = voice.problem { Text(problem).foregroundStyle(.red) }
                 Button("试听豆包女声") {
+                    #if os(iOS)
+                    guard !LiveCallController.ownsAudio else { note = "通话中不能单独试听；请先挂断。"; return }
+                    #endif
                     localPreview.stopSpeaking(at: .immediate)
                     voice.stop()
                     #if os(iOS)
@@ -212,6 +221,9 @@ struct VoicePreferences:View {
                 Text("语调")
                 Slider(value: $localPitch, in: 0.5...2.0)
                 Button("试听本机音色") {
+                    #if os(iOS)
+                    guard !LiveCallController.ownsAudio else { note = "通话中不能单独试听；请先挂断。"; return }
+                    #endif
                     voice.stop()
                     localPreview.stopSpeaking(at: .immediate)
                     #if os(iOS)

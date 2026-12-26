@@ -69,7 +69,7 @@ struct QuickThread: Identifiable {
         }
     }
     func clearHistory() {
-        guard !busy else { return }
+        guard !busy, !([current] + history).contains(where: { !privacyPermits($0) }) else { archiveWarning = "先解锁受保护的对话，再清除本机历史。"; return }
         saveJob?.cancel()
         restoring = true; defer { restoring = false }
         if let url = archiveURL {
@@ -78,6 +78,19 @@ struct QuickThread: Identifiable {
         }
         current = QuickThread();history = [];images = [];failed = nil;failedImages = [];sharedScope = nil;archiveWarning = nil
     }
+    func privacyKey(_ thread: QuickThread) -> String? {
+        guard let server = archiveServer else { return nil }
+        return NexusChatPrivacyKey.make(server: server, scope: "quick", session: thread.id.uuidString)
+    }
+    func privacyPermits(_ thread: QuickThread) -> Bool {
+        guard let key = privacyKey(thread) else { return archiveServer == nil && thread.rows.isEmpty }
+        return NexusChatPrivacy.shared.permits(key)
+    }
+    func privacyProtected(_ thread: QuickThread) -> Bool {
+        guard let key = privacyKey(thread) else { return false }
+        return NexusChatPrivacy.shared.isProtected(key)
+    }
+
     func change(_ thread:QuickThread) {
         guard !busy else { return }
         history.removeAll { $0.id == thread.id }
@@ -109,6 +122,7 @@ struct QuickThread: Identifiable {
     }
     func send(_ app:AppModel, allowHistoryTransfer: Bool = false) async {
         let question = current.draft.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard app.chatPrivacyPermits("quick", current.id.uuidString) else { return }
         guard !busy, !model.isEmpty, !question.isEmpty || !images.isEmpty else { return }
         if !current.lastProvider.isEmpty && current.lastProvider != provider && !current.rows.isEmpty && !allowHistoryTransfer {
             error = "切换供应商后需要确认是否向新供应商发送历史。请从首页发送并确认。"
@@ -177,16 +191,21 @@ struct QuickThread: Identifiable {
 }
 struct QuickChat: View {
     @ObservedObject var model:AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     @ObservedObject var q:QuickStore
-    @State private var calling = false
     @State private var git = false
     @State private var picker = false
     @State private var archive = false
     @State private var importing = false
 
     @State private var skills = false
+    @State private var sharedKind: String?
+    @State private var sharedQuery = ""
+    @State private var sharedMention: SharedMention?
+    @State private var sharedThread: UUID?
     @State private var crossProvider = false
     @State private var confirmClearHistory = false
+    @State private var syncHistory = false
     @State private var naming = false
     @State private var query = ""
     #if os(iOS)
@@ -196,24 +215,46 @@ struct QuickChat: View {
     @State private var dictating = false
     #endif
     init(model:AppModel) { self.model = model; self.q = model.quickStore }
+    private var currentKey: String? { model.chatPrivacyKey("quick", q.current.id.uuidString) }
+    private var currentPermits: Bool { model.chatPrivacyPermits("quick", q.current.id.uuidString) }
+    private func openShared(kind: String? = nil, mention: SharedMention? = nil) {
+        guard currentPermits, !q.busy, !q.model.isEmpty else { return }
+        sharedThread = q.current.id; sharedKind = kind; sharedQuery = mention?.query ?? ""; sharedMention = mention; skills = true
+    }
+    private func relockCurrent(_ key: String) {
+        guard privacy.protect(key) else { q.error = privacy.lastError; return }
+        #if os(iOS)
+        model.endLiveCall()
+        #endif
+        NexusReplyReader.shared.stop()
+    }
     var label:String { ["":"自动","low":"低","medium":"中","high":"高","xhigh":"极高","none":"关闭","max":"最高","minimal":"极低","no_think":"关闭"][q.effort] ?? q.effort }
     var body: some View {
         VStack(spacing:0) {
             header.zIndex(2)
-            ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,conversationKey:"quick:"+q.current.id.uuidString,onEditUserMessage:{ text in if q.current.draft.isEmpty && !q.busy { q.current.draft = text } })
-                .id(q.current.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped().contentShape(Rectangle())
-            composer.zIndex(1)
+            if let key = currentKey, !currentPermits {
+                NexusChatPrivacyGate(key: key, onUnlocked: {})
+            } else if currentPermits {
+                ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,conversationKey:"quick:"+q.current.id.uuidString,onEditUserMessage:{ text in if q.current.draft.isEmpty && !q.busy { q.current.draft = text } })
+                    .id(q.current.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped().contentShape(Rectangle())
+                composer.zIndex(1)
+            } else { Text("无法确认会话身份，暂不可访问。").foregroundStyle(.secondary) }
         }
             .background(NexusBackdrop())
+            .onChange(of: currentPermits) { allowed in
+                if !allowed { git = false; picker = false; skills = false; syncHistory = false; crossProvider = false; naming = false; importing = false }
+            }
             .sheet(isPresented:$git) { NavigationStack { RepositoryHub(model:model).toolbar { Button("完成") { git = false } } } }
-            #if os(iOS)
-            .fullScreenCover(isPresented:$calling) { LiveTalk(model:model,mode:"quick") }
-            #endif
             .sheet(isPresented:$picker) { selection }
             .sheet(isPresented:$archive) { threads }
+            .sheet(isPresented:$syncHistory) { QuickHistorySyncView(app:model,q:q) }
 
             .sheet(isPresented:$skills) {
-                SharedCapabilitiesSheet(app:model,provider:q.provider,modelID:q.model,prior:q.sharedScope) { q.sharedScope = $0 }
+                SharedCapabilitiesSheet(app:model,provider:q.provider,modelID:q.model,prior:q.sharedScope,initialSearch:sharedQuery,initialKind:sharedKind) { scope in
+                    guard currentPermits, sharedThread == q.current.id else { return }
+                    q.sharedScope = scope
+                    if scope != nil, let mention = sharedMention { q.current.draft = mention.removing(from:q.current.draft) }
+                }
             }
             .confirmationDialog("向新供应商共享当前会话历史？",isPresented:$crossProvider,titleVisibility:.visible) {
                 Button("同意并发送") { Task { await q.send(model,allowHistoryTransfer:true) } }
@@ -223,8 +264,9 @@ struct QuickChat: View {
                 Button("清除当前及历史记录",role:.destructive) { q.clearHistory() }
                 Button("取消",role:.cancel) {}
             } message: { Text("只删除本机普通短对话，不会删除服务器或 Hermes 会话。") }
-            .alert("重命名",isPresented:$naming) { TextField("标题",text:$q.current.title); Button("完成") {} }
+            .alert("重命名",isPresented:$naming) { if currentPermits { TextField("标题",text:$q.current.title); Button("完成") {} } }
             .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.json,.sourceCode]) { result in
+                guard currentPermits else { return }
                 do { q.current.draft += "\n" + (try readNexusText(result.get())) } catch { q.error = error.localizedDescription }
             }
             .task {
@@ -254,19 +296,29 @@ struct QuickChat: View {
             HStack {
                 Button { q.change(QuickThread()); picker = q.model.isEmpty } label: { Image(systemName:"square.and.pencil").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy).accessibilityLabel("新对话").accessibilityIdentifier("home.new")
                 Menu {
-                    if q.current.rows.last?.role == "assistant" && q.current.rows.count >= 2 {
+                    if currentPermits && q.current.rows.last?.role == "assistant" && q.current.rows.count >= 2 {
                         Button("重新生成") {
                             let question = q.current.rows[q.current.rows.count-2]
                             q.current.rows.removeLast(2)
                             q.current.draft = question.text; q.images = question.localImages; submit()
                         }.disabled(q.busy || !q.current.draft.isEmpty || !q.images.isEmpty)
                     }
-                    Button("重命名") { naming = true }
-                    Button(q.current.pinned ? "取消置顶" : "置顶") { q.current.pinned.toggle() }
-                    ShareLink(item:q.current.rows.map{$0.text}.joined(separator:"\n\n")) { Label("分享",systemImage:"square.and.arrow.up") }
-                    Button("归档") { q.current.archived = true; q.change(QuickThread()) }.disabled(q.busy || q.current.temporary)
+                    if currentPermits {
+                        Button("重命名") { naming = true }
+                        Button(q.current.pinned ? "取消置顶" : "置顶") { q.current.pinned.toggle() }
+                        ShareLink(item:q.current.rows.map{$0.text}.joined(separator:"\n\n")) { Label("分享",systemImage:"square.and.arrow.up") }
+                        Button("归档") { q.current.archived = true; q.change(QuickThread()) }.disabled(q.busy || q.current.temporary)
+                        if let key = currentKey, !q.current.temporary {
+                            Button(privacy.isProtected(key) ? "锁定此会话" : "启用本机会话隐私锁") { relockCurrent(key) }
+                                .disabled(q.busy || !privacy.biometricAvailable)
+                            if privacy.isProtected(key) {
+                                Button("取消此会话隐私锁") { Task { if !(await privacy.disableProtection(key)) { q.error = privacy.lastError } } }.disabled(q.busy)
+                            }
+                        }
+                        Button("跨设备文字历史") { syncHistory = true }.disabled(q.busy)
+                    }
                     Button("临时对话（不保存本机记录）") { q.change(QuickThread(temporary:true)) }.disabled(q.busy)
-                    Button("清除本机短对话历史",role:.destructive) { confirmClearHistory = true }.disabled(q.busy)
+                    Button("清除本机短对话历史",role:.destructive) { confirmClearHistory = true }.disabled(q.busy || ([q.current] + q.history).contains { !q.privacyPermits($0) })
                     Button("设置") { model.showSettings = true }
                 } label: { Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityIdentifier("home.more")
             }.padding(.horizontal,6).nexusGlass()
@@ -280,7 +332,7 @@ struct QuickChat: View {
             if q.sharedScope != nil || !q.images.isEmpty {
                 ScrollView(.horizontal) { HStack {
                     if let scope = q.sharedScope {
-                        ForEach(Array(scope.labels.enumerated()),id:\.offset) { _,label in Button(label) { skills = true }.font(.caption).accessibilityLabel("查看共享 "+label) }
+                        ForEach(Array(scope.labels.enumerated()),id:\.offset) { _,label in Button(label) { openShared() }.font(.caption).accessibilityLabel("查看共享 "+label) }
                         Button("清除共享 ×") { q.sharedScope = nil }.accessibilityLabel("清除本轮共享授权")
                     }
                     ForEach(Array(q.images.enumerated()),id:\.offset) { idx,data in
@@ -290,6 +342,11 @@ struct QuickChat: View {
             }
             if !model.repoContext.isEmpty {
                 Button("移除待选 GitHub · "+String(model.repoContext.prefix(while:{$0 != "\n"}))+" ×") { model.repoContext = "" }.font(.caption).padding(.horizontal)
+            }
+            if let mention = SharedMention.parse(q.current.draft) {
+                Button { openShared(kind:mention.kind,mention:mention) } label: {
+                    Label(mention.label, systemImage:mention.kind == "skill" ? "sparkles":"at")
+                }.font(.caption).padding(.horizontal).disabled(q.busy || q.model.isEmpty)
             }
             HStack(spacing:0) {
             Button { picker = true } label: {
@@ -309,30 +366,32 @@ struct QuickChat: View {
             } label: { Text(label).font(.caption).foregroundStyle(.secondary).frame(minHeight:44) }
                 .disabled(q.busy || (q.caps[q.provider]?[q.model] ?? []).isEmpty).accessibilityLabel("当前推理强度 "+label)
             Spacer(minLength:0)
-            Button { skills = true } label: { Image(systemName:"lock.doc").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy || q.model.isEmpty).accessibilityLabel("共享权限").accessibilityIdentifier("home.shared")
+            Button { openShared() } label: { Image(systemName:"lock.doc").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy || q.model.isEmpty).accessibilityLabel("共享权限").accessibilityIdentifier("home.shared")
             Button { git = true } label: { Image(systemName:"folder.badge.plus").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("关联 GitHub 项目")
             #if os(iOS)
-            Button { if q.model.isEmpty { picker = true } else { calling = true } } label: { Image(systemName:"waveform").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("模型语音通话").disabled(q.busy)
+            Button { if q.model.isEmpty { picker = true } else { model.beginLiveCall(mode:"quick") } } label: { Image(systemName:"waveform").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("模型语音通话").disabled(q.busy)
             #endif
             }.buttonStyle(.plain).padding(.trailing,8)
             #if os(iOS)
-            ChatInput(text:$q.current.draft,streaming:q.busy,hasFiles:!q.images.isEmpty,image:{album=true},file:{importing=true},camera:{if UIImagePickerController.isSourceTypeAvailable(.camera) {camera=true} else {q.error="相机不可用"}},skills:{skills=true},microphone:{dictating=true},pasteImage:{ if let image = UIPasteboard.general.image { add(image) } else { q.error = "剪贴板没有图片" } },submit:submit)
+            ChatInput(text:$q.current.draft,streaming:q.busy,hasFiles:!q.images.isEmpty,image:{album=true},file:{importing=true},camera:{if UIImagePickerController.isSourceTypeAvailable(.camera) {camera=true} else {q.error="相机不可用"}},skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},microphone:{dictating=true},pasteImage:{ if let image = UIPasteboard.general.image { add(image) } else { q.error = "剪贴板没有图片" } },submit:submit)
                 .photosPicker(isPresented:$album,selection:$photo,matching:.images)
                 .onChange(of:photo) { item in Task { if let d = try? await item?.loadTransferable(type:Data.self),let im = UIImage(data:d) { add(im) }; photo=nil } }
                 .sheet(isPresented:$camera) { NexusCameraPicker { add($0) } }
                 .sheet(isPresented:$dictating) { NexusDictationSheet { q.current.draft += $0 } }
             #else
-            ChatInput(text:$q.current.draft,streaming:q.busy,submit:submit)
+            ChatInput(text:$q.current.draft,streaming:q.busy,skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},submit:submit)
             #endif
         }.padding(.top,5).nexusGlass(radius:28).padding(.horizontal,12).padding(.bottom,5)
     }
     #if os(iOS)
     func add(_ image:UIImage) {
+        guard currentPermits else { return }
         guard q.images.count < 4, let data = image.jpegData(compressionQuality:0.72), data.count < 4000000 else { q.error = "最多 4 张，每张小于 4 MB"; return }
         q.images.append(data)
     }
     #endif
     func submit() {
+        guard currentPermits else { return }
         if q.model.isEmpty { picker = true; return }
         if !q.busy && !q.current.lastProvider.isEmpty && q.current.lastProvider != q.provider && !q.current.rows.isEmpty { crossProvider = true; return }
         Task { if q.busy { await q.cancel(model) } else { await q.send(model) } }
@@ -347,9 +406,9 @@ struct QuickChat: View {
                 Button("临时对话（不保存本机记录）") { q.change(QuickThread(temporary:true)); archive = false }
                 ForEach(["置顶","最近","归档"],id:\.self) { group in
                     Section(group) {
-                        ForEach(q.history.filter { ($0.archived ? "归档" : ($0.pinned ? "置顶" : "最近")) == group && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }) { thread in
-                            Button(thread.name) { q.change(thread); archive = false }
-                                .swipeActions { Button("删除",role:.destructive) { q.history.removeAll{$0.id == thread.id} } }
+                        ForEach(q.history.filter { ($0.archived ? "归档" : ($0.pinned ? "置顶" : "最近")) == group && (query.isEmpty || (q.privacyPermits($0) && $0.name.localizedCaseInsensitiveContains(query))) }) { thread in
+                            Button(q.privacyPermits(thread) ? thread.name : "受保护会话") { q.change(thread); archive = false }
+                                .swipeActions { if q.privacyPermits(thread) { Button("删除",role:.destructive) { q.history.removeAll{$0.id == thread.id} } } }
                         }
                     }
                 }

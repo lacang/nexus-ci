@@ -71,7 +71,7 @@ struct ConnectorManagementView: View {
     }
     private func connectorRow(_ item:SharedConnectorItem) -> some View {
         VStack(alignment:.leading,spacing:8) {
-            Label(item.label,systemImage:item.source=="github" ? "chevron.left.forwardslash.chevron.right":"cable.connector").font(.headline)
+            Label(item.label,systemImage:item.source.hasPrefix("github") ? "chevron.left.forwardslash.chevron.right":"cable.connector").font(.headline)
             Text(statusText(item)).font(.subheadline)
                 .foregroundStyle(item.revoked || item.status != "verified_read" ? Color.secondary:Color.green)
             if let time=item.checked_at {

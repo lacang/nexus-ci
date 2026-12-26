@@ -237,7 +237,7 @@ struct NexusFeatureHub: View {
     @ViewBuilder private func entry(_ tool: Tool) -> some View {
         switch tool {
         case .images:
-            NavigationLink { NexusImagesView() } label: { tile(tool) }
+            NavigationLink { NexusImagesView(model: model) } label: { tile(tool) }
         case .schedules:
             NavigationLink { NexusSchedulesView(model: model) } label: { tile(tool) }
         case .skills:

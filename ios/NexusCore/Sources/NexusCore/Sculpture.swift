@@ -33,6 +33,7 @@ struct Sculpture: UIViewRepresentable {
         let p=style.normalized
         let c=context.coordinator
         if c.key != p.renderKey || c.rig == nil {
+            c.rig?.stop()
             let rig=AvatarRig(p)
             c.key=p.renderKey; c.rig=rig
             c.mood=nil; c.still=nil
@@ -67,6 +68,9 @@ fileprivate final class AvatarRig {
     let doll=SCNNode()
     var eyes=[SCNNode]()
     var gazes=[SCNNode]()
+    private var orbital:SCNNode?
+    private var statusBars=[SCNNode]()
+    private var articulated=[(node:SCNNode,rest:SCNVector3,kind:Int)]()
     private let ink=UIColor(red:0.026,green:0.028,blue:0.035,alpha:1)
     private let p: Persona
     private static let studio: UIImage = {
@@ -127,8 +131,9 @@ fileprivate final class AvatarRig {
         // Neutral framing that leaves space for the tallest hat and the breathing motion.
         let pigment=UIColor(Persona.palette[p.hue])
         let finish: CGFloat = p.material == 1 ? 0.44 : (p.material == 2 ? 0.18 : 0.28)
-        let material=surface(pigment,roughness:p.texture == 1 ? 0.59 : finish,metalness:p.material == 2 ? 0.36 : 0.0)
-        if p.texture == 2 {
+        let texture=(p.mode==1 || p.mode==3) ? 0:p.texture
+        let material=surface(pigment,roughness:texture == 1 ? 0.59 : finish,metalness:p.material == 2 ? 0.36 : 0.0)
+        if texture == 2 {
             // Very fine colored micro-grain; avoid noisy stippling at avatar size.
             material.roughness.contents=CGFloat(0.68)
             material.normal.contents=Self.microGrain
@@ -136,12 +141,18 @@ fileprivate final class AvatarRig {
             material.normal.wrapS = .repeat
             material.normal.wrapT = .repeat
         }
-        let body=geometry(AvatarGeometry.body(p.body))
-        let shell=add(body,material,SCNVector3Zero,doll)
-        shell.name="avatar.body"
-        for s: Float in [-1,1] { makeEye(side:s) }
-        makeGlasses()
-        makeOrnament()
+        switch p.mode {
+        case 1: makeMinimal(pigment: pigment, finish: material)
+        case 2: makeAnimal(pigment: pigment, finish: material)
+        case 3: makeRobot(pigment: pigment, finish: material)
+        case 4:
+            if let mesh=AvatarAssetStore.load(p.customAssetID) {
+                doll.name="avatar.mode.imported"
+                material.isDoubleSided=true
+                add(geometry(mesh),material,SCNVector3Zero,doll).name="avatar.imported.obj"
+            } else {makeSprite(material)}
+        default:makeSprite(material)
+        }
     }
 
     private func addLight(_ type: SCNLight.LightType, at: SCNVector3, power: CGFloat, color: UIColor) {
@@ -219,10 +230,115 @@ fileprivate final class AvatarRig {
         let shape=SCNShape(path:path,extrusionDepth:thickness); shape.chamferRadius=bevel
         return add(shape,mat,at,parent)
     }
-    private func makeEye(side:Float) {
+    private func makeSprite(_ material:SCNMaterial) {
+        doll.name="avatar.mode.sprite"
+        let body=geometry(AvatarGeometry.body(p.body))
+        add(body,material,SCNVector3Zero,doll).name="avatar.body"
+        for side:Float in [-1,1]{makeEye(side:side)}
+        makeGlasses();makeOrnament()
+    }
+    private func luminous(_ color:UIColor, strength:CGFloat=0.65) -> SCNMaterial {
+        let m=surface(color,roughness:0.24,metalness:0.13)
+        m.emission.contents=color;m.emission.intensity=strength
+        return m
+    }
+    // Original separate orb, orbital ring system, 3D particles and state wave.
+    private func makeMinimal(pigment:UIColor,finish:SCNMaterial) {
+        doll.name="avatar.mode.minimal"
+        finish.emission.contents=pigment;finish.emission.intensity=0.12
+        let core=SCNSphere(radius:0.64);core.segmentCount=80
+        add(core,finish,SCNVector3(0,0.05,0),doll)
+        let orbit=SCNNode();doll.addChildNode(orbit);orbital=orbit
+        orbit.name="avatar.minimal.orbits"
+        let lit=luminous(pigment,strength:0.5)
+        let soft=luminous(UIColor.white.withAlphaComponent(0.82),strength:0.50)
+        for (i,r) in [CGFloat(0.80),0.91,1.01].enumerated() {
+            let ring=torus(r,i==0 ? 0.016:0.011,i==1 ? soft:lit,SCNVector3(0,0.05,0),orbit)
+            ring.eulerAngles=SCNVector3(0.63+Float(i)*0.43,Float(i)*0.69,0.13+Float(i)*0.51)
+        }
+        for i in 0..<24 {
+            let a=Float(i)*2*Float.pi/24,r:Float=i%2==0 ? 0.88:0.99
+            let y:Float=sin(a*2+0.4)*0.41,size:Float=i%5==0 ? 0.034:0.016
+            ellipsoid(size,size,size,SCNVector3(cos(a)*r,y+0.05,sin(a)*r*0.52),i%5==0 ? soft:lit,orbit)
+        }
+        let wave=SCNNode();doll.addChildNode(wave);wave.name="avatar.minimal.stateWave"
+        for i in 0..<13 {
+            let bar=SCNBox(width:0.033,height:0.095,length:0.035,chamferRadius:0.014)
+            statusBars.append(add(bar,lit,SCNVector3(Float(i-6)*0.079,-0.94,0.26),wave))
+        }
+    }
+    // Original animal: real separate ears, paws, snout and articulated tail.
+    private func makeAnimal(pigment:UIColor,finish:SCNMaterial) {
+        doll.name="avatar.mode.animal"
+        let cream=surface(UIColor(red:0.99,green:0.89,blue:0.80,alpha:1),roughness:0.48)
+        let dark=surface(ink,roughness:0.46)
+        let paw=surface(pigment,roughness:0.48)
+        ellipsoid(0.52,0.53,0.43,SCNVector3(0,-0.46,-0.045),finish,doll).name="animal.body"
+        ellipsoid(0.30,0.33,0.11,SCNVector3(0,-0.48,0.34),cream,doll)
+        ellipsoid(0.77,0.66,0.64,SCNVector3(0,0.27,0),finish,doll).name="animal.head"
+        for side:Float in [-1,1] {
+            let ear=SCNNode();doll.addChildNode(ear)
+            ear.position=SCNVector3(side*0.56,0.77,-0.045);ear.eulerAngles.z = -side*0.15
+            ellipsoid(0.24,0.27,0.15,SCNVector3(0,0.095,0),finish,ear)
+            ellipsoid(0.145,0.175,0.045,SCNVector3(0,0.105,0.126),cream,ear)
+            articulated.append((ear,ear.eulerAngles,side == -1 ? 0:1))
+            let arm=ellipsoid(0.14,0.27,0.16,SCNVector3(side*0.48,-0.44,0.05),paw,doll)
+            arm.eulerAngles.z=side*0.38
+            ellipsoid(0.21,0.13,0.23,SCNVector3(side*0.27,-0.89,0.12),paw,doll)
+            ellipsoid(0.135,0.104,0.073,SCNVector3(side*0.088,0.084,0.577),cream,doll)
+        }
+        ellipsoid(0.070,0.050,0.04,SCNVector3(0,0.14,0.642),dark,doll)
+        line([SCNVector3(0,0.095,0.645),SCNVector3(0,-0.012,0.632)],r:0.016,mat:dark,parent:doll)
+        let face=SCNNode();face.position=SCNVector3(0,0.28,-0.036);face.scale=SCNVector3(0.87,0.87,1)
+        doll.addChildNode(face)
+        for side:Float in [-1,1]{makeEye(side:side,parent:face)}
+        let tail=SCNNode();tail.position=SCNVector3(0.39,-0.63,-0.16);tail.eulerAngles.z=0.36
+        doll.addChildNode(tail)
+        ellipsoid(0.28,0.13,0.14,SCNVector3(0.20,0,0),finish,tail)
+        ellipsoid(0.12,0.10,0.115,SCNVector3(0.35,0,0),cream,tail)
+        articulated.append((tail,tail.eulerAngles,2))
+    }
+    // Original rounded robot with a dark visor, luminous eyes and moving joints.
+    private func makeRobot(pigment:UIColor,finish:SCNMaterial) {
+        doll.name="avatar.mode.robot"
+        finish.roughness.contents=CGFloat(p.material==1 ? 0.48:0.24)
+        finish.metalness.contents=CGFloat(p.material==2 ? 0.78:0.32)
+        let visor=surface(UIColor(red:0.027,green:0.046,blue:0.064,alpha:1),roughness:0.22,metalness:0.16)
+        let joint=surface(UIColor(white:0.16,alpha:1),roughness:0.38,metalness:0.46)
+        let lightColor=p.eyeHue<0 ? UIColor(red:0.52,green:0.98,blue:0.92,alpha:1):UIColor(Persona.palette[p.eyeHue])
+        let led=luminous(lightColor,strength:0.75)
+        add(SCNBox(width:1.50,height:1.13,length:0.86,chamferRadius:0.22),finish,SCNVector3(0,0.27,0),doll).name="robot.head"
+        add(SCNBox(width:1.25,height:0.83,length:0.10,chamferRadius:0.15),visor,SCNVector3(0,0.27,0.435),doll)
+        add(SCNCylinder(radius:0.18,height:0.19),joint,SCNVector3(0,-0.37,0),doll)
+        add(SCNBox(width:0.82,height:0.64,length:0.57,chamferRadius:0.17),finish,SCNVector3(0,-0.64,0),doll)
+        add(SCNBox(width:0.32,height:0.11,length:0.03,chamferRadius:0.035),visor,SCNVector3(0,-0.56,0.294),doll)
+        for j in 0..<3{ellipsoid(0.024,0.024,0.014,SCNVector3(Float(j-1)*0.075,-0.56,0.320),led,doll)}
+        for side:Float in [-1,1]{
+            let eye=SCNNode();doll.addChildNode(eye);eyes.append(eye)
+            eye.position=SCNVector3(side*0.268,0.29,0.495)
+            let gaze=SCNNode();eye.addChildNode(gaze);gazes.append(gaze)
+            let sizes:[(Float,Float)]=[(0.104,0.175),(0.061,0.062),(0.116,0.116),(0.13,0.16),(0.11,0.178),(0.071,0.17),(0.12,0.14),(0.12,0.045)]
+            let(w,h)=sizes[p.eyes]
+            if p.eyes==3 {sculptedBadge(starPath(points:4,outer:0.15,inner:0.064),thickness:0.028,bevel:0.012,mat:led,at:SCNVector3Zero,parent:gaze)}
+            else{ellipsoid(w,h,0.032,SCNVector3Zero,led,gaze)}
+            let arm=SCNNode();doll.addChildNode(arm);arm.position=SCNVector3(side*0.45,-0.52,-0.005)
+            arm.eulerAngles.z=side*0.24
+            ellipsoid(0.10,0.10,0.10,SCNVector3Zero,joint,arm)
+            add(SCNBox(width:0.205,height:0.36,length:0.22,chamferRadius:0.07),finish,SCNVector3(0,-0.17,0),arm)
+            articulated.append((arm,arm.eulerAngles,side == -1 ? 3:4))
+            add(SCNBox(width:0.29,height:0.15,length:0.40,chamferRadius:0.06),joint,SCNVector3(side*0.25,-0.98,0.045),doll)
+            ellipsoid(0.09,0.17,0.14,SCNVector3(side*0.76,0.26,0),joint,doll)
+        }
+        let antenna=SCNNode();doll.addChildNode(antenna);antenna.position=SCNVector3(0.12,0.84,0)
+        pill(SCNVector3Zero,SCNVector3(0.025,0.27,0),r:0.034,mat:joint,parent:antenna)
+        ellipsoid(0.087,0.087,0.087,SCNVector3(0.025,0.29,0),led,antenna)
+        articulated.append((antenna,antenna.eulerAngles,5))
+    }
+
+    private func makeEye(side:Float,parent:SCNNode?=nil) {
         let anchor=SCNNode()
         anchor.position=SCNVector3(side*0.273,0.025,0.635)
-        doll.addChildNode(anchor)
+        (parent ?? doll).addChildNode(anchor)
         eyes.append(anchor)
         let gaze=SCNNode(); anchor.addChildNode(gaze); gazes.append(gaze)
         // Dark, vertically oval inset eyes with one large softbox highlight,
@@ -386,6 +502,9 @@ fileprivate final class AvatarRig {
     func stop() {
         motionRoot.removeAllActions(); responseRoot.removeAllActions()
         eyes.forEach { $0.removeAllActions() }; gazes.forEach { $0.removeAllActions() }
+        orbital?.removeAllActions()
+        for bar in statusBars{bar.removeAllActions()}
+        for item in articulated{item.node.removeAllActions();item.node.eulerAngles=item.rest}
     }
     func animate(mood: DotMood, still: Bool, style: Int) {
         stop()
@@ -397,6 +516,7 @@ fileprivate final class AvatarRig {
         for eye in eyes { eye.scale=SCNVector3(1,slumber,1) }
         for gaze in gazes { gaze.position=SCNVector3(aim.0,aim.1,0) }
         if still {
+            statusBars.forEach{$0.scale.y=0.45}
             motionRoot.position=SCNVector3Zero; motionRoot.eulerAngles=SCNVector3Zero
             motionRoot.scale=SCNVector3(1,1,1)
             return
@@ -442,6 +562,29 @@ fileprivate final class AvatarRig {
                 node.position=SCNVector3(aim.0+x,aim.1+y,0)
             }
             gaze.runAction(.repeatForever(glance),forKey:"avatar.gaze")
+        }
+        if let orbital {
+            let speed:Double=mood == .speaking || mood == .thinking || mood == .searching ? 5:12
+            orbital.runAction(.repeatForever(.rotateBy(x:0,y:0,z:2*CGFloat.pi,duration:speed)),forKey:"avatar.orbit")
+        }
+        for (index,bar) in statusBars.enumerated(){
+            let activity:Float=(mood == .speaking || mood == .thinking || mood == .listening) ? 1.2:0.26
+            let wave=SCNAction.customAction(duration:period) { node,t in
+                let theta=Float(t)/Float(period)*2*Float.pi+Float(index)*0.47
+                // State waveform, not a fabricated microphone measurement.
+                node.scale.y=0.4+activity*abs(sin(theta*2))
+            }
+            bar.runAction(.repeatForever(wave),forKey:"avatar.stateWave")
+        }
+        for item in articulated {
+            let strength:Float=mood == .listening || mood == .completed || mood == .speaking ? 0.26:0.07
+            let side:Float=(item.kind==0 || item.kind==3) ? -1:1
+            let rest=item.rest.z,frequency:Float=item.kind==2 ? 2:1
+            let articulation=SCNAction.customAction(duration:period) { node,t in
+                let theta=Float(t)/Float(period)*2*Float.pi
+                node.eulerAngles.z=rest+side*strength*sin(theta*frequency)
+            }
+            item.node.runAction(.repeatForever(articulation),forKey:"avatar.articulation")
         }
         if mood == .completed { tap(variant:0) }
     }

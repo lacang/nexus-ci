@@ -319,13 +319,15 @@ struct IncidentRow: View {
 
 struct AttentionRow: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     let item: AttentionItem
     let onTarget: () -> Void
 
     var body: some View {
+        let permitted = model.chatPrivacyTargetPermits(item.target)
         VStack(alignment: .leading, spacing: NexusSpace.sm) {
             HStack(alignment: .firstTextBaseline, spacing: NexusSpace.xs) {
-                Text(nexusOrMissing(item.title)).font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
+                Text(permitted ? nexusOrMissing(item.title) : "受保护会话").font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
                 Spacer(minLength: 0)
                 if let sev = item.severity, !sev.isEmpty {
                     StatusPill(sev, tone: NexusTone.severity(sev))
@@ -338,8 +340,8 @@ struct AttentionRow: View {
                 Spacer()
                 if let ts = item.ts { Text(nexusTimeAgo(ts)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
             }
-            ForEach(nexusAttentionAnswers(item)) { pair in
-                QARow(pair: pair)
+            if permitted {
+                ForEach(nexusAttentionAnswers(item)) { pair in QARow(pair: pair) }
             }
             if item.target != nil {
                 Button {
@@ -357,12 +359,14 @@ struct AttentionRow: View {
 // MARK: - 通知行
 struct NotificationRow: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     let item: NotifItem
     let expanded: Bool
     let onOpen: () -> Void
     let onMarkRead: () -> Void
 
     var body: some View {
+        let permitted = model.chatPrivacyTargetPermits(nexusTargetForNotification(item))
         VStack(alignment: .leading, spacing: NexusSpace.xs) {
             HStack(alignment: .top, spacing: NexusSpace.sm) {
                 Circle()
@@ -374,11 +378,11 @@ struct NotificationRow: View {
                 } label: {
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                         HStack(spacing: NexusSpace.xs) {
-                            Text(item.title ?? "消息").font(NexusFont.footnote.weight(item.unread == true ? .semibold : .medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(expanded ? nil : 2)
+                            Text(permitted ? (item.title ?? "消息") : "受保护会话").font(NexusFont.footnote.weight(item.unread == true ? .semibold : .medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(expanded ? nil : 2)
                             if item.actionable == true { StatusPill("可处理", tone: .info) }
                             if item.unread != true { StatusPill("已读", tone: .neutral) }
                         }
-                        if let d = item.detail, !d.isEmpty {
+                        if permitted, let d = item.detail, !d.isEmpty {
                             Text(d).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).lineLimit(expanded ? nil : 2)
                         }
                         Text("\(model.agentName(item.agent ?? "")) · \(nexusTimeAgo(item.time))\(item.kind.map { " · \($0)" } ?? "")")

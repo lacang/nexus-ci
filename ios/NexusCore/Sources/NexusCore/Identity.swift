@@ -1,4 +1,6 @@
 import SwiftUI
+import UniformTypeIdentifiers
+import CryptoKit
 
 func activityLabel(_ value: String?) -> String {
     let stage = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -31,6 +33,8 @@ struct Persona: Codable, Equatable {
     var name="Dot", body=1, hue=0, eyes=0, glasses=1, ornament=1, metal=2, texture=0
     var eyeHue = -1
     var material=0, light=0, expression=0, motion=0
+    // 0 sculptural sprite, 1 minimal, 2 animal, 3 robot, 4 local OBJ.
+    var mode=0, customAssetID=""
     var temperament="", address="", speechStyle=""
     static let palette:[Color] = [
         Color(red:0.91,green:0.24,blue:0.49),Color(red:0.48,green:0.43,blue:0.93),
@@ -41,7 +45,7 @@ struct Persona: Codable, Equatable {
     ]
     static let paletteNames=["柔粉","雾紫","天空蓝","薄荷绿","明黄","兰紫","墨黑","暖白","青柠","雪白","深紫"]
     enum CodingKeys: String, CodingKey {
-        case name,body,hue,eyes,glasses,ornament,metal,texture,eyeHue,material,light,expression,motion,temperament,address,speechStyle
+        case name,body,hue,eyes,glasses,ornament,metal,texture,eyeHue,material,light,expression,motion,mode,customAssetID,temperament,address,speechStyle
     }
     init() {}
     init(from decoder: Decoder) throws {
@@ -52,6 +56,7 @@ struct Persona: Codable, Equatable {
         name=str(.name,name); body=int(.body,body); hue=int(.hue,hue); eyes=int(.eyes,eyes)
         glasses=int(.glasses,glasses); ornament=int(.ornament,ornament); metal=int(.metal,metal); texture=int(.texture,texture)
         eyeHue=int(.eyeHue,eyeHue); material=int(.material,material); light=int(.light,light); expression=int(.expression,expression); motion=int(.motion,motion)
+        mode=int(.mode,mode); customAssetID=str(.customAssetID,customAssetID)
         temperament=str(.temperament,temperament); address=str(.address,address); speechStyle=str(.speechStyle,speechStyle)
         self=normalized
     }
@@ -67,6 +72,7 @@ struct Persona: Codable, Equatable {
         p.eyeHue=(-1..<Self.palette.count).contains(eyeHue) ? eyeHue : -1
         p.material=AvatarGeometry.index(material,3); p.light=AvatarGeometry.index(light,3)
         p.expression=AvatarGeometry.index(expression,3); p.motion=AvatarGeometry.index(motion,4)
+        p.mode=AvatarGeometry.index(mode,5); p.customAssetID=UUID(uuidString:customAssetID)?.uuidString ?? ""
         p.name=String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(40))
         if p.name.isEmpty { p.name="Dot" }
         p.temperament=String(temperament.prefix(160))
@@ -75,9 +81,114 @@ struct Persona: Codable, Equatable {
         return p
     }
     var renderKey: String {
-        [body,hue,eyes,glasses,ornament,metal,texture,eyeHue,material,light,expression,motion].map(String.init).joined(separator:":")
+        [body,hue,eyes,glasses,ornament,metal,texture,eyeHue,material,light,expression,motion,mode].map(String.init).joined(separator:":")+":"+customAssetID
     }
     static func read(_ data:Data) -> Persona { ((try? JSONDecoder().decode(Self.self,from:data)) ?? Self()).normalized }
+}
+
+/// Versioned local profile transfer DTO. A future authorized server sync can
+/// use revision/asset descriptor matching; never send device-local paths or
+/// silently push an imported model to a third party.
+struct AvatarProfileEnvelope: Codable, Equatable {
+    let schemaVersion:Int
+    let revision:String?
+    let profile:Persona
+    let asset:AvatarAssetDescriptor?
+    init(profile:Persona,revision:String?=nil){
+        let normalized=profile.normalized
+        var portable=normalized
+        portable.customAssetID="" // UUID is only meaningful on this device
+        self.schemaVersion=1;self.revision=revision;self.profile=portable
+        self.asset=normalized.mode==4 ? AvatarAssetStore.descriptor(normalized.customAssetID):nil
+    }
+}
+
+
+enum AvatarTransferError:LocalizedError {
+    case invalid, version, asset
+    var errorDescription:String? {
+        switch self {
+        case .invalid:return "形象配置文件无效或大小超限。"
+        case .version:return "不支持此形象配置版本。"
+        case .asset:return "OBJ 几何资产缺失、格式不支持或摘要不一致。"
+        }
+    }
+}
+
+/// Explicit, bounded user-selected JSON transfer. Local UUIDs, credentials,
+/// conversations and memories are not exported. Optional geometry travels
+/// together with its SHA256, and is parsed again before any local write.
+struct AvatarProfileArchive:Codable,Equatable {
+    let schemaVersion:Int
+    let envelope:AvatarProfileEnvelope
+    let obj:Data?
+    static let maxBytes=768*1024
+    init(profile:Persona) throws {
+        schemaVersion=1;envelope=AvatarProfileEnvelope(profile:profile)
+        if profile.normalized.mode==4 {
+            obj=try AvatarAssetStore.exportData(profile.customAssetID)
+            guard envelope.asset?.sha256 != nil else {throw AvatarTransferError.asset}
+        } else {obj=nil}
+    }
+    func validatedProfile() throws -> (Persona,String?) {
+        guard schemaVersion==1,envelope.schemaVersion==1 else {throw AvatarTransferError.version}
+        var p=envelope.profile.normalized
+        guard p.customAssetID.isEmpty else {throw AvatarTransferError.invalid}
+        if p.mode==4 {
+            guard let data=obj,let asset=envelope.asset,asset.format=="obj-geometry-v1",
+                  let digest=asset.sha256,data.count==asset.bytes,data.count<=AvatarAssetParser.maxBytes,
+                  SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined()==digest else {throw AvatarTransferError.asset}
+            let mesh=try AvatarAssetParser.parse(data)
+            guard mesh.vertices.count==asset.vertices,mesh.indices.count/3==asset.triangles else {throw AvatarTransferError.asset}
+            let id=try AvatarAssetStore.ingestData(data)
+            p.customAssetID=id
+            return (p,id)
+        }
+        guard obj==nil,envelope.asset==nil else {throw AvatarTransferError.invalid}
+        return (p,nil)
+    }
+    static func read(_ url:URL) throws -> Self {
+        let granted=url.startAccessingSecurityScopedResource()
+        defer{if granted{url.stopAccessingSecurityScopedResource()}}
+        let data=try AvatarAssetStore.readBounded(url,fileExtension:"json",limit:maxBytes)
+        return try JSONDecoder().decode(Self.self,from:data)
+    }
+    func encoded() throws -> Data {
+        let data=try JSONEncoder().encode(self)
+        guard data.count<=Self.maxBytes else {throw AvatarTransferError.invalid}
+        return data
+    }
+}
+
+public enum NexusAvatarProfileCheck {
+    /// Pure contract check on Apple CI; no network or persistent asset write.
+    public static func run() throws {
+        var original=Persona();original.mode=3;original.name="契约样本";original.customAssetID=UUID().uuidString
+        let archive=try AvatarProfileArchive(profile:original)
+        let data=try archive.encoded()
+        let decoded=try JSONDecoder().decode(AvatarProfileArchive.self,from:data)
+        let (profile,id)=try decoded.validatedProfile()
+        precondition(profile.mode==3 && profile.name==original.name && profile.customAssetID.isEmpty && id==nil)
+        var json=try JSONSerialization.jsonObject(with:data) as! [String:Any]
+        json["schemaVersion"]=2
+        let unsupported=try JSONDecoder().decode(AvatarProfileArchive.self,from:JSONSerialization.data(withJSONObject:json))
+        do{_=try unsupported.validatedProfile();preconditionFailure("unsupported schema accepted")}catch{}
+        json["schemaVersion"]=1
+        json["obj"]=Data("bad".utf8).base64EncodedString()
+        let inconsistent=try JSONDecoder().decode(AvatarProfileArchive.self,from:JSONSerialization.data(withJSONObject:json))
+        do{_=try inconsistent.validatedProfile();preconditionFailure("unexpected geometry accepted")}catch{}
+    }
+}
+
+private struct AvatarProfileDocument:FileDocument {
+    static var readableContentTypes:[UTType] { [.json] }
+    let bytes:Data
+    init(bytes:Data){self.bytes=bytes}
+    init(configuration:ReadConfiguration) throws {
+        guard let data=configuration.file.regularFileContents,data.count<=AvatarProfileArchive.maxBytes else {throw AvatarTransferError.invalid}
+        bytes=data
+    }
+    func fileWrapper(configuration:WriteConfiguration)throws->FileWrapper {FileWrapper(regularFileWithContents:bytes)}
 }
 
 enum DotMood: String, CaseIterable, Hashable {
@@ -150,12 +261,18 @@ struct DotFace: View {
                     .padding(.bottom,3)
             }
             #if os(iOS)
-            if thumbnail { portrait(appearance,0) }
+            if thumbnail {
+                if appearance.mode == 0 {portrait(appearance,0)}
+                else {modeThumbnail(appearance)}
+            }
             else { Sculpture(style:appearance,mood:visibleState,still:still,feedback:tapToken) }
             #else
             TimelineView(.animation(minimumInterval:1/24,paused:still)) { context in
                 let t=still ? 0:context.date.timeIntervalSinceReferenceDate
-                portrait(appearance,t)
+                Group {
+                    if appearance.mode == 0 {portrait(appearance,t)}
+                    else {modeThumbnail(appearance)}
+                }
                     .rotationEffect(.degrees(still ? 0:sin(t*1.5)*(active ? 4:1.5)))
                     .offset(y:still ? 0:CGFloat(sin(t*2))*2)
             }
@@ -172,6 +289,45 @@ struct DotFace: View {
         }
         .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)) { _ in
             lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+    }
+    private func modeThumbnail(_ p:Persona) -> some View {
+        GeometryReader { geo in
+            let size=min(geo.size.width,geo.size.height),color=Persona.palette[p.hue]
+            let eyeColor=p.eyeHue<0 ? Color.cyan:Persona.palette[p.eyeHue]
+            ZStack {
+                switch p.mode {
+                case 1:
+                    Circle().fill(RadialGradient(colors:[.white,color,color.opacity(0.4)],center:.topLeading,startRadius:0,endRadius:size*0.54))
+                        .frame(width:size*0.50,height:size*0.50)
+                    Ellipse().stroke(color.opacity(0.8),lineWidth:size*0.025).frame(width:size*0.84,height:size*0.33).rotationEffect(.degrees(-27))
+                    Ellipse().stroke(color.opacity(0.6),lineWidth:size*0.017).frame(width:size*0.84,height:size*0.29).rotationEffect(.degrees(38))
+                    ForEach(0..<5,id:\.self){n in
+                        Circle().fill(color).frame(width:size*0.045,height:size*0.045)
+                            .offset(x:CGFloat(cos(Double(n)*1.25))*size*0.39,y:CGFloat(sin(Double(n)*1.25))*size*0.31)
+                    }
+                case 2:
+                    Capsule().fill(color).frame(width:size*0.46,height:size*0.39).offset(y:size*0.24)
+                    HStack(spacing:size*0.27) {
+                        ForEach(0..<2,id:\.self){_ in Circle().fill(color).frame(width:size*0.24,height:size*0.24)
+                            .overlay(Circle().fill(.white.opacity(0.46)).frame(width:size*0.12,height:size*0.12))}
+                    }.offset(y:-size*0.26)
+                    Ellipse().fill(color.gradient).frame(width:size*0.67,height:size*0.57).offset(y:-size*0.035)
+                    HStack(spacing:size*0.11){ForEach(0..<2,id:\.self){_ in Capsule().fill(.black.opacity(0.9)).frame(width:size*0.09,height:size*0.13)}}.offset(y:-size*0.06)
+                    Ellipse().fill(.white.opacity(0.65)).frame(width:size*0.22,height:size*0.13).offset(y:size*0.10)
+                    Capsule().fill(.black.opacity(0.8)).frame(width:size*0.06,height:size*0.04).offset(y:size*0.07)
+                case 3:
+                    RoundedRectangle(cornerRadius:size*0.12).fill(color).frame(width:size*0.45,height:size*0.34).offset(y:size*0.25)
+                    RoundedRectangle(cornerRadius:size*0.16).fill(color.gradient).frame(width:size*0.70,height:size*0.52).offset(y:-size*0.055)
+                    RoundedRectangle(cornerRadius:size*0.11).fill(Color.black.opacity(0.86)).frame(width:size*0.56,height:size*0.34).offset(y:-size*0.055)
+                    HStack(spacing:size*0.095){ForEach(0..<2,id:\.self){_ in Capsule().fill(eyeColor).frame(width:size*0.09,height:size*0.13)}}.offset(y:-size*0.055)
+                    Capsule().fill(color).frame(width:size*0.045,height:size*0.17).offset(y:-size*0.37)
+                    Circle().fill(eyeColor).frame(width:size*0.1,height:size*0.1).offset(y:-size*0.47)
+                default:
+                    RoundedRectangle(cornerRadius:size*0.10).fill(color.opacity(0.17)).frame(width:size*0.58,height:size*0.58)
+                    Text("OBJ").font(.system(size:size*0.18,weight:.semibold)).foregroundStyle(.secondary)
+                }
+            }.frame(width:size,height:size)
         }
     }
     private func portrait(_ p:Persona,_ t:Double) -> some View {
@@ -211,6 +367,9 @@ struct DotFace: View {
 // Editor: selected local appearance, twelve named saved outfits, undo,
 // explicit save/cancel, live hero preview, lightweight option silhouettes.
 struct FaceStudio: View {
+    var model:AppModel?=nil
+    init(model:AppModel?=nil){self.model=model}
+    @State private var showProfileSync=false
     @AppStorage("dot.face") private var saved=Data()
     @AppStorage("dot.presets.v1") private var storedPresets=Data()
     @State private var draft=Persona()
@@ -222,6 +381,15 @@ struct FaceStudio: View {
     @State private var taps=0
     @State private var showOutfits=false
     @State private var confirmExit=false
+    @State private var importingAsset=false
+    @State private var importingProfile=false
+    @State private var exportingProfile=false
+    @State private var profileDocument:AvatarProfileDocument?
+    @State private var transferStatus:String?
+    @State private var assetError:String?
+    @State private var draftAssets=Set<String>()
+    @State private var importedInfo:AvatarAssetDescriptor?
+    @State private var loaded=false
     @GestureState private var drag=CGSize.zero
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -241,17 +409,38 @@ struct FaceStudio: View {
     private var tint: Color { Persona.palette[draft.normalized.hue] }
     private var presets:[Persona] { (try? JSONDecoder().decode([Persona].self,from:storedPresets)) ?? [] }
     private var dirty:Bool { draft != initial }
+    private let modeLabels=["精灵","极简","动物伙伴","机器人","导入模型"]
+    private var availableParts:[Int] {
+        switch draft.mode {
+        case 1:return [0,5,6,8]
+        case 2:return [0,1,4,5,6,7,8]
+        case 3:return [0,1,5,6,7,8]
+        case 4:return [0,4,5,6,8]
+        default:return Array(groups.indices)
+        }
+    }
+    private var modeHint:String {
+        switch draft.mode {
+        case 1:return "本机光球、星环与粒子；活动状态改变轨道节奏。"
+        case 2:return "原创柔软动物伙伴，耳朵、尾巴和眼睛参与动作。"
+        case 3:return "原创圆角机器人，发光眼睛和天线随状态变化。"
+        case 4:return "纯几何 OBJ：本机材质与整体悬浮/转动；不读取外部纹理、骨骼或脚本。"
+        default:return "自由组合身形、眼部和三维配饰。"
+        }
+    }
     var body: some View {
         VStack(spacing:12) {
             preview
             TextField("名称",text:Binding(get:{draft.name},set:{value in update { $0.name=String(value.prefix(40)) }}))
                 .font(.title2.weight(.semibold)).multilineTextAlignment(.center).textFieldStyle(.plain)
                 .accessibilityIdentifier("avatar.name")
+            modeStrip
+            assetStatus
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:9) {
-                    ForEach(groups.indices,id:\.self) { i in
+                    ForEach(availableParts,id:\.self) { i in
                         Button { Haptics.tick(); part=i } label: {
-                            Text(groups[i]).font(.subheadline.weight(part == i ? .semibold:.regular))
+                            Text(i==0 && draft.mode != 0 ? "色彩":groups[i]).font(.subheadline.weight(part == i ? .semibold:.regular))
                                 .foregroundStyle(part == i ? Color.primary:.secondary).padding(.horizontal,15).padding(.vertical,11)
                                 .background { if part == i { Capsule().fill(.regularMaterial).overlay(Capsule().strokeBorder(Color.primary.opacity(0.13),lineWidth:0.7)) } }
                         }.buttonStyle(.plain).accessibilityAddTraits(part == i ? [.isSelected]:[])
@@ -261,6 +450,9 @@ struct FaceStudio: View {
             if [0,1,3].contains(part) { colorStrip }
             Divider().opacity(0.48)
             ScrollView {
+                if part==0 && draft.mode != 0 {
+                    Text(modeHint).font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).padding(14)
+                } else {
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12),count:3),spacing:12) {
                     ForEach(labels[part].indices,id:\.self) { i in
                         let selected=draft[keyPath:keys[part]] == i
@@ -278,12 +470,18 @@ struct FaceStudio: View {
                         .accessibilityIdentifier("avatar.option.\(part).\(i)")
                     }
                 }.padding(3)
+                }
             }
             HStack(spacing:18) {
                 Button { if let old=undoStack.popLast() { draft=old; Haptics.tick() } } label: { Label("撤销",systemImage:"arrow.uturn.backward") }.disabled(undoStack.isEmpty)
                 Spacer()
-                Button { update { $0=Persona() } } label: { Label("默认",systemImage:"arrow.counterclockwise") }
+                Button { update { $0=Persona() };part=0 } label: { Label("默认",systemImage:"arrow.counterclockwise") }
                 Button { showOutfits=true } label: { Label("形象库",systemImage:"square.grid.2x2") }
+                Menu {
+                    Button("导出当前形象配置（JSON）") { exportProfile() }
+                    Button("导入形象配置（JSON）") { importingProfile=true;importingAsset=true }
+                    Button("设备间共享配置") { showProfileSync=true }.disabled(model==nil)
+                } label:{Image(systemName:"arrow.up.arrow.down.circle")}.accessibilityLabel("形象配置迁移")
             }.font(.footnote).buttonStyle(.plain).padding(.horizontal,5).padding(.vertical,4)
         }
         .padding(.horizontal,16).padding(.bottom,8)
@@ -292,10 +490,35 @@ struct FaceStudio: View {
         #if os(iOS)
         .navigationBarBackButtonHidden(true)
         #endif
-        .onAppear { draft=Persona.read(saved); initial=draft; undoStack=[] }
+        .onAppear {
+            if !loaded {loaded=true;draft=Persona.read(saved);initial=draft;undoStack=[];part=0;importedInfo=AvatarAssetStore.descriptor(draft.customAssetID)}
+        }
+        .onChange(of:draft.customAssetID){ id in importedInfo=AvatarAssetStore.descriptor(id) }
+        .onChange(of:draft.mode) { _ in if !availableParts.contains(part) {part=0} }
+         .fileImporter(isPresented:$importingAsset,allowedContentTypes:importingProfile ? [.json]:[UTType(filenameExtension:"obj") ?? .plainText]) { result in
+            let profileImport=importingProfile;importingProfile=false
+            do {
+                let url=try result.get()
+                if profileImport {
+                    let (profile,id)=try AvatarProfileArchive.read(url).validatedProfile()
+                    if let id {draftAssets.insert(id)}
+                    update{$0=profile};part=0;assetError=nil;transferStatus="配置已载入预览，请确认保存。";Haptics.success();return
+                }
+                let id=try AvatarAssetStore.ingest(url)
+                draftAssets.insert(id);assetError=nil
+                update{$0.customAssetID=id;$0.mode=4};part=0;Haptics.success()
+            } catch { assetError=(error as? LocalizedError)?.errorDescription ?? "文件未能读取。"}
+        }
+        .fileExporter(isPresented:$exportingProfile,document:profileDocument,contentType:.json,defaultFilename:"Nexus-avatar-v1") { result in
+            profileDocument=nil
+            switch result {
+            case .success:transferStatus="形象配置已导出。";Haptics.success()
+            case .failure:assetError="形象配置未导出。"
+            }
+        }
         .toolbar {
             ToolbarItem(placement:.cancellationAction) {
-                Button { if dirty { confirmExit=true } else { dismiss() } } label: { Image(systemName:"chevron.left").font(.body.weight(.semibold)) }
+                Button { if dirty { confirmExit=true } else {cleanupDraftAssets(keeping:initial);dismiss()} } label: { Image(systemName:"chevron.left").font(.body.weight(.semibold)) }
                     .accessibilityLabel("取消")
             }
             ToolbarItemGroup(placement:.primaryAction) {
@@ -307,9 +530,45 @@ struct FaceStudio: View {
                     .disabled(draft.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
         }.confirmationDialog("放弃本次形象更改？",isPresented:$confirmExit,titleVisibility:.visible) {
-            Button("放弃",role:.destructive) { dismiss() }
+            Button("放弃",role:.destructive) {cleanupDraftAssets(keeping:initial);dismiss()}
             Button("继续编辑",role:.cancel) {}
         }.sheet(isPresented:$showOutfits) { outfitSheet }
+        .sheet(isPresented:$showProfileSync) {
+            if let model {
+                AvatarProfileSyncView(model:model,local:draft) { profile,id in
+                    if let id {draftAssets.insert(id)}
+                    update{$0=profile};part=0;transferStatus="共享配置已载入本机预览，请确认保存。";showProfileSync=false
+                }
+            }
+        }
+    }
+    private var modeStrip:some View {
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack(spacing:7) {
+                ForEach(modeLabels.indices,id:\.self){index in
+                    Button {
+                        Haptics.tick()
+                        if index==4 && importedInfo==nil {importingProfile=false;importingAsset=true}
+                        else {update{$0.mode=index};part=0}
+                    }label:{
+                        Text(modeLabels[index]).font(.caption.weight(draft.mode==index ? .semibold:.regular))
+                            .padding(.horizontal,10).padding(.vertical,8)
+                            .background(draft.mode==index ? tint.opacity(0.16):Color.primary.opacity(0.045),in:Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(draft.mode==index ? [.isSelected]:[])
+                }
+            }
+        }
+    }
+    @ViewBuilder private var assetStatus:some View {
+        if let assetError {Text(assetError).font(.caption).foregroundStyle(.red)}
+        if let transferStatus {Text(transferStatus).font(.caption).foregroundStyle(.secondary)}
+        if draft.mode==4 {
+            HStack {
+                Text(importedInfo.map{"\($0.vertices) 顶点 · \($0.triangles) 三角面"} ?? "模型不可用，显示本机精灵作为后备")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer();Button("重新导入"){importingProfile=false;importingAsset=true}.font(.caption)
+            }
+        }
     }
     private var preview: some View {
         VStack(spacing:3) {
@@ -345,7 +604,7 @@ struct FaceStudio: View {
                         Circle().fill(color).frame(width:31,height:31)
                             .overlay(Circle().strokeBorder(Color.primary.opacity(0.10),lineWidth:0.5))
                             .padding(4).overlay(Circle().strokeBorder(selection == i ? color:.clear,lineWidth:2))
-                    }.buttonStyle(.plain).accessibilityLabel(i == -1 ? "默认墨黑":Persona.paletteNames[i])
+                    }.buttonStyle(.plain).accessibilityLabel(i == -1 ? (draft.mode==3 ? "默认发光青":"默认墨黑"):Persona.paletteNames[i])
                     .accessibilityAddTraits(selection == i ? [.isSelected]:[])
                 }
             }.padding(.horizontal,2)
@@ -380,6 +639,10 @@ struct FaceStudio: View {
             }.navigationTitle("形象库").toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { showOutfits=false } } }
         }
     }
+    private func exportProfile() {
+        do {profileDocument=AvatarProfileDocument(bytes:try AvatarProfileArchive(profile:draft).encoded());assetError=nil;exportingProfile=true}
+        catch {assetError=(error as? LocalizedError)?.errorDescription ?? "无法导出当前形象。"}
+    }
     private func sample(_ index:Int) -> Persona { var p=draft; p[keyPath:keys[part]]=index; return p.normalized }
     private func update(_ change:(inout Persona)->Void) {
         var p=draft
@@ -395,7 +658,109 @@ struct FaceStudio: View {
             p.eyeHue = -1; if p.motion == 3 { p.motion=0 }
         }
     }
+    private func cleanupDraftAssets(keeping profile:Persona) {
+        let references=Set(presets.map(\.customAssetID)+[profile.customAssetID])
+        for id in draftAssets where !references.contains(id){AvatarAssetStore.removeDraftAsset(id)}
+        draftAssets=[]
+    }
     private func save() {
-        if let data=try? JSONEncoder().encode(draft.normalized) { saved=data; Haptics.success(); dismiss() }
+        if let data=try? JSONEncoder().encode(draft.normalized) { saved=data;cleanupDraftAssets(keeping:draft);Haptics.success();dismiss() }
+    }
+}
+
+private struct AvatarProfileSyncResponse:Codable {
+    let revision:Int64
+    let archive:AvatarProfileArchive?
+}
+private struct AvatarProfileSyncWrite:Encodable {
+    let expected_revision:Int64
+    let archive:AvatarProfileArchive
+}
+
+/// User opens this panel deliberately. No automatic push/pull, or background
+/// overwrite; HTTP 409 requires a new read and a new explicit confirmation.
+private struct AvatarProfileSyncView:View {
+    @ObservedObject var model:AppModel
+    let local:Persona
+    let accept:(Persona,String?)->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var remote:AvatarProfileSyncResponse?
+    @State private var busy=false
+    @State private var error:String?
+    @State private var status:String?
+    @State private var confirmUpload=false
+    @State private var confirmPull=false
+    var body:some View {
+        NavigationStack {
+            Form {
+                Section("设备间共享") {
+                    Text("默认每台设备的形象独立保存。此共享区仅用于你主动上传和导入，另一台设备不会自动被覆盖。只上传名称、外观、人格偏好和选定模型，不含凭据、记忆或聊天。").font(.footnote)
+                    if let remote {
+                        Text(remote.archive==nil ? "共享区尚无配置":"共享配置 · 修订 \(remote.revision)")
+                        if let archive=remote.archive {Text(archive.envelope.profile.name).font(.subheadline)}
+                        Button("读取共享配置到本机预览"){confirmPull=true}
+                            .disabled(busy || remote.archive==nil)
+                        Button("上传当前搭配到共享区"){confirmUpload=true}.disabled(busy)
+                    }
+                    Button("读取服务器版本"){Task{await refresh()}}.disabled(busy)
+                    if busy {ProgressView()}
+                    if let status {Text(status).foregroundStyle(.secondary)}
+                    if let error {Text(error).foregroundStyle(.red)}
+                }
+            }
+            .navigationTitle("共享形象")
+            .toolbar {ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(busy)}}
+            .interactiveDismissDisabled(busy)
+            .confirmationDialog("将当前搭配及已选 OBJ 上传到 Nexus 共享区？",isPresented:$confirmUpload,titleVisibility:.visible) {
+                Button("确认上传"){Task{await push()}}
+                Button("取消",role:.cancel){}
+            }
+            .alert("将共享配置载入本机预览？",isPresented:$confirmPull) {
+                Button("载入预览"){
+                    do {
+                        guard let archive=remote?.archive else {return}
+                        let (profile,id)=try archive.validatedProfile()
+                        accept(profile,id)
+                    }catch {self.error="共享配置或模型校验失败；本机配置未改变。"}
+                }
+                Button("取消",role:.cancel){}
+            } message:{Text("只有你之后点击保存才应用；可继续撤销或取消。")}
+        }
+    }
+    @MainActor private func canConnect()->Bool {
+        model.client.baseURL.scheme?.lowercased()=="https" && model.client.cookie != nil && model.client.csrf != nil
+    }
+    @MainActor private func refresh() async {
+        guard !busy else{return}
+        remote=nil;error=nil;status=nil
+        guard canConnect() else {error="请先连接并登录 HTTPS Nexus 服务器。";return}
+        busy=true;defer{busy=false}
+        do {
+            let result=try await model.client.decode(AvatarProfileSyncResponse.self,path:"api/avatar-profile/v1")
+            guard result.revision>=0,(result.revision==0)==(result.archive==nil) else {throw APIError.invalidResponse}
+            if let profile=result.archive {
+                guard profile.schemaVersion==1,profile.envelope.schemaVersion==1 else {throw AvatarTransferError.version}
+            }
+            remote=result
+        }catch let e as APIError {
+            if e.statusCode==401 {model.handleUnauthorized()}
+            error=e.statusCode==404 ? "服务器共享接口尚未接通，可继续使用本机 JSON 文件迁移。":"读取服务器配置失败，本机配置未修改。"
+        }catch {error="共享配置读取或校验失败，本机配置未修改。"}
+    }
+    @MainActor private func push() async {
+        guard !busy,let previous=remote,canConnect() else{return}
+        busy=true;error=nil;status=nil;defer{busy=false}
+        do {
+            let archive=try AvatarProfileArchive(profile:local)
+            _=try archive.encoded()
+            let data=try JSONEncoder().encode(AvatarProfileSyncWrite(expected_revision:previous.revision,archive:archive))
+            let result=try await model.client.decode(AvatarProfileSyncResponse.self,path:"api/avatar-profile/v1",method:"PUT",body:data)
+            guard result.revision==previous.revision+1,result.archive==archive else {throw APIError.invalidResponse}
+            remote=result;status="服务器确认已保存修订 \(result.revision)。各设备仍须主动导入。";Haptics.success()
+        }catch let e as APIError {
+            if e.statusCode==401 {model.handleUnauthorized()}
+            if e.statusCode==409 {remote=nil;error="其他设备已更新共享配置，未覆盖。请先重新读取服务器版本。"}
+            else {remote=nil;error="服务器未确认保存；本机配置不变，请重新读取版本。"}
+        }catch {remote=nil;error="未确认共享保存；本机配置不变。"}
     }
 }

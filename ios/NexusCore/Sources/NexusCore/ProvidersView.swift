@@ -50,6 +50,9 @@ struct ProvidersView: View {
             } footer: {
                 Text("API Key 只在服务端保存，客户端仅显示末 4 位提示，永不回显已存 Key。")
             }
+            Section("用量与成本") {
+                NavigationLink { ProviderMetricsView(model:model) } label: { Label("实际调用记录",systemImage:"chart.bar.xaxis") }
+            }
             Section {
                 NavigationLink {
                     ProviderEditView(model: model, providerId: nil)

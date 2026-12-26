@@ -147,3 +147,71 @@ enum DuplexMeter {
         return 1 + 0.065 * normalized(level, gain: 1)
     }
 }
+
+
+/// Session lifetime independent of the sheet presenting the call.
+/// No persistent setting can start a microphone; permission is per call.
+struct VoiceCallLifecycle: Equatable {
+    private(set) var active = false
+    private(set) var presented = false
+    private(set) var inBackground = false
+    private(set) var backgroundAllowed = false
+
+    @discardableResult mutating func begin() -> Bool {
+        guard !active else { return false }
+        active = true
+        presented = true
+        inBackground = false
+        backgroundAllowed = false
+        return true
+    }
+
+    mutating func minimize() { if active { presented = false } }
+    mutating func resume() { if active && !inBackground { presented = true } }
+
+    mutating func allowBackground(_ allowed: Bool) {
+        guard active, !inBackground else { return }
+        backgroundAllowed = allowed
+    }
+
+    /// Caller must immediately release microphone/audio when false. Merely
+    /// returning to active never restarts an ended call.
+    mutating func enterBackground() -> Bool {
+        guard active else { return false }
+        inBackground = true
+        presented = false
+        return backgroundAllowed
+    }
+
+    mutating func enterForeground() { inBackground = false }
+
+    mutating func end() {
+        active = false
+        presented = false
+        inBackground = false
+        backgroundAllowed = false
+    }
+
+    static func localHangup(_ transcript: String) -> Bool {
+        ["挂断通话", "结束通话", "结束语音通话"].contains(DuplexText.normalized(transcript))
+    }
+}
+
+struct VoiceSynthesisUsage: Codable, Equatable {
+    private(set) var attemptedCharacters = 0
+    private(set) var observedCompletedCharacters = 0
+    private(set) var attemptedRequests = 0
+    private(set) var observedCompletedRequests = 0
+
+    mutating func attempted(_ characters: Int) {
+        guard characters > 0 else { return }
+        attemptedCharacters += characters
+        attemptedRequests += 1
+    }
+
+    mutating func completed(_ characters: Int) {
+        guard characters > 0 else { return }
+        observedCompletedCharacters += characters
+        observedCompletedRequests += 1
+    }
+}

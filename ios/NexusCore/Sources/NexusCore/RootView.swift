@@ -8,6 +8,7 @@ public struct RootView: View {
     @AppStorage("accentIndex") private var accentIndex = 0
     @StateObject private var model = AppModel()
     @ObservedObject private var audioReader = NexusReplyReader.shared
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     @Environment(\.scenePhase) private var scenePhase
     public init() {}
 
@@ -26,6 +27,18 @@ public struct RootView: View {
                 }
             }
         }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $model.showLiveCall) {
+            if let call = model.liveCall { LiveTalk(call: call) }
+        }
+        #endif
+        .overlay {
+            if scenePhase != .active && !privacy.policy.protected.isEmpty {
+                Color.nexusBackground.ignoresSafeArea().overlay {
+                    Image(systemName: "lock.shield").font(.largeTitle).foregroundStyle(Color.nexusTextSecondary)
+                }.accessibilityHidden(true)
+            }
+        }
         .preferredColorScheme(appearance == 0 ? nil : (appearance == 1 ? .light : .dark))
         .tint(NexusBackdrop.tint(accentIndex))
         .alert("朗读",isPresented:Binding(get:{audioReader.voiceProblem != nil},set:{if !$0 {audioReader.voiceProblem = nil}})) { Button("知道了") {} } message: { Text(audioReader.voiceProblem ?? "") }
@@ -33,9 +46,20 @@ public struct RootView: View {
         .task { await model.onAppear() }
         .onOpenURL { url in model.handleDeepLink(url) }
         .onChange(of: model.authenticated) { signedIn in
-            if !signedIn { Task { @MainActor in ConversationScrollMemory.clear(); NexusLocalRatings.clear() } }
+            if !signedIn {
+                model.relockNativeChats()
+                NexusChatPrivacy.shared.clearDrafts()
+                #if os(iOS)
+                model.endLiveCall()
+                #endif
+                Task { @MainActor in ConversationScrollMemory.clear(); NexusLocalRatings.clear() }
+            }
         }
         .onChange(of: scenePhase) { phase in
+            #if os(iOS)
+            model.handleLiveCallScene(phase)
+            #endif
+            if phase == .background { model.relockNativeChats() }
             if phase == .background && model.authenticated && model.biometricEnabled { model.setBiometric(true) }
             if phase == .active { Task { await model.onForeground() } }
         }
@@ -55,6 +79,12 @@ public struct MainTabs: View {
         ZStack(alignment: .leading) {
             VStack(spacing:0) {
                 pages.frame(maxWidth: .infinity,maxHeight:.infinity)
+                #if os(iOS)
+                if model.authenticated && !model.locked && !model.showLiveCall, let call = model.liveCall {
+                    LiveCallPill(model: model, call: call)
+                        .padding(.horizontal, NexusSpace.md).padding(.vertical, NexusSpace.xs)
+                }
+                #endif
                 if !keyboardVisible { dock }
             }.background(NexusBackdrop())
             .animation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.18), value: keyboardVisible)

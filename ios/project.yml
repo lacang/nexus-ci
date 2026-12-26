@@ -23,7 +23,7 @@ targets:
         CFBundleName: "Tianshu Nexus"
         CFBundleDisplayName: "Tianshu Nexus"
         CFBundleShortVersionString: "0.9.1"
-        CFBundleVersion: "22"
+        CFBundleVersion: "23"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -31,7 +31,10 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         NSLocalNetworkUsageDescription: 连接你选择的 DeepSeek Harness 设备
         NSCameraUsageDescription: 拍照并将所选照片附加到对话
+        NSPhotoLibraryAddUsageDescription: 将你主动选择的生成作品保存到照片图库
         NSPhotoLibraryUsageDescription: 将你选择的照片附加到对话
+        UIBackgroundModes:
+          - audio
         NSMicrophoneUsageDescription: 经你允许，用于语音输入和实时通话
         NSSpeechRecognitionUsageDescription: 在设备上将你主动录入的中文语音识别为消息草稿
         NSFaceIDUsageDescription: 使用 Face ID 或本机密码解锁天枢 Nexus 控制中心
@@ -46,7 +49,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus
         MARKETING_VERSION: "0.9.1"
-        CURRENT_PROJECT_VERSION: "22"
+        CURRENT_PROJECT_VERSION: "23"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic

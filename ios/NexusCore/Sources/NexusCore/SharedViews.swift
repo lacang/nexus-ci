@@ -95,6 +95,7 @@ struct UnlockSheet: View {
 // MARK: - 附件预览
 struct AttachmentPreviewSheet: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     let selection: SelectedAttachment
     @Environment(\.dismiss) private var dismiss
     @State private var preview: AttachmentPreview?
@@ -112,8 +113,28 @@ struct AttachmentPreviewSheet: View {
     @State private var playbackTask: Task<Void, Never>?
     @State private var audioGeneration = UUID()
 
+    private var permitted: Bool { model.chatPrivacyPermits(selection.agent, selection.sid) }
     var body: some View {
         NavigationStack {
+            Group {
+                if permitted { allowedBody }
+                else if let key = model.chatPrivacyKey(selection.agent, selection.sid) {
+                    NexusChatPrivacyGate(key: key) { Task { await load() } }
+                        .toolbar { ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } } }
+                } else { Button("关闭") { dismiss() } }
+            }
+            .onChange(of: permitted) { allowed in
+                if !allowed {
+                    showImage = false; deleting = false
+                    preview = nil; imageData = nil; error = nil
+                    if let exportDirectory { try? FileManager.default.removeItem(at: exportDirectory) }
+                    exported = nil; exportDirectory = nil
+                    stopPlayback()
+                }
+            }
+        }
+    }
+    private var allowedBody: some View {
             List {
                 if loading {
                     LoadingRow("正在加载附件…")
@@ -152,7 +173,7 @@ struct AttachmentPreviewSheet: View {
             }
             .task { await load() }
             .sheet(isPresented: $showImage) {
-                if let data = imageData, let image = nexusImageFromData(data) { NexusZoomImage(image: image) }
+                if permitted, let data = imageData, let image = nexusImageFromData(data) { NexusZoomImage(image: image) }
             }
             .onDisappear {
                 if let exportDirectory { try? FileManager.default.removeItem(at: exportDirectory) }
@@ -168,7 +189,6 @@ struct AttachmentPreviewSheet: View {
                     }
                 }
             } message: { Text("删除后不可恢复") }
-        }
     }
 
     @ViewBuilder
@@ -263,6 +283,7 @@ struct AttachmentPreviewSheet: View {
     }
 
     private func prepareDownload() async {
+        guard permitted else { return }
         guard !downloading else { return }
         downloading = true; error = nil
         defer { downloading = false }
@@ -281,9 +302,11 @@ struct AttachmentPreviewSheet: View {
     }
 
     private func load() async {
+        guard permitted else { return }
         defer { loading = false }
         do {
             let pv = try await model.attachmentPreview(agent: selection.agent, sid: selection.sid, id: selection.item.id)
+            guard permitted else { return }
             preview = pv
             if pv.kind == "image" {
                 imageData = try? await model.attachmentData(agent: selection.agent, sid: selection.sid, id: selection.item.id, inline: true)
@@ -460,6 +483,7 @@ private func deviceTitle(_ id: String) -> String {
 
 struct NotificationDetailView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     let notificationId: String
     @Environment(\.dismiss) private var dismiss
 
@@ -469,8 +493,9 @@ struct NotificationDetailView: View {
         List {
             if let n = item {
                 Section("消息") {
-                    KeyValueRow("标题", n.title)
-                    KeyValueRow("内容", n.detail)
+                    let permitted = model.chatPrivacyTargetPermits(nexusTargetForNotification(n))
+                    KeyValueRow("标题", permitted ? n.title : "受保护会话")
+                    if permitted { KeyValueRow("内容", n.detail) }
                     KeyValueRow("来源", model.agentName(n.agent ?? ""))
                     KeyValueRow("类型", n.kind)
                     KeyValueRow("时间", nexusTimeAgo(n.time))

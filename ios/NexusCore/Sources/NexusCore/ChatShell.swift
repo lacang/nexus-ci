@@ -22,6 +22,7 @@ struct DrawerButton: View {
 
 struct ChatDrawer: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     @State private var search = ""
     private func row(_ title: String, _ symbol: String, active: Bool = false,
                      action: @escaping () -> Void) -> some View {
@@ -58,7 +59,7 @@ struct ChatDrawer: View {
                             model.selectedTab = .dot; model.quick = true
                         }
                         #if os(iOS)
-                        row("Hermes 手机版", "globe") { model.openWeb(.hermes) }
+                        row("Hermes 原版网页（无本机隐私锁）", "globe") { model.openWeb(.hermes) }
                         row("DSH", "laptopcomputer") { model.openDSHWebHub() }
                         #endif
                         row("任务", "checklist", active: model.selectedTab == .tasks) { model.selectedTab = .tasks }
@@ -106,7 +107,7 @@ struct ChatDrawer: View {
     @ViewBuilder private var recent: some View {
         if case .provider(let id) = model.selectedEngine {
             let rows = (model.providerSessions[id] ?? []).filter {
-                search.isEmpty || ($0.title ?? "").localizedCaseInsensitiveContains(search)
+                search.isEmpty || (model.chatPrivacyPermits("provider:" + id, $0.id) && ($0.title ?? "").localizedCaseInsensitiveContains(search))
             }
             if !rows.isEmpty {
                 periodLabel(model.providerName(id))
@@ -115,7 +116,7 @@ struct ChatDrawer: View {
                     if !section.isEmpty {
                         periodLabel(name)
                         ForEach(section) { session in
-                            row(session.title ?? "新对话", "bubble.left",
+                            row(model.chatPrivacyPermits("provider:" + id, session.id) ? (session.title ?? "新对话") : "受保护会话", model.chatPrivacyPermits("provider:" + id, session.id) ? "bubble.left" : "lock",
                                 active: model.selectedTab == .chat && model.providerCurrentSession[id] == session.id) {
                                 model.selectedTab = .chat
                                 Task { await model.selectProviderSession(id, session.id) }
@@ -135,7 +136,7 @@ struct ChatDrawer: View {
             if !section.isEmpty {
                 periodLabel(name)
                 ForEach(section) { session in
-                    row(model.sessionTitle("hermes", session), "bubble.left",
+                    row(model.sessionTitle("hermes", session), model.chatPrivacyPermits("hermes", session.id) ? "bubble.left" : "lock",
                         active: model.selectedTab == .chat && model.selectedEngine == .hermes && model.currentSessionId["hermes"] == session.id) {
                         model.selectedTab = .chat
                         Task {
@@ -153,10 +154,10 @@ struct ChatDrawer: View {
 
 struct ChatRootView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     @AppStorage("dot.face") private var face = Data()
     @State private var creating = false
     @State private var showBriefing = false
-    @State private var calling = false
     @State private var showProviders = false
 
     @State private var findChat = false
@@ -167,7 +168,40 @@ struct ChatRootView: View {
     @State private var renameValue = ""
     @State private var archive = false
     @State private var menuError: String?
+    private var privacyScope: String? {
+        if dot || model.selectedEngine == .hermes { return "hermes" }
+        if let id = model.selectedEngine.providerId { return "provider:" + id }
+        return nil
+    }
+    private var privacyKey: String? {
+        guard let scope = privacyScope else { return nil }
+        return model.chatPrivacyKey(scope, currentID)
+    }
+    private var currentPermits: Bool {
+        guard let scope = privacyScope else { return true }
+        return model.chatPrivacyPermits(scope, currentID)
+    }
+    private func relockSelected(_ key: String) {
+        guard privacy.protect(key) else { menuError = privacy.lastError; return }
+        #if os(iOS)
+        model.endLiveCall()
+        #endif
+        NexusReplyReader.shared.stop()
+        if dot || model.selectedEngine == .hermes {
+            if model.dotSessionId == currentID { model.stashDotDraft(currentID) }
+            if model.currentSessionId["hermes"] == currentID { model.stashHermesDraft("hermes", currentID) }
+        } else if let id = model.selectedEngine.providerId { model.stashProviderDraft(id, currentID) }
+    }
+    private func reloadUnlocked() {
+        guard let sid = currentID, currentPermits else { return }
+        Task {
+            if dot { await model.loadDotMessages(sid) }
+            else if let id = model.selectedEngine.providerId { await model.loadProviderMessages(id, sid: sid) }
+            else if model.selectedEngine == .hermes { await model.loadMessages("hermes", sid: sid) }
+        }
+    }
     private var currentMessages: [ChatMessage] {
+        guard currentPermits else { return [] }
         if dot { return model.dotMessages }
         if let id = model.selectedEngine.providerId { return model.providerMessages[id] ?? [] }
         return model.messages["hermes"] ?? []
@@ -179,6 +213,7 @@ struct ChatRootView: View {
     }
     private var dot: Bool { model.selectedTab == .dot }
     private var title: String {
+        guard currentPermits else { return "受保护会话" }
         if dot { return Persona.read(face).name }
         switch model.selectedEngine {
         case .provider(let id): return model.providerCurrentSessionInfo(id)?.model ?? model.provider(id)?.selected_model ?? model.providerName(id)
@@ -213,18 +248,23 @@ struct ChatRootView: View {
                     }.accessibilityLabel("切换模型或智能体，当前为 " + title).accessibilityIdentifier("chat.engine")
                     Spacer(minLength: 0)
                     #if os(iOS)
-                    if dot {
-                        Button { calling = true } label: { NexusControlIcon(symbol: "waveform") }
-                            .disabled(busy || !model.dotDraft.isEmpty || !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty)
-                            .accessibilityLabel("与 Dot 语音通话")
-                            .fullScreenCover(isPresented:$calling) { LiveTalk(model:model) }
+                    if dot && currentPermits {
+                        Button {
+                            if model.liveCall != nil { model.resumeLiveCall() }
+                            else { model.beginLiveCall() }
+                        } label: { NexusControlIcon(symbol: "waveform") }
+                            .disabled(model.liveCall == nil && (busy || !model.dotDraft.isEmpty || !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty))
+                            .accessibilityLabel(model.liveCall == nil ? "与 Dot 语音通话" : "返回当前通话")
                     } else if model.selectedEngine == .dshmac || model.selectedEngine == .dsh {
                         Button("DSH 手机版") { model.openDSHWebHub() }.frame(minHeight:44)
-                    } else if let id = model.selectedEngine.providerId {
-                        Button { calling = true } label: { NexusControlIcon(symbol: "waveform") }
-                            .disabled(busy || !(model.providerDrafts[id] ?? "").isEmpty)
-                            .fullScreenCover(isPresented:$calling) { LiveTalk(model:model,mode:"provider",provider:id) }
-                    } else if model.selectedEngine != .dsh && model.selectedEngine != .dshmac {
+                    } else if let id = model.selectedEngine.providerId, currentPermits {
+                        Button {
+                            if model.liveCall != nil { model.resumeLiveCall() }
+                            else { model.beginLiveCall(mode: "provider", provider: id) }
+                        } label: { NexusControlIcon(symbol: "waveform") }
+                            .disabled(model.liveCall == nil && (busy || !(model.providerDrafts[id] ?? "").isEmpty))
+                            .accessibilityLabel(model.liveCall == nil ? "与当前模型语音通话" : "返回当前通话")
+                    } else if currentPermits && model.selectedEngine != .dsh && model.selectedEngine != .dshmac {
                     Button { model.openDSHWebHub() } label: {
                         Text("DSH").font(.subheadline.weight(.semibold)).padding(.horizontal, 11)
                             .frame(height: 32).background(Capsule().fill(Color.chatFill))
@@ -232,7 +272,7 @@ struct ChatRootView: View {
                     }.accessibilityLabel("打开 DSH 工作区")
                     }
                     #endif
-                    if dot {
+                    if dot && currentPermits {
                         Button { showBriefing = true } label: {
                             DotFace(active: model.dotStreaming || model.dotPreparing, mood: DotMood.resolve(active: model.dotStreaming || model.dotPreparing, status: model.dotPendingStatus, error: model.dotError, online: model.dotStatus?.online))
                                 .frame(width: 64, height: 64).offset(y: -6).allowsHitTesting(false)
@@ -257,6 +297,9 @@ struct ChatRootView: View {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(NexusBackdrop(followPersona: dot))
+            .onChange(of: currentPermits) { allowed in
+                if !allowed { findChat = false; showFiles = false; rename = false; renameValue = ""; showBriefing = false; archive = false; model.showChatHistory = false }
+            }
             .navigationDestination(isPresented: $showBriefing) { DotView(model: model) }
             .navigationDestination(isPresented: $showProviders) { ProvidersView(model: model) }
             .sheet(isPresented: $findChat) {
@@ -282,7 +325,7 @@ struct ChatRootView: View {
                 }
             }
             .sheet(isPresented: $showFiles) {
-                NavigationStack { ConversationFiles(model: model, sid: currentID ?? "") }
+                if currentPermits { NavigationStack { ConversationFiles(model: model, sid: currentID ?? "") } }
             }
             .alert("重命名会话", isPresented: $rename) {
                 TextField("名称", text: $renameValue)
@@ -317,7 +360,11 @@ struct ChatRootView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if dot {
+        if let key = privacyKey, !currentPermits {
+            NexusChatPrivacyGate(key: key, onUnlocked: reloadUnlocked)
+        } else if !currentPermits {
+            Text("无法确认会话身份，暂不可访问。").foregroundStyle(Color.nexusTextSecondary)
+        } else if dot {
             DotChat(model: model, findTarget: findTarget)
         } else {
             switch model.selectedEngine {
@@ -333,12 +380,22 @@ struct ChatRootView: View {
     private var options: some View {
         Menu {
             #if os(iOS)
-            if dot || model.selectedEngine == .hermes {
-                Button { model.openWeb(.hermes) } label: { Label("Hermes 手机版",systemImage:"globe") }
+            if (dot || model.selectedEngine == .hermes) && currentPermits {
+                Button { model.openWeb(.hermes) } label: { Label("Hermes 原版网页（不受隐私锁保护）",systemImage:"globe") }
             }
             #endif
             Button { create() } label: { Label("新对话", systemImage: "square.and.pencil") }.disabled(busy)
-            if currentID != nil {
+            if let key = privacyKey, currentPermits {
+                Button { relockSelected(key) } label: {
+                    Label(privacy.isProtected(key) ? "锁定此会话" : "启用本机会话隐私锁", systemImage: "lock.fill")
+                }.disabled(busy || !privacy.biometricAvailable)
+                if privacy.isProtected(key) {
+                    Button { Task { if !(await privacy.disableProtection(key)) { menuError = privacy.lastError } } } label: {
+                        Label("取消此会话隐私锁", systemImage: "lock.open")
+                    }.disabled(busy)
+                }
+            }
+            if currentID != nil && currentPermits {
                 Button { renameValue = ""; rename = true } label: { Label("重命名", systemImage: "pencil") }.disabled(busy)
                 if !currentMessages.isEmpty {
                     ShareLink(item: currentMessages.map { ($0.role == "user" ? "我：" : "回复：") + $0.text }.joined(separator: "\n\n")) { Label("分享会话", systemImage: "square.and.arrow.up") }
@@ -350,14 +407,14 @@ struct ChatRootView: View {
                 }
             }
             if model.checkBiometric() { Button { model.setBiometric(true) } label: { Label("锁定天枢", systemImage: "lock.shield") } }
-            if dot {
+            if dot && currentPermits {
                 Button { showBriefing = true } label: { Label("简报与记忆", systemImage: "book") }
             } else {
                 Button { model.showChatHistory = true } label: {
                     Label("管理会话", systemImage: "clock")
                 }.disabled(busy)
                 if let id = model.selectedEngine.providerId {
-                    if let u = model.providerUsage[id] {
+                    if currentPermits, let u = model.providerUsage[id] {
                         Text("输入 \(nexusTokens(u.input.map { Double($0) })) · 输出 \(nexusTokens(u.output.map { Double($0) }))")
                     }
                     Button { showProviders = true } label: { Label("供应商设置", systemImage: "slider.horizontal.3") }
@@ -625,6 +682,7 @@ struct ChatInput: View {
     var file: (() -> Void)? = nil
     var camera: (() -> Void)? = nil
     var skills: (() -> Void)? = nil
+    var connectors: (() -> Void)? = nil
     var microphone: (() -> Void)? = nil
     var pasteImage: (() -> Void)? = nil
     @State private var expandedEditor = false
@@ -641,6 +699,7 @@ struct ChatInput: View {
                     Button(action: image) { Label("照片", systemImage: "photo") }
                     Button(action: file) { Label("文件", systemImage: "paperclip") }
                     if let skills { Button(action: skills) { Label("技能", systemImage: "puzzlepiece.extension") } }
+                    if let connectors { Button(action: connectors) { Label("连接器", systemImage: "point.3.connected.trianglepath.dotted") } }
                     if let pasteImage { Button(action: pasteImage) { Label("粘贴图片", systemImage: "doc.on.clipboard") } }
                     Button { expandedEditor = true } label: { Label("展开编辑器", systemImage: "arrow.up.left.and.arrow.down.right") }
                 } label: {
@@ -761,11 +820,13 @@ private struct DotInput: View {
             // Without a confirmed server capability the sheet still records locally,
             // previews/exports and inserts confirmed text only.
             NexusDictationSheet(acceptAudio: audioReceiver) { text in
+                guard model.chatPrivacyPermits("hermes", model.dotSessionId) else { return }
                 model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n") + text
             }
         }
         .sheet(isPresented: $showCamera) {
             NexusCameraPicker { image in
+                guard model.chatPrivacyPermits("hermes", model.dotSessionId) else { return }
                 if model.dotPhotos.count < 4, let data = image.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) { model.dotPhotos.append(jpeg) }
                 else { error = "图片超限或无法读取" }
             }
@@ -795,11 +856,11 @@ private struct DotInput: View {
                     error = "无法读取图片，请换一张重试。"
                     return
                 }
-                if model.authenticated && model.dotSessionId == sid { model.dotPhotos.append(jpeg) }
+                if model.authenticated && model.dotSessionId == sid && model.chatPrivacyPermits("hermes", sid) { model.dotPhotos.append(jpeg) }
             }
         }
         .fileImporter(isPresented: $showFile, allowedContentTypes: [.item]) { result in
-            guard case let .success(url) = result else { return }
+            guard model.chatPrivacyPermits("hermes", model.dotSessionId), case let .success(url) = result else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,

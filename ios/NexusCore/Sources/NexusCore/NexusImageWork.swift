@@ -106,6 +106,8 @@ struct NexusGeneratedImage: Codable, Identifiable, Equatable {
     let modelName:String
     let options:NexusImageOptions
     let isEdit:Bool
+    var canvasPlacement:String?=nil
+    var canvasSize:String?=nil
 }
 
 /// Separate immutable result folders; a regenerated template never overwrites a
@@ -179,7 +181,7 @@ enum NexusImageService {
         var rgba=[UInt8](repeating:0,count:side*side*4)
         let drawn=rgba.withUnsafeMutableBytes { ptr -> Bool in
             guard let base=ptr.baseAddress,let context=CGContext(data:base,width:side,height:side,bitsPerComponent:8,bytesPerRow:side*4,
-                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {return false}
+                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue|CGBitmapInfo.byteOrder32Big.rawValue) else {return false}
             context.draw(mi,in:CGRect(x:0,y:0,width:CGFloat(side),height:CGFloat(side)));return true
         }
         return drawn && stride(from:3,to:rgba.count,by:4).contains{rgba[$0]<250}
@@ -195,6 +197,9 @@ enum NexusImageService {
             image=CGImageSourceCreateThumbnailAtIndex(src,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:8192] as CFDictionary)
         }
         guard let image else { return nil }
+        return encodePNG(image)
+    }
+    static func encodePNG(_ image:CGImage)->Data? {
         #if os(iOS)
         let result=UIImage(cgImage:image).pngData()
         #elseif canImport(AppKit)
@@ -252,4 +257,71 @@ enum NexusImageService {
         return results
     }
 }
+
+/// Data-only expansion preparation. Generates an actual padded RGBA PNG and
+/// an alpha mask with the same dimensions. No provider request is initiated here.
+enum NexusImageCanvas {
+    enum Placement:String,CaseIterable,Identifiable,Hashable {
+        case center="四周扩展", left="左侧扩展", right="右侧扩展", top="顶部扩展", bottom="底部扩展"
+        var id:String{rawValue}
+    }
+    static let sizes=["1024x1024","1536x1024","1024x1536"]
+    struct Prepared { let canvas:Data;let mask:Data;let size:String }
+    static func dimensions(_ size:String)->(Int,Int)? {
+        guard sizes.contains(size) else{return nil}
+        let values=size.split(separator:"x").compactMap{Int($0)}
+        guard values.count==2 else{return nil};return(values[0],values[1])
+    }
+    static func sourceSize(_ data:Data)->(Int,Int)? {
+        guard let source=NexusImageService.safeImageSource(data),
+              let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [String:Any],
+              let width=props[kCGImagePropertyPixelWidth as String] as? NSNumber,
+              let height=props[kCGImagePropertyPixelHeight as String] as? NSNumber else {return nil}
+        return(width.intValue,height.intValue)
+    }
+    static func contentRect(sourceWidth:Int,sourceHeight:Int,size:String,placement:Placement)->CGRect? {
+        guard sourceWidth>0,sourceHeight>0,let(w,h)=dimensions(size) else{return nil}
+        let width=CGFloat(w),height=CGFloat(h),sw=CGFloat(sourceWidth),sh=CGFloat(sourceHeight)
+        let factorX:CGFloat=(placement == .left || placement == .right) ? 0.68:(placement == .center ? 0.76:0.96)
+        let factorY:CGFloat=(placement == .top || placement == .bottom) ? 0.68:(placement == .center ? 0.76:0.96)
+        let scale=min(1,min(width*factorX/sw,height*factorY/sh))
+        let cw=max(1,floor(sw*scale)),ch=max(1,floor(sh*scale))
+        var x=floor((width-cw)/2),y=floor((height-ch)/2)
+        // CoreGraphics bitmap origin is the lower-left; anchor the existing
+        // subject opposite the requested new space.
+        switch placement {
+        case .left:x=width-cw
+        case .right:x=0
+        case .top:y=0
+        case .bottom:y=height-ch
+        case .center:break
+        }
+        return CGRect(x:x,y:y,width:cw,height:ch)
+    }
+    private static func context(_ width:Int,_ height:Int)->CGContext? {
+        CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,
+                  space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue|CGBitmapInfo.byteOrder32Big.rawValue)
+    }
+    static func prepare(_ original:Data,size:String,placement:Placement) throws -> Prepared {
+        guard let source=NexusImageService.safeImageSource(original),
+              let image=CGImageSourceCreateImageAtIndex(source,0,nil),
+              let (w,h)=dimensions(size),
+              let rect=contentRect(sourceWidth:image.width,sourceHeight:image.height,size:size,placement:placement),
+              let imageContext=context(w,h),let maskContext=context(w,h) else {throw NexusImageRequestError.invalidImage}
+        let full=CGRect(x:0,y:0,width:CGFloat(w),height:CGFloat(h))
+        imageContext.clear(full);imageContext.interpolationQuality = .high;imageContext.draw(image,in:rect)
+        maskContext.clear(full)
+        // A bounded 8-pixel overlap allows the provider to blend the seam;
+        // all interior pixels remain opaque (unchanged by the requested mask).
+        let edge=min(8,min(rect.width,rect.height)*0.08)
+        maskContext.setFillColor(red:1,green:1,blue:1,alpha:1)
+        maskContext.fill(rect.insetBy(dx:edge,dy:edge))
+        guard let canvasCG=imageContext.makeImage(),let maskCG=maskContext.makeImage(),
+              let canvas=NexusImageService.encodePNG(canvasCG),let mask=NexusImageService.encodePNG(maskCG),
+              canvas.count<=8*1024*1024,mask.count<=8*1024*1024,
+              NexusImageService.maskCompatible(mask,reference:canvas) else {throw NexusImageRequestError.invalidImage}
+        return Prepared(canvas:canvas,mask:mask,size:size)
+    }
+}
+
 #endif

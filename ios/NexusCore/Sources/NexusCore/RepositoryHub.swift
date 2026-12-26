@@ -54,13 +54,13 @@ struct WorkEntry:Identifiable {
             add(task.agent ?? "任务",task.id,task.title,[task.goal,task.stage,task.source,task.status].compactMap{$0}.joined(separator:" · "))
         }
         for (key,list) in chatSessions {
-            for item in list { add(key == "hermes" ? "Dot":"DSH 服务器",item.id,item.title,item.preview) }
+            for item in list where !chatPrivacyProtected(key, item.id) { add(key == "hermes" ? "Dot":"DSH 服务器",item.id,item.title,item.preview) }
         }
         for item in macSessions { add("DSH Mac",item.id,item.title,item.cwd) }
         for item in macTasks { add("Mac 任务",item.id,item.title,[item.cwd,item.prompt,item.status].compactMap{$0}.joined(separator:" · ")) }
         for item in codexSessions { add("Codex",item.id,item.title,nil) }
-        for (key,list) in providerSessions { for item in list { add(key,item.id,item.title,item.model) } }
-        for item in [quickStore.current]+quickStore.history where !item.temporary && !item.rows.isEmpty {
+        for (key,list) in providerSessions { for item in list where !chatPrivacyProtected("provider:" + key,item.id) { add(key,item.id,item.title,item.model) } }
+        for item in [quickStore.current]+quickStore.history where !item.temporary && !item.rows.isEmpty && !chatPrivacyProtected("quick",item.id.uuidString) {
             add("短对话",item.id.uuidString,item.name,String(item.rows.map{$0.text}.joined(separator:" ").prefix(1800)))
         }
         return all
@@ -136,6 +136,7 @@ struct RepositoryHub:View {
 }
 struct WorkList:View {
     @ObservedObject var model:AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     let repo:SourceRepo?
     @AppStorage("work.bindings") var bindings = Data()
     @State var query = ""
@@ -148,7 +149,7 @@ struct WorkList:View {
             return row.belongs(repo)
         }
         return List {
-            Text("按已加载的标题、摘要和路径匹配。点右侧文件夹可指定归属。").font(.footnote).foregroundStyle(.secondary)
+            Text("按已加载的标题、摘要和路径匹配；受保护会话不列入跨端工程记录。点右侧文件夹可指定归属。").font(.footnote).foregroundStyle(.secondary)
             if records.isEmpty { Text("暂无匹配记录") }
             ForEach(records) { row in
                 HStack {

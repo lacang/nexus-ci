@@ -37,6 +37,7 @@ struct EnginePickerView: View {
                     }
                 }
                 if let id = model.selectedEngine.providerId, model.selectedTab == .chat,
+                   model.chatPrivacyPermits("provider:" + id, model.providerCurrentSession[id]),
                    let provider = model.provider(id), let models = provider.models, !models.isEmpty {
                     Section("当前对话的模型") {
                         ForEach(models, id: \.self) { name in
@@ -98,6 +99,7 @@ struct EnginePickerView: View {
 // MARK: - 模型对话
 struct ModelChatView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     let providerId: String
     @State private var showImagePicker = false
     @State private var showFilePicker = false
@@ -106,6 +108,11 @@ struct ModelChatView: View {
     @State private var pickerError: String?
     @State private var sharedScope: SharedScope?
     @State private var showShared = false
+    @State private var sharedKind: String?
+    @State private var sharedQuery = ""
+    @State private var sharedMention: SharedMention?
+    @State private var sharedSession: String?
+    @State private var pickerSid: String?
 
     private var provider: Provider? { model.provider(providerId) }
     private var session: ChatSessionInfo? { model.providerCurrentSessionInfo(providerId) }
@@ -114,6 +121,10 @@ struct ModelChatView: View {
     private var streaming: Bool { model.providerStreaming[providerId] == true }
     private var draft: Binding<String> {
         Binding(get: { model.providerDraft(for: providerId) }, set: { model.setProviderDraft($0, for: providerId) })
+    }
+    private func openShared(kind: String? = nil, mention: SharedMention? = nil) {
+        guard !streaming, !actualModel.isEmpty, model.chatPrivacyPermits("provider:" + providerId,session?.id) else { return }
+        sharedSession = session?.id; sharedKind = kind; sharedQuery = mention?.query ?? ""; sharedMention = mention; showShared = true
     }
 
     var body: some View {
@@ -146,9 +157,15 @@ struct ModelChatView: View {
             ProviderSessionsView(model: model, providerId: providerId)
         }
         .sheet(isPresented:$showShared) {
-            SharedCapabilitiesSheet(app:model,provider:providerId,modelID:actualModel,prior:sharedScope) { sharedScope = $0 }
+            SharedCapabilitiesSheet(app:model,provider:providerId,modelID:actualModel,prior:sharedScope,initialSearch:sharedQuery,initialKind:sharedKind) { scope in
+                guard sharedSession == session?.id, model.chatPrivacyPermits("provider:" + providerId,session?.id) else { return }
+                sharedScope = scope
+                if scope != nil, let mention = sharedMention { draft.wrappedValue = mention.removing(from:draft.wrappedValue) }
+            }
         }
-        .onChange(of:session?.id) { _ in sharedScope = nil }
+        .onAppear { movePicker(to: model.providerCurrentSession[providerId]) }
+        .onChange(of: model.providerCurrentSession[providerId]) { sid in movePicker(to: sid); sharedScope = nil }
+        .onDisappear { movePicker(to: nil) }
         .onChange(of:actualModel) { _ in sharedScope = nil }
         .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
             handleImagePick(result)
@@ -161,7 +178,7 @@ struct ModelChatView: View {
     private var composer: some View {
         VStack(spacing: NexusSpace.xs) {
             HStack {
-                Button { showShared = true } label: { Label("共享权限",systemImage:"lock.doc") }
+                Button { openShared() } label: { Label("共享权限",systemImage:"lock.doc") }
                     .disabled(streaming || actualModel.isEmpty)
                 if let scope = sharedScope {
                     Button("共享 \(scope.labels.count) 项 ×") { sharedScope = nil }
@@ -210,8 +227,13 @@ struct ModelChatView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, NexusSpace.md)
             }
+            if let mention = SharedMention.parse(draft.wrappedValue) {
+                Button { openShared(kind:mention.kind,mention:mention) } label: {
+                    Label(mention.label, systemImage:mention.kind == "skill" ? "sparkles":"at")
+                }.font(.caption).padding(.horizontal,NexusSpace.md).disabled(streaming || actualModel.isEmpty)
+            }
             ChatInput(text: draft, streaming: streaming, hasFiles: !pendingImages.isEmpty || !pendingFiles.isEmpty,
-                      image: { showImagePicker = true }, file: { showFilePicker = true }) {
+                      image: { showImagePicker = true }, file: { showFilePicker = true }, skills: { openShared(kind:"skill") }, connectors: { openShared(kind:"connector") }) {
                 if streaming {
                     Task { await model.stopProvider(providerId) }
                 } else {
@@ -230,7 +252,18 @@ struct ModelChatView: View {
         }
     }
 
+    private func movePicker(to sid: String?) {
+        if pickerSid == sid { return }
+        if let key = model.chatPrivacyKey("provider:" + providerId, pickerSid) {
+            privacy.stashPicker(.init(images: pendingImages, files: pendingFiles), key: key)
+        }
+        pendingImages = []; pendingFiles = []; pickerSid = sid
+        if let key = model.chatPrivacyKey("provider:" + providerId, sid), let saved = privacy.takePicker(key) {
+            pendingImages = saved.images; pendingFiles = saved.files
+        }
+    }
     private func handleImagePick(_ result: Result<URL, Error>) {
+        guard model.chatPrivacyPermits("provider:" + providerId, model.providerCurrentSession[providerId]) else { return }
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
@@ -245,6 +278,7 @@ struct ModelChatView: View {
     }
 
     private func handleFilePick(_ result: Result<URL, Error>) {
+        guard model.chatPrivacyPermits("provider:" + providerId, model.providerCurrentSession[providerId]) else { return }
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
@@ -262,6 +296,7 @@ struct ModelChatView: View {
 // MARK: - 模型会话列表
 struct ProviderSessionsView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     let providerId: String
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
@@ -274,7 +309,7 @@ struct ProviderSessionsView: View {
     private var sessions: [ChatSessionInfo] {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let list = model.providerSessions[providerId] ?? []
-        let filtered = q.isEmpty ? list : list.filter { ($0.title ?? "").lowercased().contains(q) || ($0.model ?? "").lowercased().contains(q) }
+        let filtered = q.isEmpty ? list : list.filter { model.chatPrivacyPermits("provider:" + providerId, $0.id) && (($0.title ?? "").lowercased().contains(q) || ($0.model ?? "").lowercased().contains(q)) }
         return filtered.sorted { ($0.updated_at ?? 0) > ($1.updated_at ?? 0) }
     }
 
@@ -295,15 +330,18 @@ struct ProviderSessionsView: View {
                 } else {
                     Section("会话") {
                         ForEach(sessions) { s in
+                            let permitted = model.chatPrivacyPermits("provider:" + providerId, s.id)
                             HStack(spacing: NexusSpace.sm) {
                                 Button {
                                     Task { await model.selectProviderSession(providerId, s.id) }
                                     dismiss()
                                 } label: {
                                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                                        Text(s.title ?? "新对话").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
-                                        Text("\(s.model ?? "未获取到模型") · \(nexusTimeAgo(s.updated_at))\(s.message_count.map { " · \($0) 条" } ?? "")")
-                                            .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
+                                        Text(permitted ? (s.title ?? "新对话") : "受保护会话").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
+                                        if permitted {
+                                            Text("\(s.model ?? "未获取到模型") · \(nexusTimeAgo(s.updated_at))\(s.message_count.map { " · \($0) 条" } ?? "")")
+                                                .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
+                                        } else { Label("解锁后查看", systemImage: "lock").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary) }
                                     }
                                     Spacer()
                                     if model.providerCurrentSession[providerId] == s.id {
@@ -321,12 +359,13 @@ struct ProviderSessionsView: View {
                                 } label: {
                                     Image(systemName: "ellipsis").font(.caption).foregroundStyle(Color.nexusTextSecondary)
                                         .frame(width: 30, height: 30)
-                                }
+                                }.disabled(!permitted)
                             }
                         }
                     }
                 }
             }
+            .onChange(of: privacy.policy.epoch) { _ in showRename = false; renameText = ""; deleteTarget = nil }
             .navigationTitle("模型会话")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -362,7 +401,7 @@ struct ProviderSessionsView: View {
                 }
                 Button("取消", role: .cancel) { deleteTarget = nil }
             } message: {
-                Text(deleteTarget?.title ?? "删除后不可恢复")
+                Text(deleteTarget.flatMap { model.chatPrivacyPermits("provider:" + providerId, $0.id) ? $0.title : nil } ?? "删除后不可恢复")
             }
         }
     }
@@ -371,8 +410,10 @@ struct ProviderSessionsView: View {
 // MARK: - Hermes 对话（保留附件/覆盖层/搜索/排序）
 struct HermesChatView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     @State private var sessionSearch = ""
     @State private var pickerImages: [Data] = []
+    @State private var pickerSid: String?
     @State private var pickerFiles: [PendingAttachment] = []
     @State private var showImagePicker = false
     @State private var showFilePicker = false
@@ -406,6 +447,9 @@ struct HermesChatView: View {
             }.id(model.currentSessionId[agent])
             composer
         }
+        .onAppear { movePicker(to: model.currentSessionId[agent]) }
+        .onChange(of: model.currentSessionId[agent]) { movePicker(to: $0) }
+        .onDisappear { movePicker(to: nil) }
         .sheet(isPresented: $model.showChatHistory) { sessionsSheet }
         .sheet(item: $selectedAttachment) { sel in
             AttachmentPreviewSheet(model: model, selection: sel)
@@ -502,6 +546,7 @@ struct HermesChatView: View {
                     Section("会话") {
                         ForEach(list) { s in
                             let archived = model.sessionArchived(agent, s)
+                            let permitted = model.chatPrivacyPermits(agent, s.id)
                             HStack(spacing: NexusSpace.sm) {
                                 Button {
                                     Task { await model.selectSession(agent, s.id) }
@@ -513,8 +558,10 @@ struct HermesChatView: View {
                                             if archived { StatusPill("已归档", tone: .neutral) }
                                             if s.live == true { StatusPill("运行中", tone: .warning) }
                                         }
-                                        Text("\(nexusTimeAgo(s.updated_at))\(s.message_count.map { " · \($0) 条消息" } ?? "")")
-                                            .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                                        if permitted {
+                                            Text("\(nexusTimeAgo(s.updated_at))\(s.message_count.map { " · \($0) 条消息" } ?? "")")
+                                                .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                                        } else { Label("解锁后查看", systemImage: "lock").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary) }
                                     }
                                     Spacer()
                                     if s.id == model.currentSessionId[agent] {
@@ -537,12 +584,13 @@ struct HermesChatView: View {
                                 } label: {
                                     Image(systemName: "ellipsis").font(.caption).foregroundStyle(Color.nexusTextSecondary)
                                         .frame(width: 30, height: 30)
-                                }
+                                }.disabled(!permitted)
                             }
                         }
                     }
                 }
             }
+            .onChange(of: privacy.policy.epoch) { _ in showRename = false; renameText = "" }
             .navigationTitle("会话历史")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -574,7 +622,18 @@ struct HermesChatView: View {
         }
     }
 
+    private func movePicker(to sid: String?) {
+        if pickerSid == sid { return }
+        if let key = model.chatPrivacyKey(agent, pickerSid) {
+            privacy.stashPicker(.init(photos: pickerImages, files: pickerFiles), key: key)
+        }
+        pickerImages = []; pickerFiles = []; pickerSid = sid
+        if let key = model.chatPrivacyKey(agent, sid), let saved = privacy.takePicker(key) {
+            pickerImages = saved.photos; pickerFiles = saved.files
+        }
+    }
     private func handlePick(_ result: Result<URL, Error>, imageOnly: Bool) {
+        guard model.chatPrivacyPermits(agent, model.currentSessionId[agent]) else { return }
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()

@@ -20,6 +20,7 @@ final class NexusVoiceRecorder: ObservableObject {
     private var speechTask: SFSpeechRecognitionTask?
     private var speechRecognizer: SFSpeechRecognizer?
     private var recorder: AVAudioRecorder?
+    private var ownsSession = false
     private var player: AVAudioPlayer?
     private var url: URL?
     private var generation = UUID()
@@ -27,6 +28,10 @@ final class NexusVoiceRecorder: ObservableObject {
 
     func start() async {
         guard !recording, !starting else { return }
+        guard !LiveCallController.ownsAudio else {
+            problem = "通话进行中，请先挂断再录制独立语音。"
+            return
+        }
         discard()
         let token = generation
         starting = true
@@ -35,11 +40,13 @@ final class NexusVoiceRecorder: ObservableObject {
             AVAudioSession.sharedInstance().requestRecordPermission { continuation.resume(returning: $0) }
         }
         guard generation == token, !Task.isCancelled else { return }
+        guard !LiveCallController.ownsAudio else { problem = "通话进行中，请先挂断。"; return }
         guard authorized else { problem = "未授权麦克风。"; return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .default)
             try session.setActive(true)
+            ownsSession = true
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("nexus-voice-\(UUID().uuidString).m4a")
             url = file
             let settings: [String: Any] = [
@@ -76,7 +83,7 @@ final class NexusVoiceRecorder: ObservableObject {
         if let player, !player.isPlaying {
             self.player = nil
             playing = false
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            releaseSession()
         }
     }
 
@@ -94,7 +101,7 @@ final class NexusVoiceRecorder: ObservableObject {
             hasRecording = false
             problem = "未得到有效录音，请重新录制。"
         }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        releaseSession()
     }
 
     func stopPreview() {
@@ -102,24 +109,29 @@ final class NexusVoiceRecorder: ObservableObject {
             player?.stop()
             player = nil
             playing = false
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            releaseSession()
         }
     }
 
     func preview() {
         if playing { stopPreview(); return }
+        guard !LiveCallController.ownsAudio else {
+            problem = "通话进行中，请先挂断再试听独立录音。"
+            return
+        }
         guard hasRecording, !recording, let url else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio)
             try session.setActive(true)
+            ownsSession = true
             let audio = try AVAudioPlayer(contentsOf: url)
             guard audio.play() else { throw URLError(.cannotDecodeContentData) }
             player = audio
             playing = true
         } catch {
             problem = "无法试听录音。"
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            releaseSession()
         }
     }
 
@@ -129,6 +141,7 @@ final class NexusVoiceRecorder: ObservableObject {
     /// recorded file into an editable draft if the owner explicitly requests it.
     func transcribe() async {
         guard hasRecording, !transcribing, !recording, let url else { return }
+        guard !LiveCallController.ownsAudio else { problem = "通话进行中，请先挂断再转写独立录音。"; return }
         stopPreview()
         let token = generation
         transcribing = true
@@ -200,6 +213,12 @@ final class NexusVoiceRecorder: ObservableObject {
         transcript = ""
         samples.removeAll(keepingCapacity: true)
         problem = nil
+        releaseSession()
+    }
+
+    private func releaseSession() {
+        guard ownsSession else { return }
+        ownsSession = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 

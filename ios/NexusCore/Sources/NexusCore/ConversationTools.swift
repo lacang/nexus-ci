@@ -5,10 +5,23 @@ import UIKit
 
 struct ConversationFiles: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     let sid: String
     @State private var selected: SelectedAttachment?
     @Environment(\.dismiss) private var dismiss
+    private var permitted: Bool { model.chatPrivacyPermits("hermes", sid) }
     var body: some View {
+        Group {
+            if permitted { filesList }
+            else if let key = model.chatPrivacyKey("hermes", sid) {
+                NexusChatPrivacyGate(key: key) { Task { await model.loadAttachments("hermes", sid) } }
+            }
+        }
+        .navigationTitle("已上传文件")
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+        .onChange(of: permitted) { allowed in if !allowed { selected = nil } }
+    }
+    private var filesList: some View {
         List {
             let items = model.attachments[model.attachmentsKey("hermes", sid)] ?? []
             if items.isEmpty { Text("暂无附件，或服务器尚未返回数据").foregroundStyle(.secondary) }
@@ -18,10 +31,8 @@ struct ConversationFiles: View {
                 }
             }
         }
-        .navigationTitle("已上传文件")
-        .task { if !sid.isEmpty { await model.loadAttachments("hermes", sid) } }
-        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
-        .sheet(item: $selected) { AttachmentPreviewSheet(model: model, selection: $0) }
+        .task { if !sid.isEmpty && permitted { await model.loadAttachments("hermes", sid) } }
+        .sheet(item: $selected) { if permitted { AttachmentPreviewSheet(model: model, selection: $0) } }
     }
 }
 
@@ -118,6 +129,7 @@ final class NexusDictation: ObservableObject {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private let router = SpeechRequestRouter()
     private var duplex = false
+    private var ownsSession = false
     private var starting = false
     private var lifecycle = UUID()
     private var segment = UUID()
@@ -127,6 +139,10 @@ final class NexusDictation: ObservableObject {
 
     func start(duplex: Bool = false, route: NexusDuplexRoute = .automatic) async {
         guard !starting, !active, audio == nil else { return }
+        guard duplex || !LiveCallController.ownsAudio else {
+            problem = "已有进行中的通话，请先挂断再使用独立语音输入。"
+            return
+        }
         starting = true
         lifecycle = UUID()
         let token = lifecycle
@@ -141,6 +157,10 @@ final class NexusDictation: ObservableObject {
             AVAudioSession.sharedInstance().requestRecordPermission { continuation.resume(returning: $0) }
         }
         guard lifecycle == token, !Task.isCancelled else { return }
+        guard duplex || !LiveCallController.ownsAudio else {
+            problem = "已有进行中的通话，请先挂断再使用独立语音输入。"
+            return
+        }
         guard microphone else { problem = "未授权麦克风。"; return }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")), recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
             problem = "设备的离线中文语音识别不可用。请使用系统键盘听写。"; return
@@ -162,6 +182,7 @@ final class NexusDictation: ObservableObject {
                 try session.setCategory(.record, mode: .measurement, options: [])
             }
             try session.setActive(true)
+            ownsSession = true
             if duplex { try configureRoute(route, session: session) }
             let engine = AVAudioEngine()
             let input = engine.inputNode
@@ -295,7 +316,8 @@ final class NexusDictation: ObservableObject {
         audio = nil
         recognizer = nil
         active = false
-        if !keepSession {
+        if !keepSession && ownsSession {
+            ownsSession = false
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
@@ -453,6 +475,12 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
         synthesizer.delegate = self
     }
     func toggle(_ message: ChatMessage) {
+        #if os(iOS)
+        guard !LiveCallController.ownsAudio else {
+            voiceProblem = "通话中不能启动另一条朗读。请先挂断通话。"
+            return
+        }
+        #endif
         if activeID == message.id {
             if cloud.playing { paused.toggle(); cloud.pause(paused); return }
             if paused { synthesizer.continueSpeaking(); paused = false }

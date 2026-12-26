@@ -28,6 +28,9 @@ struct SettingsView: View {
                 Section("个性化") {
                     Toggle("触感反馈", isOn: Binding(get:{ !quiet }, set:{ quiet = !$0; Haptics.tick() }))
                     NavigationLink("语音与朗读") { VoicePreferences(model:model) }
+                    #if os(iOS)
+                    NavigationLink("语音通话历史") { VoiceCallHistory(model: model) }
+                    #endif
                     NavigationLink("Dot 形象与名称") { FaceStudio() }
                     Picker("外观", selection:$appearance) { Text("系统").tag(0); Text("浅色").tag(1); Text("深色").tag(2) }
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -108,8 +111,21 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("启动时使用 Face ID / 本机密码锁定", isOn: Binding(get: { model.biometricEnabled }, set: { model.setBiometric($0) }))
+                    Toggle("启动时使用 Face ID / 本机密码锁定", isOn: Binding(get: { model.biometricEnabled }, set: { value in
+                        #if os(iOS)
+                        if value { model.endLiveCall() }
+                        #endif
+                        model.setBiometric(value)
+                    }))
                         .disabled(!model.biometricAvailable && !model.biometricEnabled)
+                    Button {
+                        #if os(iOS)
+                        model.endLiveCall()
+                        #endif
+                        model.setBiometric(true)
+                        dismiss()
+                    } label: { Label("立即锁定天枢", systemImage: "lock.fill") }
+                    .disabled(!model.biometricEnabled || !model.biometricAvailable)
                     if !model.biometricAvailable {
                         Text("当前环境未检测到可用生物识别；真机上可开启。").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                     }
@@ -148,6 +164,9 @@ struct SettingsView: View {
                 Section {
                     Button("退出登录", role: .destructive) {
                         Task {
+                            #if os(iOS)
+                            model.endLiveCall()
+                            #endif
                             await model.logout()
                             dismiss()
                         }

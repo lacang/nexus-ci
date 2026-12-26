@@ -1,14 +1,17 @@
 import SwiftUI
 import Foundation
 import ImageIO
+import CryptoKit
 #if os(iOS)
 import UIKit
 import PhotosUI
+import Photos
 #elseif canImport(AppKit)
 import AppKit
 #endif
 
 struct NexusImagesView: View {
+    var model:AppModel?=nil
     @AppStorage("nexus.image.endpoint") private var endpoint=""
     @AppStorage("nexus.image.editsEndpoint") private var editsEndpoint=""
     @AppStorage("nexus.image.model") private var imageModel=""
@@ -111,7 +114,7 @@ struct NexusImagesView: View {
         }
         .onAppear { history=NexusImageHistory.list() }
         .sheet(item:$selected,onDismiss:{ previous=nil;history=NexusImageHistory.list() }) { item in
-            NexusImageEditor(template:item,endpoint:endpoint,editsEndpoint:editsEndpoint,modelName:imageModel,initial:descriptionText,defaults:options,previous:previous)
+            NexusImageEditor(template:item,endpoint:endpoint,editsEndpoint:editsEndpoint,modelName:imageModel,initial:descriptionText,defaults:options,previous:previous,model:model)
         }
         .sheet(isPresented:$showConfig,onDismiss:{apiKey=""}) { configuration }
     }
@@ -245,6 +248,8 @@ struct NexusImageEditor:View {
     let endpoint:String
     let editsEndpoint:String
     let modelName:String
+    let model:AppModel?
+    @State private var projectRecord:NexusGeneratedImage?
     @State private var subject=""
     @State private var prompt=""
     @State private var options=NexusImageOptions()
@@ -252,6 +257,14 @@ struct NexusImageEditor:View {
     @State private var results=[NexusGeneratedImage]()
     @State private var referenceImages=[Data]()
     @State private var mask:Data?
+    @State private var showCanvas=false
+    @State private var canvasSize="1024x1024"
+    @State private var canvasPlacement=NexusImageCanvas.Placement.center
+    @State private var canvasUndo:CanvasUndo?
+    @State private var canvasExpansion:CanvasExpansion?
+    @State private var savingPhotos=false
+    private struct CanvasUndo { let original:Data;let mask:Data?;let size:String }
+    private struct CanvasExpansion {let placement:NexusImageCanvas.Placement;let size:String}
     @State private var error:String?
     @State private var status:String?
     @State private var generation:Task<Void,Never>?
@@ -264,8 +277,8 @@ struct NexusImageEditor:View {
     @State private var maskItem:PhotosPickerItem?
     #endif
     @Environment(\.dismiss) private var dismiss
-    init(template:NexusImageTemplate,endpoint:String,editsEndpoint:String="",modelName:String,initial:String="",defaults:NexusImageOptions=NexusImageOptions(),previous:NexusGeneratedImage?=nil) {
-        self.template=template;self.endpoint=endpoint;self.editsEndpoint=editsEndpoint;self.modelName=modelName
+    init(template:NexusImageTemplate,endpoint:String,editsEndpoint:String="",modelName:String,initial:String="",defaults:NexusImageOptions=NexusImageOptions(),previous:NexusGeneratedImage?=nil,model:AppModel?=nil) {
+        self.template=template;self.endpoint=endpoint;self.editsEndpoint=editsEndpoint;self.modelName=modelName;self.model=model
         _subject=State(initialValue:previous?.subject ?? initial);_prompt=State(initialValue:previous?.prompt ?? template.prompt)
         _options=State(initialValue:(previous?.options ?? defaults).normalized);_results=State(initialValue:previous.map{[$0]} ?? [])
     }
@@ -288,10 +301,15 @@ struct NexusImageEditor:View {
                             if let url=NexusImageHistory.imageURL(record) {
                                 ImageFilePreview(url:url,fit:true).frame(height:270).clipped().clipShape(RoundedRectangle(cornerRadius:18))
                                 HStack {
-                                    ShareLink(item:url) { Label("保存或分享",systemImage:"square.and.arrow.up") }
+                                    ShareLink(item:url) { Label("分享",systemImage:"square.and.arrow.up") }
+                                    #if os(iOS)
+                                    Button {Task {await saveToPhotos(url)}} label:{Label("存相册",systemImage:"square.and.arrow.down")}.disabled(savingPhotos || busy)
+                                    #endif
                                     Spacer()
                                     Button("以此图继续修改") { useReference(url) }.disabled(busy || editsEndpoint.isEmpty)
                                 }.font(.footnote)
+                                Button { projectRecord=record } label: {Label("加入工程资料",systemImage:"folder.badge.plus")}
+                                    .font(.footnote).disabled(busy)
                             }
                         }
                     }
@@ -304,11 +322,16 @@ struct NexusImageEditor:View {
                         Button { start() } label: {
                             Text(results.isEmpty ? (referenceImages.isEmpty ? "生成图像":"编辑图像"):"再次生成").frame(maxWidth:.infinity)
                         }.buttonStyle(.borderedProminent)
-                            .disabled(loadingReferences || loadingMask || (subject+prompt).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                            .disabled(loadingReferences || loadingMask || (canvasExpansion==nil && (subject+prompt).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
                     }
                     Text("预计费用：未配置服务商价格。将提交 \(options.normalized.count) 张，实际返回和计费以服务商为准。").font(.caption2).foregroundStyle(.secondary)
                 }.padding(18)
             }.navigationTitle(template.name).toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { if busy { stop() };dismiss() } } }
+            .sheet(isPresented:$showCanvas){canvasEditor}
+            .sheet(item:$projectRecord) { record in
+                if let model { NexusImageProjectPicker(model:model,record:record) }
+                else { Text("工程服务尚未连接，作品仍保存在本机。请从已登录的天枢入口打开图像工坊。").padding() }
+            }
             .onDisappear { if busy { stop() };referenceToken=UUID() }
         }
     }
@@ -316,7 +339,8 @@ struct NexusImageEditor:View {
         VStack(alignment:.leading,spacing:8) {
             Picker("比例 / 分辨率",selection:$options.size) {
                 ForEach(NexusImageOptions.sizes,id:\.self) { Text($0=="auto" ? "服务默认":$0).tag($0) }
-            }
+            }.disabled(canvasExpansion != nil)
+            if canvasExpansion != nil {Text("扩展画布已固定与遮罩相同的尺寸。").font(.caption2).foregroundStyle(.secondary)}
             Picker("清晰度",selection:$options.quality) {
                 ForEach(NexusImageOptions.qualities,id:\.self) { Text($0=="auto" ? "服务默认":$0).tag($0) }
             }
@@ -331,7 +355,7 @@ struct NexusImageEditor:View {
                 PhotosPicker(selection:$photoItems,maxSelectionCount:4,matching:.images) {
                     Label("选择参考图（最多 4 张）",systemImage:"photo.on.rectangle")
                 }.onChange(of:photoItems) { _,items in loadReferences(items) }
-                if referenceImages.count==1 {
+                if referenceImages.count==1 && canvasExpansion==nil {
                     PhotosPicker(selection:$maskItem,matching:.images) { Label(mask==nil ? "选择透明 PNG 遮罩（可选）":"更换遮罩",systemImage:"square.dashed") }
                         .onChange(of:maskItem) { _,item in
                             guard let item else {loadingMask=false;return}
@@ -357,13 +381,21 @@ struct NexusImageEditor:View {
             #endif
             if editsEndpoint.isEmpty { Text("尚未配置兼容的 images/edits 接口，文生图仍可使用。").font(.caption).foregroundStyle(.secondary) }
             if loadingReferences || loadingMask { ProgressView("读取所选图片") }
+            if referenceImages.count==1 && !editsEndpoint.isEmpty {
+                HStack {
+                    Button { canvasSize=NexusImageCanvas.sizes.contains(options.size) ? options.size:"1024x1024";showCanvas=true } label:{Label("扩展画布",systemImage:"arrow.up.left.and.arrow.down.right")}
+                        .disabled(loadingReferences || loadingMask)
+                    if canvasUndo != nil {Spacer();Button("恢复未扩展图"){restoreCanvas()}}
+                }.font(.footnote)
+                if let expansion=canvasExpansion {Text("已准备 \(expansion.placement.rawValue) · \(expansion.size)；透明外缘与8像素以内过渡遮罩待编辑。").font(.caption2).foregroundStyle(.secondary)}
+            }
             if !referenceImages.isEmpty {
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack { ForEach(Array(referenceImages.enumerated()),id:\.offset) { _,data in
                         if let image=nexusImageFromData(data) { image.resizable().scaledToFill().frame(width:65,height:65).clipped().clipShape(RoundedRectangle(cornerRadius:10)) }
                     } }
                 }
-                Button("清除参考图与遮罩") { referenceToken=UUID();loadingReferences=false;loadingMask=false;referenceImages=[];mask=nil
+                Button("清除参考图与遮罩") { referenceToken=UUID();loadingReferences=false;loadingMask=false;referenceImages=[];mask=nil;canvasUndo=nil;canvasExpansion=nil
                     #if os(iOS)
                     photoItems=[];maskItem=nil
                     #endif
@@ -373,7 +405,7 @@ struct NexusImageEditor:View {
     }
     #if os(iOS)
     private func loadReferences(_ items:[PhotosPickerItem]) {
-        let token=UUID();referenceToken=token;loadingReferences=true;loadingMask=false;mask=nil;maskItem=nil
+        let token=UUID();referenceToken=token;loadingReferences=true;loadingMask=false;mask=nil;maskItem=nil;canvasUndo=nil;canvasExpansion=nil
         Task {
             var decoded=[Data]()
             for item in items.prefix(4) {
@@ -393,17 +425,102 @@ struct NexusImageEditor:View {
         guard let data=try? Data(contentsOf:url),let png=NexusImageService.png(data,thumbnailLimit:1536),png.count<=8*1024*1024 else {
             error="无法读取上一张作品作为参考图。";return
         }
-        referenceToken=UUID();loadingReferences=false;loadingMask=false;referenceImages=[png];mask=nil
+        referenceToken=UUID();loadingReferences=false;loadingMask=false;referenceImages=[png];mask=nil;canvasUndo=nil;canvasExpansion=nil
         #if os(iOS)
         maskItem=nil
         #endif
         status="已加入参考图，只有再次点击生成才会发送。"
     }
+    private var canvasEditor:some View {
+        NavigationStack {
+            VStack(alignment:.leading,spacing:16) {
+                if let source=canvasUndo?.original ?? referenceImages.first,
+                   let dims=NexusImageCanvas.sourceSize(source),let target=NexusImageCanvas.dimensions(canvasSize),
+                   let rect=NexusImageCanvas.contentRect(sourceWidth:dims.0,sourceHeight:dims.1,size:canvasSize,placement:canvasPlacement),
+                   let image=nexusImageFromData(source) {
+                    GeometryReader { geo in
+                        let scale=min(geo.size.width/CGFloat(target.0),geo.size.height/CGFloat(target.1))
+                        let width=CGFloat(target.0)*scale,height=CGFloat(target.1)*scale
+                        ZStack(alignment:.topLeading) {
+                            Canvas { context,size in
+                                for row in 0..<Int(ceil(size.height/14)) {
+                                    for col in 0..<Int(ceil(size.width/14)) {
+                                        let r=CGRect(x:CGFloat(col)*14,y:CGFloat(row)*14,width:14,height:14)
+                                        context.fill(Path(r),with:.color((row+col)%2==0 ? Color.gray.opacity(0.12):Color.gray.opacity(0.26)))
+                                    }
+                                }
+                            }.frame(width:width,height:height)
+                            image.resizable().scaledToFit().frame(width:rect.width*scale,height:rect.height*scale)
+                                .offset(x:rect.minX*scale,y:(CGFloat(target.1)-rect.maxY)*scale)
+                        }.frame(width:width,height:height).clipped()
+                            .position(x:geo.size.width/2,y:geo.size.height/2)
+                    }.frame(height:230)
+                }
+                Picker("目标画布",selection:$canvasSize) {
+                    ForEach(NexusImageCanvas.sizes,id:\.self){Text($0).tag($0)}
+                }
+                Picker("扩展方向",selection:$canvasPlacement) {
+                    ForEach(NexusImageCanvas.Placement.allCases){Text($0.rawValue).tag($0)}
+                }
+                Text("棋盘格是新增透明区域。保留原图比例，并生成同尺寸的透明边缘遮罩，留少量过渡区域。准备画布不会调用服务；只有接下来明确点击编辑才会上传。具体保真度由你配置的编辑模型决定。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button {prepareCanvas()} label:{Text("准备画布与遮罩").frame(maxWidth:.infinity)}.buttonStyle(.borderedProminent)
+                Spacer()
+            }.padding(18).navigationTitle("扩展画布").toolbar {ToolbarItem(placement:.cancellationAction){Button("取消"){showCanvas=false}}}
+        }
+    }
+    private func prepareCanvas(){
+        guard !busy,!loadingReferences,!loadingMask,referenceImages.count==1,
+              let original=canvasUndo?.original ?? referenceImages.first else{return}
+        do {
+            let prepared=try NexusImageCanvas.prepare(original,size:canvasSize,placement:canvasPlacement)
+            if canvasUndo==nil {canvasUndo=CanvasUndo(original:original,mask:mask,size:options.size)}
+            referenceToken=UUID();referenceImages=[prepared.canvas];mask=prepared.mask
+            options.size=prepared.size;canvasExpansion=CanvasExpansion(placement:canvasPlacement,size:prepared.size)
+            #if os(iOS)
+            maskItem=nil
+            #endif
+            error=nil;status="扩展画布与遮罩已在本机准备好。填写说明后点击编辑；尚未发送请求。"
+            showCanvas=false;Haptics.success()
+        }catch{self.error=(error as? NexusImageRequestError)?.errorDescription ?? "无法准备扩展画布。";showCanvas=false}
+    }
+    private func restoreCanvas(){
+        guard let undo=canvasUndo,!busy else{return}
+        referenceToken=UUID();referenceImages=[undo.original];mask=undo.mask;options.size=undo.size
+        canvasUndo=nil;canvasExpansion=nil;status="已恢复未扩展的参考图。"
+        #if os(iOS)
+        maskItem=nil
+        #endif
+        Haptics.tick()
+    }
+    #if os(iOS)
+    @MainActor private func saveToPhotos(_ url:URL) async {
+        guard !savingPhotos,!busy else{return}
+        guard let description=Bundle.main.object(forInfoDictionaryKey:"NSPhotoLibraryAddUsageDescription") as? String,!description.isEmpty else {
+            error="当前安装包未配置相册写入授权，请先使用系统分享。";return
+        }
+        savingPhotos=true;defer{savingPhotos=false}
+        let current=PHPhotoLibrary.authorizationStatus(for:.addOnly)
+        let auth:PHAuthorizationStatus
+        if current == .notDetermined {auth=await PHPhotoLibrary.requestAuthorization(for:.addOnly)}
+        else {auth=current}
+        guard auth == .authorized || auth == .limited else {error="没有相册添加权限，可在设置中授权或使用分享。";return}
+        guard FileManager.default.fileExists(atPath:url.path) else {error="作品原文件不存在。";return}
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with:.photo,fileURL:url,options:nil)
+            }
+            status="原始 PNG 已保存到系统相册。";Haptics.success()
+        }catch{self.error="系统相册写入失败，可通过分享导出。"}
+    }
+    #endif
     @MainActor private func start() {
         guard !busy,!loadingReferences,!loadingMask else {return}
         let token=UUID();runID=token;busy=true;error=nil;status=nil
         let subjectText=subject,promptText=prompt,settings=options.normalized,isEdit = !referenceImages.isEmpty
-        let full=[subjectText,promptText].filter{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}.joined(separator:"\n")
+        let expansion=canvasExpansion
+        let expansionHint=expansion == nil ? "":"对透明新增画布自然延伸背景与主体边缘，保持遮罩不透明区域的人物身份、颜色和结构。"
+        let full=[subjectText,promptText,expansionHint].filter{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}.joined(separator:"\n")
         let refs=referenceImages,selectedMask=mask
         generation=Task {
             defer { if runID==token {busy=false;generation=nil} }
@@ -416,7 +533,7 @@ struct NexusImageEditor:View {
                 var made=[NexusGeneratedImage]()
                 for data in outputs {
                     try Task.checkCancellation()
-                    let record=NexusGeneratedImage(id:UUID(),created:Date(),templateID:template.id,templateName:template.name,subject:subjectText,prompt:promptText,modelName:modelName,options:settings,isEdit:isEdit)
+                    let record=NexusGeneratedImage(id:UUID(),created:Date(),templateID:template.id,templateName:template.name,subject:subjectText,prompt:promptText,modelName:modelName,options:settings,isEdit:isEdit,canvasPlacement:expansion?.placement.rawValue,canvasSize:expansion?.size)
                     try NexusImageHistory.save(data,record:record);made.append(record);results=made
                 }
                 guard runID==token else {return}
@@ -455,3 +572,83 @@ private enum SampleAtlas {
     }
 }
 #endif
+
+private struct NexusImageProjectReceipt:Codable,Equatable {
+    let project_id:String;let asset_id:String;let sha256:String;let name:String
+    let size_bytes:Int;let stored_at:Int64
+}
+
+private struct NexusImageProjectPicker:View {
+    @ObservedObject var model:AppModel
+    let record:NexusGeneratedImage
+    @Environment(\.dismiss) private var dismiss
+    @State private var projects:[ProjectV2]=[]
+    @State private var selected:String=""
+    @State private var loading=true
+    @State private var sending=false
+    @State private var confirm=false
+    @State private var error:String?
+    @State private var receipt:NexusImageProjectReceipt?
+    var body:some View {
+        NavigationStack {
+            Form {
+                Section("要加入的作品") {
+                    if let url=NexusImageHistory.imageURL(record) {
+                        ImageFilePreview(url:url,fit:true).frame(height:150)
+                    }
+                    Text(record.templateName)
+                    Text("仅在确认后将此 PNG 上传到已登录的 Nexus 服务器工程资料，不提交给生成模型。失败不会移除本机作品。").font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("选择工程") {
+                    if loading { ProgressView("读取真实工程列表") }
+                    else if projects.isEmpty { Text("没有可用工程，请检查服务器连接") }
+                    else {
+                        Picker("工程",selection:$selected) {
+                            Text("请选择").tag("")
+                            ForEach(projects) { Text($0.displayName).tag($0.id) }
+                        }.disabled(sending || receipt != nil)
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+                if let receipt {
+                    Section("服务器保存回执") {
+                        Text("已存入 \(receipt.project_id)")
+                        Text("\(receipt.size_bytes) 字节")
+                        Text("SHA256: \(receipt.sha256)").font(.caption2).textSelection(.enabled)
+                    }
+                } else {
+                    Button(sending ? "正在保存…":"确认加入工程") { confirm=true }
+                        .disabled(loading || sending || selected.isEmpty || !projects.contains(where:{$0.id==selected}))
+                }
+            }
+            .navigationTitle("加入工程资料")
+            .toolbar { ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(sending)} }
+            .task { let response=await model.fetchProjectsV2();error=response.error;projects=response.error==nil ? response.value:[];loading=false }
+            .confirmationDialog("将选定作品上传到 \(projects.first(where:{$0.id==selected})?.displayName ?? selected)？",isPresented:$confirm,titleVisibility:.visible) {
+                Button("上传到此工程") { Task { await upload() } }
+                Button("取消",role:.cancel){}
+            }
+            .interactiveDismissDisabled(sending)
+        }
+    }
+    @MainActor private func upload() async {
+        guard !sending,receipt==nil,!selected.isEmpty,projects.contains(where:{$0.id==selected}) else{return}
+        sending=true;error=nil;defer{sending=false}
+        guard let url=NexusImageHistory.imageURL(record),
+              let attributes=try? FileManager.default.attributesOfItem(atPath:url.path),let size=attributes[.size] as? NSNumber,size.intValue<=12*1024*1024,
+              let data=try? Data(contentsOf:url),!data.isEmpty,data.count<=12*1024*1024 else { error="原始图像不存在或超过 12 MiB；本机作品保留。";return }
+        guard model.client.baseURL.scheme?.lowercased()=="https",model.client.cookie != nil,model.client.csrf != nil else {error="请先连接并登录 HTTPS Nexus 服务器。";return}
+        let id=selected
+        let digest=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
+        do {
+            let payload=try JSONSerialization.data(withJSONObject:["project_id":id,"name":"Nexus-"+record.id.uuidString+".png","sha256":digest,"png_base64":data.base64EncodedString()])
+            let saved=try await model.client.decode(NexusImageProjectReceipt.self,path:"api/project-images/v1",method:"POST",body:payload)
+            guard saved.project_id==id,saved.asset_id==digest,saved.sha256==digest,saved.size_bytes==data.count,saved.stored_at>0 else {throw APIError.invalidResponse}
+            receipt=saved
+            Haptics.success()
+        } catch let e as APIError {
+            if e.statusCode==401 { model.handleUnauthorized() }
+            error=e.statusCode==404 ? "工程不存在或附件接口尚未接通；作品仍在本机。":"服务器未确认保存；作品仍在本机，可安全重试。"
+        } catch { error="服务器未确认保存；作品仍在本机，可安全重试。" }
+    }
+}

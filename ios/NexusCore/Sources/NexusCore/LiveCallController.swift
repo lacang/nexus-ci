@@ -1,0 +1,627 @@
+#if os(iOS)
+import SwiftUI
+import AVFoundation
+import Combine
+
+/// Audio and request lifetime are owned by AppModel, not a transient sheet.
+/// Only explicit begin creates the microphone task. Minimizing cannot start
+/// another engine or duplicate a pending turn.
+@MainActor
+final class LiveCallController: ObservableObject, Identifiable {
+    private static var audioOwner: UUID?
+    static var ownsAudio: Bool { audioOwner != nil }
+    let id = UUID()
+    let model: AppModel
+    let q: QuickStore
+    let mode: String
+    let provider: String
+    let cloud = VoiceQueue()
+    let input = NexusDictation()
+    private let speaker = DuplexLocalSpeaker()
+    private let useCloud: Bool
+    private let serverAtStart: String
+    private var boundSession: String?
+    private let quickThreadAtStart: UUID
+    private var subscriptions = Set<AnyCancellable>()
+    private var engineTask: Task<Void, Never>?
+    private var started = false
+    private var startedAt = Date()
+    var onEnded: ((UUID) -> Void)?
+
+    @Published private(set) var lifecycle = VoiceCallLifecycle()
+    var active: Bool { lifecycle.active }
+    var inBackground: Bool { lifecycle.inBackground }
+    var backgroundAllowed: Bool { lifecycle.backgroundAllowed }
+    @Published var saveTranscript = false {
+        didSet {
+            if saveTranscript && privacyProtected {
+                saveTranscript = false
+                notice = "受保护会话不会另存到普通通话记录。"
+            }
+            if !saveTranscript { transcript.removeAll() }
+        }
+    }
+    private var privacyScope: String {
+        if mode == "dot" { return "hermes" }
+        if mode == "provider" { return "provider:" + provider }
+        return "quick"
+    }
+    private var privacySession: String? {
+        mode == "quick" ? quickThreadAtStart.uuidString : boundSession
+    }
+    var privacyProtected: Bool { model.chatPrivacyProtected(privacyScope, privacySession) }
+    private var privacyPermits: Bool { model.chatPrivacyPermits(privacyScope, privacySession) }
+    private var transcript: [LocalCallTranscript] = []
+    private var completedTurns = 0
+    private var interruptions = 0
+
+    @Published private var capture = DuplexCaptureBuffer()
+    var capturedPhrase: String { capture.phrase }
+    private var enqueued = ""
+    @Published private(set) var paused = false
+    private var audioSuspended = false
+    @Published private(set) var reply = ""
+    @Published private(set) var queuedPhrase = ""
+    private var queuedManually = false
+    @Published var typedDraft = ""
+    @Published private(set) var dispatching = false
+    @Published private(set) var cancelPending = false
+    @Published private(set) var heldForStop = false
+    private var pendingDotStop: (sid: String, request: UUID)?
+    @Published private var verificationTask: Task<Void, Never>?
+    var requiresVerification: Bool { pendingDotStop != nil }
+    var verifying: Bool { verificationTask != nil }
+    @Published private(set) var failedPhrase = ""
+    private var turn = UUID()
+    private var requestTask: Task<Void, Never>?
+    private var endpointTask: Task<Void, Never>?
+    private var cancellationTask: Task<Void, Never>?
+    private var bargedThisCapture = false
+    @Published private(set) var speaking = false
+    @Published var notice: String?
+    @Published private(set) var route = NexusDuplexRoute.automatic
+    @Published private(set) var microphoneMeter = 0.0
+    @Published private(set) var playbackMeter = 0.0
+    @Published private(set) var currentRoute = ""
+    @Published private var phaseSnapshot = ""
+    var canInterrupt: Bool { dispatching || speaker.playing || cloud.playing }
+    var modelLabel: String {
+        if mode == "dot" { return "Dot · " + model.dotRoute.label }
+        if mode == "quick" { return shortModel(q.model) }
+        return model.providerName(provider)
+    }
+
+    init(model: AppModel, mode: String = "dot", provider: String = "") {
+        self.model = model
+        self.q = model.quickStore
+        self.mode = mode
+        self.provider = provider
+        self.useCloud = UserDefaults.standard.bool(forKey: "useDoubaoVoice")
+        self.serverAtStart = model.serverURL
+        self.quickThreadAtStart = model.quickStore.current.id
+        self.boundSession = mode == "dot" ? model.dotSessionId : model.providerCurrentSession[provider]
+    }
+
+    func start() {
+        guard !started, Self.audioOwner == nil, model.authenticated, !model.locked,
+              privacyPermits, lifecycle.begin() else { return }
+        Self.audioOwner = id
+        started = true
+        startedAt = Date()
+        input.$event.sink { [weak self] event in
+            if let event { self?.receive(event) }
+        }.store(in: &subscriptions)
+        model.$authenticated.dropFirst().sink { [weak self] loggedIn in
+            if !loggedIn { self?.end(reason: "认证失效", stopRemote: false) }
+        }.store(in: &subscriptions)
+        model.$serverURL.dropFirst().sink { [weak self] value in
+            guard let self, value != self.serverAtStart else { return }
+            self.end(reason: "服务器地址变化", stopRemote: false)
+        }.store(in: &subscriptions)
+        if mode == "dot" {
+            model.$dotSessionId.sink { [weak self] sid in self?.bindSession(sid) }.store(in: &subscriptions)
+        } else if mode == "provider" {
+            model.$providerCurrentSession.sink { [weak self] sessions in
+                guard let self else { return }
+                self.bindSession(sessions[self.provider])
+            }.store(in: &subscriptions)
+        } else {
+            q.$current.sink { [weak self] thread in
+                guard let self, thread.id != self.quickThreadAtStart else { return }
+                self.end(reason: "切换原会话", stopRemote: false)
+            }.store(in: &subscriptions)
+        }
+        NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+            .receive(on: RunLoop.main).sink { [weak self] notification in
+                guard let self, let reason = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      AVAudioSession.InterruptionType(rawValue: reason) == .began else { return }
+                if self.inBackground { self.end(reason: "系统音频中断") }
+                else { self.pauseForAudioLoss() }
+            }.store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: RunLoop.main).sink { [weak self] notification in
+                guard let self, let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                      AVAudioSession.RouteChangeReason(rawValue: reason) == .oldDeviceUnavailable else { return }
+                if self.inBackground { self.end(reason: "后台音频设备断开") }
+                else { self.pauseForAudioLoss() }
+            }.store(in: &subscriptions)
+        engineTask = Task { [weak self] in
+            guard let self else { return }
+            await self.runCall()
+        }
+    }
+
+    private func bindSession(_ sid: String?) {
+        guard active else { return }
+        if let boundSession, sid != boundSession {
+            // Never send stop to a different user-selected session.
+            end(reason: "切换原会话", stopRemote: false)
+            return
+        } else if boundSession == nil, let sid { boundSession = sid }
+        if !privacyPermits { end(reason: "会话已锁定") }
+        else if privacyProtected { enforceProtectedPolicy() }
+    }
+
+    private func enforceProtectedPolicy() {
+        if lifecycle.backgroundAllowed { lifecycle.allowBackground(false) }
+        if saveTranscript { saveTranscript = false }
+        transcript.removeAll()
+    }
+
+    func minimize() { lifecycle.minimize() }
+    func resume() {
+        guard privacyPermits else { end(reason: "会话已锁定"); return }
+        lifecycle.resume()
+    }
+    func allowBackground(_ allowed: Bool) {
+        guard !allowed || !privacyProtected else {
+            notice = "受保护会话不允许后台或锁屏通话。"
+            return
+        }
+        lifecycle.allowBackground(allowed)
+    }
+
+    func sceneChanged(_ phase: ScenePhase) {
+        guard active else { return }
+        if phase == .background {
+            if privacyProtected {
+                end(reason: "受保护会话离开前台")
+                return
+            }
+            if !lifecycle.enterBackground() { end(reason: "未允许后台通话") }
+            else if !input.active && !paused { end(reason: "后台麦克风尚未启动") }
+        } else if phase == .active {
+            lifecycle.enterForeground()
+        }
+    }
+
+    func confirmNewSpeechAfterUnconfirmedStop() {
+        guard heldForStop, pendingDotStop == nil else { return }
+        heldForStop = false
+        notice = nil
+    }
+
+    private func remember(_ role: String, _ text: String) {
+        guard saveTranscript, !privacyProtected else { return }
+        transcript.append(LocalCallTranscript(role: role, text: text))
+        if transcript.count > 100 { transcript.removeFirst(transcript.count - 100) }
+    }
+
+    var streaming: Bool {
+        if mode == "quick" { return q.busy }
+        if mode == "provider" { return model.providerStreaming[provider] == true }
+        return model.dotStreaming || model.dotPreparing
+    }
+    var output: String {
+        if mode == "quick" { return q.pending }
+        if mode == "provider" { return model.providerPendingText[provider] ?? "" }
+        return model.dotPendingText
+    }
+    var problem: String? {
+        if mode == "quick" { return q.error }
+        if mode == "provider" { return model.providerError }
+        return model.dotError
+    }
+    private var rows: [ChatMessage] {
+        if mode == "quick" { return q.current.rows }
+        if mode == "provider" { return model.providerMessages[provider] ?? [] }
+        return model.dotMessages
+    }
+    var phase: String {
+        if let issue = input.problem { return issue }
+        if cancelPending { return "正在停止上一轮 · " + (paused ? "麦克风已关闭" : "仍可说话") }
+        if heldForStop { return "等待服务器确认停止 · 语音已保留" }
+        if speaking { return paused ? "讲解中 · 麦克风已关闭" : "讲解中 · 可以插话" }
+        if dispatching || streaming { return paused ? "正在思考 · 麦克风已关闭" : "正在思考 · 可以插话" }
+        if speaker.playing || cloud.playing { return "准备朗读" }
+        if paused { return "麦克风已关闭" }
+        return input.active ? "在听" : "准备麦克风"
+    }
+    var avatarMood: DotMood {
+        if speaking { return .speaking }
+        if cancelPending || heldForStop { return .thinking }
+        if let issue = input.problem, !issue.isEmpty { return .error }
+        if dispatching || streaming {
+            let state = mode == "quick" ? q.status :
+                (mode == "provider" ? model.providerPendingStatus[provider] : model.dotPendingStatus)
+            return DotMood.resolve(active: true, status: state)
+        }
+        if speaker.playing || cloud.playing { return .thinking }
+        if input.active && !paused { return .listening }
+        if let problem, !problem.isEmpty { return .error }
+        return .idle
+    }
+    private func runCall() async {
+        NexusReplyReader.shared.stop()
+        // A TTS failure falls back to Apple synthesis only for the not-yet-played
+        // text. Recognition stays local and no second billable API is requested.
+        cloud.fallback = { [weak self] value in
+            guard let self, self.active else { return }
+            self.speakLocally(value)
+        }
+        while active && !Task.isCancelled {
+            guard model.authenticated, model.serverURL == serverAtStart else {
+                end(reason: "认证或服务器发生变化", stopRemote: false)
+                return
+            }
+            guard privacyPermits else {
+                end(reason: "会话已锁定")
+                return
+            }
+            if privacyProtected {
+                if inBackground { end(reason: "受保护会话不在前台"); return }
+                enforceProtectedPolicy()
+            }
+            if inBackground && !paused && !input.active {
+                // Never start a new microphone session or permission prompt
+                // when hidden/locked. A lost session must end the call.
+                end(reason: "后台麦克风已释放")
+                return
+            }
+            if !paused && !input.active && input.problem == nil {
+                await input.start(duplex: true, route: route)
+                if !active || paused { input.stop(keepSession: active); continue }
+            }
+            // A queued TTS HTTP request is not yet audible. The local system
+            // synth reports real start/finish only; no fake output amplitude.
+            let audible = (speaker.playing && !speaker.audibleText.isEmpty) || !cloud.audibleText.isEmpty
+            if speaking != audible { speaking = audible }
+            let mic = DuplexMeter.normalized(paused ? 0 : input.level, gain: 5)
+            let playback = DuplexMeter.normalized(cloud.audibleText.isEmpty ? 0 : cloud.audioLevel, gain: 3)
+            if microphoneMeter != mic { microphoneMeter = mic }
+            if playbackMeter != playback { playbackMeter = playback }
+            let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portName }.joined(separator: " / ")
+            if currentRoute != outputs { currentRoute = outputs }
+            if phaseSnapshot != phase { phaseSnapshot = phase }
+            if dispatching && streaming { speak(output, final: false) }
+            if !queuedPhrase.isEmpty && !audioSuspended && (!paused || queuedManually) && capture.phrase.isEmpty && !streaming && !dispatching && !cancelPending && !heldForStop {
+                let phrase = queuedPhrase
+                let manual = queuedManually
+                queuedPhrase = ""
+                queuedManually = false
+                beginTurn(phrase, manual: manual)
+            }
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { break }
+        }
+    }
+
+    private func receive(_ event: DuplexRecognitionEvent) {
+        guard active, !paused else { return }
+        // Use only currently audible text as the residual echo reference,
+        // never the unspoken SSE tail. The voice-processing input is primary.
+        let reference = speaker.audibleText + cloud.audibleText
+        let updated = capture.ingest(event, playback: reference)
+        guard updated || event.final, !capture.phrase.isEmpty else { return }
+        if !bargedThisCapture && DuplexText.qualifiesForBargeIn(capture.phrase) &&
+            (dispatching || streaming || speaker.playing || cloud.playing) {
+            bargedThisCapture = true
+            interruptTurn()
+        }
+
+        endpointTask?.cancel()
+        endpointTask = Task {
+            // A quiet hypothesis or final segment is an utterance boundary.
+            // Revisions replace the pending text; cumulative ASR is never sent
+            // twice. Recognition immediately gets a fresh request after commit.
+            do {
+                try await Task.sleep(nanoseconds: event.final ? 320_000_000 : 720_000_000)
+            } catch { return }
+            guard active, !paused, !Task.isCancelled else { return }
+            let phrase = capture.take()
+            guard !phrase.isEmpty else { return }
+            if VoiceCallLifecycle.localHangup(phrase) {
+                end(reason: "语音挂断")
+                return
+            }
+            queuedPhrase = [queuedPhrase, phrase].filter { !$0.isEmpty }.joined(separator: " ")
+            endpointTask = nil
+            input.rotateSegment(ifCurrent: event.segment)
+        }
+    }
+
+    func submitTyped() {
+        let phrase = typedDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard active, !phrase.isEmpty else { return }
+        typedDraft = ""
+        endpointTask?.cancel()
+        endpointTask = nil
+        capture.clear()
+        input.resetRecognitionForNewPhrase()
+        queuedPhrase = [queuedPhrase, phrase].filter { !$0.isEmpty }.joined(separator: " ")
+        queuedManually = true
+        interruptTurn()
+    }
+
+    private func beginTurn(_ phrase: String, manual: Bool = false) {
+        guard active, privacyPermits, !audioSuspended, (!paused || manual), !cancelPending, !heldForStop else { return }
+        stopPlayback()
+        notice = nil
+        failedPhrase = ""
+        reply = ""
+        enqueued = ""
+        turn = UUID()
+        let request = turn
+        let previous = rows.last?.id
+        bargedThisCapture = false
+        dispatching = true
+        remember("user", phrase)
+        requestTask = Task {
+            defer {
+                if turn == request {
+                    requestTask = nil
+                    dispatching = false
+                }
+            }
+            guard active, privacyPermits, !audioSuspended, (!paused || manual), turn == request, !Task.isCancelled else { return }
+            if mode == "quick" {
+                let draft = q.current.draft
+                let photos = q.images
+                let thread = q.current.id
+                q.current.draft = phrase
+                q.images = []
+                await q.send(model)
+                if q.current.id == thread && q.current.draft.isEmpty { q.current.draft = draft; q.images = photos }
+            } else if mode == "provider" {
+                await model.sendProvider(provider, text: phrase)
+            } else {
+                await model.sendDot(phrase)
+            }
+            guard active, turn == request, !Task.isCancelled else { return }
+            guard let row = rows.last, row.role == "assistant", row.id != previous, !row.interrupted else {
+                failedPhrase = phrase
+                notice = "未确认本轮完整回复。已保留识别文字，请先核对会话历史，不会自动重复发送。"
+                return
+            }
+            reply = row.text
+            completedTurns += 1
+            remember("assistant", row.text)
+            speak(reply, final: true)
+        }
+    }
+
+    private func speak(_ value: String, final: Bool) {
+        guard active, dispatching, value.hasPrefix(enqueued) else { return }
+        // Drain all complete streaming boundaries or all final text in order.
+        // The prefix cursor makes repeated SSE snapshots idempotent.
+        while true {
+            let chunk = DuplexText.nextSpeechChunk(value, after: enqueued, final: final)
+            if chunk.isEmpty { break }
+            enqueued += chunk
+            if useCloud { cloud.append(chunk, client: model.client) }
+            else { speakLocally(chunk) }
+        }
+    }
+
+    private func speakLocally(_ text: String) {
+        speaker.append(text)
+    }
+
+    private func stopPlayback() {
+        cloud.stop()
+        speaker.stop()
+        speaking = false
+    }
+
+    func interruptTurn(record: Bool = true) {
+        // Immediate local barge-in. The next user phrase is retained but is
+        // never sent while cancellation of the old request is outstanding.
+        if record, canInterrupt { interruptions += 1 }
+        stopPlayback()
+        guard !cancelPending, dispatching || requestTask != nil else { return }
+        let oldTask = requestTask
+        let stoppedDot = mode == "dot" && model.dotStreaming
+            ? model.dotSessionId.map { (sid: $0, request: model.dotRun) } : nil
+        turn = UUID()
+        requestTask = nil
+        dispatching = false
+        cancelPending = true
+        Haptics.tick()
+        cancellationTask = Task {
+            if mode == "quick" { await q.cancel(model) }
+            else if mode == "provider" { await model.stopProvider(provider) }
+            else { await model.stopDot() }
+            oldTask?.cancel()
+            cancellationTask = nil
+            cancelPending = false
+            if active, let error = problem,
+               error.contains("未确认取消") || error.contains("未确认停止") || error.contains("取消尚未确认") {
+                heldForStop = true
+                pendingDotStop = stoppedDot
+                notice = "上一轮服务器未确认停止；新话语已保留，不会自动重发旧消息。"
+                if pendingDotStop != nil { verifyStop() }
+            }
+        }
+    }
+
+    /// The first bounded stop check runs in AppModel. If it is still pending,
+    /// poll the same request's receipt without starting a model request.
+    func verifyStop() {
+        guard active, heldForStop, verificationTask == nil, let expected = pendingDotStop else { return }
+        verificationTask = Task {
+            defer { verificationTask = nil }
+            for _ in 0..<3 {
+                do {
+                    try await Task.sleep(nanoseconds: 500_000_000)
+                    let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+                    guard let sid = expected.sid.addingPercentEncoding(withAllowedCharacters: allowed) else { return }
+                    let path = "api/agents/hermes/sessions/\(sid)/turn-status?request_id=\(expected.request.uuidString)"
+                    let (data, _) = try await model.client.raw(path, timeout: 1.5)
+                    guard active, !Task.isCancelled, model.dotSessionId == expected.sid,
+                          pendingDotStop?.request == expected.request else { return }
+                    let receipt = (try JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+                    if receipt["terminal"] as? Bool == true {
+                        let status = receipt["status"] as? String ?? ""
+                        guard ["cancelled", "completed", "failed"].contains(status) else { continue }
+                        pendingDotStop = nil
+                        heldForStop = false
+                        model.dotError = nil
+                        notice = status == "cancelled" ? "上一轮已确认取消。" : "上一轮已结束，可继续对话。"
+                        return
+                    }
+                } catch {
+                    if Task.isCancelled { return }
+                }
+            }
+        }
+    }
+
+    func toggleMicrophone() {
+        Haptics.tick()
+        if paused {
+            audioSuspended = false
+            paused = false
+            input.problem = nil
+            notice = nil
+        } else {
+            paused = true
+            endpointTask?.cancel()
+            endpointTask = nil
+            capture.clear()
+            if !queuedManually { queuedPhrase = "" }
+            bargedThisCapture = false
+            // Muting input must not tear down the ongoing reply's audio session.
+            input.stop(keepSession: true)
+        }
+    }
+
+    func changeRoute(_ choice: NexusDuplexRoute) {
+        guard active, choice != route || input.problem != nil else { return }
+        pauseForAudioLoss()
+        route = choice
+        audioSuspended = false
+        input.problem = nil
+        notice = nil
+        paused = false
+    }
+
+    private func pauseForAudioLoss() {
+        guard active else { return }
+        audioSuspended = true
+        paused = true
+        endpointTask?.cancel()
+        endpointTask = nil
+        capture.clear()
+        if !queuedManually { queuedPhrase = "" }
+        bargedThisCapture = false
+        interruptTurn()
+        input.stop()
+        notice = "音频路线发生变化，已暂停麦克风。确认后可重新打开。"
+    }
+
+    func end(reason: String = "用户挂断", stopRemote: Bool = true) {
+        guard active else { return }
+        lifecycle.end()
+        engineTask?.cancel()
+        engineTask = nil
+        verificationTask?.cancel()
+        verificationTask = nil
+        endpointTask?.cancel()
+        endpointTask = nil
+        capture.clear()
+        queuedPhrase = ""
+        queuedManually = false
+        if stopRemote {
+            interruptTurn(record: false)
+        } else {
+            turn = UUID()
+            requestTask?.cancel()
+            requestTask = nil
+            dispatching = false
+            stopPlayback()
+        }
+        cloud.fallback = nil
+        input.stop() // release the microphone synchronously before saving history
+        if Self.audioOwner == id { Self.audioOwner = nil }
+        subscriptions.removeAll()
+        if !privacyProtected, let session = privacySession {
+            let record = LocalVoiceCallRecord(id: id, started: startedAt, ended: Date(),
+                scope: privacyScope, sessionID: session, modelLabel: modelLabel, endReason: reason,
+                completedTurns: completedTurns, interruptions: interruptions, usage: cloud.usage,
+                transcript: saveTranscript ? transcript : nil)
+            LocalVoiceCallHistory.save(record, server: serverAtStart)
+        }
+        transcript.removeAll()
+        onEnded?(id)
+        onEnded = nil
+    }
+}
+/// Assign the residual echo reference to the system utterance that actually
+/// started speaking, not future queued text. Ignore callbacks from old epochs.
+@MainActor
+private final class DuplexLocalSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+    private let synth = AVSpeechSynthesizer()
+    private var owned: Set<ObjectIdentifier> = []
+    private var current: ObjectIdentifier?
+    @Published private(set) var audibleText = ""
+    var playing: Bool { synth.isSpeaking }
+
+    override init() {
+        super.init()
+        synth.delegate = self
+        synth.usesApplicationAudioSession = true
+    }
+
+    func append(_ text: String) {
+        let utterance = NexusLocalSpeech.utterance(text)
+        owned.insert(ObjectIdentifier(utterance))
+        synth.speak(utterance)
+    }
+
+    func stop() {
+        owned.removeAll()
+        current = nil
+        audibleText = ""
+        synth.stopSpeaking(at: .immediate)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        let text = utterance.speechString
+        Task { @MainActor [weak self] in
+            guard let self, self.owned.contains(id) else { return }
+            self.current = id
+            self.audibleText = text
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor [weak self] in self?.finish(id) }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor [weak self] in self?.finish(id) }
+    }
+
+    private func finish(_ id: ObjectIdentifier) {
+        owned.remove(id)
+        if current == id {
+            current = nil
+            audibleText = ""
+        }
+    }
+}
+
+
+#endif

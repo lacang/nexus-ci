@@ -1,6 +1,10 @@
 // Offline contract + persistence test. No network request or credentials.
  // swiftc ios/NexusCore/Sources/NexusCore/NexusImageWork.swift ios/tests/NexusImageContractCheck.swift -o /tmp/nexus-image-check && /tmp/nexus-image-check
 import Foundation
+#if canImport(ImageIO)
+import ImageIO
+import CoreGraphics
+#endif
 @main struct NexusImageContractCheck {
     static func main() throws {
         let gen="https://example.test/v1/images/generations", edit="https://example.test/v1/images/edits"
@@ -36,6 +40,29 @@ import Foundation
         let recovered=try Data(contentsOf:NexusImageHistory.imageURL(a,root:root)!)
         precondition(recovered==Data([1]))
         do {try NexusImageHistory.save(Data([9]),record:a,root:root);preconditionFailure("overwritten history")} catch {}
+        #if canImport(ImageIO)
+        let context=CGContext(data:nil,width:500,height:320,bitsPerComponent:8,bytesPerRow:500*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue|CGBitmapInfo.byteOrder32Big.rawValue)!
+        context.setFillColor(red:0.8,green:0.25,blue:0.1,alpha:1)
+        context.fill(CGRect(x:0,y:0,width:500,height:320))
+        let original=NexusImageService.encodePNG(context.makeImage()!)!
+        for placement in NexusImageCanvas.Placement.allCases {
+            let size="1536x1024"
+            let prepared=try NexusImageCanvas.prepare(original,size:size,placement:placement)
+            precondition(NexusImageCanvas.sourceSize(prepared.canvas)?.0==1536)
+            precondition(NexusImageCanvas.sourceSize(prepared.mask)?.1==1024)
+            precondition(NexusImageService.maskCompatible(prepared.mask,reference:prepared.canvas))
+            let rect=NexusImageCanvas.contentRect(sourceWidth:500,sourceHeight:320,size:size,placement:placement)!
+            precondition(rect.width<=500 && rect.height<=320)
+            switch placement {
+            case .left:precondition(rect.maxX==1536)
+            case .right:precondition(rect.minX==0)
+            case .top:precondition(rect.minY==0)
+            case .bottom:precondition(rect.maxY==1024)
+            case .center:precondition(rect.midX==768 && rect.midY==512)
+            }
+        }
+        print("PASS 5 real local canvas/mask preparations and geometry anchors")
+        #endif
         print("PASS offline request contract, same-origin protection, multi-reference body, and immutable history")
     }
 }

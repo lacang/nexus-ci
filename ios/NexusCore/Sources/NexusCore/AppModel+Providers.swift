@@ -42,9 +42,11 @@ extension AppModel {
             if let cur = providerCurrentSession[providerId], list.contains(where: { $0.id == cur }) {
                 await loadProviderMessages(providerId, sid: cur)
             } else if let first = list.first {
+                stashProviderDraft(providerId, providerCurrentSession[providerId])
                 providerCurrentSession[providerId] = first.id
                 await loadProviderMessages(providerId, sid: first.id)
             } else {
+                stashProviderDraft(providerId, providerCurrentSession[providerId])
                 providerCurrentSession[providerId] = nil
                 providerMessages[providerId] = []
             }
@@ -55,9 +57,14 @@ extension AppModel {
     }
 
     public func loadProviderMessages(_ providerId: String, sid: String) async {
+        guard chatPrivacyPermits("provider:" + providerId, sid) else {
+            if providerCurrentSession[providerId] == sid && providerStreaming[providerId] != true { providerMessages[providerId] = [] }
+            return
+        }
+        restoreProviderDraft(providerId, sid)
         do {
             let r: ChatHistoryResponse = try await client.decode(ChatHistoryResponse.self, path: "api/chat/sessions/\(enc(sid))")
-            guard providerCurrentSession[providerId] == sid, providerStreaming[providerId] != true else { return }
+            guard providerCurrentSession[providerId] == sid, providerStreaming[providerId] != true, chatPrivacyPermits("provider:" + providerId, sid) else { return }
             providerMessages[providerId] = (r.messages ?? []).compactMap { m in
                 guard let role = m.role, let content = m.content, !content.isEmpty else { return nil }
                 return ChatMessage(role: role, text: content, ts: m.ts ?? 0, model: m.model)
@@ -89,6 +96,7 @@ extension AppModel {
             var list = providerSessions[providerId] ?? []
             list.insert(s, at: 0)
             providerSessions[providerId] = list
+            stashProviderDraft(providerId, providerCurrentSession[providerId])
             providerCurrentSession[providerId] = s.id
             providerMessages[providerId] = []
             providerError = nil
@@ -101,12 +109,13 @@ extension AppModel {
 
     public func selectProviderSession(_ providerId: String, _ sid: String) async {
         guard providerStreaming[providerId] != true else { return }
-        if providerCurrentSession[providerId] != sid { providerMessages[providerId] = [] }
+        if providerCurrentSession[providerId] != sid { stashProviderDraft(providerId, providerCurrentSession[providerId]); providerMessages[providerId] = [] }
         providerCurrentSession[providerId] = sid
         await loadProviderMessages(providerId, sid: sid)
     }
 
     public func renameProviderSession(_ providerId: String, sid: String, title: String) async -> String? {
+        guard chatPrivacyPermits("provider:" + providerId, sid) else { return "请先解锁受保护会话" }
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, t.count <= 80 else { return "标题不能为空且不超过 80 字" }
         do {
@@ -122,6 +131,7 @@ extension AppModel {
     }
 
     public func deleteProviderSession(_ providerId: String, sid: String) async -> String? {
+        guard chatPrivacyPermits("provider:" + providerId, sid) else { return "请先解锁受保护会话" }
         do {
             _ = try await client.raw("api/chat/sessions/\(enc(sid))", method: "DELETE")
             var list = providerSessions[providerId] ?? []
@@ -142,6 +152,7 @@ extension AppModel {
     }
 
     public func setProviderSessionModel(_ providerId: String, sid: String, model: String) async -> String? {
+        guard chatPrivacyPermits("provider:" + providerId, sid) else { return "请先解锁受保护会话" }
         do {
             let r: ChatSessionResponse = try await decode(ChatSessionResponse.self, path: "api/chat/sessions/\(enc(sid))", method: "PATCH", payload: ["model": model])
             if let s = r.session, var list = providerSessions[providerId], let idx = list.firstIndex(where: { $0.id == s.id }) {
@@ -170,6 +181,7 @@ extension AppModel {
             guard await newProviderSession(providerId) != nil else { return }
         }
         guard let sid = providerCurrentSession[providerId], !sid.isEmpty else { return }
+        guard chatPrivacyPermits("provider:" + providerId, sid) else { return }
         let selectedModel = providerCurrentSessionInfo(providerId)?.model ?? provider(providerId)?.selected_model ?? ""
         if let sharedScope, !sharedScope.matches(providerId,selectedModel,provider(providerId)?.base_url ?? "") { providerError = "共享授权已失效，请重新选择"; return }
         providerError = nil

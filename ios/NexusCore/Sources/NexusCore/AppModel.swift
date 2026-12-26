@@ -35,6 +35,72 @@ public final class AppModel: ObservableObject {
     var providerTurns = [String: UUID]()
     @Published var showDSHWebHub = false
     #if os(iOS)
+    @Published var liveCall: LiveCallController?
+    @Published var showLiveCall = false
+
+    /// One explicitly started call per authenticated model, independent of
+    /// which native page is currently visible. Starting from another entry
+    /// resumes the existing call, never opens a second microphone.
+    func beginLiveCall(mode: String = "dot", provider: String = "") {
+        guard authenticated, !locked, ["dot", "quick", "provider"].contains(mode) else { return }
+        if let existing = liveCall, existing.active {
+            if existing.mode != mode || existing.provider != provider {
+                existing.notice = "已有进行中的通话。请先挂断，才能开始另一路。"
+            }
+            resumeLiveCall()
+            return
+        }
+        guard liveCallPrivacyPermits(mode: mode, provider: provider) else { return }
+        guard mode != "quick" || !quickStore.model.isEmpty,
+              mode != "provider" || !provider.isEmpty else { return }
+        let call = LiveCallController(model: self, mode: mode, provider: provider)
+        call.onEnded = { [weak self] id in
+            guard let self, self.liveCall?.id == id else { return }
+            self.showLiveCall = false
+            self.liveCall = nil
+        }
+        liveCall = call
+        call.start()
+        if call.active { showLiveCall = true }
+        else { liveCall = nil; showLiveCall = false }
+    }
+
+    private func liveCallPrivacyPermits(mode: String, provider: String) -> Bool {
+        switch mode {
+        case "dot": return chatPrivacyPermits("hermes", dotSessionId)
+        case "quick": return chatPrivacyPermits("quick", quickStore.current.id.uuidString)
+        case "provider": return chatPrivacyPermits("provider:" + provider, providerCurrentSession[provider])
+        default: return false
+        }
+    }
+
+    func minimizeLiveCall() {
+        liveCall?.minimize()
+        showLiveCall = false
+    }
+
+    func resumeLiveCall() {
+        guard authenticated, !locked, let call = liveCall, call.active, !call.inBackground else { return }
+        guard liveCallPrivacyPermits(mode: call.mode, provider: call.provider) else { endLiveCall(); return }
+        call.resume()
+        showLiveCall = true
+    }
+
+    func endLiveCall() {
+        liveCall?.end()
+        showLiveCall = false
+        liveCall = nil
+    }
+
+    func handleLiveCallScene(_ phase: ScenePhase) {
+        if phase == .background {
+            // The full-screen sheet must never cover Face ID when returning.
+            // An explicitly permitted background call itself may persist.
+            showLiveCall = false
+        }
+        liveCall?.sceneChanged(phase)
+    }
+
     let mobile = MobileLibrary()
     var pendingMobile:MobileSite?
     @Published var webSite:MobileSite?
@@ -198,7 +264,7 @@ public final class AppModel: ObservableObject {
 
     public init() {
         let saved = UserDefaults.standard.string(forKey: "nexus.serverURL")
-        self.serverURL = saved ?? (Bundle.main.object(forInfoDictionaryKey:"NexusBase") as? String ?? "")
+        self.serverURL = saved ?? "https://nexus.example.invalid/nexus"
         self.cookie = KeychainStore.load(key: "session_cookie")
         self.csrf = KeychainStore.load(key: "csrf")
         self.lastEventSeq = UserDefaults.standard.integer(forKey: "nexus.lastEventSeq")
@@ -291,6 +357,9 @@ public final class AppModel: ObservableObject {
     }
 
     public func logout() async {
+        #if os(iOS)
+        endLiveCall()
+        #endif
         eventTask?.cancel(); eventTask = nil
         await client.logout()
         #if os(iOS)
@@ -299,6 +368,12 @@ public final class AppModel: ObservableObject {
     }
 
     public func clearCredentials() {
+        relockNativeChats()
+        NexusChatPrivacy.shared.clearDrafts()
+        #if os(iOS)
+        liveCall?.end(reason: "认证失效", stopRemote: false)
+        liveCall = nil; showLiveCall = false
+        #endif
         NexusReplyReader.shared.stop()
         drawerOpen = false
         showFeatureHub = false
@@ -551,6 +626,7 @@ public final class AppModel: ObservableObject {
             if agent.hasPrefix("provider:") {
                 let pid = String(agent.dropFirst("provider:".count))
                 await selectEngine(.provider(pid))
+                await selectProviderSession(pid, target.id)
             }
         }
     }
@@ -650,6 +726,12 @@ public final class AppModel: ObservableObject {
 
     // MARK: 深链
     public func handleDeepLink(_ url: URL) {
+        #if os(iOS)
+        if url.scheme?.lowercased() == "nexus", url.host?.lowercased() == "call" {
+            resumeLiveCall() // checks authentication, app lock, and session privacy
+            return
+        }
+        #endif
         showFeatureHub = false
         guard let link = parseNexusDeepLink(url) else { return }
         drawerOpen = false
@@ -669,7 +751,17 @@ public final class AppModel: ObservableObject {
     public func setBiometric(_ on: Bool) {
         biometricEnabled = on
         UserDefaults.standard.set(on, forKey: "nexus.biometric")
-        if on { NexusReplyReader.shared.stop(); locked = true }
+        if on {
+            relockNativeChats()
+            #if os(iOS)
+            // Explicit foreground application locking terminates the call.
+            // The existing auto-lock on background follows sceneChanged and
+            // preserves only this call's explicit background permission.
+            if liveCall?.inBackground != true { endLiveCall() }
+            #endif
+            NexusReplyReader.shared.stop()
+            locked = true
+        }
     }
 
     public func unlockWithBiometrics() async -> Bool {

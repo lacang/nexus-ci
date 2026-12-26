@@ -19,7 +19,10 @@ extension AppModel {
             let s: DotStatus = try await client.decode(DotStatus.self, path: "api/dot/status")
             dotStatus = s
             if let e = s.error, !e.isEmpty { errors.append(e) }
-            if !dotStreaming && !dotPreparing, let id = s.session_id, !id.isEmpty { dotSessionId = id }
+            if !dotStreaming && !dotPreparing, let id = s.session_id, !id.isEmpty {
+                if dotSessionId != id { stashDotDraft(dotSessionId) }
+                dotSessionId = id
+            }
             if dotMemory == nil { dotMemory = s.memory }
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
@@ -65,9 +68,11 @@ extension AppModel {
 
     public func loadDotMessages(_ sid: String) async {
         guard !sid.isEmpty else { return }
+        guard chatPrivacyPermits("hermes", sid) else { if !dotStreaming { dotMessages = [] }; return }
+        restoreDotDraft(sid)
         do {
             let r: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/hermes/sessions/\(enc(sid))/messages")
-            guard dotSessionId == sid, !dotStreaming else { return }
+            guard dotSessionId == sid, !dotStreaming, chatPrivacyPermits("hermes", sid) else { return }
             let incoming: [ChatMessage] = (r.messages ?? []).compactMap { row in
                 guard let role = row.role else { return nil }
                 let text = row.text ?? ""
@@ -95,6 +100,7 @@ extension AppModel {
             let r: DotSessionResponse = try await decode(DotSessionResponse.self, path: "api/dot/sessions", method: "POST", payload: payload)
             try Task.checkCancellation()
             guard let s = r.session, let sid = s.id, !sid.isEmpty else { return "服务端未返回 Dot 会话" }
+            stashDotDraft(dotSessionId)
             dotSessionId = sid
             dotMessages = []
             dotError = nil
@@ -110,6 +116,7 @@ extension AppModel {
 
     public func sendDot(_ text: String, photos: [Data] = [], files: [PendingAttachment] = []) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard chatPrivacyPermits("hermes", dotSessionId) else { return }
         guard !dotStreaming, !dotPreparing, !trimmed.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
         let run = UUID()
         dotRun = run
@@ -137,6 +144,7 @@ extension AppModel {
             dotError = "Dot 会话尚未就绪"
             return
         }
+        guard chatPrivacyPermits("hermes", sid) else { return }
         var uploaded: [AttachmentItem] = []
         for file in files {
             do {

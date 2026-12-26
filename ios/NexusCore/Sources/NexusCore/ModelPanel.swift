@@ -17,6 +17,7 @@ struct ModelPanel: View {
     @State var choice: RouteChoice
     @State private var search = ""
     @State private var levels = [String:[String:[String]]]()
+    @State private var details = [String:[String:ProviderModelDetail]]()
     @State private var loadingLevels = true
     @State private var levelsProblem: String?
     @State private var prefs = ModelPreferences.load()
@@ -148,6 +149,7 @@ struct ModelPanel: View {
                         .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                 } else {
                     strengthGrid
+                    Text(details[choice.provider]?[choice.model]?.reasoning_source ?? "档位来源未核实").font(.caption2).foregroundStyle(.secondary)
                 }
             }
         }
@@ -254,6 +256,7 @@ struct ModelPanel: View {
                 VStack(alignment:.leading,spacing:3) {
                     Text(display(provider.id,name)).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
                     Text(name).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary).lineLimit(2)
+                    ModelMetadataLine(detail:details[provider.id]?[name])
                     if prefs.isHidden(provider.id,name) { Text("已隐藏").font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
@@ -323,6 +326,8 @@ struct ModelPanel: View {
         do {
             typealias Levels=[String:[String:[String]]]
             levels=try await model.client.decode(Levels.self,path:"api/providers/capabilities")
+            typealias Details=[String:[String:ProviderModelDetail]]
+            details = (try? await model.client.decode(Details.self,path:"api/providers/model-details")) ?? [:]
         } catch { levelsProblem=error.localizedDescription }
     }
 }
