@@ -125,17 +125,22 @@ struct NexusImagesView: View {
                 }
             }.padding(16)
         }
-        .safeAreaInset(edge:.bottom) {
+        .safeAreaInset(edge:.bottom,spacing:0) {
             HStack {
-                TextField("描述一幅图像",text:$descriptionText,axis:.vertical).lineLimit(1...4).textFieldStyle(.plain)
+                TextField("描述一幅图像",text:$descriptionText,prompt:Text("描述一幅图像").foregroundColor(Color.nexusTextSecondary),axis:.vertical)
+                    .lineLimit(1...4).textFieldStyle(.plain).accessibilityIdentifier("image.composer.prompt")
                 #if os(iOS)
-                Button { dictating=true } label: { Image(systemName:"mic").frame(width:35,height:44) }
+                Button { dictating=true } label: { Image(systemName:"mic").frame(width:44,height:44) }
                     .sheet(isPresented:$dictating) { NexusDictationSheet { descriptionText += $0 } }
                 #endif
                 Button { previous=nil;selected=NexusImageTemplate(id:"free",category:"创作",name:"自由创作",symbol:"photo",prompt:"") } label: {
-                    Image(systemName:"arrow.up.circle.fill").font(.title)
+                    Image(systemName:"arrow.up.circle.fill").font(.title).frame(width:44,height:44)
                 }.disabled(descriptionText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-            }.padding(.horizontal,16).padding(.vertical,3).nexusGlass(radius:26).padding(.horizontal,15)
+            }.padding(.horizontal,16).padding(.vertical,3).nexusGlass(radius:26)
+                .padding(.horizontal,15).padding(.vertical,8)
+                // The inset reserves scrolling space; opaque backing prevents
+                // a photographic card showing through the input and reduces contrast loss.
+                .background { Color.chatPaper.ignoresSafeArea(edges:.bottom) }
         }
         .navigationTitle("图像工坊")
         #if os(iOS)
@@ -281,7 +286,7 @@ struct NexusImagesView: View {
                     if item.id.hasPrefix("12-") { Text("静态示意").font(.caption2.weight(.medium)).padding(6).foregroundStyle(.white).background(.black.opacity(0.36),in:Capsule()).padding(6) }
                 }
                 .clipShape(RoundedRectangle(cornerRadius:22))
-            }.buttonStyle(.plain).accessibilityLabel(item.name)
+            }.buttonStyle(.plain).accessibilityLabel(item.name).accessibilityIdentifier("image.template." + item.id)
             Button {
                 var f=favorites
                 if f.contains(item.id) {f.remove(item.id)} else {f.insert(item.id)}

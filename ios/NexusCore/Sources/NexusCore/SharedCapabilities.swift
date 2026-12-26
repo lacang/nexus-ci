@@ -105,32 +105,22 @@ struct SharedCapabilitiesSheet: View {
         all.filter { selected.contains($0.id) }.reduce(0) { $0 + $1.preview.count }
     }
     private func section(_ kind: String, _ title: String) -> some View {
-        Section(title) {
-            if rows(kind).isEmpty {
-                Text(kind == "connector" ? "没有已配置且明确授权的只读工具；不会虚构已接通。" : "暂无可选择资料").foregroundStyle(.secondary)
-            }
-            ForEach(rows(kind)) { item in
-                DisclosureGroup {
-                    Text(item.preview).font(.footnote).textSelection(.enabled)
-                    Text("来源："+(item.source ?? "本机明确选择")+" · 权限："+(item.permission ?? "本轮所选文本")).font(.caption).foregroundStyle(.secondary)
-                    if kind == "connector" {
-                        Text("真实调用只允许此工具的既定只读范围；结果会发送给选定模型。").font(.caption).foregroundStyle(.secondary)
-                    }
-                } label: {
-                    HStack {
-                        Button {
-                            if selected.contains(item.id) { selected.remove(item.id) }
-                            else if selected.count < 8 { selected.insert(item.id); Haptics.tick() }
-                        } label: {
-                            Image(systemName:selected.contains(item.id) ? "checkmark.circle.fill" : "circle")
-                                .font(.title3).frame(width:35,height:36)
-                                .accessibilityLabel(selected.contains(item.id) ? "移除授权" : "选择授权")
-                        }.buttonStyle(.plain)
-                        Text(item.label).font(.subheadline)
-                    }
-                }.accessibilityIdentifier("shared.item."+item.id)
+        let items:[SharedItem]=rows(kind)
+        return Section(title) {
+            if items.isEmpty { emptySectionNotice(kind) }
+            ForEach(items) { item in
+                SharedCapabilityRow(item:item,connector:kind=="connector",
+                                    isSelected:selected.contains(item.id),toggle:{toggleSelection(item.id)})
             }
         }
+    }
+    private func emptySectionNotice(_ kind:String)->some View {
+        Text(kind == "connector" ? "没有已配置且明确授权的只读工具；不会虚构已接通。" : "暂无可选择资料")
+            .foregroundStyle(.secondary)
+    }
+    private func toggleSelection(_ id:String) {
+        if selected.contains(id) {selected.remove(id)}
+        else if selected.count<8 {selected.insert(id);Haptics.tick()}
     }
     var body: some View {
         NavigationStack {
@@ -196,5 +186,43 @@ struct SharedStopAck: Decodable {
     let request_id: String?
     func confirmed(_ id: UUID) -> Bool {
         ok && state == "cancelled_or_not_active" && request_id?.lowercased() == id.uuidString.lowercased()
+    }
+}
+
+/// Separate rendering boundary keeps the capability list type-check inexpensive.
+private struct SharedCapabilityRow:View {
+    let item:SharedItem
+    let connector:Bool
+    let isSelected:Bool
+    let toggle:()->Void
+    var body:some View {
+        DisclosureGroup(content:{details},label:{rowLabel})
+            .accessibilityIdentifier("shared.item."+item.id)
+    }
+    private var provenance:String {
+        let source=item.source ?? "本机明确选择"
+        let permission=item.permission ?? "本轮所选文本"
+        return "来源："+source+" · 权限："+permission
+    }
+    private var details:some View {
+        VStack(alignment:.leading,spacing:5) {
+            Text(item.preview).font(.footnote).textSelection(.enabled)
+            Text(provenance).font(.caption).foregroundStyle(.secondary)
+            if connector {
+                Text("真实调用只允许此工具的既定只读范围；结果会发送给选定模型。").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+    private var rowLabel:some View {
+        HStack {
+            Button(action:toggle) {selectionIcon}
+                .buttonStyle(.plain)
+            Text(item.label).font(.subheadline)
+        }
+    }
+    private var selectionIcon:some View {
+        Image(systemName:isSelected ? "checkmark.circle.fill" : "circle")
+            .font(.title3).frame(width:35,height:36)
+            .accessibilityLabel(isSelected ? "移除授权" : "选择授权")
     }
 }

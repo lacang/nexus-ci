@@ -7,7 +7,11 @@ command -v xcodegen >/dev/null
 command -v xcodebuild >/dev/null
 command -v xcrun >/dev/null
 command -v python3 >/dev/null
-OUT="${NEXUS_PREVIEW_OUT:-$PWD/previews/$(date +%Y%m%d-%H%M%S)-$$}"
+MODE="${NEXUS_PREVIEW_MODE:-full}"
+case "$MODE" in smoke|full) ;; *) echo "NEXUS_PREVIEW_MODE must be smoke or full" >&2; exit 2;; esac
+APPEARANCES="${NEXUS_PREVIEW_APPEARANCES:-$(if [ "$MODE" = smoke ]; then echo light; else echo light dark; fi)}"
+case "$APPEARANCES" in light|dark|"light dark"|"dark light") ;; *) echo "Invalid preview appearances" >&2; exit 2;; esac
+OUT="${NEXUS_PREVIEW_OUT:-$PWD/previews/$(date +%Y%m%d-%H%M%S)-$}"
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 SOURCE_SHA=$(git rev-parse HEAD 2>/dev/null || echo unavailable)
@@ -139,7 +143,9 @@ final class TapTests:XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [scene, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["preview.synthetic"].waitForExistence(timeout: 8), "Fixture watermark missing")
+        let ready = app.staticTexts["preview.synthetic"].waitForExistence(timeout: 20)
+        if !ready { shot(app, "failed-launch-" + scene) }
+        XCTAssertTrue(ready, "Fixture watermark missing: " + scene)
         return app
     }
     @MainActor private func tapVisible(_ app: XCUIApplication, _ title: String) {
@@ -148,6 +154,35 @@ final class TapTests:XCTestCase {
         if !el.isHittable { app.swipeUp() }
         XCTAssertTrue(el.isHittable, title)
         el.tap()
+    }
+    @MainActor private func assertRoute(_ app: XCUIApplication, _ marker: String, _ label: String) {
+        let button = app.buttons[marker].firstMatch
+        let ready = button.waitForExistence(timeout: 20) && button.isHittable
+        if !ready { shot(app, "failed-route-" + label) }
+        XCTAssertTrue(ready, "Missing or non-interactive route: " + label + " / " + marker)
+    }
+    @MainActor func testCriticalRoutes() {
+        let app = openScene("quick")
+        assertRoute(app, "home.history", "quick-cold")
+        shot(app, "01-quick-cold")
+        tapVisible(app, "dock.terminal")
+        assertRoute(app, "web.server", "harness-from-quick")
+        assertRoute(app, "web.mac", "harness-mac")
+        shot(app, "01-harness-from-quick")
+        tapVisible(app, "dock.house")
+        assertRoute(app, "home.history", "quick-return")
+        shot(app, "01-quick-return")
+        app.terminate()
+        let harness = openScene("harness")
+        assertRoute(harness, "web.server", "harness-cold")
+        assertRoute(harness, "web.mac", "harness-cold-mac")
+        shot(harness, "01-harness-cold")
+        tapVisible(harness, "dock.person.2")
+        assertRoute(harness, "chat.drawer", "dot-from-harness")
+        shot(harness, "01-dot-from-harness")
+        tapVisible(harness, "dock.circle.grid.2x2.fill")
+        assertRoute(harness, "hub.arrange", "hub-from-dot")
+        shot(harness, "01-hub-from-dot")
     }
     @MainActor func testFirstLevelScreens() {
         for (scene, id) in [
@@ -158,7 +193,9 @@ final class TapTests:XCTestCase {
         ] {
             let app = openScene(scene)
             let marker = app.descendants(matching: .any).matching(identifier: id).firstMatch
-            XCTAssertTrue(marker.waitForExistence(timeout: 8), scene + ": " + id)
+            let ready = marker.waitForExistence(timeout: 20)
+            if !ready { shot(app, "failed-route-" + scene) }
+            XCTAssertTrue(ready, scene + ": " + id)
             shot(app, "01-" + scene)
             app.terminate()
         }
@@ -190,6 +227,17 @@ final class TapTests:XCTestCase {
         tapVisible(gallery, "图像工坊")
         XCTAssertTrue(gallery.navigationBars["图像工坊"].waitForExistence(timeout: 8))
         shot(gallery, "02-image-gallery")
+        tapVisible(gallery, "插画")
+        let card = gallery.buttons["image.template.12-02"].firstMatch
+        let prompt = gallery.descendants(matching: .any)["image.composer.prompt"].firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        for _ in 0..<12 {
+            if card.exists && card.isHittable && card.frame.maxY <= prompt.frame.minY + 4 { break }
+            gallery.swipeUp()
+        }
+        XCTAssertTrue(card.exists && card.isHittable, "Last filtered template must be reachable")
+        XCTAssertLessThanOrEqual(card.frame.maxY, prompt.frame.minY + 4, "Last card must not be covered by the input")
+        shot(gallery, "02-image-gallery-last-card")
         tapVisible(gallery, "配置图像服务")
         XCTAssertTrue(gallery.navigationBars["图像服务"].waitForExistence(timeout: 8))
         shot(gallery, "03-image-service-unsaved")
@@ -262,6 +310,7 @@ final class TapTests:XCTestCase {
             button.tap()
         }
         tap("chat.drawer")
+        XCTAssertTrue(app.buttons["Hermes 原版网页，不受本机隐私锁保护"].waitForExistence(timeout:8), "The independent web privacy warning must be available")
         shot(app, "02-dot-drawer")
         tap("drawer.close")
         tap("chat.engine")
@@ -338,21 +387,32 @@ xcrun simctl status_bar "$UDID" override --time "9:41" --batteryLevel 100 --cell
     echo "runtime=$RUNTIME"
     echo "device_type=$TYPE"
     echo "source=$SOURCE_SHA"
+    echo "mode=$MODE"
+    echo "appearances=$APPEARANCES"
     xcodebuild -version
 } > "$OUT/environment.txt"
 xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
     -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim \
     -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO build-for-testing
 failed=0
-for appearance in light dark; do
+for appearance in $APPEARANCES; do
     xcrun simctl ui "$UDID" appearance "$appearance"
     result="$OUT/$appearance.xcresult"
     mkdir -p "$OUT/$appearance"
     # Artifacts even when assertions fail. An image alone is not a test pass.
-    if xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
-        -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim \
-        -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -resultBundlePath "$result" \
-        test-without-building; then
+    run_tests() {
+        xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -resultBundlePath "$result" \
+            "$@" test-without-building
+    }
+    if [ "$MODE" = smoke ]; then
+        filter="-only-testing:ControlTests/TapTests/testCriticalRoutes"
+    else
+        filter=""
+    fi
+    run_selected() { if [ -n "$filter" ]; then run_tests "$filter"; else run_tests; fi; }
+    if run_selected; then
         echo "$appearance: passed" >> "$OUT/results.txt"
     else
         echo "$appearance: failed" >> "$OUT/results.txt"

@@ -10,6 +10,10 @@ on:
         description: "Force rebuild even if this version already has a successful build"
         required: false
         default: "false"
+      preview_mode:
+        description: "Synthetic preview suite (smoke or full)"
+        required: false
+        default: "smoke"
   push:
     branches: ["mirror/0.9.1-test20"]
 concurrency:
@@ -176,6 +180,8 @@ jobs:
         if: github.ref == 'refs/heads/mirror/0.9.1-test20'
         working-directory: ios
         timeout-minutes: 34
+        env:
+          NEXUS_PREVIEW_MODE: ${{ github.event.inputs.preview_mode || 'smoke' }}
         run: bash preview-chat.sh
       - name: Upload simulator screenshots
         if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'

@@ -31,7 +31,7 @@ struct ChatDrawer: View {
     private var density: NexusDisplayDensity { .resolve(densityValue, accessibility: dynamicTypeSize.isAccessibilitySize) }
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
     private func row(_ title: String, _ symbol: String, active: Bool = false,
-                     action: @escaping () -> Void) -> some View {
+                     subtitle: String? = nil, action: @escaping () -> Void) -> some View {
         Button {
             model.drawerOpen = false
             model.showFeatureHub = false
@@ -39,13 +39,20 @@ struct ChatDrawer: View {
         } label: {
             HStack(spacing: 13) {
                 NexusGlyph(symbol: symbol, size: 20, selected: active).frame(width: 23)
-                Text(title).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    if let subtitle {
+                        Text(subtitle).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12).padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 4 : 0).frame(minHeight: density.rowHeight)
             .background(RoundedRectangle(cornerRadius: 13).fill(active ? Color.chatFill : .clear))
             .contentShape(Rectangle())
         }.buttonStyle(NexusPressStyle()).accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityLabel(subtitle.map { title + "，" + $0 } ?? title)
     }
 
     var body: some View {
@@ -70,7 +77,7 @@ struct ChatDrawer: View {
                             model.selectedTab = .dot; model.quick = true
                         }
                         #if os(iOS)
-                        row("Hermes 原版网页（无本机隐私锁）", "globe") { model.openWeb(.hermes) }
+                        row("Hermes 原版网页", "globe", subtitle: "不受本机隐私锁保护") { model.openWeb(.hermes) }
                         row("DSH", "laptopcomputer") { model.openDSHWebHub() }
                         #endif
                         row("任务", "checklist", active: model.selectedTab == .tasks) { model.selectedTab = .tasks }
@@ -315,8 +322,7 @@ struct ChatRootView: View {
                     #endif
                     if dot && currentPermits {
                         Button { showBriefing = true } label: {
-                            DotFace(active: model.dotStreaming || model.dotPreparing, mood: model.currentDotMood,
-                                    toolPose: DotToolPose.resolve(status: model.dotPendingStatus), connectionOnline: model.dotStatus?.online)
+                            DotFace(active: model.dotStreaming || model.dotPreparing, mood: model.currentDotMood)
                                 .frame(width: 64, height: 64).offset(y: -6).allowsHitTesting(false)
                                 .frame(width: 44, height: 46).contentShape(Rectangle())
                         }.accessibilityLabel("Dot 简报与形象").accessibilityIdentifier("chat.avatar")
@@ -811,7 +817,7 @@ struct ChatInput: View {
                     .accessibilityIdentifier("composer.expand")
             }
             HStack(alignment: .bottom, spacing: 6) {
-                TextField("发消息", text: $text, axis: .vertical)
+                TextField("发消息", text: $text, prompt: Text("发消息").foregroundColor(Color.nexusTextSecondary), axis: .vertical)
                     .textFieldStyle(.plain).font(draftFont).lineLimit(1...7)
                     .padding(.leading, 16).padding(.vertical, 13)
                     .accessibilityIdentifier("composer.text")
@@ -820,9 +826,9 @@ struct ChatInput: View {
                 }
                 Button(action: submit) {
                     NexusGlyph(symbol: streaming ? "stop.fill" : "arrow.up", size: 20, selected: true)
-                        .foregroundStyle(streaming ? Color.white : Color.chatPaper)
+                        .foregroundStyle(streaming ? Color.white : (ready ? Color.chatPaper : Color.nexusTextPrimary))
                         .frame(width: 36, height: 36)
-                        .background(Circle().fill(streaming ? Color.nexusDanger : Color.nexusAccent.opacity(ready ? 1 : 0.28)))
+                        .background(Circle().fill(streaming ? Color.nexusDanger : (ready ? Color.nexusAccent : Color.nexusSeparator)))
                         .frame(width: 48, height: 48).contentShape(Rectangle())
                 }.disabled(!ready).accessibilityLabel(streaming ? "停止生成" : "发送")
                     .accessibilityIdentifier(streaming ? "composer.stop" : "composer.send")
