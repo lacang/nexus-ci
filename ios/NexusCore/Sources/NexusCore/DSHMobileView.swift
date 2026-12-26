@@ -356,7 +356,7 @@ struct MobileWorkspace: View {
                 Menu {
                     Button("服务器网址") { editor = .server }
                     Button("家中 Mac 网址") { editor = .mac }
-                } label: { NexusGlyph(symbol:"ellipsis", size: 20).frame(width:44,height:44).nexusGlass() }
+                } label: { NexusGlyph(symbol:"ellipsis", size: 20).frame(width:44,height:44).nexusGlass().contentShape(Rectangle()) }
                 .accessibilityIdentifier("dsh.connections")
             }.padding(.horizontal)
             ScrollView {
@@ -373,8 +373,8 @@ struct MobileWorkspace: View {
                                 }
                                 Spacer()
                                 NexusGlyph(symbol:"chevron.right", size: 16).foregroundStyle(.secondary)
-                            }.padding(20).nexusGlass(radius:28)
-                        }.buttonStyle(.plain).accessibilityIdentifier("web."+site.rawValue)
+                            }.padding(20).frame(maxWidth:.infinity).nexusGlass(radius:28).contentShape(Rectangle())
+                        }.buttonStyle(NexusPressStyle()).accessibilityIdentifier("web."+site.rawValue)
                     }
                     Button { additionalNodes = true } label: {
                         HStack(spacing: NexusSpace.md) {
@@ -386,7 +386,7 @@ struct MobileWorkspace: View {
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(Color.nexusTextSecondary)
-                        }.padding(20).nexusGlass(radius:28)
+                        }.padding(20).frame(maxWidth:.infinity).nexusGlass(radius:28).contentShape(Rectangle())
                     }.buttonStyle(NexusPressStyle()).accessibilityIdentifier("dsh.dynamicNodes")
                 }.padding(22)
             }
@@ -478,7 +478,7 @@ private struct ActiveMobilePage:View {
     var body:some View {
         VStack(spacing:0) {
             HStack(spacing:6) {
-                Button { dismiss() } label: { NexusGlyph(symbol:"xmark", size: 20).frame(width:44,height:44).nexusGlass() }
+                Button { dismiss() } label: { NexusGlyph(symbol:"xmark", size: 20).frame(width:44,height:44).nexusGlass().contentShape(Rectangle()) }
                     .accessibilityLabel("关闭网页").accessibilityIdentifier("web.close")
                 HStack(spacing:0) {
                     ForEach([MobileSite.hermes,.server,.mac]) { site in
@@ -500,7 +500,7 @@ private struct ActiveMobilePage:View {
                     }
                     Button("编辑网址") { editing = true }
                     Button("清除本站登录数据",role:.destructive) { reset = true }
-                } label: { NexusGlyph(symbol:"ellipsis", size: 20).frame(width:44,height:44).nexusGlass() }
+                } label: { NexusGlyph(symbol:"ellipsis", size: 20).frame(width:44,height:44).nexusGlass().contentShape(Rectangle()) }
                 .accessibilityLabel("网页选项").accessibilityIdentifier("web.options")
             }.padding(.horizontal,10).padding(.vertical,4)
             if let file = browser.exported {

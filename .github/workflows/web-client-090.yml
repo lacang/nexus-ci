@@ -1,11 +1,11 @@
-name: Nexus 0.9.3 Build 35 for SideStore
+name: Nexus 0.9.4 Build 36 for SideStore
 on:
   workflow_dispatch:
     inputs:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.9.3"
+        default: "0.9.4"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
@@ -15,10 +15,10 @@ on:
         required: false
         default: "smoke"
   push:
-    branches: ["build/ios-093-35"]
+    branches: ["build/ios-094-36"]
 concurrency:
   group: web-client-${{ github.event.inputs.version || github.ref_name }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/build/ios-093-35' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/build/ios-094-36' }}
 permissions:
   contents: read
   actions: read
@@ -40,7 +40,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.3}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.4}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
