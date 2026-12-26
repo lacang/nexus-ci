@@ -10,6 +10,16 @@ import Photos
 import AppKit
 #endif
 
+private struct NexusImageProviderProfile:Codable,Identifiable {
+    let id:String
+    var name:String
+    var endpoint:String
+    var edits:String
+    var model:String
+    var pricePerImage:Double?
+    var currency:String
+    var keyName:String {id=="legacy" ? "nexus_image_key":"nexus_image_key."+id}
+}
 struct NexusImagesView: View {
     var model:AppModel?=nil
     @AppStorage("nexus.image.endpoint") private var endpoint=""
@@ -18,6 +28,12 @@ struct NexusImagesView: View {
     @AppStorage("nexus.image.size") private var defaultSize="auto"
     @AppStorage("nexus.image.quality") private var defaultQuality="auto"
     @AppStorage("nexus.image.count") private var defaultCount=1
+    @AppStorage("nexus.image.providerProfiles.v1") private var storedProfiles=Data()
+    @AppStorage("nexus.image.providerActive.v1") private var activeID="legacy"
+    @State private var draftProviderID="legacy"
+    @State private var draftProviderName=""
+    @State private var draftPrice=""
+    @State private var draftCurrency="CNY"
     @AppStorage("nexus.image.favorites") private var favoriteString=""
     @State private var apiKey=""
     @State private var draftEndpoint=""
@@ -33,6 +49,20 @@ struct NexusImagesView: View {
     @State private var descriptionText=""
     @State private var dictating=false
     @State private var history=[NexusGeneratedImage]()
+    private var providers:[NexusImageProviderProfile] {
+        (try? JSONDecoder().decode([NexusImageProviderProfile].self,from:storedProfiles)).map{ $0.isEmpty ? [legacyProvider]:$0 } ?? [legacyProvider]
+    }
+    private var legacyProvider:NexusImageProviderProfile {NexusImageProviderProfile(id:"legacy",name:"原有配置",endpoint:endpoint,edits:editsEndpoint,model:imageModel,pricePerImage:nil,currency:"CNY")}
+    private var activeProvider:NexusImageProviderProfile {providers.first(where:{$0.id==activeID}) ?? providers[0]}
+    private func loadProvider(_ provider:NexusImageProviderProfile) {
+        draftProviderID=provider.id;draftProviderName=provider.name;draftEndpoint=provider.endpoint;draftEdits=provider.edits;draftModel=provider.model
+        draftPrice=provider.pricePerImage.map{String($0)} ?? "";draftCurrency=provider.currency
+        apiKey=KeychainStore.load(key:provider.keyName) ?? "";configError=nil
+    }
+    private func newProvider() {
+        draftProviderID=UUID().uuidString;draftProviderName="";draftEndpoint="";draftEdits="";draftModel=""
+        draftPrice="";draftCurrency="CNY";apiKey="";configError=nil
+    }
     private var favorites:Set<String> { Set(favoriteString.split(separator:",").map(String.init)) }
     private var options:NexusImageOptions { NexusImageOptions(size:defaultSize,quality:defaultQuality,count:defaultCount).normalized }
     private var templates:[NexusImageTemplate] {
@@ -107,27 +137,39 @@ struct NexusImagesView: View {
         .toolbar {
             ToolbarItem(placement:.primaryAction) {
                 Button {
-                    draftEndpoint=endpoint;draftEdits=editsEndpoint;draftModel=imageModel
-                    apiKey=KeychainStore.load(key:"nexus_image_key") ?? "";configError=nil;showConfig=true
+                    loadProvider(activeProvider);showConfig=true
                 } label:{ Image(systemName:"slider.horizontal.3") }.accessibilityLabel("配置图像服务")
             }
         }
         .onAppear { history=NexusImageHistory.list() }
         .sheet(item:$selected,onDismiss:{ previous=nil;history=NexusImageHistory.list() }) { item in
-            NexusImageEditor(template:item,endpoint:endpoint,editsEndpoint:editsEndpoint,modelName:imageModel,initial:descriptionText,defaults:options,previous:previous,model:model)
+            NexusImageEditor(template:item,endpoint:activeProvider.endpoint,editsEndpoint:activeProvider.edits,modelName:activeProvider.model,initial:descriptionText,defaults:options,previous:previous,model:model,credentialKey:activeProvider.keyName,estimatedUnitPrice:activeProvider.pricePerImage,currency:activeProvider.currency)
         }
         .sheet(isPresented:$showConfig,onDismiss:{apiKey=""}) { configuration }
     }
     private var configuration: some View {
         NavigationStack {
             Form {
+                Section("图像服务配置") {
+                    Menu {
+                        ForEach(providers) { provider in Button(provider.name){loadProvider(provider)} }
+                        Button("添加新供应商") {newProvider()}.disabled(providers.count>=16)
+                    }label:{Label(draftProviderName.isEmpty ? "新供应商":draftProviderName,systemImage:"server.rack")}
+                    TextField("供应商名称",text:$draftProviderName)
+                    Text("当前启用："+activeProvider.name).font(.caption).foregroundStyle(.secondary)
+                }
                 Section("OpenAI 兼容图像服务") {
-                    TextField("HTTPS images/generations 地址",text:$draftEndpoint).autocorrectionDisabled().onChange(of:draftEndpoint) { _ in apiKey="" }
-                    TextField("HTTPS images/edits 地址（可选）",text:$draftEdits).autocorrectionDisabled().onChange(of:draftEdits) { _ in apiKey="" }
+                    TextField("HTTPS images/generations 地址",text:Binding(get:{draftEndpoint},set:{draftEndpoint=$0;apiKey=""})).autocorrectionDisabled()
+                    TextField("HTTPS images/edits 地址（可选）",text:Binding(get:{draftEdits},set:{draftEdits=$0;apiKey=""})).autocorrectionDisabled()
                     TextField("模型 ID",text:$draftModel)
                     SecureField("API Key",text:$apiKey)
                     if let configError { Text(configError).foregroundStyle(.red) }
                     Text("仅在你明确按下生成时访问该服务。参考图只会发送给你填写的编辑接口。可能产生费用；未提供定价时不猜测价格。").font(.caption)
+                }
+                Section("可选参考价格（由你填写）") {
+                    TextField("每张价格，留空表示未知",text:$draftPrice)
+                    Picker("币种",selection:$draftCurrency){Text("人民币").tag("CNY");Text("美元").tag("USD")}
+                    Text("参考价不是服务商实时报价，不含可能的参考图、质量或额外费用。").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("默认创作参数") {
                     Picker("尺寸",selection:$defaultSize) { ForEach(NexusImageOptions.sizes,id:\.self) { Text($0=="auto" ? "服务默认":$0).tag($0) } }
@@ -141,9 +183,21 @@ struct NexusImagesView: View {
                         guard NexusImageRequest.endpoint(clean) != nil,edits.isEmpty || NexusImageRequest.sameOrigin(clean,edits),!draftModel.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
                             configError="请输入有效 HTTPS 地址、模型 ID；编辑端点须同源，避免 API Key 被发送到不同服务。";return
                         }
-                        endpoint=clean;editsEndpoint=edits;imageModel=draftModel
-                        if apiKey.isEmpty { KeychainStore.delete(key:"nexus_image_key") }
-                        else { KeychainStore.save(apiKey,key:"nexus_image_key") }
+                        let name=String(draftProviderName.trimmingCharacters(in:.whitespacesAndNewlines).prefix(60))
+                        guard !name.isEmpty else {configError="请输入供应商名称";return}
+                        let priceText=draftPrice.trimmingCharacters(in:.whitespacesAndNewlines)
+                        let price=Double(priceText)
+                        guard priceText.isEmpty || (price.map{$0.isFinite && $0>=0 && $0<=1_000_000} ?? false) else {configError="请输入有效的非负参考价格";return}
+                        let provider=NexusImageProviderProfile(id:draftProviderID,name:name,endpoint:clean,edits:edits,model:draftModel,pricePerImage:price,currency:draftCurrency)
+                        var items=providers.filter{$0.id != provider.id}
+                        guard items.count < 16 else{configError="本机最多 16 个图像服务配置";return}
+                        items.append(provider)
+                        guard let encoded=try? JSONEncoder().encode(items) else{configError="配置未保存";return}
+                        if apiKey.isEmpty {KeychainStore.delete(key:provider.keyName)}
+                        else {KeychainStore.save(apiKey,key:provider.keyName)}
+                        storedProfiles=encoded;activeID=provider.id
+                        // Legacy fields are not rewritten for a different provider.
+                        if provider.id=="legacy" {endpoint=clean;editsEndpoint=edits;imageModel=draftModel}
                         showConfig=false
                     }
                 }
@@ -249,6 +303,9 @@ struct NexusImageEditor:View {
     let editsEndpoint:String
     let modelName:String
     let model:AppModel?
+    let credentialKey:String
+    let estimatedUnitPrice:Double?
+    let currency:String
     @State private var projectRecord:NexusGeneratedImage?
     @State private var subject=""
     @State private var prompt=""
@@ -277,8 +334,8 @@ struct NexusImageEditor:View {
     @State private var maskItem:PhotosPickerItem?
     #endif
     @Environment(\.dismiss) private var dismiss
-    init(template:NexusImageTemplate,endpoint:String,editsEndpoint:String="",modelName:String,initial:String="",defaults:NexusImageOptions=NexusImageOptions(),previous:NexusGeneratedImage?=nil,model:AppModel?=nil) {
-        self.template=template;self.endpoint=endpoint;self.editsEndpoint=editsEndpoint;self.modelName=modelName;self.model=model
+    init(template:NexusImageTemplate,endpoint:String,editsEndpoint:String="",modelName:String,initial:String="",defaults:NexusImageOptions=NexusImageOptions(),previous:NexusGeneratedImage?=nil,model:AppModel?=nil,credentialKey:String="nexus_image_key",estimatedUnitPrice:Double?=nil,currency:String="CNY") {
+        self.template=template;self.endpoint=endpoint;self.editsEndpoint=editsEndpoint;self.modelName=modelName;self.model=model;self.credentialKey=credentialKey;self.estimatedUnitPrice=estimatedUnitPrice;self.currency=currency
         _subject=State(initialValue:previous?.subject ?? initial);_prompt=State(initialValue:previous?.prompt ?? template.prompt)
         _options=State(initialValue:(previous?.options ?? defaults).normalized);_results=State(initialValue:previous.map{[$0]} ?? [])
     }
@@ -324,7 +381,8 @@ struct NexusImageEditor:View {
                         }.buttonStyle(.borderedProminent)
                             .disabled(loadingReferences || loadingMask || (canvasExpansion==nil && (subject+prompt).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
                     }
-                    Text("预计费用：未配置服务商价格。将提交 \(options.normalized.count) 张，实际返回和计费以服务商为准。").font(.caption2).foregroundStyle(.secondary)
+                    Text("目标模型："+modelName+" · "+(NexusImageRequest.endpoint(endpoint)?.host ?? "未配置")).font(.caption2).foregroundStyle(.secondary)
+                    Text(costEstimate).font(.caption2).foregroundStyle(.secondary)
                 }.padding(18)
             }.navigationTitle(template.name).toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { if busy { stop() };dismiss() } } }
             .sheet(isPresented:$showCanvas){canvasEditor}
@@ -334,6 +392,11 @@ struct NexusImageEditor:View {
             }
             .onDisappear { if busy { stop() };referenceToken=UUID() }
         }
+    }
+    private var costEstimate:String {
+        let n=options.normalized.count
+        if let price=estimatedUnitPrice {return "参考费用："+String(format:"%.2f",price*Double(n))+" "+currency+"（手工单价 × \(n) 张，非实时报价）。"}
+        return "预计费用：未配置服务商价格。将提交 \(n) 张，实际计费以服务商为准。"
     }
     private var parameters: some View {
         VStack(alignment:.leading,spacing:8) {
@@ -525,7 +588,7 @@ struct NexusImageEditor:View {
         generation=Task {
             defer { if runID==token {busy=false;generation=nil} }
             do {
-                let key=KeychainStore.load(key:"nexus_image_key") ?? ""
+                let key=KeychainStore.load(key:credentialKey) ?? ""
                 let request=try NexusImageRequest.make(generations:endpoint,edits:editsEndpoint,model:modelName,key:key,prompt:full,options:settings,references:refs,mask:selectedMask)
                 let outputs=try await NexusImageService.generate(request,maximum:settings.count)
                 try Task.checkCancellation()
@@ -649,6 +712,6 @@ private struct NexusImageProjectPicker:View {
         } catch let e as APIError {
             if e.statusCode==401 { model.handleUnauthorized() }
             error=e.statusCode==404 ? "工程不存在或附件接口尚未接通；作品仍在本机。":"服务器未确认保存；作品仍在本机，可安全重试。"
-        } catch { error="服务器未确认保存；作品仍在本机，可安全重试。" }
+        } catch { self.error="服务器未确认保存；作品仍在本机，可安全重试。" }
     }
 }

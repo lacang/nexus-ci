@@ -57,6 +57,7 @@ extension AppModel {
     }
 
     public func loadProviderMessages(_ providerId: String, sid: String) async {
+        guard providerCurrentSession[providerId] == sid else { return }
         guard chatPrivacyPermits("provider:" + providerId, sid) else {
             if providerCurrentSession[providerId] == sid && providerStreaming[providerId] != true { providerMessages[providerId] = [] }
             return
@@ -173,7 +174,7 @@ extension AppModel {
     public func setProviderDraft(_ text: String, for providerId: String) { providerDrafts[providerId] = text }
 
     // MARK: 模型对话发送
-    public func sendProvider(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = [], sharedScope: SharedScope? = nil) async {
+    public func sendProvider(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = [], sharedScope: SharedScope? = nil, onToolDispatch: ((String) -> Void)? = nil) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
         guard providerStreaming[providerId] != true else { return }
@@ -220,6 +221,7 @@ extension AppModel {
                 case "delta":
                     if ev.reasoning != true { providerPendingText[providerId, default: ""] += ev.text ?? ""; providerPendingStatus[providerId] = "" }
                 case "tool":
+                    if ev.phase == "started" { onToolDispatch?(ev.name ?? "工具") }
                     let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
                     providerPendingStatus[providerId] = label
                 case "done":

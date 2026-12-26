@@ -79,4 +79,10 @@ func runVoiceDuplexChecks(_ check: (Bool, String) -> Void) {
     usage.attempted(0); usage.completed(-1)
     check(usage.attemptedRequests == 2 && usage.observedCompletedRequests == 1, "无有效输入不计合成")
 
+    var feedback = VoiceToolFeedbackGate()
+    check(feedback.consume(request: first, current: first, eligible: false) == nil, "无权限或已挂断不播报工具事件")
+    check(feedback.consume(request: first, current: second, eligible: true) == nil, "旧轮工具事件不会播报")
+    check(feedback.consume(request: first, current: first, eligible: true) != nil, "真实本轮工具派发事件可播报")
+    check(feedback.consume(request: first, current: first, eligible: true) == nil, "同轮多个工具事件不重复播报")
+    check(feedback.consume(request: second, current: second, eligible: true) != nil, "新轮真实工具事件独立播报")
 }

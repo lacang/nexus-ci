@@ -154,6 +154,7 @@ struct ProjectV2Row: View {
 
 struct ProjectDetailV2View: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     let projectId: String
     @State private var detail: ProjectV2Detail?
     @State private var error: String?
@@ -181,6 +182,11 @@ struct ProjectDetailV2View: View {
                 if pane == 0 { sevenSections(p) }
                 if pane == 4 { evidenceSection(p); secondarySection(p) }
                 if pane == 2 {
+                Section("图片资料") {
+                    NavigationLink { NexusProjectImagesView(model: model, projectID: projectId) } label: {
+                        Label("工程图片资产", systemImage: "photo.on.rectangle.angled")
+                    }.accessibilityIdentifier("project.imageAssets")
+                }
                 if let md = detail?.project_md, !md.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Section("工程文档（PROJECT.md）") {
                         MarkdownText(md)
@@ -407,16 +413,20 @@ struct ProjectDetailV2View: View {
                 Text("未获取到").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             } else {
                 ForEach(sessions) { s in
+                    let target = NexusTarget(type: "session", id: s.id, agent: s.agent ?? "hermes")
+                    let permitted = model.chatPrivacyTargetPermits(target)
                     Button {
                         Task {
-                            await model.openSessionTarget(NexusTarget(type: "session", id: s.id, agent: s.agent ?? "hermes"))
+                            await model.openSessionTarget(target)
                         }
                     } label: {
                         HStack(spacing: NexusSpace.sm) {
                             VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                                Text(s.title ?? "未命名会话").font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
-                                Text("\(model.agentName(s.agent ?? "hermes")) · \(nexusTimeAgo(s.updated_at))")
-                                    .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                                Text(permitted ? (s.title ?? "未命名会话") : "受保护会话").font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
+                                if permitted {
+                                    Text("\(model.agentName(s.agent ?? "hermes")) · \(nexusTimeAgo(s.updated_at))")
+                                        .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                                } else { Label("解锁后查看", systemImage: "lock").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary) }
                             }
                             Spacer()
                             Text("打开").font(NexusFont.caption).foregroundStyle(Color.nexusAccent)

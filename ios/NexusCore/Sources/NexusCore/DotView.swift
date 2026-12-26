@@ -11,7 +11,7 @@ struct DotView: View {
             if let err = model.dotError {
                 ErrorBanner(err) { Task { await model.refreshDot() } }
             }
-            NavigationLink { FaceStudio() } label: {
+            NavigationLink { FaceStudio(model: model) } label: {
                 VStack {
                     DotFace(active:model.dotStreaming).frame(height:130)
                     Label("编辑形象",systemImage:"pencil")

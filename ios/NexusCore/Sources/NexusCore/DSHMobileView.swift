@@ -61,7 +61,7 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private lazy var store = WKWebsiteDataStore(forIdentifier:site.storeID)
     init(_ site:MobileSite) {
         self.site = site
-        home = MobileSite.parse(UserDefaults.standard.string(forKey:site.key) ?? "") ?? (site == .mac && DSHMobileSite.home.host != "mac.example.invalid" ? DSHMobileSite.home:nil)
+        home = MobileSite.parse(UserDefaults.standard.string(forKey:site.key) ?? "") ?? (site == .mac ? DSHMobileSite.home:nil)
         super.init()
     }
     func configure(_ url:URL) {
@@ -288,6 +288,7 @@ private struct MobilePage: UIViewRepresentable {
 struct MobileWorkspace: View {
     @ObservedObject var model:AppModel
     @State private var editor:MobileSite?
+    @State private var additionalNodes = false
     var body:some View {
         VStack(spacing:0) {
             HStack {
@@ -319,8 +320,22 @@ struct MobileWorkspace: View {
                             }.padding(20).nexusGlass(radius:28)
                         }.buttonStyle(.plain).accessibilityIdentifier("web."+site.rawValue)
                     }
+                    Button { additionalNodes = true } label: {
+                        HStack(spacing: NexusSpace.md) {
+                            Image(systemName: "network").font(.system(size: 25, weight: .medium))
+                                .frame(width:56,height:56).foregroundStyle(Color.nexusAccent)
+                            VStack(alignment: .leading) {
+                                Text("其他 DSH 节点").font(NexusFont.headline)
+                                Text("服务器登记 · 独立登录").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(Color.nexusTextSecondary)
+                        }.padding(20).nexusGlass(radius:28)
+                    }.buttonStyle(NexusPressStyle()).accessibilityIdentifier("dsh.dynamicNodes")
                 }.padding(22)
             }
+        }.sheet(isPresented: $additionalNodes) {
+            NavigationStack { NexusDSHNodesView(model: model).toolbar { Button("完成") { additionalNodes = false } } }
         }.sheet(item:$editor) { site in
             if let page = model.mobile.pages[site] { WebAddress(browser:page) }
         }

@@ -69,6 +69,8 @@ fileprivate final class AvatarRig {
     var eyes=[SCNNode]()
     var gazes=[SCNNode]()
     private var orbital:SCNNode?
+    private var moodProp:SCNNode?
+    private var humanMouth:SCNNode?
     private var statusBars=[SCNNode]()
     private var articulated=[(node:SCNNode,rest:SCNVector3,kind:Int)]()
     private let ink=UIColor(red:0.026,green:0.028,blue:0.035,alpha:1)
@@ -145,6 +147,7 @@ fileprivate final class AvatarRig {
         case 1: makeMinimal(pigment: pigment, finish: material)
         case 2: makeAnimal(pigment: pigment, finish: material)
         case 3: makeRobot(pigment: pigment, finish: material)
+        case 5: makeHuman(clothing:material)
         case 4:
             if let mesh=AvatarAssetStore.load(p.customAssetID) {
                 doll.name="avatar.mode.imported"
@@ -234,7 +237,7 @@ fileprivate final class AvatarRig {
         doll.name="avatar.mode.sprite"
         let body=geometry(AvatarGeometry.body(p.body))
         add(body,material,SCNVector3Zero,doll).name="avatar.body"
-        for side:Float in [-1,1]{makeEye(side:side)}
+        for side in [Float(-1),Float(1)]{makeEye(side:side)}
         makeGlasses();makeOrnament()
     }
     private func luminous(_ color:UIColor, strength:CGFloat=0.65) -> SCNMaterial {
@@ -333,6 +336,67 @@ fileprivate final class AvatarRig {
         pill(SCNVector3Zero,SCNVector3(0.025,0.27,0),r:0.034,mat:joint,parent:antenna)
         ellipsoid(0.087,0.087,0.087,SCNVector3(0.025,0.29,0),led,antenna)
         articulated.append((antenna,antenna.eulerAngles,5))
+    }
+
+
+    /// Original stylized human character, articulated native nodes rather
+    /// than a renamed sprite. Speech state is a visual mouth motion only;
+    /// no phoneme timing is invented.
+    private func makeHuman(clothing:SCNMaterial) {
+        doll.name="avatar.mode.human"
+        let skin=surface(UIColor(red:0.98,green:0.79,blue:0.68,alpha:1),roughness:0.47)
+        let hair=surface(UIColor(red:0.18,green:0.11,blue:0.11,alpha:1),roughness:0.37)
+        let iris=surface(p.eyeHue<0 ? UIColor(red:0.29,green:0.19,blue:0.15,alpha:1):UIColor(Persona.palette[p.eyeHue]),roughness:0.29)
+        let lip=surface(UIColor(red:0.49,green:0.19,blue:0.22,alpha:1),roughness:0.5)
+        let white=surface(UIColor(white:0.97,alpha:1),roughness:0.28)
+        let shoe=surface(UIColor(red:0.13,green:0.15,blue:0.20,alpha:1),roughness:0.36)
+        let head=SCNNode();head.position=SCNVector3(0,0.42,0);doll.addChildNode(head)
+        head.name="human.head"
+        ellipsoid(0.52,0.56,0.40,SCNVector3(0,0.015,-0.09),hair,head)
+        ellipsoid(0.47,0.49,0.36,SCNVector3(0,-0.04,0.10),skin,head)
+        for side in [Float(-1),Float(1)] {
+            ellipsoid(0.11,0.15,0.10,SCNVector3(side*0.45,-0.12,0.08),skin,head)
+            let temple=ellipsoid(0.13,0.32,0.16,SCNVector3(side*0.40,0.09,-0.01),hair,head)
+            temple.eulerAngles.z=side*0.22
+            let eye=SCNNode();head.addChildNode(eye);eyes.append(eye)
+            eye.position=SCNVector3(side*0.19,-0.085,0.435)
+            let scale:Float=p.eyes==7 ? 0.27:(p.eyes==1 ? 0.72:1.0)
+            ellipsoid(0.115,0.135*scale,0.035,SCNVector3Zero,white,eye)
+            let gaze=SCNNode();eye.addChildNode(gaze);gazes.append(gaze)
+            ellipsoid(0.075,0.103*scale,0.021,SCNVector3(0,-0.002,0.035),iris,gaze)
+            ellipsoid(0.047,0.075*scale,0.012,SCNVector3(0,-0.003,0.053),shoe,gaze)
+            ellipsoid(0.023,0.025*scale,0.009,SCNVector3(-0.018,0.038*scale,0.065),white,gaze)
+            pill(SCNVector3(side*0.19-0.09,0.088,0.415),SCNVector3(side*0.19+0.09,0.10,0.415),r:0.018,mat:hair,parent:head)
+        }
+        // Layered hair volumes: separate curved fringe and back silhouette.
+        for j in 0..<4 {
+            let strand=ellipsoid(0.16,0.23,0.18,SCNVector3(-0.27+Float(j)*0.15,0.27+(j==1 ? 0.06:0),0.24),hair,head)
+            strand.eulerAngles.z=Float(j-1)*0.30
+        }
+        ellipsoid(0.053,0.067,0.06,SCNVector3(0,-0.195,0.448),skin,head)
+        let mouth=ellipsoid(0.070,0.032,0.015,SCNVector3(0,-0.30,0.405),lip,head)
+        humanMouth=mouth;mouth.name="human.mouth"
+        let neck=SCNNode();neck.position=SCNVector3(0,-0.07,0);doll.addChildNode(neck)
+        add(SCNCylinder(radius:0.105,height:0.19),skin,SCNVector3Zero,neck)
+        add(SCNBox(width:0.62,height:0.55,length:0.38,chamferRadius:0.16),clothing,SCNVector3(0,-0.38,0),doll).name="human.body"
+        // Collar and jacket seam.
+        line([SCNVector3(-0.16,-0.14,0.20),SCNVector3(0,-0.32,0.211),SCNVector3(0.16,-0.14,0.20)],r:0.018,mat:white,parent:doll)
+        pill(SCNVector3(0,-0.32,0.21),SCNVector3(0,-0.59,0.21),r:0.012,mat:white,parent:doll)
+        for side in [Float(-1),Float(1)] {
+            let arm=SCNNode();arm.position=SCNVector3(side*0.28,-0.23,0);arm.eulerAngles.z=side*0.30;doll.addChildNode(arm)
+            arm.name=side<0 ? "human.arm.left":"human.arm.right"
+            pill(SCNVector3Zero,SCNVector3(0,-0.24,0),r:0.091,mat:clothing,parent:arm)
+            let lower=SCNNode();lower.position=SCNVector3(0,-0.25,0);arm.addChildNode(lower);lower.eulerAngles.z=side*0.17
+            pill(SCNVector3Zero,SCNVector3(0,-0.16,0.035),r:0.069,mat:skin,parent:lower)
+            ellipsoid(0.072,0.084,0.065,SCNVector3(0,-0.19,0.038),skin,lower)
+            articulated.append((arm,arm.eulerAngles,side<0 ? 3:4))
+            articulated.append((lower,lower.eulerAngles,side<0 ? 3:4))
+            let leg=SCNNode();leg.position=SCNVector3(side*0.15,-0.61,0);doll.addChildNode(leg)
+            leg.name=side<0 ? "human.leg.left":"human.leg.right"
+            pill(SCNVector3Zero,SCNVector3(0,-0.26,0),r:0.105,mat:shoe,parent:leg)
+            ellipsoid(0.135,0.083,0.18,SCNVector3(0,-0.30,0.042),shoe,leg)
+            articulated.append((leg,leg.eulerAngles,side<0 ? 6:7))
+        }
     }
 
     private func makeEye(side:Float,parent:SCNNode?=nil) {
@@ -499,22 +563,105 @@ fileprivate final class AvatarRig {
         }
     }
 
+
+    /// Small physical props driven only by the supplied mood. They are
+    /// removed on state transitions; no geometry churn during frame updates.
+    private func makeMoodProp(_ mood:DotMood,still:Bool) {
+        guard [0,2,3,5].contains(p.mode) else{return}
+        let root=SCNNode()
+        root.name="avatar.mood."+mood.rawValue
+        root.position=SCNVector3(0,-0.53,0.56)
+        let dark=surface(UIColor(red:0.14,green:0.19,blue:0.26,alpha:1),roughness:0.34,metalness:0.15)
+        let ivory=surface(UIColor(red:0.98,green:0.92,blue:0.80,alpha:1),roughness:0.54)
+        let blue=surface(UIColor(red:0.25,green:0.57,blue:0.85,alpha:1),roughness:0.26,metalness:0.25)
+        let glow=luminous(UIColor(red:0.47,green:0.86,blue:0.98,alpha:1),strength:0.50)
+        let hand=surface(UIColor(Persona.palette[p.hue]),roughness:0.32)
+        var moving:SCNNode?
+        switch mood {
+        case .reading:
+            for side:Float in [-1,1] {
+                let page=SCNNode();page.position=SCNVector3(side*0.20,0,0);page.eulerAngles.y=side*0.22
+                root.addChildNode(page)
+                add(SCNBox(width:0.40,height:0.34,length:0.05,chamferRadius:0.018),blue,SCNVector3(0,0,-0.024),page)
+                add(SCNBox(width:0.37,height:0.31,length:0.026,chamferRadius:0.014),ivory,SCNVector3(0,0,0.012),page)
+                for n in 0..<4 {
+                    let y=0.092-Float(n)*0.055
+                    pill(SCNVector3(-0.125,y,0.029),SCNVector3(n==3 ? 0.05:0.125,y,0.029),r:0.007,mat:dark,parent:page)
+                }
+            }
+            pill(SCNVector3(0,-0.17,0),SCNVector3(0,0.17,0),r:0.013,mat:blue,parent:root)
+        case .coding:
+            let screen=SCNNode();screen.position=SCNVector3(0,0.08,0);screen.eulerAngles.x = -0.17;root.addChildNode(screen)
+            add(SCNBox(width:0.73,height:0.40,length:0.045,chamferRadius:0.035),dark,SCNVector3Zero,screen)
+            add(SCNBox(width:0.65,height:0.32,length:0.013,chamferRadius:0.016),blue,SCNVector3(0,0,0.029),screen)
+            for n in 0..<3 {
+                let y=0.085-Float(n)*0.082
+                pill(SCNVector3(-0.22,y,0.041),SCNVector3(n==1 ? 0.10:0.17,y,0.041),r:0.010,mat:glow,parent:screen)
+            }
+            let keyboard=SCNNode();keyboard.position=SCNVector3(0,-0.18,0.14);keyboard.eulerAngles.x=0.88;root.addChildNode(keyboard)
+            add(SCNBox(width:0.77,height:0.28,length:0.040,chamferRadius:0.025),dark,SCNVector3Zero,keyboard)
+            for row in 0..<3 {for col in 0..<7{
+                add(SCNBox(width:0.074,height:0.050,length:0.013,chamferRadius:0.006),ivory,SCNVector3(-0.28+Float(col)*0.093,-0.085+Float(row)*0.08,0.027),keyboard)
+            }}
+            let finger=ellipsoid(0.075,0.052,0.083,SCNVector3(0.22,-0.13,0.24),hand,root);moving=finger
+        case .searching:
+            root.position=SCNVector3(0.42,-0.37,0.58)
+            torus(0.15,0.032,blue,SCNVector3(0,0.10,0),root).eulerAngles.x=Float.pi/2
+            pill(SCNVector3(0.10,0,0),SCNVector3(0.25,-0.18,0),r:0.034,mat:dark,parent:root)
+            moving=root
+        case .tool:
+            root.position=SCNVector3(0.43,-0.42,0.58)
+            pill(SCNVector3(-0.13,-0.16,0),SCNVector3(0.10,0.09,0),r:0.046,mat:blue,parent:root)
+            torus(0.083,0.035,blue,SCNVector3(0.14,0.14,0),root).eulerAngles.x=Float.pi/2
+            moving=root
+        case .dispatching:
+            root.position=SCNVector3(0.42,-0.31,0.56)
+            let plane=UIBezierPath()
+            plane.move(to:CGPoint(x:-0.25,y:-0.12));plane.addLine(to:CGPoint(x:0.29,y:0.17));plane.addLine(to:CGPoint(x:0.09,y:-0.28));plane.addLine(to:CGPoint(x:-0.01,y:-0.07));plane.close()
+            let air=sculptedBadge(plane,thickness:0.036,bevel:0.009,mat:ivory,at:SCNVector3Zero,parent:root)
+            pill(SCNVector3(-0.01,-0.07,0.024),SCNVector3(0.25,0.15,0.024),r:0.008,mat:blue,parent:root)
+            moving=air
+        case .approval:
+            root.position=SCNVector3(0.53,-0.01,0.46)
+            pill(SCNVector3(-0.06,-0.29,0),SCNVector3(0.04,-0.07,0),r:0.055,mat:hand,parent:root)
+            ellipsoid(0.10,0.12,0.070,SCNVector3(0.04,0.015,0),hand,root)
+            for n in 0..<4 {
+                let x=Float(n)*0.046-0.025
+                pill(SCNVector3(x,0.045,0),SCNVector3(x,0.18+(n==1 ? 0.027:0),0),r:0.023,mat:hand,parent:root)
+            }
+            moving=root
+        default:return
+        }
+        responseRoot.addChildNode(root);moodProp=root
+        if !still,let moving {
+            let rest=moving.position,angle=moving.eulerAngles.z
+            moving.runAction(.repeatForever(.customAction(duration:1.8){node,t in
+                let w=sin(Float(t/1.8)*2*Float.pi)
+                node.position=SCNVector3(rest.x,rest.y+(mood == .coding ? 0.025:0.045)*w,rest.z)
+                node.eulerAngles.z=angle+(mood == .approval ? 0.15:0.075)*w
+            }),forKey:"avatar.prop")
+        }
+    }
     func stop() {
+        moodProp?.enumerateChildNodes{node,_ in node.removeAllActions()}
+        moodProp?.removeAllActions();moodProp?.removeFromParentNode();moodProp=nil
         motionRoot.removeAllActions(); responseRoot.removeAllActions()
         eyes.forEach { $0.removeAllActions() }; gazes.forEach { $0.removeAllActions() }
-        orbital?.removeAllActions()
+        orbital?.removeAllActions();humanMouth?.removeAllActions()
         for bar in statusBars{bar.removeAllActions()}
         for item in articulated{item.node.removeAllActions();item.node.eulerAngles=item.rest}
     }
     func animate(mood: DotMood, still: Bool, style: Int) {
         stop()
         responseRoot.scale=SCNVector3(1,1,1); responseRoot.eulerAngles=SCNVector3Zero; responseRoot.position=SCNVector3Zero
+        makeMoodProp(mood,still:still)
         let sleepy = mood == .sleeping || mood == .offline
         let expressionScale:Float=p.expression == 1 ? 1.08:(p.expression == 2 ? 0.82:1.0)
         let slumber: Float = sleepy ? 0.15:expressionScale
         let aim=mood.gaze
         for eye in eyes { eye.scale=SCNVector3(1,slumber,1) }
         for gaze in gazes { gaze.position=SCNVector3(aim.0,aim.1,0) }
+        humanMouth?.scale.y=0.032*(mood == .completed ? 1.4:(mood == .speaking ? 1.8:0.72))
         if still {
             statusBars.forEach{$0.scale.y=0.45}
             motionRoot.position=SCNVector3Zero; motionRoot.eulerAngles=SCNVector3Zero
@@ -576,13 +723,19 @@ fileprivate final class AvatarRig {
             }
             bar.runAction(.repeatForever(wave),forKey:"avatar.stateWave")
         }
+        if let mouth=humanMouth,mood == .speaking {
+            mouth.runAction(.repeatForever(.customAction(duration:0.48){node,t in
+                // Speech-state motion; not phoneme-level lip synchronization.
+                node.scale.y=0.032*(0.65+1.15*abs(sin(Float(t/0.48)*Float.pi)))
+            }),forKey:"avatar.speakingMouth")
+        }
         for item in articulated {
             let strength:Float=mood == .listening || mood == .completed || mood == .speaking ? 0.26:0.07
-            let side:Float=(item.kind==0 || item.kind==3) ? -1:1
+            let side:Float=(item.kind==0 || item.kind==3 || item.kind==6) ? -1:1
             let rest=item.rest.z,frequency:Float=item.kind==2 ? 2:1
             let articulation=SCNAction.customAction(duration:period) { node,t in
                 let theta=Float(t)/Float(period)*2*Float.pi
-                node.eulerAngles.z=rest+side*strength*sin(theta*frequency)
+                node.eulerAngles.z=rest+side*(item.kind>=6 ? strength*0.32:strength)*sin(theta*frequency)
             }
             item.node.runAction(.repeatForever(articulation),forKey:"avatar.articulation")
         }
@@ -598,6 +751,32 @@ fileprivate final class AvatarRig {
             n.eulerAngles.z=tilt*wave
         }
         responseRoot.runAction(bounce,forKey:"avatar.tap")
+    }
+}
+public enum NexusAvatarMoodCheck {
+    /// iOS renderer contract: actual geometry prop exists only in the active
+    /// state. No network or screenshot claim.
+    public static func run() {
+        let rig=AvatarRig(Persona())
+        for mood in [DotMood.reading,.coding,.searching,.tool,.dispatching,.approval] {
+            rig.animate(mood:mood,still:true,style:0)
+            let prop=rig.scene.rootNode.childNode(withName:"avatar.mood."+mood.rawValue,recursively:true)
+            precondition(prop != nil && !(prop?.childNodes.isEmpty ?? true))
+            rig.animate(mood:.idle,still:true,style:0)
+            precondition(rig.scene.rootNode.childNode(withName:"avatar.mood."+mood.rawValue,recursively:true)==nil)
+        }
+        rig.stop()
+        var human=Persona();human.mode=5
+        let humanRig=AvatarRig(human)
+        for name in ["human.head","human.mouth","human.arm.left","human.arm.right","human.leg.left","human.leg.right"] {
+            precondition(humanRig.scene.rootNode.childNode(withName:name,recursively:true) != nil)
+        }
+        humanRig.animate(mood:.speaking,still:true,style:0)
+        let opening=humanRig.scene.rootNode.childNode(withName:"human.mouth",recursively:true)?.scale.y ?? 0
+        humanRig.animate(mood:.idle,still:true,style:0)
+        let closed=humanRig.scene.rootNode.childNode(withName:"human.mouth",recursively:true)?.scale.y ?? 0
+        precondition(opening>closed && closed>0 && opening<0.1)
+        humanRig.stop()
     }
 }
 #endif

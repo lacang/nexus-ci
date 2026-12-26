@@ -27,6 +27,10 @@ struct ConnectorManagementView: View {
     @State private var error: String?
     @State private var busy = false
     @State private var query = ""
+    @State private var category = "全部"
+    #if os(iOS)
+    @State private var dictating = false
+    #endif
     @State private var pending: ConnectorAction?
     @State private var confirmation = false
     struct ConnectorAction {
@@ -35,9 +39,19 @@ struct ConnectorManagementView: View {
     }
     func matches(_ name: String) -> Bool { query.isEmpty || name.localizedCaseInsensitiveContains(query) }
     var body: some View {
-        List { introSection; approvedSection; discoveredSection }
+        List {
+            introSection
+            if category=="全部" || category=="已授权" {approvedSection}
+            if category=="全部" || category=="待接线" {discoveredSection}
+            if category=="推荐" {recommendationSection}
+            if category=="热门" {Section {Text("没有可信使用热度数据，不提供虚构排行榜。").foregroundStyle(.secondary)}}
+        }
             .navigationTitle("连接器与权限")
             .searchable(text:$query,prompt:"搜索连接器")
+            #if os(iOS)
+            .toolbar {Button {dictating=true} label:{Image(systemName:"mic")}.accessibilityLabel("语音搜索连接器")}
+            .sheet(isPresented:$dictating) {NexusDictationSheet { query=$0 }}
+            #endif
             .task { await refresh() }
             .refreshable { await refresh() }
             .confirmationDialog("确认操作",isPresented:$confirmation,titleVisibility:.visible) {
@@ -55,6 +69,9 @@ struct ConnectorManagementView: View {
     }
     private var introSection: some View {
         Section {
+            Picker("目录",selection:$category) {
+                ForEach(["全部","已授权","待接线","推荐","热门"],id:\.self) {Text($0).tag($0)}
+            }.pickerStyle(.menu)
             Text("只管理天枢普通模型当前允许的只读共享。服务器实际授权先由管理员接线；不会将配置名称当成在线状态。停用不会撤销 Hermes 第三方账号。").font(.footnote).foregroundStyle(.secondary)
             if busy { ProgressView("正在读取或测试真实服务…") }
             if let error { Text(error).foregroundStyle(.red).font(.footnote) }
@@ -107,6 +124,16 @@ struct ConnectorManagementView: View {
                 }
             }
         }
+    }
+    @ViewBuilder private var recommendationSection:some View {
+        if let directory {
+            Section("基于当前授权状态的操作建议（不是市场热度）") {
+                let needTest=directory.items.filter{!$0.revoked && $0.status != "verified_read" && matches($0.label)}
+                if needTest.isEmpty { Text("当前没有需要复验的已授权工具。").foregroundStyle(.secondary) }
+                ForEach(needTest) {connectorRow($0)}
+                if !directory.discovered.isEmpty {Text("已发现的配置可去待接线列表核对；发现不等于可直接连接，须服务器管理员批准。").font(.caption)}
+            }
+        } else {Text("目录未核实，不生成推荐。").foregroundStyle(.secondary)}
     }
     @MainActor private func refresh() async {
         guard !busy else { return }

@@ -380,7 +380,12 @@ struct NotificationRow: View {
                         HStack(spacing: NexusSpace.xs) {
                             Text(permitted ? (item.title ?? "消息") : "受保护会话").font(NexusFont.footnote.weight(item.unread == true ? .semibold : .medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(expanded ? nil : 2)
                             if item.actionable == true { StatusPill("可处理", tone: .info) }
+                            if item.attention_allowed == false { StatusPill("免打扰", tone: .neutral) }
                             if item.unread != true { StatusPill("已读", tone: .neutral) }
+                        }
+                        if let priority = item.priority {
+                            Text("优先级 " + (["low":"低", "normal":"普通", "high":"高", "critical":"紧急"][priority] ?? priority))
+                                .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                         }
                         if permitted, let d = item.detail, !d.isEmpty {
                             Text(d).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).lineLimit(expanded ? nil : 2)

@@ -52,6 +52,7 @@ final class LiveCallController: ObservableObject, Identifiable {
     var privacyProtected: Bool { model.chatPrivacyProtected(privacyScope, privacySession) }
     private var privacyPermits: Bool { model.chatPrivacyPermits(privacyScope, privacySession) }
     private var transcript: [LocalCallTranscript] = []
+    private var toolFeedback = VoiceToolFeedbackGate()
     private var completedTurns = 0
     private var interruptions = 0
 
@@ -373,16 +374,26 @@ final class LiveCallController: ObservableObject, Identifiable {
                 }
             }
             guard active, privacyPermits, !audioSuspended, (!paused || manual), turn == request, !Task.isCancelled else { return }
+            let onToolDispatch: (String) -> Void = { [weak self] _ in
+                guard let self else { return }
+                let eligible = self.active && self.privacyPermits && !self.privacyProtected && !self.cancelPending && self.dispatching
+                guard let sentence = self.toolFeedback.consume(request: request, current: self.turn, eligible: eligible) else { return }
+                // Use the same queue as the answer to avoid simultaneous local
+                // and remote playback. This is a genuine event acknowledgement,
+                // not proof that the remote tool waited until speech completed.
+                if self.useCloud { self.cloud.append(sentence, client: self.model.client) }
+                else { self.speakLocally(sentence) }
+            }
             if mode == "quick" {
                 let draft = q.current.draft
                 let photos = q.images
                 let thread = q.current.id
                 q.current.draft = phrase
                 q.images = []
-                await q.send(model)
+                await q.send(model, onToolDispatch: onToolDispatch)
                 if q.current.id == thread && q.current.draft.isEmpty { q.current.draft = draft; q.images = photos }
             } else if mode == "provider" {
-                await model.sendProvider(provider, text: phrase)
+                await model.sendProvider(provider, text: phrase, onToolDispatch: onToolDispatch)
             } else {
                 await model.sendDot(phrase)
             }

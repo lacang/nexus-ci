@@ -153,7 +153,8 @@ import LocalAuthentication
 @MainActor extension AppModel {
     func chatPrivacyKey(_ scope: String, _ sid: String?) -> String? {
         guard let sid, !sid.isEmpty else { return nil }
-        return NexusChatPrivacyKey.make(server: serverURL, scope: scope, session: sid)
+        let normalized = (scope == "dot" || scope == "hermes") ? "hermes" : (providers.contains(where: { $0.id == scope }) ? "provider:" + scope : scope)
+        return NexusChatPrivacyKey.make(server: serverURL, scope: normalized, session: sid)
     }
     func chatPrivacyPermits(_ scope: String, _ sid: String?) -> Bool {
         guard let sid, !sid.isEmpty else { return true }

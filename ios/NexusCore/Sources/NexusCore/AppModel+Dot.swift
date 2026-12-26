@@ -67,7 +67,7 @@ extension AppModel {
     }
 
     public func loadDotMessages(_ sid: String) async {
-        guard !sid.isEmpty else { return }
+        guard !sid.isEmpty, dotSessionId == sid else { return }
         guard chatPrivacyPermits("hermes", sid) else { if !dotStreaming { dotMessages = [] }; return }
         restoreDotDraft(sid)
         do {

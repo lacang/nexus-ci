@@ -441,7 +441,7 @@ struct HermesChatView: View {
                     .padding(.bottom, NexusSpace.sm)
             }
             ConversationFeed(messages: messages, pending: model.pendingText[agent] ?? "",
-                             status: model.pendingStatus[agent] ?? "", streaming: streaming) { item in
+                             status: model.pendingStatus[agent] ?? "", streaming: streaming, conversationKey:model.currentSessionId[agent].map { "hermes:"+$0 }) { item in
                 let sid = item.session_id ?? model.currentSessionId[agent] ?? ""
                 selectedAttachment = SelectedAttachment(item: item, agent: item.agent ?? agent, sid: sid)
             }.id(model.currentSessionId[agent])

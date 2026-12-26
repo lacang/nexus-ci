@@ -120,7 +120,7 @@ struct QuickThread: Identifiable {
         }
         if cancelled == run { busy = false; pending = ""; status = "" }
     }
-    func send(_ app:AppModel, allowHistoryTransfer: Bool = false) async {
+    func send(_ app:AppModel, allowHistoryTransfer: Bool = false, onToolDispatch: ((String) -> Void)? = nil) async {
         let question = current.draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard app.chatPrivacyPermits("quick", current.id.uuidString) else { return }
         guard !busy, !model.isEmpty, !question.isEmpty || !images.isEmpty else { return }
@@ -171,7 +171,9 @@ struct QuickThread: Identifiable {
                 switch ev.type {
                 case "status": status = activityLabel(ev.stage)
                 case "delta": if ev.reasoning != true { pending += ev.text ?? ""; status = "" }
-                case "tool": status = (ev.phase == "failed" ? "工具调用失败 · " : (ev.phase == "completed" ? "工具完成 · " : "正在调用 ")) + (ev.name ?? "工具")
+                case "tool":
+                    if ev.phase == "started" { onToolDispatch?(ev.name ?? "工具") }
+                    status = (ev.phase == "failed" ? "工具调用失败 · " : (ev.phase == "completed" ? "工具完成 · " : "正在调用 ")) + (ev.name ?? "工具")
                 case "error": error = ev.messageText ?? ev.text ?? "请求失败"
                 case "done":
                     let answer = ev.messageText ?? ev.text ?? pending
@@ -196,6 +198,7 @@ struct QuickChat: View {
     @State private var git = false
     @State private var picker = false
     @State private var archive = false
+    @State private var compareModels = false
     @State private var importing = false
 
     @State private var skills = false
@@ -247,6 +250,7 @@ struct QuickChat: View {
             .sheet(isPresented:$git) { NavigationStack { RepositoryHub(model:model).toolbar { Button("完成") { git = false } } } }
             .sheet(isPresented:$picker) { selection }
             .sheet(isPresented:$archive) { threads }
+            .sheet(isPresented:$compareModels) { ModelComparisonView(app:model) }
             .sheet(isPresented:$syncHistory) { QuickHistorySyncView(app:model,q:q) }
 
             .sheet(isPresented:$skills) {
@@ -319,6 +323,7 @@ struct QuickChat: View {
                     }
                     Button("临时对话（不保存本机记录）") { q.change(QuickThread(temporary:true)) }.disabled(q.busy)
                     Button("清除本机短对话历史",role:.destructive) { confirmClearHistory = true }.disabled(q.busy || ([q.current] + q.history).contains { !q.privacyPermits($0) })
+                    Button("模型同题对比") { compareModels=true }.disabled(q.busy)
                     Button("设置") { model.showSettings = true }
                 } label: { Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityIdentifier("home.more")
             }.padding(.horizontal,6).nexusGlass()

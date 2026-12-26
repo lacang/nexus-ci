@@ -356,8 +356,44 @@ struct NexusLocalSkill: Identifiable, Codable {
     var description: String?
     var enabled: Bool?
     var isEnabled: Bool { enabled != false }
+    var declarations: NexusSkillDeclarations { NexusSkillDeclarations.parse(instruction) }
 }
 
+/// Only bounded declared metadata, not actual runtime grants or dependency health.
+struct NexusSkillDeclarations {
+    var fields:[String:String] = [:]
+    static func parse(_ text:String) -> Self {
+        var result=Self()
+        let lines=text.components(separatedBy:.newlines)
+        guard lines.first?.trimmingCharacters(in:.whitespaces)=="---" else {return result}
+        var active:String?
+        let allowed:Set<String>=["scenarios","dependencies","permissions"]
+        for line in lines.dropFirst().prefix(100) {
+            if line.trimmingCharacters(in:.whitespaces)=="---" {break}
+            let trimmed=line.trimmingCharacters(in:.whitespaces)
+            if let key=active,trimmed.hasPrefix("- ") {
+                let prior=result.fields[key] ?? ""
+                result.fields[key]=String((prior+(prior.isEmpty ? "":" · ")+String(trimmed.dropFirst(2))).prefix(500));continue
+            }
+            active=nil
+            guard !line.hasPrefix(" "),let colon=line.firstIndex(of:":") else {continue}
+            let key=String(line[..<colon]);guard allowed.contains(key) else {continue}
+            let value=String(line[line.index(after:colon)...]).trimmingCharacters(in:.whitespaces)
+            if value.hasPrefix("&") || value.hasPrefix("*") || value.hasPrefix("!") {continue}
+            active=key
+            if !value.isEmpty {result.fields[key]=String(value.prefix(500))}
+        }
+        return result
+    }
+    var scenarios:String {fields["scenarios"] ?? "未声明"}
+    var dependencies:String {fields["dependencies"] ?? "未声明"}
+    var permissions:String {fields["permissions"] ?? "未声明"}
+    func references(_ key:String)->[String] {
+        guard let value=fields[key] else {return []}
+        let trim=CharacterSet(charactersIn:"[]\"' ").union(.whitespacesAndNewlines)
+        return value.replacingOccurrences(of:" · ",with:",").split(separator:",").map{String($0).trimmingCharacters(in:trim)}.filter{!$0.isEmpty}.prefix(20).map{String($0.prefix(200))}
+    }
+}
 enum NexusSkillStore {
     static func read() -> [NexusLocalSkill] {
         guard let data = UserDefaults.standard.data(forKey: "nexus.localSkills") else {
@@ -435,12 +471,22 @@ struct NexusSkillsView: View {
     @State private var editID: UUID?
     @State private var editor = false
     @State private var importing = false
+    @State private var zipImport = false
+    @State private var zipApproval = false
+    @State private var zipPending: Data?
+    @State private var zipName = ""
+    @State private var zipBusy = false
     @State private var gitImport = false
     @State private var batchReview = false
     @State private var candidates = [NexusLocalSkill]()
     @State private var chosen = Set<UUID>()
     @State private var problem: String?
     @State private var registry: Registry?
+    @State private var checkedSkills = [UUID:SkillCheckResult]()
+    private struct SkillCheckResult:Decodable {
+        struct Check:Decodable {let declaration:String;let status:String}
+        let dependencies:[Check];let permissions:[Check];let scope:String
+    }
     struct Registry:Decodable { var skills:[String]; var connectors:[String] }
     private func edit(_ skill: NexusLocalSkill, existing: Bool) {
         name=skill.name;instruction=skill.instruction;source=skill.source ?? "本机手写";version=skill.version ?? ""
@@ -462,6 +508,13 @@ struct NexusSkillsView: View {
             .task { registry = try? await model.client.decode(Registry.self,path:"api/nexus/catalog") }
             .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.data,.folder],
                           allowsMultipleSelection:true,onCompletion:handleImport)
+            .fileImporter(isPresented:$zipImport,allowedContentTypes:[.zip],onCompletion:pickZip)
+            .confirmationDialog("在已登录天枢服务器预览 ZIP？",isPresented:$zipApproval,titleVisibility:.visible) {
+                Button("发送 ZIP 并安全预览") { Task { await previewZip() } }
+                Button("取消",role:.cancel) { zipPending=nil }
+            } message: {
+                Text(zipName+" 将发送给当前登录的私有 Nexus 服务器解析，不发送给模型，不安装、不执行、不保留压缩包。")
+            }
             .sheet(isPresented:$gitImport,onDismiss:finishGitImport) {
                 GitHubSkillImportView(model:model) { skill in candidates=[skill];chosen=[skill.id];gitImport=false }
             }
@@ -496,6 +549,7 @@ struct NexusSkillsView: View {
     private var localSkillSection:some View {
         Section("本机技能 · 明确选择才加载") {
             Button { importing=true } label: { Label("导入 SKILL.md、多个文件或文件夹",systemImage:"square.and.arrow.down") }
+            Button { zipImport=true } label: { Label(zipBusy ? "正在安全预览 ZIP" : "导入 ZIP 文本技能",systemImage:"doc.zipper") }.disabled(zipBusy)
             Button { gitImport=true } label: { Label("从已授权 GitHub 仓库导入",systemImage:"arrow.down.doc") }
             ForEach(skills.filter(matches)) { skill in skillRow(skill) }
             Button { edit(NexusLocalSkill(name:"",instruction:"",source:"本机手写"),existing:false);editID=nil } label: {
@@ -521,8 +575,32 @@ struct NexusSkillsView: View {
             Text((skill.source ?? "来源未记录")+" · "+(skill.version ?? "版本未声明"))
                 .font(.caption).foregroundStyle(.secondary)
             if let text=skill.description { Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-            Text(skill.isEnabled ? "可选择文本；执行环境与依赖未核验":"已停用").font(.caption2).foregroundStyle(.secondary)
+            let declarations=skill.declarations
+            DisclosureGroup("适用场景、依赖和权限") {
+                Text("场景："+declarations.scenarios).font(.caption)
+                Text("依赖："+declarations.dependencies).font(.caption)
+                Text("权限声明："+declarations.permissions).font(.caption)
+                Text("声明不代表已经授权或依赖已安装；本机只提供文本。").font(.caption2).foregroundStyle(.secondary)
+                Button("核对现有连接器/技能状态") {Task{await checkSkill(skill)}}
+                if let result=checkedSkills[skill.id] {
+                    ForEach(Array((result.dependencies+result.permissions).enumerated()),id:\.offset) {_,row in
+                        Text(row.declaration+" · "+skillCheckLabel(row.status)).font(.caption2)
+                    }
+                    Text(result.scope).font(.caption2).foregroundStyle(.secondary)
+                }
+            }.font(.caption)
+            Text(skill.isEnabled ? "文本可显式选择；可执行能力未核验":"已停用").font(.caption2).foregroundStyle(.secondary)
         }
+    }
+    private func skillCheckLabel(_ value:String)->String {
+        ["unavailable":"不可用","approved_read":"已批准只读（非本轮授权）","last_test_passed":"上次只读测试通过","configured_unverified":"已配置未验证","installed_text":"已安装文本","unknown":"未知，未检查"][value] ?? "未知"
+    }
+    @MainActor private func checkSkill(_ skill:NexusLocalSkill) async {
+        let d=skill.declarations
+        checkedSkills[skill.id]=nil
+        do {
+            checkedSkills[skill.id]=try await model.decode(SkillCheckResult.self,path:"api/nexus/skill-check",method:"POST",payload:["dependencies":d.references("dependencies"),"permissions":d.references("permissions")])
+        } catch {problem="实际依赖信息不可用："+error.localizedDescription}
     }
     private func skillMenu(_ skill:NexusLocalSkill) -> some View {
         Menu {
@@ -541,6 +619,38 @@ struct NexusSkillsView: View {
             if imported.count==1 { edit(imported[0],existing:false) }
             else { candidates=imported;chosen=Set(imported.map(\.id));batchReview=true }
         } catch { problem="导入失败（仅文本、最多50项、总量5MB，不执行导入内容）："+error.localizedDescription }
+    }
+    private func pickZip(_ result:Result<URL,Error>) {
+        do {
+            let url=try result.get()
+            let access=url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let attrs=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+            guard attrs.isRegularFile==true,attrs.isSymbolicLink != true,let size=attrs.fileSize,size>0,size<=5_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
+            let data=try Data(contentsOf:url)
+            guard data.count<=5_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
+            zipPending=data;zipName=url.lastPathComponent;zipApproval=true
+        } catch { problem="ZIP 读取失败："+error.localizedDescription }
+    }
+    private struct ZipPreview:Decodable {
+        struct Skill:Decodable { let path:String;let text:String }
+        let skills:[Skill]
+    }
+    @MainActor private func previewZip() async {
+        guard let data=zipPending,model.authenticated else { zipPending=nil;problem="请先登录私有 Nexus 服务器";return }
+        zipPending=nil;zipBusy=true;defer {zipBusy=false}
+        do {
+            var request=model.client.makeRequest("api/nexus/skill-zip-preview",method:"POST",body:data)
+            request.setValue("application/zip",forHTTPHeaderField:"Content-Type")
+            let (body,response)=try await APIClient.plainSession.data(for:request)
+            guard let http=response as? HTTPURLResponse else {throw APIError.invalidResponse}
+            guard (200..<300).contains(http.statusCode) else {throw APIError.http(http.statusCode,APIClient.errorMessage(body,status:http.statusCode))}
+            let preview=try JSONDecoder().decode(ZipPreview.self,from:body)
+            candidates=preview.skills.map { row in
+                NexusSkillStore.candidate(row.text,fallback:row.path,source:"ZIP · "+zipName+"/"+row.path)
+            }
+            chosen=Set(candidates.map(\.id));batchReview=true
+        } catch {problem="ZIP 预览失败："+error.localizedDescription}
     }
     private func finishGitImport() {
         if candidates.count==1 { let skill=candidates.removeFirst();edit(skill,existing:false) }

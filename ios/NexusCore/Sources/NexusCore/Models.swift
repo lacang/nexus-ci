@@ -385,6 +385,9 @@ public struct NotifItem: Codable, Identifiable, Equatable {
     public var unread: Bool?
     public var target: NexusTarget?
     public var actionable: Bool?
+    public var attention_allowed: Bool? = nil
+    public var quiet_hours: Bool? = nil
+    public var priority: String? = nil
 }
 public struct NotifResponse: Codable {
     public var items: [NotifItem]?

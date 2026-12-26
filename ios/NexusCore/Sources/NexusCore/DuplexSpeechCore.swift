@@ -215,3 +215,15 @@ struct VoiceSynthesisUsage: Codable, Equatable {
         observedCompletedRequests += 1
     }
 }
+
+/// At most one neutral audible acknowledgement for a real controlled-tool
+/// dispatch event. Caller enforces current request and authenticated privacy.
+/// No tool labels, arguments or results enter voice feedback or TTS payload.
+struct VoiceToolFeedbackGate {
+    private var announced: UUID?
+    mutating func consume(request: UUID, current: UUID, eligible: Bool) -> String? {
+        guard eligible, request == current, announced != request else { return nil }
+        announced = request
+        return "我正在调用工具，稍等一下。"
+    }
+}

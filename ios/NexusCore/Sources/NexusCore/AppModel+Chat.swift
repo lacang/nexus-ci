@@ -84,6 +84,7 @@ extension AppModel {
     }
 
     public func loadMessages(_ agent: String, sid: String) async {
+        guard currentSessionId[agent] == sid else { return }
         guard chatPrivacyPermits(agent, sid) else {
             if currentSessionId[agent] == sid && streaming[agent] != true { messages[agent] = [] }
             return

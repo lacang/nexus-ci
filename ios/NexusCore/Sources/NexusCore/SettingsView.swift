@@ -31,7 +31,7 @@ struct SettingsView: View {
                     #if os(iOS)
                     NavigationLink("语音通话历史") { VoiceCallHistory(model: model) }
                     #endif
-                    NavigationLink("Dot 形象与名称") { FaceStudio() }
+                    NavigationLink("Dot 形象与名称") { FaceStudio(model: model) }
                     Picker("外观", selection:$appearance) { Text("系统").tag(0); Text("浅色").tag(1); Text("深色").tag(2) }
                     ScrollView(.horizontal, showsIndicators: false) {
                       HStack(spacing: 3) {
@@ -66,6 +66,10 @@ struct SettingsView: View {
                     }
                     Toggle("底部导航显示文字", isOn: $dockLabels)
                     Text("系统降低透明度和减少动态效果优先于应用设置。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                }
+                Section("通知与节点") {
+                    NavigationLink("免打扰与通知优先级") { NexusNotificationPolicyView(model: model) }
+                    NavigationLink("其他 DSH 节点") { NexusDSHNodesView(model: model) }
                 }
                 Section("连接与版本") {
                     KeyValueRow("服务器", model.serverURL, missingIfEmpty: false)

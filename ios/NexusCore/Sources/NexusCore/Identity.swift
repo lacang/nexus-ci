@@ -33,7 +33,7 @@ struct Persona: Codable, Equatable {
     var name="Dot", body=1, hue=0, eyes=0, glasses=1, ornament=1, metal=2, texture=0
     var eyeHue = -1
     var material=0, light=0, expression=0, motion=0
-    // 0 sculptural sprite, 1 minimal, 2 animal, 3 robot, 4 local OBJ.
+    // 0 sculptural sprite, 1 minimal, 2 animal, 3 robot, 4 local OBJ, 5 original stylized human.
     var mode=0, customAssetID=""
     var temperament="", address="", speechStyle=""
     static let palette:[Color] = [
@@ -72,7 +72,7 @@ struct Persona: Codable, Equatable {
         p.eyeHue=(-1..<Self.palette.count).contains(eyeHue) ? eyeHue : -1
         p.material=AvatarGeometry.index(material,3); p.light=AvatarGeometry.index(light,3)
         p.expression=AvatarGeometry.index(expression,3); p.motion=AvatarGeometry.index(motion,4)
-        p.mode=AvatarGeometry.index(mode,5); p.customAssetID=UUID(uuidString:customAssetID)?.uuidString ?? ""
+        p.mode=AvatarGeometry.index(mode,6); p.customAssetID=UUID(uuidString:customAssetID)?.uuidString ?? ""
         p.name=String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(40))
         if p.name.isEmpty { p.name="Dot" }
         p.temperament=String(temperament.prefix(160))
@@ -98,7 +98,7 @@ struct AvatarProfileEnvelope: Codable, Equatable {
         let normalized=profile.normalized
         var portable=normalized
         portable.customAssetID="" // UUID is only meaningful on this device
-        self.schemaVersion=1;self.revision=revision;self.profile=portable
+        self.schemaVersion=normalized.mode==5 ? 2:1;self.revision=revision;self.profile=portable
         self.asset=normalized.mode==4 ? AvatarAssetStore.descriptor(normalized.customAssetID):nil
     }
 }
@@ -124,14 +124,15 @@ struct AvatarProfileArchive:Codable,Equatable {
     let obj:Data?
     static let maxBytes=768*1024
     init(profile:Persona) throws {
-        schemaVersion=1;envelope=AvatarProfileEnvelope(profile:profile)
+        let portable=AvatarProfileEnvelope(profile:profile);envelope=portable;schemaVersion=portable.schemaVersion
         if profile.normalized.mode==4 {
             obj=try AvatarAssetStore.exportData(profile.customAssetID)
             guard envelope.asset?.sha256 != nil else {throw AvatarTransferError.asset}
         } else {obj=nil}
     }
+    var supportsCurrentApp:Bool { schemaVersion==envelope.schemaVersion && ((schemaVersion==1 && envelope.profile.mode<5) || (schemaVersion==2 && envelope.profile.mode==5)) }
     func validatedProfile() throws -> (Persona,String?) {
-        guard schemaVersion==1,envelope.schemaVersion==1 else {throw AvatarTransferError.version}
+        guard supportsCurrentApp else {throw AvatarTransferError.version}
         var p=envelope.profile.normalized
         guard p.customAssetID.isEmpty else {throw AvatarTransferError.invalid}
         if p.mode==4 {
@@ -169,8 +170,13 @@ public enum NexusAvatarProfileCheck {
         let decoded=try JSONDecoder().decode(AvatarProfileArchive.self,from:data)
         let (profile,id)=try decoded.validatedProfile()
         precondition(profile.mode==3 && profile.name==original.name && profile.customAssetID.isEmpty && id==nil)
+        var human=Persona();human.mode=5
+        let humanArchive=try AvatarProfileArchive(profile:human)
+        precondition(humanArchive.schemaVersion==2 && humanArchive.supportsCurrentApp)
+        let (humanProfile,humanAssetID)=try humanArchive.validatedProfile()
+        precondition(humanProfile.mode==5 && humanAssetID==nil)
         var json=try JSONSerialization.jsonObject(with:data) as! [String:Any]
-        json["schemaVersion"]=2
+        json["schemaVersion"]=99
         let unsupported=try JSONDecoder().decode(AvatarProfileArchive.self,from:JSONSerialization.data(withJSONObject:json))
         do{_=try unsupported.validatedProfile();preconditionFailure("unsupported schema accepted")}catch{}
         json["schemaVersion"]=1
@@ -205,6 +211,25 @@ enum DotMood: String, CaseIterable, Hashable {
         if s.contains("编程") || s.contains("代码") || s.contains("编译") || s.contains("code") { return .coding }
         if s.contains("工具") || s.contains("tool") { return .tool }
         return .thinking
+    }
+    var previewTitle:String {
+        switch self {
+        case .idle:return "静候"
+        case .typing:return "输入"
+        case .thinking:return "思考"
+        case .reading:return "阅读"
+        case .searching:return "搜索"
+        case .coding:return "编程"
+        case .tool:return "工具"
+        case .dispatching:return "派发"
+        case .listening:return "倾听"
+        case .speaking:return "说话"
+        case .completed:return "完成"
+        case .approval:return "等待审批"
+        case .error:return "异常"
+        case .sleeping:return "休眠"
+        case .offline:return "离线"
+        }
     }
     var gaze: (Float,Float) {
         switch self {
@@ -323,6 +348,13 @@ struct DotFace: View {
                     HStack(spacing:size*0.095){ForEach(0..<2,id:\.self){_ in Capsule().fill(eyeColor).frame(width:size*0.09,height:size*0.13)}}.offset(y:-size*0.055)
                     Capsule().fill(color).frame(width:size*0.045,height:size*0.17).offset(y:-size*0.37)
                     Circle().fill(eyeColor).frame(width:size*0.1,height:size*0.1).offset(y:-size*0.47)
+                case 5:
+                    Capsule().fill(color).frame(width:size*0.42,height:size*0.35).offset(y:size*0.24)
+                    Ellipse().fill(Color(red:0.22,green:0.12,blue:0.11)).frame(width:size*0.63,height:size*0.61).offset(y:-size*0.12)
+                    Ellipse().fill(Color(red:0.98,green:0.79,blue:0.68)).frame(width:size*0.53,height:size*0.51).offset(y:-size*0.10)
+                    HStack(spacing:size*0.10){ForEach(0..<2,id:\.self){_ in Capsule().fill(.black.opacity(0.80)).frame(width:size*0.075,height:size*0.12)}}.offset(y:-size*0.08)
+                    Capsule().fill(Color(red:0.42,green:0.17,blue:0.20)).frame(width:size*0.08,height:size*0.026).offset(y:size*0.08)
+                    HStack(spacing:size*0.02){ForEach(0..<3,id:\.self){_ in Ellipse().fill(Color(red:0.22,green:0.12,blue:0.11)).frame(width:size*0.17,height:size*0.22)}}.offset(y:-size*0.30)
                 default:
                     RoundedRectangle(cornerRadius:size*0.10).fill(color.opacity(0.17)).frame(width:size*0.58,height:size*0.58)
                     Text("OBJ").font(.system(size:size*0.18,weight:.semibold)).foregroundStyle(.secondary)
@@ -370,6 +402,7 @@ struct FaceStudio: View {
     var model:AppModel?=nil
     init(model:AppModel?=nil){self.model=model}
     @State private var showProfileSync=false
+    @State private var showPersonaPreferences=false
     @AppStorage("dot.face") private var saved=Data()
     @AppStorage("dot.presets.v1") private var storedPresets=Data()
     @State private var draft=Persona()
@@ -409,13 +442,14 @@ struct FaceStudio: View {
     private var tint: Color { Persona.palette[draft.normalized.hue] }
     private var presets:[Persona] { (try? JSONDecoder().decode([Persona].self,from:storedPresets)) ?? [] }
     private var dirty:Bool { draft != initial }
-    private let modeLabels=["精灵","极简","动物伙伴","机器人","导入模型"]
+    private let modeLabels=["精灵","极简","动物伙伴","机器人","导入模型","二次元人形"]
     private var availableParts:[Int] {
         switch draft.mode {
         case 1:return [0,5,6,8]
         case 2:return [0,1,4,5,6,7,8]
         case 3:return [0,1,5,6,7,8]
         case 4:return [0,4,5,6,8]
+        case 5:return [0,1,4,5,6,7,8]
         default:return Array(groups.indices)
         }
     }
@@ -425,6 +459,7 @@ struct FaceStudio: View {
         case 2:return "原创柔软动物伙伴，耳朵、尾巴和眼睛参与动作。"
         case 3:return "原创圆角机器人，发光眼睛和天线随状态变化。"
         case 4:return "纯几何 OBJ：本机材质与整体悬浮/转动；不读取外部纹理、骨骼或脚本。"
+        case 5:return "原创立体 Q 版人物，眼部视线、手脚关节和说话状态嘴部动作；未接音素级口型。"
         default:return "自由组合身形、眼部和三维配饰。"
         }
     }
@@ -478,6 +513,7 @@ struct FaceStudio: View {
                 Button { update { $0=Persona() };part=0 } label: { Label("默认",systemImage:"arrow.counterclockwise") }
                 Button { showOutfits=true } label: { Label("形象库",systemImage:"square.grid.2x2") }
                 Menu {
+                    Button("名称与交流偏好") { showPersonaPreferences=true }
                     Button("导出当前形象配置（JSON）") { exportProfile() }
                     Button("导入形象配置（JSON）") { importingProfile=true;importingAsset=true }
                     Button("设备间共享配置") { showProfileSync=true }.disabled(model==nil)
@@ -509,7 +545,7 @@ struct FaceStudio: View {
                 update{$0.customAssetID=id;$0.mode=4};part=0;Haptics.success()
             } catch { assetError=(error as? LocalizedError)?.errorDescription ?? "文件未能读取。"}
         }
-        .fileExporter(isPresented:$exportingProfile,document:profileDocument,contentType:.json,defaultFilename:"Nexus-avatar-v1") { result in
+        .fileExporter(isPresented:$exportingProfile,document:profileDocument,contentType:.json,defaultFilename:"Nexus-avatar") { result in
             profileDocument=nil
             switch result {
             case .success:transferStatus="形象配置已导出。";Haptics.success()
@@ -533,6 +569,7 @@ struct FaceStudio: View {
             Button("放弃",role:.destructive) {cleanupDraftAssets(keeping:initial);dismiss()}
             Button("继续编辑",role:.cancel) {}
         }.sheet(isPresented:$showOutfits) { outfitSheet }
+        .sheet(isPresented:$showPersonaPreferences) { personaPreferences }
         .sheet(isPresented:$showProfileSync) {
             if let model {
                 AvatarProfileSyncView(model:model,local:draft) { profile,id in
@@ -540,6 +577,23 @@ struct FaceStudio: View {
                     update{$0=profile};part=0;transferStatus="共享配置已载入本机预览，请确认保存。";showProfileSync=false
                 }
             }
+        }
+    }
+    private var personaPreferences:some View {
+        NavigationStack {
+            Form {
+                Section("名称") {
+                    TextField("Dot 名称",text:Binding(get:{draft.name},set:{value in update{$0.name=String(value.prefix(40))}}))
+                }
+                Section("交流偏好") {
+                    TextField("希望怎样称呼你",text:Binding(get:{draft.address},set:{value in update{$0.address=String(value.prefix(40))}}))
+                    TextField("希望的性格",text:Binding(get:{draft.temperament},set:{value in update{$0.temperament=String(value.prefix(160))}}),axis:.vertical).lineLimit(2...4)
+                    TextField("希望的交流风格",text:Binding(get:{draft.speechStyle},set:{value in update{$0.speechStyle=String(value.prefix(160))}}),axis:.vertical).lineLimit(2...4)
+                }
+                Section { Text("这些偏好保存在当前形象配置中，可随 JSON 或共享区主动迁移。当前未接入智能体人格执行层，不代表模型已经改变回答风格。不会覆盖记忆、会话、已有模型系统指令。").font(.footnote).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("名称与交流偏好")
+            .toolbar {ToolbarItem(placement:.confirmationAction){Button("完成编辑"){showPersonaPreferences=false}}}
         }
     }
     private var modeStrip:some View {
@@ -587,7 +641,15 @@ struct FaceStudio: View {
                 .simultaneousGesture(DragGesture(minimumDistance:10).updating($drag) { value,state,_ in state=value.translation })
                 .animation(reduced ? nil:.spring(response:0.32,dampingFraction:0.48),value:drag)
                 .accessibilityLabel("实时三维形象预览，点击切换动作")
-            Text("轻点互动 · 拖动回弹").font(.caption2).foregroundStyle(.secondary)
+            HStack(spacing:8) {
+                Text("轻点互动 · 拖动回弹").font(.caption2).foregroundStyle(.secondary)
+                Menu {
+                    ForEach(DotMood.allCases,id:\.self) { mood in
+                        Button(mood.previewTitle) { previewMood=mood;play=mood != .idle;Haptics.tick() }
+                    }
+                } label:{Label("预览："+previewMood.previewTitle,systemImage:"play.circle").font(.caption2)}
+                .accessibilityLabel("选择形象动作预览")
+            }
         }
     }
     private var colorStrip: some View {
@@ -739,13 +801,13 @@ private struct AvatarProfileSyncView:View {
             let result=try await model.client.decode(AvatarProfileSyncResponse.self,path:"api/avatar-profile/v1")
             guard result.revision>=0,(result.revision==0)==(result.archive==nil) else {throw APIError.invalidResponse}
             if let profile=result.archive {
-                guard profile.schemaVersion==1,profile.envelope.schemaVersion==1 else {throw AvatarTransferError.version}
+                guard profile.supportsCurrentApp else {throw AvatarTransferError.version}
             }
             remote=result
         }catch let e as APIError {
             if e.statusCode==401 {model.handleUnauthorized()}
             error=e.statusCode==404 ? "服务器共享接口尚未接通，可继续使用本机 JSON 文件迁移。":"读取服务器配置失败，本机配置未修改。"
-        }catch {error="共享配置读取或校验失败，本机配置未修改。"}
+        }catch {self.error="共享配置读取或校验失败，本机配置未修改。"}
     }
     @MainActor private func push() async {
         guard !busy,let previous=remote,canConnect() else{return}
@@ -761,6 +823,6 @@ private struct AvatarProfileSyncView:View {
             if e.statusCode==401 {model.handleUnauthorized()}
             if e.statusCode==409 {remote=nil;error="其他设备已更新共享配置，未覆盖。请先重新读取服务器版本。"}
             else {remote=nil;error="服务器未确认保存；本机配置不变，请重新读取版本。"}
-        }catch {remote=nil;error="未确认共享保存；本机配置不变。"}
+        }catch {remote=nil;self.error="未确认共享保存；本机配置不变。"}
     }
 }

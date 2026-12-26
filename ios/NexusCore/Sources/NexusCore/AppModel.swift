@@ -611,7 +611,7 @@ public final class AppModel: ObservableObject {
         let agent = target.agent ?? "hermes"
         selectedTab = .chat
         switch agent {
-        case "hermes":
+        case "hermes", "dot":
             await selectEngine(.hermes)
             await selectSession("hermes", target.id)
         case "dsh":
@@ -627,6 +627,9 @@ public final class AppModel: ObservableObject {
                 let pid = String(agent.dropFirst("provider:".count))
                 await selectEngine(.provider(pid))
                 await selectProviderSession(pid, target.id)
+            } else if providers.contains(where: { $0.id == agent }) {
+                await selectEngine(.provider(agent))
+                await selectProviderSession(agent, target.id)
             }
         }
     }
