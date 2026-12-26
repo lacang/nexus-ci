@@ -74,6 +74,24 @@ func runVoiceDuplexChecks(_ check: (Bool, String) -> Void) {
     check(orderedCapture.accepts(.init(segment: activeSegment, text: "新问题", final: true)), "当前相同文字的终态仍可正常收尾")
     check(MobileSite.configuredHome("https://mac.example.invalid/") == nil &&
           MobileSite.configuredHome("https://example.com/app/") != nil, "未设置入口不能加载占位域名")
+    var timings = VoiceResponseTiming()
+    let timingID = UUID()
+    timings.begin(timingID, at: 1)
+    timings.started(UUID(), at: 1.2)
+    timings.started(timingID, at: .nan)
+    check(timings.starts == 0 && timings.firstOutputMS == nil, "拒绝迟到的其他轮次及非法计时")
+    timings.started(timingID, at: 1.4)
+    timings.started(timingID, at: 2)
+    check(timings.starts == 1 && timings.firstOutputMS == 400, "同轮音频多段只计一次首次播放")
+    timings.begin(timingID, at: 3)
+    timings.cutOff(detected: 3.1, stopped: 3.12)
+    timings.started(timingID, at: 3.25)
+    check(timings.lastStopMS == 20 && timings.firstOutputMS == nil && timings.starts == 1, "打断后旧音频不得记入新一轮")
+    timings.endpoint(recognized: 10, committed: 10.32)
+    check(timings.lastEndpointMS == 320 && timings.slowestStartMS == 400, "收句时延与首次播放分开计时")
+    check(VoiceResponseTiming.quietTime("你好吗？", final:true) == 160_000_000 &&
+          VoiceResponseTiming.quietTime("我觉得，", final:true) == 320_000_000 &&
+          VoiceResponseTiming.quietTime("你好吗？", final:false) == 720_000_000, "只缩短已确认完整句子的等待")
     var testInterjection = DuplexCaptureBuffer()
     let remoteFuture = "这句话模型等会儿才会说到"
     check(testInterjection.ingest(.init(segment: UUID(), text: remoteFuture, final: false), playback: "")

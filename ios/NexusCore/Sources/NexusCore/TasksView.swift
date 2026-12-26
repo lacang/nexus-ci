@@ -44,7 +44,7 @@ struct TasksView: View {
                 Section {
                     HStack(spacing: NexusSpace.sm) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Color.nexusTextTertiary)
-                        TextField("搜索标题、目标、智能体、阶段", text: $query).autocorrectionDisabled()
+                        TextField("搜索任务或阶段", text: $query).autocorrectionDisabled()
                         if !query.isEmpty {
                             Button { query = "" } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(Color.nexusTextTertiary)
@@ -71,14 +71,12 @@ struct TasksView: View {
                             Text("更新于 \(nexusTimeAgo(fetched))").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                         }
                         Button { Task { await model.refreshTasksV2() } } label: {
-                            Image(systemName: "arrow.clockwise").font(.caption)
+                            Image(systemName: "arrow.clockwise").frame(width:44,height:44).contentShape(Rectangle()).accessibilityLabel("刷新任务")
                         }
                         .buttonStyle(.borderless)
                     }
                 }
-                taskSection("运行中", tasks: running, emptyText: "当前没有运行中的任务")
-                taskSection("定时", tasks: scheduled, emptyText: "没有可展示的定时任务")
-                taskSection("历史", tasks: history, emptyText: "暂无历史任务")
+                taskGroups
             }
             .listStyle(.plain)
             .nexusNavigationSurface()
@@ -89,14 +87,27 @@ struct TasksView: View {
         }
     }
 
-    @ViewBuilder
-    private func taskSection(_ title: String, tasks: [TaskV2], emptyText: String) -> some View {
-        Section {
-            if tasks.isEmpty {
-                Text(emptyText).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
-                    .padding(.vertical, NexusSpace.xs)
+    @ViewBuilder private var taskGroups: some View {
+        let live = running, plans = scheduled, past = history
+        if !live.isEmpty { taskSection("运行中", tasks: live) }
+        if !plans.isEmpty { taskSection("定时", tasks: plans) }
+        if !past.isEmpty { taskSection("历史", tasks: past) }
+        if live.isEmpty && plans.isEmpty && past.isEmpty && model.tasksV2Error == nil {
+            if model.tasksV2 == nil {
+                LoadingRow("正在读取任务…")
             } else {
-                ForEach(indexed(tasks)) { item in
+                let filtered = !query.isEmpty || agentFilter != "all"
+                EmptyStateView(filtered ? "没有匹配的任务" : "暂无可显示的任务",
+                    systemImage: filtered ? "magnifyingglass" : "checklist",
+                    description: filtered ? "试试其他关键词或智能体。" : "下拉刷新已接入的来源。")
+            }
+        }
+    }
+
+    private func taskSection(_ title: String, tasks: [TaskV2]) -> some View {
+        let rows = indexed(tasks)
+        return Section {
+                ForEach(rows) { item in
                     let t=item.task
                     if let node=t.agent,!node.isEmpty {
                         NavigationLink { TaskDetailV2View(model:model,agent:node,taskId:t.id) } label: { TaskV2Row(model:model,task:t) }
@@ -107,12 +118,11 @@ struct TasksView: View {
                         }
                     }
                 }
-            }
         } header: {
             HStack {
                 Text(title)
                 Spacer()
-                Text("\(indexed(tasks).count)").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                Text("\(rows.count)").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
             }
         }
     }
@@ -139,13 +149,13 @@ struct TaskV2Row: View {
             HStack(spacing: NexusSpace.xs) {
                 StatusPill(model.agentName(task.agent ?? ""), tone: .neutral)
                 if let d = task.device, !d.isEmpty { Text(d).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary) }
-                if let stage = task.stage, !stage.isEmpty {
+                if let stage = task.stage, !stage.isEmpty, let state = task.status, !state.isEmpty, stage != state {
                     Text("· \(stage)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
                 }
                 Spacer()
                 Text(nexusTimeAgo(task.updated_at ?? task.started_at)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
             }
-            if let goal = task.goal, !goal.isEmpty {
+            if let goal = task.goal, !goal.isEmpty, let title = task.title, !title.isEmpty, goal != title {
                 Text(goal).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).lineLimit(2)
             }
         }
@@ -203,12 +213,7 @@ struct TaskDetailV2View: View {
             }
             if let t = task {
                 overviewSection(t)
-                blockersSection(t)
-                completedSection(t)
-                actionsSection(t)
-                resultsSection(t)
-                deliverablesSection(t)
-                eventsSection
+                activitySections(t)
                 sourceSessionSection(t)
                 if let target=verifiedTask, target.can_stop == true && isTaskActive(target.status) {
                     let supported=NexusTaskStopIntent.target(target) != nil
@@ -290,29 +295,49 @@ struct TaskDetailV2View: View {
         }
     }
 
+    private func hasText(_ value: String?) -> Bool {
+        value?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty == false
+    }
+
+    @ViewBuilder private func activitySections(_ t: TaskV2) -> some View {
+        if t.blockers?.contains(where: { hasText($0) }) == true { blockersSection(t) }
+        if t.completed?.contains(where: { hasText($0) }) == true { completedSection(t) }
+        if t.results?.isEmpty == false { resultsSection(t) }
+        if t.deliverables?.isEmpty == false { deliverablesSection(t) }
+        if t.actions?.isEmpty == false { actionsSection(t) }
+        if detail?.events?.isEmpty == false || detail?.timeline?.isEmpty == false { eventsSection }
+    }
+
     private func overviewSection(_ t: TaskV2) -> some View {
-        Section("概况") {
-            KeyValueRow("目标", t.goal)
-            HStack(alignment: .top, spacing: NexusSpace.md) {
-                Text("负责智能体").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).frame(width: 76, alignment: .leading)
-                Text("\(model.agentName(t.agent ?? agent))（\(t.agent ?? agent)）").font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary)
-                Spacer()
+        Section {
+            VStack(alignment:.leading,spacing:10) {
+                HStack {
+                    Text(model.agentName(t.agent ?? agent)).font(.headline)
+                    Spacer()
+                    StatusPill(t.status ?? "状态未知",tone:NexusTone.status(t.status))
+                }
+                if let goal=t.goal, hasText(goal) { Text(goal).font(.body).textSelection(.enabled) }
+                if let stage=t.stage, hasText(stage), stage != t.status {
+                    Label(stage,systemImage:"arrow.triangle.branch").font(.subheadline).foregroundStyle(.secondary)
+                }
+                if let next=t.next_plan, hasText(next) {
+                    Label(next,systemImage:"arrow.right.circle").font(.subheadline)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(16).nexusGlass(radius:22)
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            DisclosureGroup("执行详情") {
+                KeyValueRow("智能体标识", t.agent ?? agent)
+                KeyValueRow("执行设备", t.device)
+                KeyValueRow("类型", t.kind)
+                KeyValueRow("开始时间", nexusClock(t.started_at))
+                KeyValueRow("更新时间", nexusClock(t.updated_at))
+                KeyValueRow("结束时间", nexusClock(t.finished_at))
+                KeyValueRow("耗时", nexusDuration(t.elapsed_sec))
+                KeyValueRow("消耗", consumptionText(t.consumption))
+                KeyValueRow("来源", t.source)
+                Text("仅显示来源已返回的进展和交付物，缺少回执时无法判断是否完成。")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
-            KeyValueRow("执行设备", t.device)
-            KeyValueRow("类型", t.kind)
-            HStack {
-                Text("状态").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).frame(width: 76, alignment: .leading)
-                StatusPill(t.status ?? "未获取到", tone: NexusTone.status(t.status))
-                Spacer()
-            }
-            KeyValueRow("阶段", t.stage)
-            KeyValueRow("开始时间", nexusClock(t.started_at))
-            KeyValueRow("更新时间", nexusClock(t.updated_at))
-            KeyValueRow("结束时间", nexusClock(t.finished_at))
-            KeyValueRow("耗时", nexusDuration(t.elapsed_sec))
-            KeyValueRow("消耗", consumptionText(t.consumption))
-            KeyValueRow("后续计划", t.next_plan)
-            KeyValueRow("来源", t.source)
         }
     }
 
@@ -441,9 +466,7 @@ struct TaskDetailV2View: View {
     private var eventsSection: some View {
         Section("实时事件") {
             let events = detail?.events ?? []
-            if events.isEmpty {
-                Text("未获取到").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
-            } else {
+            if !events.isEmpty {
                 ForEach(Array(events.enumerated()), id: \.offset) { _, ev in
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                         HStack(spacing: NexusSpace.xs) {
@@ -460,7 +483,7 @@ struct TaskDetailV2View: View {
                 }
             }
             if let timeline = detail?.timeline, !timeline.isEmpty {
-                Divider()
+                if !events.isEmpty { Divider() }
                 Text("时间线").font(NexusFont.caption.weight(.semibold)).foregroundStyle(Color.nexusTextSecondary)
                 ForEach(Array(timeline.enumerated()), id: \.offset) { _, item in
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {

@@ -454,3 +454,48 @@ struct VoiceTakeWaveform {
         return result
     }
 }
+
+/// Per-call statistics. Monotonic timestamps only; never retain audio, text or account data.
+struct VoiceResponseTiming {
+    private var pending: (UUID, Double)?
+    private(set) var firstOutputMS: Int?
+    private(set) var lastStopMS: Int?
+    private(set) var interruptions = 0
+    private(set) var starts = 0
+    private(set) var slowestStartMS: Int?
+    private(set) var lastEndpointMS: Int?
+
+    private func elapsed(_ from: Double, _ to: Double) -> Int? {
+        let d = to - from
+        guard d.isFinite, d >= 0, d < 86_400 else { return nil }
+        return Int((d * 1_000).rounded())
+    }
+    mutating func begin(_ turn: UUID, at time: Double) {
+        pending = (turn, time)
+        firstOutputMS = nil
+    }
+    mutating func started(_ turn: UUID, at time: Double) {
+        guard let (expected, began) = pending, turn == expected,
+              let ms = elapsed(began,time) else { return }
+        pending = nil
+        firstOutputMS = ms
+        slowestStartMS = max(slowestStartMS ?? 0, ms)
+        starts += 1
+    }
+    mutating func discardPending() { pending = nil }
+    mutating func cutOff(detected: Double, stopped: Double) {
+        discardPending()
+        guard let ms = elapsed(detected,stopped) else { return }
+        lastStopMS = ms
+        interruptions += 1
+    }
+    mutating func endpoint(recognized: Double, committed: Double) {
+        lastEndpointMS = elapsed(recognized, committed)
+    }
+    static func quietTime(_ text: String, final: Bool) -> UInt64 {
+        guard final else { return 720_000_000 }
+        // Only definitive sentence endings shorten the gap. Mid-clause pauses retain the grace period.
+        if let end = text.last, "。！？!?".contains(end) { return 160_000_000 }
+        return 320_000_000
+    }
+}

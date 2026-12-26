@@ -12,6 +12,7 @@ struct LiveTalk: View {
     @ObservedObject private var cloud: VoiceQueue
     @State private var showBackgroundTasks = false
     @State private var showCapturePath = false
+    @State private var showTiming = false
     @State private var capturePathMessage = ""
     @AppStorage("dot.face") private var storedPersona = Data()
     // Meter updates redraw the call several times per second; decoding the
@@ -61,6 +62,7 @@ struct LiveTalk: View {
                     }.disabled(!call.cloudSpeechAllowed)
                     Text("只改下一轮声音，不重播当前回复，也不切换聊天模型。")
                 }
+                Button("通话响应时间") { showTiming = true }
                 Button("查看当前音频路径") {
                     capturePathMessage = input.capturePathReadback()
                     showCapturePath = true
@@ -104,6 +106,33 @@ struct LiveTalk: View {
             }
             .scaleEffect(avatarScale)
             .animation(reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeOut(duration: 0.10), value: avatarScale)
+    }
+
+    private var timingPanel: some View {
+        let sample = call.timing
+        return NavigationStack {
+            List {
+                Section("最近一次") {
+                    LabeledContent("识别更新到收句", value: milliseconds(sample.lastEndpointMS))
+                    LabeledContent("发起本轮到首次播放", value: milliseconds(sample.firstOutputMS))
+                    LabeledContent("识别插话到调用停播", value: milliseconds(sample.lastStopMS))
+                }
+                Section("本次通话") {
+                    LabeledContent("有播放回执的轮次", value:String(sample.starts))
+                    LabeledContent("语音打断次数", value:String(sample.interruptions))
+                    LabeledContent("最慢首次播放", value: milliseconds(sample.slowestStartMS))
+                }
+                Section {
+                    Text("首次播放包含工具调用的语音提示。插话从收到识别文字算起，止于本机发出停播指令。麦克风识别前的等待、扬声器实际静音时间和服务器取消耗时都不在内。")
+                    Text("计时只在本次通话内保留，挂断后清除。")
+                }.font(.footnote).foregroundStyle(.secondary)
+            }
+            .navigationTitle("通话响应时间").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { showTiming = false } } }
+        }
+    }
+    private func milliseconds(_ value: Int?) -> String {
+        value.map { $0 == 0 ? "小于 1 毫秒" : String($0) + " 毫秒" } ?? "暂无记录"
     }
 
     private var statusRegion: some View {
@@ -296,6 +325,7 @@ struct LiveTalk: View {
             backgroundHue = Persona.read(data).hue
         }
         .interactiveDismissDisabled(true)
+        .sheet(isPresented: $showTiming) { timingPanel.presentationDetents([.medium,.large]) }
         .sheet(isPresented: $showBackgroundTasks) {
             VoiceBackgroundSheet(call: call, client: call.backgroundTasks)
         }

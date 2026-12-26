@@ -33,6 +33,7 @@ import AVFoundation
         return (elapsed, total)
     }
 
+    var playbackBegan: (() -> Void)?
     var finished: (() -> Void)?
     /// Optional local synthesis for the unplayed portion when the remote TTS
     /// fails. The normal message reader may choose to show the failure instead.
@@ -128,6 +129,7 @@ import AVFoundation
                 guard canPlay?() != false else { endWorker(); return }
                 guard audio.play() else { throw URLError(.cannotDecodeContentData) }
                 audibleText = job.text
+                playbackBegan?()
                 unplayed = "" // never replay a segment once playback started
                 // Only one extra chunk is prepared while audio is playing.
                 // This keeps playback smooth without synthesizing unbounded

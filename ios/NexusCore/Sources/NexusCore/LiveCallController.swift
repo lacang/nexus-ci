@@ -72,6 +72,8 @@ final class LiveCallController: ObservableObject, Identifiable {
     private var toolFeedback = VoiceToolFeedbackGate()
     private var completedTurns = 0
     private var interruptions = 0
+    @Published private(set) var timing = VoiceResponseTiming()
+    private var clockNow: Double { ProcessInfo.processInfo.systemUptime }
 
     @Published private var capture = DuplexCaptureBuffer()
     var capturedPhrase: String { capture.phrase }
@@ -426,6 +428,10 @@ final class LiveCallController: ObservableObject, Identifiable {
                 let notice = backgroundTasks.takeAnnouncement() {
                 // A verified terminal receipt is announced only in an idle
                 // foreground call. It never interrupts conversation or reads data.
+                // Out-of-band task notices must not become the first response of a silent turn.
+                speaker.playbackBegan = nil
+                cloud.playbackBegan = nil
+                timing.discardPending()
                 if useCloud { cloud.append(notice, client: model.client) }
                 else { speakLocally(notice) }
             }
@@ -464,6 +470,7 @@ final class LiveCallController: ObservableObject, Identifiable {
         // A late final from the previous segment cannot shorten the timer
         // of the current partial or rotate a newer recognizer.
         guard capture.accepts(event) else { return }
+        let recognizedAt = clockNow
         let updated = capture.ingest(event, playback: reference)
         guard updated || event.final else { return }
         endpointTask?.cancel()
@@ -473,16 +480,19 @@ final class LiveCallController: ObservableObject, Identifiable {
             (dispatching || streaming || speaker.playing || cloud.playing) {
             bargedThisCapture = true
             interruptTurn()
+            timing.cutOff(detected: recognizedAt, stopped: clockNow)
         }
 
+        let wait = VoiceResponseTiming.quietTime(capture.phrase, final: event.final)
         endpointTask = Task {
             // A quiet hypothesis or final segment is an utterance boundary.
             // Revisions replace the pending text; cumulative ASR is never sent
             // twice. Recognition immediately gets a fresh request after commit.
             do {
-                try await Task.sleep(nanoseconds: event.final ? 320_000_000 : 720_000_000)
+                try await Task.sleep(nanoseconds: wait)
             } catch { return }
             guard active, !paused, !Task.isCancelled else { return }
+            timing.endpoint(recognized: recognizedAt, committed: clockNow)
             let phrase = capture.take()
             endpointTask = nil
             let interrupted = bargedThisCapture
@@ -608,6 +618,16 @@ final class LiveCallController: ObservableObject, Identifiable {
         enqueued = ""
         turn = UUID()
         let request = turn
+        timing.begin(request, at: clockNow)
+        let observeStart: () -> Void = { [weak self] in
+            guard let self, self.active, self.turn == request else { return }
+            let stamp = self.clockNow
+            self.timing.started(request, at: stamp)
+            self.speaker.playbackBegan = nil
+            self.cloud.playbackBegan = nil
+        }
+        speaker.playbackBegan = observeStart
+        cloud.playbackBegan = observeStart
         let previous = rows.last?.id
         bargedThisCapture = false
         dispatching = true
@@ -685,6 +705,9 @@ final class LiveCallController: ObservableObject, Identifiable {
     }
 
     private func stopPlayback() {
+        speaker.playbackBegan = nil
+        cloud.playbackBegan = nil
+        timing.discardPending()
         cloud.stop()
         speaker.stop()
         cloudPlaybackTime = ""
@@ -877,6 +900,7 @@ final class LiveCallController: ObservableObject, Identifiable {
             dispatching = false
             stopPlayback()
         }
+        timing = VoiceResponseTiming()
         cloud.fallback = nil
         cloud.unauthorized = nil
         cloud.canPlay = nil
@@ -911,6 +935,7 @@ private final class DuplexLocalSpeaker: NSObject, ObservableObject, AVSpeechSynt
     private var turnProfile = Persona.read(UserDefaults.standard.data(forKey: "dot.face") ?? Data())
     @Published private(set) var audibleText = ""
     private(set) var spoken = VoiceSpokenWindow()
+    var playbackBegan: (() -> Void)?
     var playing: Bool { !owned.isEmpty || synth.isSpeaking }
 
     override init() {
@@ -945,6 +970,7 @@ private final class DuplexLocalSpeaker: NSObject, ObservableObject, AVSpeechSynt
             self.current = id
             self.spoken = VoiceSpokenWindow()
             self.audibleText = text
+            self.playbackBegan?()
         }
     }
 
