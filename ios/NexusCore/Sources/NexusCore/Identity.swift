@@ -80,7 +80,7 @@ struct Persona: Codable, Equatable {
     static func read(_ data:Data) -> Persona { ((try? JSONDecoder().decode(Self.self,from:data)) ?? Self()).normalized }
 }
 
-enum DotMood: String, CaseIterable {
+enum DotMood: String, CaseIterable, Hashable {
     case idle, typing, thinking, reading, searching, coding, tool, dispatching, listening, speaking, completed, approval, error, sleeping, offline
     static func resolve(active: Bool,status: String?,error: String? = nil,online: Bool? = nil) -> Self {
         if online == false { return .offline }
@@ -129,6 +129,7 @@ struct DotFace: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var phase
     @State private var lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var rested=false
     var active=false
     var preview:Persona?=nil
     var mood:DotMood?=nil
@@ -139,6 +140,7 @@ struct DotFace: View {
     }
     private var appearance: Persona { (preview ?? Persona.read(stored)).normalized }
     private var state: DotMood { mood ?? (active ? .thinking : .idle) }
+    private var visibleState: DotMood { state == .idle && rested ? .sleeping:state }
     private var still: Bool { reduced || lowPower || phase != .active || appearance.motion == 3 || thumbnail }
     var body: some View {
         ZStack(alignment:.bottom) {
@@ -149,7 +151,7 @@ struct DotFace: View {
             }
             #if os(iOS)
             if thumbnail { portrait(appearance,0) }
-            else { Sculpture(style:appearance,mood:state,still:still,feedback:tapToken) }
+            else { Sculpture(style:appearance,mood:visibleState,still:still,feedback:tapToken) }
             #else
             TimelineView(.animation(minimumInterval:1/24,paused:still)) { context in
                 let t=still ? 0:context.date.timeIntervalSinceReferenceDate
@@ -161,6 +163,13 @@ struct DotFace: View {
         }.aspectRatio(1,contentMode:.fit)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .task(id:state) {
+            rested=false
+            if state == .idle && !thumbnail {
+                try? await Task.sleep(nanoseconds:45_000_000_000)
+                if !Task.isCancelled { rested=true }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)) { _ in
             lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
         }

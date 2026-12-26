@@ -424,13 +424,14 @@ private final class AvatarRig {
         }
         motionRoot.runAction(.sequence([transition,.repeatForever(breathe)]),forKey:"avatar.breathe")
         if !sleepy {
+            let delays=(0..<4).map{ _ in Double.random(in:2.8...5.4) }
             for eye in eyes {
                 func blink(_ delay:Double) -> SCNAction {
                     let close=SCNAction.customAction(duration:0.092) { n,t in n.scale.y=expressionScale*(1-0.94*Float(t/0.092)) }
                     let open=SCNAction.customAction(duration:0.12) { n,t in n.scale.y=expressionScale*(0.06+0.94*Float(t/0.12)) }
                     return .sequence([.wait(duration:delay),close,.wait(duration:0.035),open])
                 }
-                eye.runAction(.repeatForever(.sequence([blink(3.4),blink(4.7),blink(2.9),blink(5.1)])),forKey:"avatar.blink")
+                eye.runAction(.repeatForever(.sequence(delays.map{blink($0)})),forKey:"avatar.blink")
             }
         }
         for gaze in gazes {

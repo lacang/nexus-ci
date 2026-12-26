@@ -133,3 +133,17 @@ struct DuplexCaptureBuffer {
         current = nil
     }
 }
+
+/// Only measured signal reaches the avatar; invalid or unavailable samples are
+/// silence, and the user's reduced-motion setting overrides scaling.
+enum DuplexMeter {
+    static func normalized(_ measured: Double, gain: Double) -> Double {
+        guard measured.isFinite, gain.isFinite, measured >= 0, gain >= 0 else { return 0 }
+        return min(1, max(0, measured * gain))
+    }
+
+    static func avatarScale(level: Double, reduceMotion: Bool) -> Double {
+        guard !reduceMotion else { return 1 }
+        return 1 + 0.065 * normalized(level, gain: 1)
+    }
+}

@@ -234,7 +234,7 @@ struct ChatRootView: View {
                     #endif
                     if dot {
                         Button { showBriefing = true } label: {
-                            DotFace(active: model.dotStreaming, mood: DotMood.resolve(active: model.dotStreaming, status: model.dotPendingStatus, error: model.dotError))
+                            DotFace(active: model.dotStreaming || model.dotPreparing, mood: DotMood.resolve(active: model.dotStreaming || model.dotPreparing, status: model.dotPendingStatus, error: model.dotError, online: model.dotStatus?.online))
                                 .frame(width: 64, height: 64).offset(y: -6).allowsHitTesting(false)
                                 .frame(width: 44, height: 46).contentShape(Rectangle())
                         }.accessibilityLabel("Dot 简报与形象").accessibilityIdentifier("chat.avatar")
@@ -403,7 +403,7 @@ struct DotChat: View {
             }
             ConversationFeed(messages: model.dotMessages, pending: model.dotPendingText,
                              status: model.dotPendingStatus, streaming: model.dotStreaming,
-                             scrollTarget: findTarget, onEditUserMessage: model.dotDraft.isEmpty && model.dotFiles.isEmpty && model.dotPhotos.isEmpty ? { text in
+                             conversationKey: model.dotSessionId.map { "dot:" + $0 }, scrollTarget: findTarget, onEditUserMessage: model.dotDraft.isEmpty && model.dotFiles.isEmpty && model.dotPhotos.isEmpty ? { text in
                                  if model.dotDraft.isEmpty { model.dotDraft = text }
                              } : nil) { item in
                 selected = SelectedAttachment(item: item, agent: "hermes", sid: model.dotSessionId ?? "")
@@ -426,11 +426,62 @@ struct DotChat: View {
     }
 }
 
+private struct FeedRowGeometry: Equatable, Sendable {
+    let index: Int
+    let minY: CGFloat
+    let maxY: CGFloat
+}
+private struct FeedGeometry: Equatable, Sendable {
+    var rows: [FeedRowGeometry] = []
+    var end: CGFloat?
+}
+private struct FeedGeometryKey: PreferenceKey {
+    static var defaultValue = FeedGeometry()
+    static func reduce(value: inout FeedGeometry, nextValue: () -> FeedGeometry) {
+        let next = nextValue()
+        value.rows.append(contentsOf: next.rows)
+        if let end = next.end { value.end = end }
+    }
+}
+
+// Keep only position metadata, not conversation content, in RAM. This persists
+// while switching tabs, avoids stale generated UUIDs on a history refresh,
+// and is explicitly cleared on logout. It is not disk or cross-device storage.
+@MainActor
+enum ConversationScrollMemory {
+    struct Anchor: Equatable {
+        let index: Int
+        let timestamp: Int
+        let role: String
+        func resolve(in rows: [ChatMessage]) -> Int? {
+            guard !rows.isEmpty else { return nil }
+            if rows.indices.contains(index), rows[index].ts == timestamp, rows[index].role == role { return index }
+            if timestamp > 0 {
+                let matching = rows.indices.filter { rows[$0].ts == timestamp && rows[$0].role == role }
+                if let nearest = matching.min(by: { abs($0 - index) < abs($1 - index) }) { return nearest }
+            }
+            return min(max(0, index), rows.count - 1)
+        }
+    }
+    private static var anchors: [String: Anchor] = [:]
+    private(set) static var generation = 0
+    static func read(_ key: String) -> Anchor? { anchors[key] }
+    static func set(_ anchor: Anchor, for key: String) {
+        if anchors[key] == anchor { return }
+        if anchors.count >= 240, anchors[key] == nil, let first = anchors.keys.first { anchors.removeValue(forKey: first) }
+        anchors[key] = anchor
+    }
+    static func remove(_ key: String) { anchors.removeValue(forKey: key) }
+    static func clear() { anchors.removeAll(); generation &+= 1 }
+}
+
+@MainActor
 struct ConversationFeed: View {
     let messages: [ChatMessage]
     let pending: String
     let status: String
     let streaming: Bool
+    var conversationKey: String? = nil
     var scrollTarget: UUID? = nil
     var onEditUserMessage: ((String) -> Void)? = nil
     var attachment: ((AttachmentItem) -> Void)? = nil
@@ -438,23 +489,83 @@ struct ConversationFeed: View {
     @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
     @State private var following = true
     @State private var atEnd = true
+    @State private var restorationPending = true
+    @State private var viewportHeight: CGFloat = 0
+    @State private var previousTail = ""
+    @State private var previousCount = 0
+    @State private var viewportID = UUID()
+    @State private var memoryGeneration = 0
 
+    private var tailMarker: String {
+        guard let tail = messages.last else { return "" }
+        return String(messages.count) + ":" + String(tail.ts) + ":" + tail.role
+    }
+    private func visualID(_ index: Int) -> String {
+        let row = messages[index]
+        return "row:" + String(index) + ":" + String(row.ts) + ":" + row.role
+    }
+    private func restore(_ proxy: ScrollViewProxy) {
+        guard !messages.isEmpty else { return }
+        restorationPending = false
+        memoryGeneration = ConversationScrollMemory.generation
+        previousTail = tailMarker; previousCount = messages.count
+        if let key = conversationKey, let anchor = ConversationScrollMemory.read(key), let index = anchor.resolve(in: messages) {
+            following = false; atEnd = false
+            proxy.scrollTo(visualID(index), anchor: .top)
+        } else { following = true; proxy.scrollTo("bottom", anchor: .bottom) }
+    }
+    private func record(_ geometry: FeedGeometry) {
+        guard !restorationPending, viewportHeight > 0, memoryGeneration == ConversationScrollMemory.generation else { return }
+        let visibleEnd = geometry.end.map { $0 >= -8 && $0 <= viewportHeight + 8 } ?? false
+        atEnd = visibleEnd
+        if visibleEnd {
+            following = true
+            if let key = conversationKey { ConversationScrollMemory.remove(key) }
+            return
+        }
+        guard !following, let key = conversationKey,
+              let top = geometry.rows.filter({ $0.maxY > 0 && $0.minY < viewportHeight }).min(by: { $0.minY < $1.minY }),
+              messages.indices.contains(top.index) else { return }
+        let row = messages[top.index]
+        ConversationScrollMemory.set(.init(index: top.index, timestamp: row.ts, role: row.role), for: key)
+    }
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
-                    ForEach(messages) { message in
-                        ChatMessageBubble(message: message, onAttachment: attachment, onEditUserMessage: onEditUserMessage).id(message.id)
+                    ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
+                        ChatMessageBubble(message: message, onAttachment: attachment, onEditUserMessage: onEditUserMessage,
+                                          ratingKey: NexusLocalRatings.key(session: conversationKey, index: index, message: message))
+                            .id(visualID(index))
+                            .background {
+                                GeometryReader { geo in
+                                    let frame = geo.frame(in: .named(viewportID))
+                                    Color.clear.preference(key: FeedGeometryKey.self,
+                                                           value: FeedGeometry(rows: [.init(index: index, minY: frame.minY, maxY: frame.maxY)]))
+                                }.allowsHitTesting(false)
+                            }
                     }
                     if streaming || !pending.isEmpty || !status.isEmpty {
                         StreamingBubble(text: pending, status: status)
                     }
                     Color.clear.frame(height: 2).id("bottom")
-                        .onAppear { atEnd = true; following = true }
-                        .onDisappear { atEnd = false }
+                        .background {
+                            GeometryReader { geo in
+                                Color.clear.preference(key: FeedGeometryKey.self,
+                                                       value: FeedGeometry(end: geo.frame(in: .named(viewportID)).maxY))
+                            }.allowsHitTesting(false)
+                        }
                 }
                 .padding(.horizontal, 20).padding(.top, 16)
             }
+            .coordinateSpace(name: viewportID)
+            .background {
+                GeometryReader { geo in
+                    Color.clear.onAppear { viewportHeight = geo.size.height }
+                        .onChange(of: geo.size.height) { height in viewportHeight = height }
+                }.allowsHitTesting(false)
+            }
+            .onPreferenceChange(FeedGeometryKey.self) { geometry in Task { @MainActor in record(geometry) } }
             .scrollDismissesKeyboard(.interactively)
             .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { value in
                 if value.translation.height > 10 { following = false }
@@ -470,6 +581,7 @@ struct ConversationFeed: View {
                 if !following && !atEnd {
                     Button {
                         following = true
+                        if let key = conversationKey { ConversationScrollMemory.remove(key) }
                         withAnimation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.20)) { proxy.scrollTo("bottom", anchor: .bottom) }
                     } label: {
                         NexusControlIcon(symbol: "arrow.down", size: 17)
@@ -477,18 +589,29 @@ struct ConversationFeed: View {
                     }.buttonStyle(NexusPressStyle()).accessibilityLabel("回到最新消息").accessibilityIdentifier("chat.latest").padding(.bottom, 10)
                 }
             }
-            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
-            .onChange(of: messages.last?.id) { _ in
-                if messages.last?.role == "user" { following = true }
+            .onAppear { restore(proxy) }
+            .onChange(of: conversationKey) { _ in
+                restorationPending = true; following = true; previousTail = ""; previousCount = 0
+                restore(proxy)
+            }
+            .onChange(of: tailMarker) { marker in
+                if restorationPending { restore(proxy); return }
+                // A server refresh that merely replaces transient UUIDs does not
+                // count as a new outbound message or reset a reading position.
+                if marker != previousTail && messages.count > previousCount && messages.last?.role == "user" {
+                    following = true
+                    if let key = conversationKey { ConversationScrollMemory.remove(key) }
+                }
+                previousTail = marker; previousCount = messages.count
                 if following { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: scrollTarget) { target in
-                guard let target else { return }
+                guard let target, let index = messages.firstIndex(where: { $0.id == target }) else { return }
                 following = false
-                withAnimation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.20)) { proxy.scrollTo(target, anchor: .center) }
+                withAnimation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.20)) { proxy.scrollTo(visualID(index), anchor: .center) }
             }
             .onChange(of: pending) { _ in
-                if following { proxy.scrollTo("bottom", anchor: .bottom) }
+                if following && !restorationPending { proxy.scrollTo("bottom", anchor: .bottom) }
             }
         }
     }
@@ -559,6 +682,8 @@ struct ChatInput: View {
 
 private struct DotInput: View {
     @ObservedObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
     #if os(iOS)
     @State private var photo: PhotosPickerItem?
     @State private var showPhoto = false
@@ -567,6 +692,8 @@ private struct DotInput: View {
     @State private var showSkills = false
     @State private var showModelPanel = false
     @State private var showDictation = false
+    @State private var audioAllowedSession: String?
+    @State private var dictationCheck = UUID()
     @State private var loading = false
     @State private var error: String?
     #endif
@@ -592,17 +719,19 @@ private struct DotInput: View {
                                     Image(uiImage: ui).resizable().scaledToFill().frame(width: 62, height: 62)
                                         .clipShape(RoundedRectangle(cornerRadius: 12))
                                         .overlay(alignment: .topTrailing) { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.multicolor) }
-                                }.accessibilityLabel("移除图片")
+                                }.accessibilityLabel("移除图片").buttonStyle(NexusPressStyle())
+                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                             }
                         }
                         ForEach(model.dotFiles) { file in
                             Button { model.dotFiles.removeAll { $0.id == file.id } } label: {
                                 Label(file.name, systemImage: "xmark.circle").font(.footnote).padding(10)
                                     .background(Capsule().fill(Color.chatFill))
-                            }
+                            }.buttonStyle(NexusPressStyle()).transition(.opacity.combined(with: .scale(scale: 0.96)))
                         }
                     }.padding(.horizontal)
                 }
+                .transition(.opacity)
             }
             Button { showModelPanel = true } label: {
                 HStack { Text(model.dotRoute.label).font(.subheadline.weight(.semibold)).lineLimit(1); Image(systemName:"chevron.down").font(.caption2) }
@@ -616,7 +745,7 @@ private struct DotInput: View {
                       camera: {
                           if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true }
                           else { error = "相机不可用" }
-                      }, skills: { showSkills = true }, microphone: { showDictation = true },
+                      }, skills: { showSkills = true }, microphone: openDictation,
                       pasteImage: {
                           guard model.dotPhotos.count < 4 else { error = "每次最多选择四张图片。"; return }
                           if let pasted = UIPasteboard.general.image, let data = pasted.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) {
@@ -625,10 +754,15 @@ private struct DotInput: View {
                       }, submit: submit)
                 .disabled(loading && !model.dotStreaming && !model.dotPreparing)
         }
-        .sheet(isPresented: $showDictation) {
-            // The current Hermes attachment endpoint does not accept audio/mp4.
-            // The native sheet keeps recording controls but only confirmed text is attached.
-            NexusDictationSheet { text in model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n") + text }
+        .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.16), value: model.dotPhotos.count)
+        .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.16), value: model.dotFiles.count)
+        .sheet(isPresented: $showDictation, onDismiss: { dictationCheck = UUID(); audioAllowedSession = nil }) {
+            // Raw M4A is an optional archived attachment, not model audio understanding.
+            // Without a confirmed server capability the sheet still records locally,
+            // previews/exports and inserts confirmed text only.
+            NexusDictationSheet(acceptAudio: audioReceiver) { text in
+                model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n") + text
+            }
         }
         .sheet(isPresented: $showCamera) {
             NexusCameraPicker { image in
@@ -681,6 +815,34 @@ private struct DotInput: View {
         #endif
     }
     #if os(iOS)
+    // Fail closed: only advertise audio for the exact authenticated session
+    // after its attachment endpoint acknowledges the extension. A missing list,
+    // network error, logout, or session switch leaves text dictation available.
+    private func openDictation() {
+        audioAllowedSession = nil
+        let check = UUID()
+        dictationCheck = check
+        showDictation = true
+        guard model.authenticated, let sid = model.dotSessionId, !sid.isEmpty,
+              let encoded = sid.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#%"))) else { return }
+        Task {
+            guard let result = try? await model.client.decode(AttachmentListResponse.self, path: "api/agents/hermes/sessions/\(encoded)/attachments"),
+                  result.allowed_extensions?.contains(where: { $0.lowercased() == ".m4a" }) == true,
+                  showDictation, model.authenticated, model.dotSessionId == sid, dictationCheck == check else { return }
+            audioAllowedSession = sid
+        }
+    }
+    private var audioReceiver: ((Data) -> Void)? {
+        guard model.authenticated, let sid = model.dotSessionId, audioAllowedSession == sid else { return nil }
+        return { data in
+            guard model.authenticated, model.dotSessionId == sid, audioAllowedSession == sid,
+                  data.count > 1000, data.count <= 10_000_000 else {
+                error = "当前会话未确认音频附件支持，或录音文件超限。"; return
+            }
+            let name = "语音录音-" + String(Int(Date().timeIntervalSince1970)) + ".m4a"
+            model.dotFiles.append(PendingAttachment(name: name, mimeType: "audio/mp4", data: data))
+        }
+    }
     nonisolated private static func jpeg(_ data: Data) -> Data? {
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                         kCGImageSourceCreateThumbnailWithTransform: true,

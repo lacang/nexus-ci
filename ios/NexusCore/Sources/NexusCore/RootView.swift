@@ -32,6 +32,9 @@ public struct RootView: View {
         .onAppear { NexusReplyReader.shared.host = model }
         .task { await model.onAppear() }
         .onOpenURL { url in model.handleDeepLink(url) }
+        .onChange(of: model.authenticated) { signedIn in
+            if !signedIn { Task { @MainActor in ConversationScrollMemory.clear(); NexusLocalRatings.clear() } }
+        }
         .onChange(of: scenePhase) { phase in
             if phase == .background && model.authenticated && model.biometricEnabled { model.setBiometric(true) }
             if phase == .active { Task { await model.onForeground() } }

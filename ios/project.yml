@@ -23,7 +23,7 @@ targets:
         CFBundleName: "Tianshu Nexus"
         CFBundleDisplayName: "Tianshu Nexus"
         CFBundleShortVersionString: "0.9.1"
-        CFBundleVersion: "20"
+        CFBundleVersion: "21"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -46,7 +46,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus
         MARKETING_VERSION: "0.9.1"
-        CURRENT_PROJECT_VERSION: "20"
+        CURRENT_PROJECT_VERSION: "21"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic

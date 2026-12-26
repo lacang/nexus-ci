@@ -137,7 +137,8 @@ struct ModelChatView: View {
                 .background(Color.nexusWarning.opacity(0.08))
             }
             ConversationFeed(messages: messages, pending: model.providerPendingText[providerId] ?? "",
-                             status: model.providerPendingStatus[providerId] ?? "", streaming: streaming)
+                             status: model.providerPendingStatus[providerId] ?? "", streaming: streaming,
+                             conversationKey:session.map { "provider:"+providerId+":"+$0.id })
                 .id(model.providerCurrentSession[providerId])
             composer
         }

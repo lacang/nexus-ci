@@ -43,4 +43,8 @@ func runVoiceDuplexChecks(_ check: (Bool, String) -> Void) {
     let chunks = DuplexText.ttsChunks(long)
     check(chunks.joined() == long && chunks.allSatisfy { $0.count <= 120 }, "付费合成字符完整且块大小受限")
     check(DuplexText.ttsChunks(" \n").isEmpty, "空白不上送 TTS")
+    check(DuplexMeter.normalized(0.2, gain: 5) == 1, "实测音量按增益饱和")
+    check(DuplexMeter.normalized(.nan, gain: 5) == 0, "无效音量不驱动动画")
+    check(DuplexMeter.avatarScale(level: 0, reduceMotion: false) == 1, "静音不产生虚假振幅")
+    check(DuplexMeter.avatarScale(level: 1, reduceMotion: true) == 1, "减少动态效果禁用音量缩放")
 }

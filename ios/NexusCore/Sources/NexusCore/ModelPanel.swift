@@ -11,133 +11,318 @@ func shortModel(_ raw:String) -> String {
     let known = ["glm-5-4":"GLM 5.4","glm-5.4":"GLM 5.4","glm-5.3":"GLM 5.3","deepseek-flash":"DeepSeek Flash","deepseek-v4-pro":"DeepSeek V4 Pro","hy4-flash":"混元 4 Flash"]
     return known[value] ?? value.replacingOccurrences(of:"-",with:" ").capitalized
 }
-struct ModelPanel:View {
-    @ObservedObject var model:AppModel
-    let dot:Bool
-    @State var choice:RouteChoice
+struct ModelPanel: View {
+    @ObservedObject var model: AppModel
+    let dot: Bool
+    @State var choice: RouteChoice
     @State private var search = ""
     @State private var levels = [String:[String:[String]]]()
     @State private var loadingLevels = true
     @State private var levelsProblem: String?
-    @AppStorage("nexus.reduceMotion") private var reduceMotion = false
+    @State private var prefs = ModelPreferences.load()
+    @State private var showHidden = false
+    @State private var expanded = Set<String>()
+    @State private var rename: ModelIdentity?
+    @State private var aliasDraft = ""
+    @State private var naming = false
     @Environment(\.dismiss) private var dismiss
-    var options:[String] { levels[choice.provider]?[choice.model] ?? [] }
-    var providers:[Provider] { model.providers.filter{$0.isConfigured && $0.isEnabled} }
-    var body:some View {
-        NavigationStack {
-            List {
-                Section("当前选择") {
-                    VStack(alignment: .leading, spacing: NexusSpace.xs) {
-                        Text(choice.model.isEmpty ? (dot ? "跟随 Hermes" : "请选择模型") : shortModel(choice.model)).font(NexusFont.title)
-                        if !choice.model.isEmpty {
-                            Text((providers.first { $0.id == choice.provider }?.name ?? choice.provider) + " · " + effortName(choice.effort))
-                                .font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, NexusSpace.sm)
-                    if dot {
-                        Button { choice = RouteChoice() } label: {
-                            HStack {
-                                Label("跟随 Hermes 会话", systemImage: "sparkles")
-                                Spacer()
-                                if choice.model.isEmpty { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.nexusAccent) }
-                            }.frame(minHeight: 44).contentShape(Rectangle())
-                        }.buttonStyle(NexusPressStyle())
-                        .accessibilityAddTraits(choice.model.isEmpty ? .isSelected : [])
-                    }
+
+    private var options: [String] { levels[choice.provider]?[choice.model] ?? [] }
+    private var providers: [Provider] { model.providers.filter { $0.isConfigured && $0.isEnabled } }
+    private var strengths: [String] { [""] + options.filter { !$0.isEmpty } }
+    private var favoriteRows: [ModelIdentity] {
+        var rows = [ModelIdentity]()
+        for p in providers {
+            for name in p.models ?? [] {
+                if prefs.favorite(p.id,name) && (showHidden || !prefs.isHidden(p.id,name)) {
+                    rows.append(ModelIdentity(provider:p.id,model:name))
                 }
-                Section("供应商") {
-                    ScrollView(.horizontal,showsIndicators:false) {
-                        HStack {
-                            ForEach(providers) { p in
-                                Button {
-                                    choice = RouteChoice(provider:p.id,model:p.selected_model ?? p.models?.first ?? "")
-                                    search = ""
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        if p.id == choice.provider { Image(systemName: "checkmark").font(.caption.weight(.semibold)) }
-                                        Text(p.name).font(NexusFont.callout.weight(.medium)).lineLimit(1)
-                                    }.padding(.horizontal, 14).frame(minHeight: 44)
-                                        .nexusGlass(radius: 22)
-                                        .foregroundStyle(p.id == choice.provider ? Color.nexusAccent : Color.nexusTextPrimary)
-                                        .contentShape(Rectangle())
-                                }.buttonStyle(NexusPressStyle())
-                                 .accessibilityAddTraits(p.id == choice.provider ? .isSelected : [])
-                            }
-                        }
-                    }
-                }
-                if !choice.model.isEmpty {
-                    Section("推理强度") {
-                        if loadingLevels { LoadingRow("正在读取模型支持的档位…") }
-                        else if let problem = levelsProblem { ErrorBanner("未能核实推理档位：" + problem) { Task { await refreshLevels() } } }
-                        else if options.isEmpty {
-                            Text("当前接口未声明可调档位，沿用模型默认值。").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
-                        } else {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: 8)], spacing: 8) {
-                                ForEach([""] + options.filter { !$0.isEmpty }, id: \.self) { level in
-                                    Button { choice.effort = level } label: {
-                                        HStack(spacing: 4) {
-                                            if level == choice.effort { Image(systemName: "checkmark").font(.caption.weight(.semibold)) }
-                                            Text(effortName(level)).font(NexusFont.callout.weight(.medium))
-                                        }
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                        .foregroundStyle(level == choice.effort ? Color.nexusAccent : Color.nexusTextPrimary)
-                                        .nexusGlass(radius: 16)
-                                        .contentShape(Rectangle())
-                                    }.buttonStyle(NexusPressStyle())
-                                     .accessibilityAddTraits(level == choice.effort ? .isSelected : [])
-                                }
-                            }
-                        }
-                    }
-                }
-                ForEach(providers.filter{!search.isEmpty || choice.provider == $0.id || choice.provider.isEmpty}) { p in
-                    Section(p.name) {
-                        ForEach((p.models ?? []).filter{search.isEmpty || ($0+" "+shortModel($0)).localizedCaseInsensitiveContains(search)},id:\.self) { name in
-                            Button { choice = RouteChoice(provider:p.id,model:name) } label: {
-                                HStack {
-                                    VStack(alignment:.leading,spacing:3) {
-                                        Text(shortModel(name)).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
-                                        if shortModel(name) != name { Text(name).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary).lineLimit(2) }
-                                    }
-                                    Spacer()
-                                    if choice.provider == p.id && choice.model == name { Image(systemName:"checkmark.circle.fill").foregroundStyle(Color.nexusAccent) }
-                                }.frame(minHeight: 44).contentShape(Rectangle())
-                            }.buttonStyle(NexusPressStyle())
-                            .accessibilityAddTraits(choice.provider == p.id && choice.model == name ? .isSelected : [])
-                        }
-                    }
-                }
-                if let error = model.providersError { Text(error).foregroundStyle(.red) }
-                NavigationLink("管理供应商与密钥") { ProvidersView(model:model) }
-            }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(NexusBackdrop())
-            .searchable(text:$search,prompt:"搜索全部模型")
-            .navigationTitle(dot ? "Dot 使用的模型":"选择模型")
-            .toolbar {
-                ToolbarItem(placement:.cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement:.confirmationAction) { Button("应用") {
-                    if !loadingLevels && levelsProblem == nil && !options.contains(choice.effort) { choice.effort = "" }
-                    Haptics.impact()
-                    if dot { model.dotRoute = choice }
-                    else {
-                        let q = model.quickStore
-                        q.provider = choice.provider; q.model = choice.model; q.effort = choice.effort; q.caps = levels
-                    }
-                    dismiss()
-                }.disabled(!dot && choice.model.isEmpty) }
             }
-            .task {
-                if model.authenticated { await model.refreshProviders() } else { loadingLevels = false; return }
-                await refreshLevels()
+        }
+        return rows
+    }
+    private var recentRows: [ModelIdentity] {
+        prefs.recent.filter { item in
+            known(item) && (showHidden || !prefs.isHidden(item.provider,item.model))
+        }
+    }
+
+    var body: some View {
+        NavigationStack { panelList }
+    }
+
+    private var panelList: some View {
+        List {
+            currentSection
+            providerSection
+            reasoningSection
+            orderingSection
+            shortcutSections
+            supplierSections
+            errorSection
+            NavigationLink("管理供应商与密钥") { ProvidersView(model:model) }
+        }
+        .nexusGroupedList()
+        .scrollContentBackground(.hidden)
+        .background(NexusBackdrop())
+        .searchable(text:$search,prompt:"搜索全部模型")
+        .navigationTitle(dot ? "Dot 使用的模型":"选择模型")
+        .alert("自定义显示名称",isPresented:$naming) {
+            TextField("留空恢复默认",text:$aliasDraft)
+            Button("保存",action:saveAlias)
+            Button("取消",role:.cancel) {}
+        } message: { Text("只改变本机显示名，不改变服务端模型 ID。") }
+        .toolbar { panelToolbar }
+        .task { await preparePanel() }
+    }
+
+    @ToolbarContentBuilder private var panelToolbar: some ToolbarContent {
+        ToolbarItem(placement:.cancellationAction) { Button("取消") { dismiss() } }
+        ToolbarItem(placement:.confirmationAction) {
+            Button("应用",action:applyChoice).disabled(!dot && choice.model.isEmpty)
+        }
+    }
+
+    private var currentSection: some View {
+        Section("当前选择") {
+            VStack(alignment:.leading,spacing:NexusSpace.xs) {
+                Text(choice.model.isEmpty ? (dot ? "跟随 Hermes":"请选择模型") : display(choice.provider,choice.model))
+                    .font(NexusFont.title)
+                if !choice.model.isEmpty {
+                    Text(model.providerName(choice.provider)+" · "+effortName(choice.effort))
+                        .font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,NexusSpace.sm)
+            if dot { followHermesButton }
+        }
+    }
+
+    private var followHermesButton: some View {
+        Button { choice = RouteChoice() } label: {
+            HStack {
+                Label("跟随 Hermes 会话",systemImage:"sparkles")
+                Spacer()
+                if choice.model.isEmpty { Image(systemName:"checkmark.circle.fill").foregroundStyle(Color.nexusAccent) }
+            }.frame(minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(NexusPressStyle())
+        .accessibilityAddTraits(choice.model.isEmpty ? .isSelected : [])
+    }
+
+    private var providerSection: some View {
+        Section("供应商") {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack {
+                    ForEach(providers) { provider in providerChip(provider) }
+                }
             }
         }
     }
+
+    private func providerChip(_ provider: Provider) -> some View {
+        let selected = provider.id == choice.provider
+        return Button {
+            pick(provider.id,provider.selected_model ?? provider.models?.first ?? "")
+            search = ""
+        } label: {
+            HStack(spacing:6) {
+                if selected { Image(systemName:"checkmark").font(.caption.weight(.semibold)) }
+                Text(provider.name).font(NexusFont.callout.weight(.medium)).lineLimit(1)
+            }
+            .padding(.horizontal,14).frame(minHeight:44)
+            .nexusGlass(radius:22)
+            .foregroundStyle(selected ? Color.nexusAccent:Color.nexusTextPrimary)
+            .contentShape(Rectangle())
+        }.buttonStyle(NexusPressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var reasoningSection: some View {
+        if !choice.model.isEmpty {
+            Section("推理强度") {
+                if loadingLevels {
+                    LoadingRow("正在读取模型支持的档位…")
+                } else if let problem = levelsProblem {
+                    ErrorBanner("未能核实推理档位："+problem) { Task { await refreshLevels() } }
+                } else if options.isEmpty {
+                    Text("当前接口未声明可调档位，沿用模型默认值。")
+                        .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
+                } else {
+                    strengthGrid
+                }
+            }
+        }
+    }
+
+    private var strengthGrid: some View {
+        LazyVGrid(columns:[GridItem(.adaptive(minimum:82),spacing:8)],spacing:8) {
+            ForEach(strengths,id:\.self) { level in strengthChip(level) }
+        }
+    }
+
+    private func strengthChip(_ level: String) -> some View {
+        let selected = level == choice.effort
+        return Button { choice.effort=level } label: {
+            HStack(spacing:4) {
+                if selected { Image(systemName:"checkmark").font(.caption.weight(.semibold)) }
+                Text(effortName(level)).font(NexusFont.callout.weight(.medium))
+            }
+            .frame(maxWidth:.infinity,minHeight:44)
+            .foregroundStyle(selected ? Color.nexusAccent:Color.nexusTextPrimary)
+            .nexusGlass(radius:16).contentShape(Rectangle())
+        }
+        .buttonStyle(NexusPressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var orderingSection: some View {
+        Section("显示与排序") {
+            Picker("排序",selection:sortBinding) {
+                ForEach(ModelSort.allCases,id:\.self) { sort in Text(sort.title).tag(sort) }
+            }
+            Toggle("查看已隐藏模型",isOn:$showHidden)
+        }
+    }
+
+    private var sortBinding: Binding<ModelSort> {
+        Binding<ModelSort>(get:{ prefs.sort },set:{ value in prefs.sort=value;prefs.save() })
+    }
+
+    @ViewBuilder private var shortcutSections: some View {
+        if search.isEmpty {
+            if !favoriteRows.isEmpty {
+                Section("收藏") {
+                    ForEach(favoriteRows) { item in shortcutRow(item) }
+                }
+            }
+            if !recentRows.isEmpty {
+                Section("最近使用") {
+                    ForEach(recentRows) { item in shortcutRow(item) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func shortcutRow(_ item: ModelIdentity) -> some View {
+        if let provider = providers.first(where:{$0.id==item.provider}) { modelRow(provider,item.model) }
+    }
+
+    private var supplierSections: some View {
+        ForEach(providers) { provider in supplierSection(provider) }
+    }
+
+    private func filteredNames(_ provider: Provider) -> [String] {
+        let names=prefs.ordered(provider.id,provider.models ?? [],showHidden:showHidden)
+        return names.filter { name in
+            search.isEmpty || (name+" "+display(provider.id,name)+" "+provider.name).localizedCaseInsensitiveContains(search)
+        }
+    }
+
+    @ViewBuilder private func supplierSection(_ provider: Provider) -> some View {
+        let names=filteredNames(provider)
+        if !names.isEmpty {
+            Section {
+                DisclosureGroup(isExpanded:expandedBinding(provider.id)) {
+                    ForEach(names,id:\.self) { name in modelRow(provider,name) }
+                } label: {
+                    HStack {
+                        Text(provider.name).font(NexusFont.headline)
+                        Spacer()
+                        Text("\(names.count) 个").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private func expandedBinding(_ id:String) -> Binding<Bool> {
+        Binding<Bool>(get:{ !search.isEmpty || expanded.contains(id) },set:{ value in
+            if value { expanded.insert(id) } else { expanded.remove(id) }
+        })
+    }
+
+    private func modelRow(_ provider: Provider, _ name: String) -> some View {
+        HStack(spacing:4) {
+            modelSelectButton(provider,name)
+            modelManagementButton(provider,name)
+        }
+    }
+
+    private func modelSelectButton(_ provider:Provider,_ name:String) -> some View {
+        let selected=choice.provider==provider.id && choice.model==name
+        return Button { pick(provider.id,name) } label: {
+            HStack {
+                VStack(alignment:.leading,spacing:3) {
+                    Text(display(provider.id,name)).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
+                    Text(name).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary).lineLimit(2)
+                    if prefs.isHidden(provider.id,name) { Text("已隐藏").font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                if selected { Image(systemName:"checkmark.circle.fill").foregroundStyle(Color.nexusAccent) }
+            }.frame(minHeight:44).contentShape(Rectangle())
+        }
+        .buttonStyle(NexusPressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func modelManagementButton(_ provider:Provider,_ name:String) -> some View {
+        let item=ModelIdentity(provider:provider.id,model:name)
+        let favorite=prefs.favorite(provider.id,name)
+        let hidden=prefs.isHidden(provider.id,name)
+        let selected=choice.provider==provider.id && choice.model==name
+        return Menu {
+            Button(favorite ? "取消收藏":"收藏") { prefs.toggleFavorite(item);prefs.save();Haptics.tick() }
+            Button(hidden ? "取消隐藏":"隐藏模型") { prefs.toggleHidden(item);prefs.save() }
+                .disabled(selected && !hidden)
+            Button("设置显示名称") { rename=item;aliasDraft=prefs.alias(provider.id,name) ?? "";naming=true }
+        } label: {
+            Image(systemName:favorite ? "star.fill":"ellipsis.circle")
+                .foregroundStyle(favorite ? Color.yellow:Color.nexusTextSecondary)
+                .frame(width:44,height:44)
+        }.buttonStyle(.plain).accessibilityLabel("管理模型 "+name)
+    }
+
+    @ViewBuilder private var errorSection:some View {
+        if let error=model.providersError { Text(error).foregroundStyle(.red) }
+    }
+
+    private func known(_ item:ModelIdentity) -> Bool {
+        providers.contains { $0.id==item.provider && ($0.models ?? []).contains(item.model) }
+    }
+    private func display(_ provider:String,_ name:String) -> String {
+        prefs.alias(provider,name) ?? shortModel(name)
+    }
+    private func pick(_ provider:String,_ name:String) {
+        choice=RouteChoice(provider:provider,model:name,effort:prefs.effort(provider,name))
+        expanded.insert(provider)
+    }
+    private func saveAlias() {
+        if let rename { prefs.setAlias(aliasDraft,rename);prefs.save() }
+    }
+    private func applyChoice() {
+        if !loadingLevels && levelsProblem==nil && !options.contains(choice.effort) { choice.effort="" }
+        Haptics.impact()
+        prefs.select(ModelIdentity(provider:choice.provider,model:choice.model),effort:choice.effort,dot:dot)
+        prefs.save()
+        if dot { model.dotRoute=choice }
+        else {
+            let q=model.quickStore
+            q.provider=choice.provider;q.model=choice.model;q.effort=choice.effort;q.caps=levels
+        }
+        dismiss()
+    }
+    private func preparePanel() async {
+        guard model.authenticated else { loadingLevels=false;return }
+        await model.refreshProviders()
+        if !choice.provider.isEmpty { expanded.insert(choice.provider) }
+        else if let first=providers.first { expanded.insert(first.id) }
+        await refreshLevels()
+    }
     private func refreshLevels() async {
-        loadingLevels = true; levelsProblem = nil
-        defer { loadingLevels = false }
+        loadingLevels=true;levelsProblem=nil
+        defer { loadingLevels=false }
         do {
-            typealias Levels = [String:[String:[String]]]
-            levels = try await model.client.decode(Levels.self, path: "api/providers/capabilities")
-        } catch { levelsProblem = error.localizedDescription }
+            typealias Levels=[String:[String:[String]]]
+            levels=try await model.client.decode(Levels.self,path:"api/providers/capabilities")
+        } catch { levelsProblem=error.localizedDescription }
     }
 }

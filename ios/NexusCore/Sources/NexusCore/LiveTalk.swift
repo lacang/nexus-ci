@@ -32,13 +32,33 @@ struct LiveTalk: View {
         return model.dotMessages
     }
     private var phase: String {
-        if paused { return "麦克风已关闭" }
         if let issue = input.problem { return issue }
-        if cancelPending { return "正在停止上一轮 · 仍可说话" }
+        if cancelPending { return "正在停止上一轮 · " + (paused ? "麦克风已关闭" : "仍可说话") }
         if heldForStop { return "等待服务器确认停止 · 语音已保留" }
-        if dispatching || streaming { return "正在思考 · 可以插话" }
-        if speaking { return "讲解中 · 可以插话" }
+        if speaking { return paused ? "讲解中 · 麦克风已关闭" : "讲解中 · 可以插话" }
+        if dispatching || streaming { return paused ? "正在思考 · 麦克风已关闭" : "正在思考 · 可以插话" }
+        if speaker.playing || cloud.playing { return "准备朗读" }
+        if paused { return "麦克风已关闭" }
         return input.active ? "在听" : "准备麦克风"
+    }
+    private var avatarMood: DotMood {
+        if speaking { return .speaking }
+        if cancelPending || heldForStop { return .thinking }
+        if let issue = input.problem, !issue.isEmpty { return .error }
+        if dispatching || streaming {
+            let state = mode == "quick" ? q.status :
+                (mode == "provider" ? model.providerPendingStatus[provider] : model.dotPendingStatus)
+            return DotMood.resolve(active: true, status: state)
+        }
+        if speaker.playing || cloud.playing { return .thinking }
+        if input.active && !paused { return .listening }
+        if let problem, !problem.isEmpty { return .error }
+        return .idle
+    }
+    private var avatarScale: CGFloat {
+        let amplitude = speaking ? playbackMeter : (input.active && !paused ? microphoneMeter : 0)
+        let reduced = reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled
+        return CGFloat(DuplexMeter.avatarScale(level: amplitude, reduceMotion: reduced))
     }
 
     @StateObject private var cloud = VoiceQueue()
@@ -68,8 +88,11 @@ struct LiveTalk: View {
     @State private var speaking = false
     @State private var notice: String?
     @State private var route = NexusDuplexRoute.automatic
-    @State private var meterLevel = 0.0
+    @State private var microphoneMeter = 0.0
+    @State private var playbackMeter = 0.0
     @State private var currentRoute = ""
+    @AppStorage("dot.face") private var storedPersona = Data()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
 
@@ -78,10 +101,19 @@ struct LiveTalk: View {
             Text(mode == "dot" ? "Dot" : (mode == "quick" ? shortModel(q.model) : model.providerName(provider)))
                 .font(.title2.bold())
             Spacer()
-            DotFace(active: streaming || speaking || !capture.phrase.isEmpty).frame(maxHeight: 260)
+            DotFace(active: streaming || speaking || !capture.phrase.isEmpty, mood: avatarMood)
+                .frame(maxHeight: 300)
+                .scaleEffect(avatarScale)
+                .animation(reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeOut(duration: 0.10), value: avatarScale)
             Text(phase).foregroundStyle(.secondary)
-            ProgressView(value: meterLevel).padding(.horizontal, 64)
-                .accessibilityLabel(speaking ? "当前音频测量" : "麦克风实时音量")
+            if input.active && !paused {
+                ProgressView(value: microphoneMeter).padding(.horizontal, 64)
+                    .accessibilityLabel("麦克风实测音量")
+            }
+            if speaking && !cloud.audibleText.isEmpty {
+                ProgressView(value: playbackMeter).padding(.horizontal, 64)
+                    .accessibilityLabel("豆包音频实测音量")
+            }
             if !currentRoute.isEmpty { Text(currentRoute).font(.caption).foregroundStyle(.secondary) }
             ScrollView {
                 Text(capture.phrase.isEmpty ? queuedPhrase : capture.phrase).foregroundStyle(.secondary)
@@ -128,12 +160,19 @@ struct LiveTalk: View {
                     Image(systemName: "stop.fill").frame(width: 54, height: 54).nexusGlass(radius: 27)
                 }
                 .accessibilityLabel("停止本轮回复")
-                .disabled(!(dispatching || streaming || speaking))
+                .disabled(!(dispatching || streaming || speaker.playing || cloud.playing))
                 Button { close(); dismiss() } label: {
                     Image(systemName: "phone.down.fill").foregroundStyle(.white).frame(width: 62, height: 62).background(.red, in: Circle())
                 }.accessibilityLabel("挂断")
             }.font(.title2).buttonStyle(.plain)
-        }.padding().background(NexusBackdrop())
+        }.padding().background {
+            NexusBackdrop().overlay {
+                RadialGradient(
+                    colors: [Persona.palette[Persona.read(storedPersona).hue].opacity(0.18), .clear],
+                    center: .center, startRadius: 30, endRadius: 430
+                ).allowsHitTesting(false)
+            }.ignoresSafeArea()
+        }
             .onDisappear { close() }
             .onChange(of: scene) { if $0 == .background { close(); dismiss() } }
             .onReceive(input.$event) { event in
@@ -165,8 +204,11 @@ struct LiveTalk: View {
                 await input.start(duplex: true, route: route)
                 if !active || paused { input.stop(keepSession: active); continue }
             }
-            speaking = speaker.playing || cloud.playing
-            meterLevel = min(1.0, max(0, max(input.level * 5, cloud.audioLevel)))
+            // A queued TTS HTTP request is not yet audible. The local system
+            // synth reports real start/finish only; no fake output amplitude.
+            speaking = (speaker.playing && !speaker.audibleText.isEmpty) || !cloud.audibleText.isEmpty
+            microphoneMeter = DuplexMeter.normalized(paused ? 0 : input.level, gain: 5)
+            playbackMeter = DuplexMeter.normalized(cloud.audibleText.isEmpty ? 0 : cloud.audioLevel, gain: 3)
             let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portName }
             currentRoute = outputs.joined(separator: " / ")
             if dispatching && streaming { speak(output, final: false) }

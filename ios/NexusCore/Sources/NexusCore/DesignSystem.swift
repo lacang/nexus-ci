@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -242,6 +243,18 @@ struct NexusMetricTile: View {
     }
 }
 
+// The iOS grouped presentation is not an available macOS ListStyle.
+// Retain native visual design on iPhone and a supported native list on Mac.
+extension View {
+    @ViewBuilder func nexusGroupedList() -> some View {
+        #if os(iOS)
+        self.listStyle(.insetGrouped)
+        #else
+        self.listStyle(.plain)
+        #endif
+    }
+}
+
 // MARK: - 基础组件
 public struct StatusPill: View {
     public let text: String
@@ -428,7 +441,7 @@ public struct MarkdownText: View {
                         .padding(.vertical, NexusSpace.xs)
                         .background(Color.nexusGroupedFill.opacity(0.6))
                         ScrollView(.horizontal, showsIndicators: false) {
-                            Text(code)
+                            Text(NexusCodeHighlight.attributed(code, language: lang))
                                 .font(NexusFont.monoSmall)
                                 .foregroundStyle(Color.nexusTextPrimary)
                                 .textSelection(.enabled)
@@ -571,15 +584,76 @@ private struct NexusMarkdownProse: View {
     }
 }
 
+// Conservative, bounded native token highlighting. Unknown syntaxes still show
+// the original code, and copy always uses the unchanged source string.
+private enum NexusCodeHighlight {
+    static func attributed(_ code: String, language: String) -> AttributedString {
+        guard code.utf16.count <= 40_000 else { return AttributedString(code) }
+        let keywords = "let|var|const|func|def|class|struct|enum|protocol|extension|import|from|return|if|else|elif|guard|switch|case|for|while|try|catch|except|throw|async|await|yield|in|do|break|continue|public|private|mutating|static|new|true|false|null|nil|None|True|False"
+        let comment = ["python","py","bash","sh","shell","yaml","yml","ruby","rb"].contains(language.lowercased()) ? #"#[^\n]*"# : #"//[^\n]*|/\*[\s\S]*?\*/"#
+        let pattern = "(" + comment + #")|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b("# + keywords + #")\b|\b([0-9]+(?:\.[0-9]+)?)\b"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return AttributedString(code) }
+        let original = code as NSString
+        var output = AttributedString()
+        var cursor = 0
+        for match in regex.matches(in: code, range: NSRange(location: 0, length: original.length)) {
+            if match.range.location > cursor {
+                output.append(AttributedString(original.substring(with: NSRange(location: cursor, length: match.range.location - cursor))))
+            }
+            var segment = AttributedString(original.substring(with: match.range))
+            if match.range(at: 1).location != NSNotFound { segment.foregroundColor = Color.nexusTextTertiary }
+            else if match.range(at: 2).location != NSNotFound { segment.foregroundColor = Color.nexusSuccess }
+            else if match.range(at: 3).location != NSNotFound { segment.foregroundColor = Color.nexusInfo }
+            else { segment.foregroundColor = Color.nexusWarning }
+            output.append(segment)
+            cursor = NSMaxRange(match.range)
+        }
+        if cursor < original.length { output.append(AttributedString(original.substring(from: cursor))) }
+        return output
+    }
+}
+
+// Persist ratings locally only. The digest distinguishes replies by session,
+// position and text without saving their plaintext. Logout removes the ledger;
+// this is not feedback sent to any model provider.
+enum NexusLocalRatings {
+    private static let storage = "nexus.localReplyRatings.v1"
+    static func key(session: String?, index: Int, message: ChatMessage) -> String? {
+        guard let session, message.role == "assistant", !message.text.isEmpty else { return nil }
+        let digest = SHA256.hash(data: Data((session + "\u{001F}" + String(index) + "\u{001F}" + message.text).utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+    static func read(_ key: String?) -> Int {
+        guard let key else { return 0 }
+        return (UserDefaults.standard.dictionary(forKey: storage)?[key] as? Int) ?? 0
+    }
+    static func store(_ value: Int, key: String?) {
+        guard let key else { return }
+        var ratings = UserDefaults.standard.dictionary(forKey: storage) as? [String: Int] ?? [:]
+        if value == 0 { ratings.removeValue(forKey: key) }
+        else {
+            if ratings.count >= 1000, ratings[key] == nil, let first = ratings.keys.sorted().first { ratings.removeValue(forKey: first) }
+            ratings[key] = value
+        }
+        UserDefaults.standard.set(ratings, forKey: storage)
+    }
+    static func clear() { UserDefaults.standard.removeObject(forKey: storage) }
+}
+
 // MARK: - 消息气泡
 public struct ChatMessageBubble: View {
     public let message: ChatMessage
     @State private var localRating = 0
     public var onAttachment: ((AttachmentItem) -> Void)?
     public var onEditUserMessage: ((String) -> Void)?
+    public var ratingKey: String?
     public init(message: ChatMessage, onAttachment: ((AttachmentItem) -> Void)? = nil,
-                onEditUserMessage: ((String) -> Void)? = nil) {
-        self.message = message; self.onAttachment = onAttachment; self.onEditUserMessage = onEditUserMessage
+                onEditUserMessage: ((String) -> Void)? = nil, ratingKey: String? = nil) {
+        self.message = message; self.onAttachment = onAttachment; self.onEditUserMessage = onEditUserMessage; self.ratingKey = ratingKey
+    }
+    private func rate(_ value: Int) {
+        localRating = localRating == value ? 0 : value
+        NexusLocalRatings.store(localRating, key: ratingKey)
     }
     public var body: some View {
         if message.role == "user" {
@@ -633,10 +707,10 @@ public struct ChatMessageBubble: View {
                         Button { NexusPlatform.copy(message.text); Haptics.success() } label: {
                             Image(systemName: "doc.on.doc").frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("复制回复")
-                        Button { localRating = localRating == 1 ? 0 : 1 } label: {
+                        Button { rate(1) } label: {
                             Image(systemName: localRating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup").frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("本机评价：赞")
-                        Button { localRating = localRating == -1 ? 0 : -1 } label: {
+                        Button { rate(-1) } label: {
                             Image(systemName: localRating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown").frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("本机评价：不赞")
                         NexusReplyReadButton(message: message)
@@ -657,6 +731,8 @@ public struct ChatMessageBubble: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, NexusSpace.xxs)
+            .onAppear { localRating = NexusLocalRatings.read(ratingKey) }
+            .onChange(of: ratingKey) { key in localRating = NexusLocalRatings.read(key) }
         }
     }
 }

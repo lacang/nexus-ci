@@ -88,7 +88,7 @@ struct ProjectsView: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .nexusGroupedList()
             .scrollContentBackground(.hidden)
             .background(NexusBackdrop())
             .navigationTitle("工程")
@@ -201,7 +201,7 @@ struct ProjectDetailV2View: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .nexusGroupedList()
         .scrollContentBackground(.hidden)
         .background(NexusBackdrop())
         .navigationTitle("工程详情")

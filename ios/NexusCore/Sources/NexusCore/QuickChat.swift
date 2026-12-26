@@ -5,18 +5,22 @@ import PhotosUI
 #endif
 
 struct QuickThread: Identifiable {
-    let id = UUID()
+    var id = UUID()
     var rows = [ChatMessage]()
     var draft = ""
     var pinned = false
     var archived = false
     var title = ""
     var lastProvider = ""
+    var temporary = false
+    var attachedImages = [Data]()
+    var failedText: String?
+    var failedAttachments = [Data]()
     var name: String { title.isEmpty ? String((rows.first?.text ?? "新对话").prefix(30)) : title }
 }
 @MainActor final class QuickStore: ObservableObject {
-    @Published var current = QuickThread()
-    @Published var history = [QuickThread]()
+    @Published var current = QuickThread() { didSet { scheduleSave() } }
+    @Published var history = [QuickThread]() { didSet { scheduleSave() } }
     @Published var provider = ""
     @Published var model = ""
     @Published var effort = ""
@@ -26,18 +30,66 @@ struct QuickThread: Identifiable {
     @Published var error: String?
     @Published var skills = [NexusLocalSkill]()
     @Published var sharedScope: SharedScope?
-    @Published var images = [Data]()
+    @Published var images = [Data]() { didSet { scheduleSave() } }
     @Published var caps = [String:[String:[String]]]()
-    @Published var failed: String?
-    var failedImages = [Data]()
+    @Published var failed: String? { didSet { scheduleSave() } }
+    @Published var archiveWarning: String?
+    var failedImages = [Data]() { didSet { scheduleSave() } }
     var sid: String?
     var run = UUID()
+    private var archiveURL: URL?
+    private var archiveServer: String?
+    private var restoring = false
+    private var saveJob: Task<Void,Never>?
+    func activateHistory(_ server: String) {
+        guard archiveServer != server, !busy else { return }
+        saveJob?.cancel()
+        restoring = true; defer { restoring = false }
+        archiveServer = server; archiveURL = nil
+        current = QuickThread();history = [];images = [];failed = nil;failedImages = [];sharedScope = nil
+        do {
+            let url = try QuickArchive.url(for:server)
+            if let snapshot = try QuickArchive.load(url) {
+                current = snapshot.current;history = snapshot.history;images = snapshot.images
+                failed = snapshot.failed;failedImages = snapshot.failedImages
+            }
+            archiveURL = url; archiveWarning = nil
+        } catch { archiveWarning = "本机历史读取失败，旧档案未覆盖。" }
+    }
+    func scheduleSave() {
+        guard !restoring, let url = archiveURL else { return }
+        saveJob?.cancel()
+        saveJob = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds:350_000_000)
+            guard let self, !Task.isCancelled, self.archiveURL == url else { return }
+            do {
+                try QuickArchive.save(url,current:self.current,history:self.history,images:self.images,failed:self.failed,failedImages:self.failedImages)
+                self.archiveWarning = nil
+            } catch { self.archiveWarning = "本机历史暂未保存（空间、文件保护或容量限制），旧记录仍保留。" }
+        }
+    }
+    func clearHistory() {
+        guard !busy else { return }
+        saveJob?.cancel()
+        restoring = true; defer { restoring = false }
+        if let url = archiveURL {
+            do { if FileManager.default.fileExists(atPath:url.path) { try FileManager.default.removeItem(at:url) } }
+            catch { archiveWarning = "删除本机历史失败"; return }
+        }
+        current = QuickThread();history = [];images = [];failed = nil;failedImages = [];sharedScope = nil;archiveWarning = nil
+    }
     func change(_ thread:QuickThread) {
         guard !busy else { return }
         history.removeAll { $0.id == thread.id }
-        if !current.rows.isEmpty || !current.draft.isEmpty { history.insert(current,at:0) }
+        if !current.temporary && (!current.rows.isEmpty || !current.draft.isEmpty || !images.isEmpty || failed != nil) {
+            var old = current
+            old.attachedImages = images;old.failedText = failed;old.failedAttachments = failedImages
+            history.insert(old,at:0)
+        }
         current = thread
-        failed = nil; failedImages = []; error = nil; skills = []; images = []; sharedScope = nil
+        current.attachedImages = []; current.failedText = nil; current.failedAttachments = []
+        failed = thread.failedText; failedImages = thread.failedAttachments; error = nil; skills = []
+        images = thread.attachedImages; sharedScope = nil
     }
     func cancel(_ app:AppModel) async {
         let old = run
@@ -134,6 +186,7 @@ struct QuickChat: View {
 
     @State private var skills = false
     @State private var crossProvider = false
+    @State private var confirmClearHistory = false
     @State private var naming = false
     @State private var query = ""
     #if os(iOS)
@@ -147,7 +200,7 @@ struct QuickChat: View {
     var body: some View {
         VStack(spacing:0) {
             header.zIndex(2)
-            ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,onEditUserMessage:{ text in if q.current.draft.isEmpty && !q.busy { q.current.draft = text } })
+            ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,conversationKey:"quick:"+q.current.id.uuidString,onEditUserMessage:{ text in if q.current.draft.isEmpty && !q.busy { q.current.draft = text } })
                 .id(q.current.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped().contentShape(Rectangle())
             composer.zIndex(1)
         }
@@ -166,15 +219,27 @@ struct QuickChat: View {
                 Button("同意并发送") { Task { await q.send(model,allowHistoryTransfer:true) } }
                 Button("取消",role:.cancel) {}
             } message: { Text("接收方：\(model.providerName(q.provider))。历史可能包含此前共享资料的回复。") }
+            .confirmationDialog("清除本机短对话历史？",isPresented:$confirmClearHistory,titleVisibility:.visible) {
+                Button("清除当前及历史记录",role:.destructive) { q.clearHistory() }
+                Button("取消",role:.cancel) {}
+            } message: { Text("只删除本机普通短对话，不会删除服务器或 Hermes 会话。") }
             .alert("重命名",isPresented:$naming) { TextField("标题",text:$q.current.title); Button("完成") {} }
             .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.json,.sourceCode]) { result in
                 do { q.current.draft += "\n" + (try readNexusText(result.get())) } catch { q.error = error.localizedDescription }
             }
             .task {
                 guard model.authenticated else { return }
+                q.activateHistory(model.serverURL)
                 await model.refreshProviders()
-                if q.model.isEmpty,let p = model.providers.first(where:{$0.isConfigured && $0.isEnabled && $0.models?.isEmpty == false}) {
-                    q.provider = p.id; q.model = p.selected_model ?? p.models?.first ?? ""
+                if q.model.isEmpty {
+                    let prefs = ModelPreferences.load()
+                    if let saved = prefs.quickChoice {
+                        if let p = model.providers.first(where:{$0.id == saved.provider && $0.isConfigured && $0.isEnabled && ($0.models ?? []).contains(saved.model)}) {
+                            q.provider = p.id; q.model = saved.model; q.effort = saved.effort
+                        } else { q.error = "上次选择的供应商或模型不可用，请重新选择，不会自动切换收费渠道。" }
+                    } else if let p = model.providers.first(where:{$0.isConfigured && $0.isEnabled && $0.models?.isEmpty == false}) {
+                        q.provider = p.id; q.model = p.selected_model ?? p.models?.first ?? ""
+                    }
                 }
                 typealias Caps = [String:[String:[String]]]
                 q.caps = (try? await model.client.decode(Caps.self,path:"api/providers/capabilities")) ?? [:]
@@ -185,6 +250,7 @@ struct QuickChat: View {
         HStack {
             Button { archive = true } label: { Image(systemName:"line.3.horizontal").frame(width:44,height:44).contentShape(Rectangle()).nexusGlass() }.accessibilityLabel("短对话记录").accessibilityIdentifier("home.history")
             Spacer()
+            if q.current.temporary { Label("临时",systemImage:"eye.slash").font(.caption).foregroundStyle(.secondary) }
             HStack {
                 Button { q.change(QuickThread()); picker = q.model.isEmpty } label: { Image(systemName:"square.and.pencil").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy).accessibilityLabel("新对话").accessibilityIdentifier("home.new")
                 Menu {
@@ -198,7 +264,9 @@ struct QuickChat: View {
                     Button("重命名") { naming = true }
                     Button(q.current.pinned ? "取消置顶" : "置顶") { q.current.pinned.toggle() }
                     ShareLink(item:q.current.rows.map{$0.text}.joined(separator:"\n\n")) { Label("分享",systemImage:"square.and.arrow.up") }
-                    Button("归档") { q.current.archived = true; q.change(QuickThread()) }.disabled(q.busy)
+                    Button("归档") { q.current.archived = true; q.change(QuickThread()) }.disabled(q.busy || q.current.temporary)
+                    Button("临时对话（不保存本机记录）") { q.change(QuickThread(temporary:true)) }.disabled(q.busy)
+                    Button("清除本机短对话历史",role:.destructive) { confirmClearHistory = true }.disabled(q.busy)
                     Button("设置") { model.showSettings = true }
                 } label: { Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityIdentifier("home.more")
             }.padding(.horizontal,6).nexusGlass()
@@ -207,10 +275,14 @@ struct QuickChat: View {
     var composer:some View {
         VStack(alignment:.leading,spacing:3) {
             if let failed = q.failed { Button("恢复未发送的内容") { q.current.draft = failed; q.images = q.failedImages; q.failed = nil }.padding(.horizontal).disabled(!q.current.draft.isEmpty || !q.images.isEmpty) }
+            if let warning = q.archiveWarning { Text(warning).font(.footnote).foregroundStyle(.orange).padding(.horizontal) }
             if let error = q.error ?? model.providersError { Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
             if q.sharedScope != nil || !q.images.isEmpty {
                 ScrollView(.horizontal) { HStack {
-                    if let scope = q.sharedScope { Button("共享 "+String(scope.labels.count)+" 项 ×") { q.sharedScope = nil }.accessibilityLabel("清除本轮共享授权") }
+                    if let scope = q.sharedScope {
+                        ForEach(Array(scope.labels.enumerated()),id:\.offset) { _,label in Button(label) { skills = true }.font(.caption).accessibilityLabel("查看共享 "+label) }
+                        Button("清除共享 ×") { q.sharedScope = nil }.accessibilityLabel("清除本轮共享授权")
+                    }
                     ForEach(Array(q.images.enumerated()),id:\.offset) { idx,data in
                         Button { q.images.remove(at:idx) } label: { nexusImageFromData(data)?.resizable().scaledToFit().frame(height:52) }
                     }
@@ -222,11 +294,20 @@ struct QuickChat: View {
             HStack(spacing:0) {
             Button { picker = true } label: {
                 HStack(spacing:6) {
-                    Text(q.model.isEmpty ? "选择模型" : shortModel(q.model)).lineLimit(1)
-                    Text(label).foregroundStyle(.secondary)
+                    Text(q.model.isEmpty ? "选择模型" : (ModelPreferences.load().alias(q.provider,q.model) ?? shortModel(q.model))).lineLimit(1)
                     Image(systemName:"chevron.down").font(.caption2)
                 }.font(.subheadline.weight(.medium)).padding(.horizontal,16).frame(minHeight:35)
             }.buttonStyle(.plain).disabled(q.busy).accessibilityIdentifier("home.model")
+            Menu {
+                ForEach([""] + (q.caps[q.provider]?[q.model] ?? []).filter{!$0.isEmpty},id:\.self) { strength in
+                    Button {
+                        q.effort = strength
+                        var prefs = ModelPreferences.load()
+                        prefs.select(ModelIdentity(provider:q.provider,model:q.model),effort:strength,dot:false);prefs.save()
+                    } label: { Label(effortName(strength),systemImage:q.effort == strength ? "checkmark.circle.fill" : "circle") }
+                }
+            } label: { Text(label).font(.caption).foregroundStyle(.secondary).frame(minHeight:44) }
+                .disabled(q.busy || (q.caps[q.provider]?[q.model] ?? []).isEmpty).accessibilityLabel("当前推理强度 "+label)
             Spacer(minLength:0)
             Button { skills = true } label: { Image(systemName:"lock.doc").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy || q.model.isEmpty).accessibilityLabel("共享权限").accessibilityIdentifier("home.shared")
             Button { git = true } label: { Image(systemName:"folder.badge.plus").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("关联 GitHub 项目")
@@ -263,6 +344,7 @@ struct QuickChat: View {
         NavigationStack {
             List {
                 Button("新对话") { q.change(QuickThread()); archive = false }
+                Button("临时对话（不保存本机记录）") { q.change(QuickThread(temporary:true)); archive = false }
                 ForEach(["置顶","最近","归档"],id:\.self) { group in
                     Section(group) {
                         ForEach(q.history.filter { ($0.archived ? "归档" : ($0.pinned ? "置顶" : "最近")) == group && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }) { thread in

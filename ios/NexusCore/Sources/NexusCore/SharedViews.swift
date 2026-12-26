@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 import UniformTypeIdentifiers
 
 // MARK: - 选中项
@@ -105,6 +106,11 @@ struct AttachmentPreviewSheet: View {
     @State private var downloading = false
     @State private var exported: URL?
     @State private var exportDirectory: URL?
+    @State private var player: AVAudioPlayer?
+    @State private var playingAudio = false
+    @State private var checkingAudio = false
+    @State private var playbackTask: Task<Void, Never>?
+    @State private var audioGeneration = UUID()
 
     var body: some View {
         NavigationStack {
@@ -151,6 +157,7 @@ struct AttachmentPreviewSheet: View {
             .onDisappear {
                 if let exportDirectory { try? FileManager.default.removeItem(at: exportDirectory) }
                 exported = nil; exportDirectory = nil
+                stopPlayback()
             }
             .alert("删除这个附件？", isPresented: $deleting) {
                 Button("取消", role: .cancel) {}
@@ -179,6 +186,19 @@ struct AttachmentPreviewSheet: View {
             } else {
                 Text("图片预览加载失败").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             }
+        case "audio":
+            VStack(alignment: .leading, spacing: NexusSpace.sm) {
+                Text("原始录音").font(NexusFont.headline)
+                Text("本机试听，不代表模型已理解这段录音。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                Button {
+                    if checkingAudio || playingAudio { stopPlayback() }
+                    else { preparePlayback(pv) }
+                } label: {
+                    Label(checkingAudio ? "取消加载" : playingAudio ? "停止试听" : "播放录音",
+                          systemImage: (playingAudio || checkingAudio) ? "stop.circle" : "play.circle")
+                        .frame(minHeight: NexusRadius.control).contentShape(Rectangle())
+                }.buttonStyle(NexusPressStyle()).accessibilityIdentifier("attachment.audio.play")
+            }
         case "markdown":
             MarkdownText(pv.text ?? "")
         case "json":
@@ -203,6 +223,42 @@ struct AttachmentPreviewSheet: View {
             Text(pv.note ?? "此类型不支持在线预览，请下载查看")
                 .font(NexusFont.footnote)
                 .foregroundStyle(Color.nexusTextSecondary)
+        }
+    }
+
+    private func stopPlayback() {
+        audioGeneration = UUID()
+        playbackTask?.cancel()
+        playbackTask = nil
+        player?.stop(); player = nil; checkingAudio = false; playingAudio = false
+    }
+    private func preparePlayback(_ pv: AttachmentPreview) {
+        guard let size = pv.size, size > 0, size <= 10_000_000 else {
+            error = "无法确认录音大小，或文件超过 10 MB。"; return
+        }
+        stopPlayback()
+        let generation = audioGeneration
+        checkingAudio = true; error = nil
+        playbackTask = Task {
+            defer {
+                if audioGeneration == generation { checkingAudio = false; playingAudio = false; player = nil; playbackTask = nil }
+            }
+            do {
+                let data = try await model.attachmentData(agent: selection.agent, sid: selection.sid, id: selection.item.id, inline: true)
+                guard !Task.isCancelled, audioGeneration == generation else { return }
+                guard data.count > 0 && data.count <= 10_000_000 else { self.error = "录音大小超限。"; return }
+                let audio = try AVAudioPlayer(data: data)
+                audio.prepareToPlay()
+                guard audio.play() else { self.error = "无法播放录音。"; return }
+                player = audio; checkingAudio = false; playingAudio = true
+                while !Task.isCancelled && audio.isPlaying {
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                    if audioGeneration != generation { audio.stop(); return }
+                }
+                audio.stop()
+            } catch {
+                if !Task.isCancelled && audioGeneration == generation { self.error = error.localizedDescription }
+            }
         }
     }
 

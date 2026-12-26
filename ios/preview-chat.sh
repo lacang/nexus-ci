@@ -50,6 +50,10 @@ struct PreviewApp: App {
                             ChatMessage(role: "assistant", text: "先试试 **87°C、540 克水**。你的聪明杯一次放不下，分两次冲，每次用 18 克粉。\n\n**第一步，磨豆**\nC40 先用 22 格。滤纸冲洗好，关上底阀。\n\n**第二步，浸泡**\n加 270 克水，轻轻搅拌，让粉全部浸湿。等 3 分钟，打开底阀放液。\n\n**第三步，试味**\n两杯混合后先尝一口。觉得太浓，再每次加 20 克水，尝到喜欢的浓度就停。")
                         ]
                     }
+                    if CommandLine.arguments.contains("long") {
+                        model.dotSessionId = "fixture-scroll"
+                        model.dotMessages = (0..<40).map { i in ChatMessage(role: "assistant", text: "FixtureAnchor " + String(i) + " — " + String(repeating: "synthetic paragraph ", count: 9), ts: i + 1) }
+                    }
                     if CommandLine.arguments.contains("drawer") { model.openPreviewDrawer() }
                 } }
         }
@@ -93,6 +97,23 @@ final class TapTests:XCTestCase {
         tap("dock.circle.grid.2x2.fill")
         tap("web.hermes")
         tap("web.close")
+    }
+    @MainActor func testScrollPositionSurvivesTabSwitch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["long","-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN"]
+        app.launch()
+        let feed = app.scrollViews.firstMatch
+        XCTAssertTrue(feed.waitForExistence(timeout:6))
+        feed.swipeDown()
+        feed.swipeDown()
+        feed.swipeDown()
+        let candidates = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "FixtureAnchor ")).allElementsBoundByIndex.filter { $0.isHittable }.map(\.label)
+        XCTAssertFalse(candidates.isEmpty)
+        app.buttons["dock.circle.grid.2x2.fill"].tap()
+        app.buttons["dock.person.2"].tap()
+        let expectation = NSPredicate { _, _ in candidates.contains { app.staticTexts[$0].firstMatch.isHittable } }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: expectation, object: nil)], timeout: 6)
+        XCTAssertEqual(result, .completed, "Tab switch should restore a previously visible anchor rather than jump to bottom")
     }
     @MainActor func testDotControlsAndDraft() {
         let app = XCUIApplication()

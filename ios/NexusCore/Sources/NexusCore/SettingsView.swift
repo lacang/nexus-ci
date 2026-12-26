@@ -156,7 +156,7 @@ struct SettingsView: View {
                     Text("Dot 记忆、会话与附件不会缓存在本机；退出后不可查看。")
                 }
             }
-            .listStyle(.insetGrouped)
+            .nexusGroupedList()
             .scrollContentBackground(.hidden)
             .background(NexusBackdrop())
             .navigationTitle("设置")
