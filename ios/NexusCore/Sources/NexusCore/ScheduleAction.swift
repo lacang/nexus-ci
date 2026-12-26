@@ -95,9 +95,9 @@ struct ScheduleAction: View {
             } catch let api as APIError {
                 if api.statusCode == 401 { model.handleUnauthorized() }
                 if api.isElevationRequired { unlock = true }
-                else { error = api.errorDescription ?? "操作失败，请核实任务状态。" }
+                else { self.error = api.errorDescription ?? "操作失败，请核实任务状态。" }
             } catch {
-                error = "执行未确认，请先查看任务状态，避免重复操作。"
+                self.error = "执行未确认，请先查看任务状态，避免重复操作。"
             }
         }
     }

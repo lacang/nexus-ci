@@ -299,7 +299,7 @@ struct MobileWorkspace: View {
                 Menu {
                     Button("服务器网址") { editor = .server }
                     Button("家中 Mac 网址") { editor = .mac }
-                } label: { Image(systemName:"ellipsis").frame(width:44,height:44).nexusGlass() }
+                } label: { NexusGlyph(symbol:"ellipsis", size: 20).frame(width:44,height:44).nexusGlass() }
                 .accessibilityIdentifier("dsh.connections")
             }.padding(.horizontal)
             ScrollView {
@@ -307,8 +307,7 @@ struct MobileWorkspace: View {
                     ForEach([MobileSite.server,.mac]) { site in
                         Button { model.openWeb(site) } label: {
                             HStack(spacing:17) {
-                                Image(systemName:site == .mac ? "laptopcomputer":"server.rack")
-                                    .font(.system(size:25,weight:.medium)).frame(width:56,height:56)
+                                NexusGlyph(symbol:site == .mac ? "laptopcomputer":"server.rack", size: 25).frame(width:56,height:56)
                                     .background(Color.accentColor.opacity(0.09),in:RoundedRectangle(cornerRadius:17))
                                     .foregroundStyle(Color.accentColor)
                                 VStack(alignment:.leading,spacing:4) {
@@ -316,13 +315,13 @@ struct MobileWorkspace: View {
                                     Text("DSH 手机版").font(.subheadline).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                                NexusGlyph(symbol:"chevron.right", size: 16).foregroundStyle(.secondary)
                             }.padding(20).nexusGlass(radius:28)
                         }.buttonStyle(.plain).accessibilityIdentifier("web."+site.rawValue)
                     }
                     Button { additionalNodes = true } label: {
                         HStack(spacing: NexusSpace.md) {
-                            Image(systemName: "network").font(.system(size: 25, weight: .medium))
+                            NexusGlyph(symbol: "network", size: 25)
                                 .frame(width:56,height:56).foregroundStyle(Color.nexusAccent)
                             VStack(alignment: .leading) {
                                 Text("其他 DSH 节点").font(NexusFont.headline)
@@ -378,7 +377,7 @@ struct MobileWebScreen:View {
     var body:some View {
         VStack(spacing:0) {
             HStack(spacing:6) {
-                Button { dismiss() } label: { Image(systemName:"xmark").frame(width:44,height:44).nexusGlass() }
+                Button { dismiss() } label: { NexusGlyph(symbol:"xmark", size: 20).frame(width:44,height:44).nexusGlass() }
                     .accessibilityIdentifier("web.close")
                 Spacer()
                 VStack(spacing:2) {
@@ -399,7 +398,7 @@ struct MobileWebScreen:View {
                     }
                     Button("编辑网址") { editing = true }
                     Button("清除本站登录数据",role:.destructive) { reset = true }
-                } label: { Image(systemName:"ellipsis").frame(width:44,height:44).nexusGlass() }
+                } label: { NexusGlyph(symbol:"ellipsis", size: 20).frame(width:44,height:44).nexusGlass() }
                 .accessibilityIdentifier("web.options")
             }.padding(.horizontal,14).padding(.vertical,4)
             if let file = browser.exported {

@@ -32,7 +32,7 @@ struct ChatDrawer: View {
             action()
         } label: {
             HStack(spacing: 13) {
-                Image(systemName: symbol).frame(width: 23)
+                NexusGlyph(symbol: symbol, size: 20, selected: active).frame(width: 23)
                 Text(title).lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -45,7 +45,7 @@ struct ChatDrawer: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                NexusGlyph(symbol: "magnifyingglass", size: 18).foregroundStyle(.secondary)
                 TextField("搜索对话", text: $search).textFieldStyle(.plain)
                 Button { model.drawerOpen = false } label: {
                     NexusControlIcon(symbol: "xmark", size: 17)

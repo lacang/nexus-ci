@@ -713,7 +713,7 @@ public struct ChatMessageBubble: View {
                     }
                     if !message.text.isEmpty {
                         Button { NexusPlatform.copy(message.text); Haptics.success() } label: {
-                            Image(systemName: "doc.on.doc").frame(width: 44, height: 44).contentShape(Rectangle())
+                            NexusGlyph(symbol: "doc.on.doc", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("复制回复")
                         Button { rate(1) } label: {
                             Image(systemName: localRating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup").frame(width: 44, height: 44).contentShape(Rectangle())
@@ -723,13 +723,13 @@ public struct ChatMessageBubble: View {
                         }.accessibilityLabel("本机评价：不赞")
                         NexusReplyReadButton(message: message)
                         ShareLink(item: message.text) {
-                            Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44).contentShape(Rectangle())
+                            NexusGlyph(symbol: "square.and.arrow.up", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("分享回复")
                         Menu {
                             Text(nexusClock(message.ts))
                             if let name = message.model { Text(name) }
                         } label: {
-                            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+                            NexusGlyph(symbol: "ellipsis", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
                         }.accessibilityLabel("回复信息")
                     }
                 }

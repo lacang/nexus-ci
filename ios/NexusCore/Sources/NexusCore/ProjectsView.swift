@@ -33,7 +33,7 @@ struct ProjectsView: View {
                 }
                 Section {
                     HStack(spacing: NexusSpace.sm) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Color.nexusTextSecondary)
+                        NexusGlyph(symbol: "magnifyingglass", size: 18).foregroundStyle(Color.nexusTextSecondary)
                         TextField("搜索项目、目标、能力、问题", text: $query).autocorrectionDisabled()
                         if !query.isEmpty {
                             Button { query = "" } label: {
@@ -52,7 +52,7 @@ struct ProjectsView: View {
                             HStack(spacing: NexusSpace.xs) {
                                 Image(systemName: "line.3.horizontal.decrease.circle")
                                 Text(statusFilter == "all" ? "全部状态" : statusFilter)
-                                Image(systemName: "chevron.down").font(.caption2)
+                                NexusGlyph(symbol: "chevron.down", size: 13)
                             }
                             .font(NexusFont.callout.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
                         }.accessibilityLabel("筛选工程状态")
@@ -104,7 +104,7 @@ struct ProjectV2Row: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: NexusSpace.md) {
-            Image(systemName: "folder").font(.system(size: 20, weight: .medium))
+            NexusGlyph(symbol: "folder", size: 20)
                 .foregroundStyle(Color.nexusAccent)
                 .frame(width: 42, height: 42)
                 .background(Color.nexusAccent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
