@@ -70,7 +70,7 @@ struct NexusCapabilityRegistryView:View{
             guard received.schema=="nexus.registry/1",received.category==kind else{error="目录协议或来源不匹配，未展示。";return}
             readKey=source;value=received
         }catch{
-            if !Task.isCancelled,request==token,source==key{error="此服务未提供可核实的目录，或当前无法连接；不代表没有能力。"}
+            if !Task.isCancelled,request==token,source==key{self.error="此服务未提供可核实的目录，或当前无法连接；不代表没有能力。"}
         }
     }
 }

@@ -105,9 +105,27 @@ struct QuickHistorySyncView:View{
     }
     private var selectedRemoteIDs:[UUID]{visibleRemote.map(\.id).filter{remoteSelection.contains($0)}}
     var body:some View{
-        NavigationStack{
-            List{
-                Section("同步范围"){
+        NavigationStack{ syncContent }
+    }
+    private var syncContent:some View {
+        syncList
+        .navigationTitle("跨设备文字历史").toolbar{Button("关闭"){dismiss()}}
+            .task(id:origin){
+                request=UUID();remote=nil;manifestOrigin="";localSelection=[];remoteSelection=[];includeDrafts=false;plan=nil;error=nil;info=nil;loading=false
+                if !origin.isEmpty{await refresh()}
+            }
+            .confirmationDialog("确认所选同步范围？",isPresented:Binding(get:{plan != nil},set:{if !$0{plan=nil}}),titleVisibility:.visible,presenting:plan){p in
+                Button(p.upload ? "确认上传所选并更新同 ID 会话":"确认读取并合并所选"){Task{await perform(p)}}
+                Button("取消",role:.cancel){}
+        }message:{p in Text(planDescription(p))}
+        }
+    private func planDescription(_ p:Plan)->String{
+        let summary = p.upload ? "更新服务器所选 \(p.rows.count) 个对话，其余远端记录保留。" : "仅读取所选 \(p.ids.count) 个对话，同名不同内容保留本机副本。"
+        return summary + (p.drafts ? "包含草稿。" : "不传草稿。")
+    }
+    private var syncList:some View {
+        List {
+            Section("同步范围"){
                     Text("打开本页只读取远端标题及条数，不下载正文。只传你勾选的普通短对话；不含附件、临时或隐私保护会话、共享授权。正文仍可能包含敏感资料，请核对所选范围；明显的明文凭据会拦截。").font(.footnote)
                     Toggle("包含选中会话的草稿",isOn:$includeDrafts)
                     Text("默认不传草稿，也不清空对方已有草稿。上传只更新所选会话，不替换整库。").font(.caption).foregroundStyle(.secondary)
@@ -119,23 +137,14 @@ struct QuickHistorySyncView:View{
                         .disabled(loading || q.busy || manifestOrigin != origin || remote==nil || selectedRows.isEmpty)
                 }
                 Section("从服务器选 · 恢复"){
-                    if let r=remote,manifestOrigin==origin,!origin.isEmpty{Text("远端版本 "+String(r.revision)+" · "+String(visibleRemote.count)+" 个可见对话").font(.caption)}
+                    if let r=remote,manifestOrigin==origin,!origin.isEmpty{Text("远端版本 \(r.revision) · \(visibleRemote.count) 个可见对话").font(.caption)}
                     ForEach(visibleRemote){t in pick(t.title.isEmpty ? "未命名短对话":t.title,count:t.rows,id:t.id,local:false)}
                     Button("恢复所选 "+String(selectedRemoteIDs.count)+" 个对话"){prepare(false)}.disabled(loading || q.busy || selectedRemoteIDs.isEmpty)
                     Button("刷新远端清单"){Task{await refresh()}}.disabled(loading || origin.isEmpty)
                     if loading{ProgressView()}
                     if let info{Text(info).font(.caption)}
                     if let error{Text(error).foregroundStyle(.red).font(.caption)}
-                }
-            }.navigationTitle("跨设备文字历史").toolbar{Button("关闭"){dismiss()}}
-            .task(id:origin){
-                request=UUID();remote=nil;manifestOrigin="";localSelection=[];remoteSelection=[];includeDrafts=false;plan=nil;error=nil;info=nil;loading=false
-                if !origin.isEmpty{await refresh()}
             }
-            .confirmationDialog("确认所选同步范围？",isPresented:Binding(get:{plan != nil},set:{if !$0{plan=nil}}),titleVisibility:.visible,presenting:plan){p in
-                Button(p.upload ? "确认上传所选并更新同 ID 会话":"确认读取并合并所选"){Task{await perform(p)}}
-                Button("取消",role:.cancel){}
-            }message:{p in Text((p.upload ? "更新服务器所选 "+String(p.rows.count)+" 个对话，其余远端记录保留。":"仅读取所选 "+String(p.ids.count)+" 个对话，同名不同内容保留本机副本。")+(p.drafts ? "包含草稿。":"不传草稿。"))}
         }
     }
     private func pick(_ title:String,count:Int,id:UUID,local isLocal:Bool)->some View{

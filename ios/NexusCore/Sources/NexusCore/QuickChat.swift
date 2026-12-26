@@ -378,7 +378,8 @@ struct QuickChat: View {
         prefs.select(ModelIdentity(provider:q.provider,model:q.model),effort:strength,dot:false);prefs.save()
     }
     var label:String { ["":"自动","low":"低","medium":"中","high":"高","xhigh":"极高","none":"关闭","max":"最高","minimal":"极低","no_think":"关闭"][q.effort] ?? q.effort }
-    var body: some View {
+    var body: some View { quickDialogs }
+    private var quickContent: some View {
         VStack(spacing:0) {
             header.zIndex(2)
             if let key = currentKey, !currentPermits {
@@ -398,6 +399,9 @@ struct QuickChat: View {
             .onChange(of:model.serverURL) { _ in invalidatePickers() }
             .onChange(of:model.quick) { shown in if !shown { invalidatePickers() } }
             .onChange(of:model.locked) { locked in if locked { invalidatePickers() } }
+    }
+    private var quickSheets: some View {
+        quickContent
             .sheet(isPresented:$showConversationExport) {
                 let allowed = canExportChat && exportOrigin != nil && exportOrigin == actionOrigin
                 NexusConversationExportView(messages:allowed ? q.current.rows : [], permitted:allowed) {
@@ -410,6 +414,9 @@ struct QuickChat: View {
                     findTarget = id; findingMessage = false
                 }
             }
+    }
+    private var quickTools: some View {
+        quickSheets
             .sheet(isPresented:$git) { NavigationStack { RepositoryHub(model:model).toolbar { Button("完成") { git = false } } } }
             .sheet(isPresented:$picker) { selection }
             .sheet(isPresented:$archive) { threads }
@@ -418,6 +425,9 @@ struct QuickChat: View {
             .sheet(item:$savedReply) { reply in NexusDocumentEditor(draft:reply,model:model,onSave:saveReply) }
             .sheet(isPresented:$syncHistory) { QuickHistorySyncView(app:model,q:q) }
 
+    }
+    private var quickSharing: some View {
+        quickTools
             .sheet(isPresented:$skills) {
                 SharedCapabilitiesSheet(app:model,provider:q.provider,modelID:q.model,prior:q.sharedScope,initialSearch:sharedQuery,initialKind:sharedKind) { scope in
                     guard currentPermits, sharedThread == q.current.id else { return }
@@ -434,7 +444,10 @@ struct QuickChat: View {
                     }
                 }
                 Button("取消",role:.cancel) {}
-            } message: { Text("历史将发给所选供应商，可能包含此前共享资料的回复。接收方：" + (approvedOrigin.flatMap { $0.count > 3 ? model.providerName($0[3]) : nil } ?? "未确认")) }
+        } message: { Text(transferMessage) }
+    }
+    private var quickNaming: some View {
+        quickSharing
             .confirmationDialog("清除本机短对话历史？",isPresented:$confirmClearHistory,titleVisibility:.visible) {
                 Button("清除当前及历史记录",role:.destructive) {
                     guard let editOrigin, editOrigin == actionOrigin else { return }; q.clearHistory()
@@ -450,6 +463,9 @@ struct QuickChat: View {
                     renameDraft = ""
                 }
             }
+    }
+    private var quickDialogs: some View {
+        quickNaming
             .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.json,.sourceCode]) { [origin=fileTicket] result in
                 guard accepts(origin), fileTicket == origin else { return }
                 defer { if fileTicket == origin { fileTicket = nil } }
@@ -482,6 +498,12 @@ struct QuickChat: View {
                 q.caps = (try? await model.client.decode(Caps.self,path:"api/providers/capabilities")) ?? [:]
                 if !(q.caps[q.provider]?[q.model] ?? []).contains(q.effort) { q.effort = "" }
             }
+    }
+    private var transferMessage:String {
+        let recipient: String
+        if let target = approvedOrigin, target.count > 3 { recipient = model.providerName(target[3]) }
+        else { recipient = "未确认" }
+        return "历史将发给所选供应商，可能包含此前共享资料的回复。接收方：" + recipient
     }
     var header:some View {
         NexusGlassControlGroup(spacing: 8) {

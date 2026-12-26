@@ -977,7 +977,7 @@ struct NexusImageEditor:View {
                 if let jobs=jobSettings,!isEdit,!jobs.valid(for:endpoint){throw NexusImageRequestError.configuration}
                 try Task.checkCancellation()
                 do {_=try NexusImageSubmissionJournal.reserve(credentialKey,id:token,edit:isEdit,count:settings.count)}
-                catch {reloadSubmission();error="无法安全记录本次提交，请核对已有请求或本机空间。未发送。";return}
+                catch {reloadSubmission();self.error="无法安全记录本次提交，请核对已有请求或本机空间。未发送。";return}
                 request.setValue(token.uuidString,forHTTPHeaderField:"Idempotency-Key")
                 if let jobs=jobSettings,!isEdit {
                     let receipt=try await NexusImageService.job(request)

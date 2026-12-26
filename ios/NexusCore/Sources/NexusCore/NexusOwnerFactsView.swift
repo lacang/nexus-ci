@@ -10,7 +10,7 @@ struct NexusOwnerFactsView:View {
     @State private var error:String?
     struct Request:Identifiable {let id=UUID();let original:NexusOwnerFact?;let origin:String}
     private var origin:String {SharedScope.fence(model,nonce:"owner-memory")}
-    var body:some View {
+    private var factList:some View {
         List {
             Section("记忆范围") {
                 Text("这里管理你手写在本机的长期或限时记忆。普通聊天不会自动记，也不会自动发给模型；每次仍要在共享权限中选。")
@@ -29,7 +29,7 @@ struct NexusOwnerFactsView:View {
                     } label:{
                         VStack(alignment:.leading) {
                             Text(fact.title)
-                            Text((fact.expiresAt.map{"至 "+$0.formatted()} ?? "长期")+" · "+(fact.active ? "逐轮可选":"已撤回"))
+                        Text(summary(fact))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -50,17 +50,25 @@ struct NexusOwnerFactsView:View {
         .onChange(of:scene){next in
             if next == .active {reload()} else {facts=[];edit=nil;removing=nil;error=nil}
         }
+    }
+    private func summary(_ fact:NexusOwnerFact)->String {
+        let until = fact.expiresAt.map { "至 " + $0.formatted() } ?? "长期"
+        let state = fact.active ? "逐轮可选" : "已撤回"
+        return until + " · " + state
+    }
+    var body:some View {
+        factList
         .sheet(item:$edit){req in
             NexusOwnerFactEditor(original:req.original){value in
                 guard !origin.isEmpty,req.origin==origin,scene == .active else{return false}
                 do {try NexusOwnerFactStore.save(value,original:req.original,server:model.serverURL);reload();return true}
-                catch {error="记忆未保存；可能已过期或被其他页面改动。";return false}
+                catch {self.error="记忆未保存；可能已过期或被其他页面改动。";return false}
             }
         }
         .confirmationDialog("删除这条本机记忆？",isPresented:Binding(get:{removing != nil},set:{if !$0 {removing=nil}}),presenting:removing){ fact in
             Button("确认删除",role:.destructive){
                 guard !origin.isEmpty,scene == .active else{return}
-                do{try NexusOwnerFactStore.remove(fact,server:model.serverURL);reload()}catch{error="删除未完成，请重新读取。"}
+                do{try NexusOwnerFactStore.remove(fact,server:model.serverURL);reload()}catch{self.error="删除未完成，请重新读取。"}
             }
             Button("取消",role:.cancel){}
         } message:{ _ in Text("本机旧的逐轮授权也将失效，不删除已发送的对话。") }
@@ -68,13 +76,13 @@ struct NexusOwnerFactsView:View {
     private func toggle(_ old:NexusOwnerFact){
         guard !origin.isEmpty,scene == .active else{return}
         var next=old;next.active.toggle()
-        do{try NexusOwnerFactStore.save(next,original:old,server:model.serverURL);reload()}catch{error="未修改；请刷新重试。"}
+        do{try NexusOwnerFactStore.save(next,original:old,server:model.serverURL);reload()}catch{self.error="未修改；请刷新重试。"}
     }
     private func reload(){
         facts=[];error=nil
         guard !origin.isEmpty,scene == .active else{return}
         do{try NexusOwnerFactStore.purgeExpired(server:model.serverURL);facts=try NexusOwnerFactStore.live(server:model.serverURL)}
-        catch{error="无法安全读取原记忆，没有覆盖文件。"}
+        catch{self.error="无法安全读取原记忆，没有覆盖文件。"}
     }
 }
 private struct NexusOwnerFactEditor:View {

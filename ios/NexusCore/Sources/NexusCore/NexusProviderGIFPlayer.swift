@@ -96,7 +96,7 @@ struct NexusProviderGIFPlayer:View {
                 let value=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
                 try Task.checkCancellation();clip=value
                 if memory == nil && !reduced && phase == .active {anchor=ProcessInfo.processInfo.systemUptime}
-            } catch {if !Task.isCancelled {error=true}}
+            } catch {if !Task.isCancelled {self.error=true}}
         }
         .onChange(of:phase){v in if v != .active {pause()}}
         .onChange(of:reduced){v in if v {pause()}}

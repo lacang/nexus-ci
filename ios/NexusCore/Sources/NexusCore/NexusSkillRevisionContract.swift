@@ -29,7 +29,13 @@ struct NexusSkillRevision: Identifiable, Codable, Equatable {
     func matches(_ s:NexusLocalSkill) -> Bool {
         name==s.name && instruction==s.instruction && source==s.source && version==s.version && description==s.description
     }
-    var byteCost:Int { name.utf8.count + instruction.utf8.count + (source?.utf8.count ?? 0) + (version?.utf8.count ?? 0) + (description?.utf8.count ?? 0) }
+    var byteCost:Int {
+        var bytes = name.utf8.count + instruction.utf8.count
+        bytes += source?.utf8.count ?? 0
+        bytes += version?.utf8.count ?? 0
+        bytes += description?.utf8.count ?? 0
+        return bytes
+    }
 }
 enum NexusSkillHistory {
     static let limit=8, byteLimit=512_000

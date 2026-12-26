@@ -65,7 +65,8 @@ private actor NexusThumbDecoder {
         case .file(let url):
             guard url.isFileURL,let v=try? url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey,.contentModificationDateKey]),
                   v.isRegularFile==true,let size=v.fileSize,size>0 else{return nil}
-            let key=("f:"+url.path+"#"+String(size)+"#"+String(v.contentModificationDate?.timeIntervalSince1970 ?? 0)) as NSString
+            let modified: TimeInterval = v.contentModificationDate?.timeIntervalSince1970 ?? 0
+            let key = "f:\(url.path)#\(size)#\(modified)" as NSString
             if let hit=thumbs.object(forKey:key){return hit}
             guard let src=CGImageSourceCreateWithURL(url as CFURL,[kCGImageSourceShouldCache:false] as CFDictionary),
                   let cg=CGImageSourceCreateThumbnailAtIndex(src,0,[

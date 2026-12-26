@@ -28,7 +28,7 @@ struct NexusAttachmentTextQuote:View {
     private var quote:String {
         let header="已上传附件「"+fileName+"」"
         if !isText { return header+"（本会话附件标识："+item.id+"；此次只引用标识，没有附上或读取文件内容。）" }
-        return header+" · 文字摘录"+((truncated || text.count>size) ? "（节选）":"")+"\n"+
+        return header+" · 文字摘录"+((truncated || text.count>size) ? "（节选）":"")+"\n" +
             snippet.components(separatedBy:"\n").map{"> "+$0}.joined(separator:"\n")
     }
     var body:some View {

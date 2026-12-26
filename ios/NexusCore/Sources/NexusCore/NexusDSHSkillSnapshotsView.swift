@@ -5,7 +5,8 @@ struct NexusDSHSkillSnapshotsView:View {
     @ObservedObject var model:AppModel
     let imported:(NexusLocalSkill)->Void
     @Environment(\.dismiss) private var dismiss
-    @State private var node="server", query=""
+    @State private var node="server"
+    @State private var query=""
     @State private var listing:Snapshot?
     @State private var pending:SkillText?
     @State private var busy=false
@@ -63,7 +64,7 @@ struct NexusDSHSkillSnapshotsView:View {
             guard origin==context,generation==stamp else{return}
             guard data.node==n,data.source=="operator_reviewed_snapshot" else{throw URLError(.cannotParseResponse)}
             listing=data
-        } catch{if origin==context,generation==stamp {error="未能读取所选节点的清单。"}}
+        } catch{if origin==context,generation==stamp {self.error="未能读取所选节点的清单。"}}
     }
     @MainActor private func open(_ row:Entry) async {
         guard !busy,model.authenticated,listing?.node==node else{return}
@@ -76,6 +77,6 @@ struct NexusDSHSkillSnapshotsView:View {
             guard result.node==n,result.name==row.name,result.sha256==row.sha256,
                   result.exported_at==listing?.exported_at else{throw URLError(.cannotParseResponse)}
             pending=result
-        } catch{if generation==stamp,context==origin {error="未能读取同一版本，可能已更新。请下拉刷新后重新选择。"}}
+        } catch{if generation==stamp,context==origin {self.error="未能读取同一版本，可能已更新。请下拉刷新后重新选择。"}}
     }
 }

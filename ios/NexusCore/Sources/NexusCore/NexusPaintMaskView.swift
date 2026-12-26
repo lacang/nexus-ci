@@ -103,7 +103,7 @@ struct NexusPaintMaskView:View {
                 return mask
             }.value
             if !Task.isCancelled {apply(mask);dismiss()}
-        }catch{error="遮罩没有通过尺寸或透明度检查。请加粗一笔再试；原遮罩仍保留。"}
+        }catch{self.error="遮罩没有通过尺寸或透明度检查。请加粗一笔再试；原遮罩仍保留。"}
     }
 }
 #endif
