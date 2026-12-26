@@ -62,6 +62,9 @@ final class VoiceBackgroundClient: ObservableObject {
     var hasBinding: Bool { context != nil }
     func resumePolling() { if enabled { startPolling() } }
     private var valid: Bool { allowed?() == true }
+    private func withdraw(_ reason: String) {
+        capabilities = []; jobs = []; notices.discard(); message = reason
+    }
     var enabled: Bool { valid && !capabilities.isEmpty }
 
     func open(model: AppModel, scope: String, session: String, call: UUID, allowed: @escaping () -> Bool) async {
@@ -81,10 +84,10 @@ final class VoiceBackgroundClient: ObservableObject {
             let r: VoiceBackgroundDiscovery = try await model.decode(VoiceBackgroundDiscovery.self, path: "api/voice/background/capabilities", method: "POST", payload: binding)
             guard epoch == token, valid, !Task.isCancelled else { return }
             capabilities = r.version == 1 && r.available ? r.capabilities : []
-            message = capabilities.isEmpty ? "服务器尚未提供本会话的授权后台能力" : "后台任务与通话独立；仅提交你明确确认的只读任务"
-            if !capabilities.isEmpty { startPolling() }
+            if capabilities.isEmpty { withdraw("服务器尚未提供本会话的授权后台能力") }
+            else { message = "后台任务与通话独立；仅提交你明确确认的只读任务"; startPolling() }
         } catch {
-            if epoch == token { capabilities = []; message = "无法确认后台能力；不会派发任务" }
+            if epoch == token { withdraw("无法确认后台能力；不会派发任务") }
         }
     }
 
@@ -125,6 +128,8 @@ final class VoiceBackgroundClient: ObservableObject {
             update(row)
             if row.status != "unknown" { self.pending = nil }
             message = row.status == "unknown" ? "派发回执未确认；可用同一请求号核验，不会另发新任务" : "已收到真实后台任务回执"
+        } catch let error as APIError where error.statusCode == 403 {
+            if epoch == token { withdraw("权限已失效，已隐藏后台回执；保留原请求号，不自动重试") }
         } catch {
             if epoch == token { message = "派发回执未确认，已保留本次请求；不会自动重试" }
         }
@@ -146,7 +151,7 @@ final class VoiceBackgroundClient: ObservableObject {
             // A revoked capability or removed receipt must not remain visible.
             jobs = jobs.filter { item in r.jobs.contains(where: { $0.id == item.id }) }
         } catch {
-            if epoch == token, mutation == startedMutation { capabilities = []; jobs = []; notices.discard(); message = "后台回执暂时无法核验；请重新确认授权" }
+            if epoch == token, mutation == startedMutation { withdraw("后台回执暂时无法核验；请重新确认授权") }
         }
     }
 
@@ -161,6 +166,8 @@ final class VoiceBackgroundClient: ObservableObject {
             guard epoch == token, valid, r.id == id else { return }
             update(r)
             message = r.status == "cancelled" ? "已收到取消回执" : "仍等待服务器实际取消回执"
+        } catch let error as APIError where error.statusCode == 403 {
+            if epoch == token { withdraw("权限已失效，已隐藏后台回执；不代表任务已取消") }
         } catch {
             if epoch == token { message = "取消回执未确认，不代表已取消" }
         }

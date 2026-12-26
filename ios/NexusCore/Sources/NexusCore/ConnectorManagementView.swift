@@ -11,6 +11,8 @@ struct SharedConnectorItem: Decodable, Identifiable {
     let status: String
     let checked_at: Int?
     let latency_ms: Int?
+    let model_success_count:Int?
+    let last_used_at:Int?
 }
 struct SharedConnectorDirectory: Decodable {
     let items: [SharedConnectorItem]
@@ -46,7 +48,7 @@ struct ConnectorManagementView: View {
             if category=="全部" || category=="已授权" {approvedSection}
             if category=="全部" || category=="待接线" {discoveredSection}
             if category=="推荐" {recommendationSection}
-            if category=="热门" {Section {Text("没有可信使用热度数据，不提供虚构排行榜。").foregroundStyle(.secondary)}}
+            if category=="热门" {popularitySection}
         }
             .navigationTitle("连接器与权限")
             .searchable(text:$query,prompt:"搜索连接器")
@@ -98,6 +100,7 @@ struct ConnectorManagementView: View {
                 Text(Date(timeIntervalSince1970:TimeInterval(time)),style:.time).font(.caption).foregroundStyle(.secondary)
             }
             if let delay=item.latency_ms { Text("测试耗时 \(delay) ms").font(.caption).foregroundStyle(.secondary) }
+            if let count=item.model_success_count {Text("本服务已记录成功调用 "+String(count)+" 次").font(.caption).foregroundStyle(.secondary)}
             DisclosureGroup("已批准范围") { Text(item.preview).textSelection(.enabled).font(.footnote) }
             rowActions(item)
         }.padding(.vertical,5)
@@ -133,6 +136,16 @@ struct ConnectorManagementView: View {
                     Label(name,systemImage:"cable.connector").foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+    @ViewBuilder private var popularitySection:some View {
+        Section("本服务已观察使用量（不是全网热度）"){
+            if let directory {
+                let ranked=directory.items.filter{($0.model_success_count ?? 0)>0 && matches($0.label)}.sorted{($0.model_success_count ?? 0)>($1.model_success_count ?? 0)}
+                if ranked.isEmpty {Text("尚无真实成功调用记录，热度未知。").foregroundStyle(.secondary)}
+                ForEach(ranked){item in connectorRow(item)}
+            }else{Text("未核实目录，热度未知。").foregroundStyle(.secondary)}
+            Text("仅从新增计数功能上线后成功执行的实际普通模型工具调用统计，手动测试不计；未观测不代表零。").font(.caption2).foregroundStyle(.secondary)
         }
     }
     @ViewBuilder private var recommendationSection:some View {

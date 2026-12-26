@@ -100,6 +100,11 @@ jobs:
           BVER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           test "$BID" = "com.tianshu.nexus"
           test "$BVER" = "$VER"
+          EXPECTED_BUILD=$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION: "\(.*\)".*/\1/p' project.yml | head -1)
+          test -n "$EXPECTED_BUILD"
+          ACTUAL_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
+          test "$ACTUAL_BUILD" = "$EXPECTED_BUILD"
+          echo "BUILD_NUMBER=$ACTUAL_BUILD" | tee -a build-meta.txt
           # 防回归：开发者门户 appIdName 不接受非 ASCII；CFBundleName/CFBundleDisplayName 必须为纯 ASCII
           for KEY in CFBundleName CFBundleDisplayName; do
             VAL=$(/usr/libexec/PlistBuddy -c "Print :$KEY" "$APP/Info.plist")

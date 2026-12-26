@@ -73,6 +73,9 @@ struct ProviderMetricsView: View {
     @State private var stats:ProviderUsageStats?
     @State private var loading=false
     @State private var error:String?
+    @AppStorage("nexus.quotedBudgetCurrency") private var budgetCurrency = "CNY"
+    @AppStorage("nexus.quotedBudgetWindow") private var budgetWindow = ""
+    @AppStorage("nexus.quotedBudgetSingle") private var budgetSingle = ""
     var body:some View {
         List {
             Section("数据范围") {

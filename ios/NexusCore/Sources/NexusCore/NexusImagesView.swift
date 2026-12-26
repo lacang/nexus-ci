@@ -383,75 +383,12 @@ struct NexusImageEditor:View {
             .appendingPathComponent("NexusGeneratedImages",isDirectory:true)
         return dir.appendingPathComponent(id+".png")
     }
+
     var body:some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment:.leading,spacing:14) {
-                    TextField("描述你的主体",text:$subject,axis:.vertical).textFieldStyle(.roundedBorder).disabled(busy)
-                    Text("方案提示词").font(.headline)
-                    TextEditor(text:$prompt).frame(height:145).padding(8).nexusGlass(radius:14).disabled(busy)
-                    parameters.disabled(busy)
-                    referenceSection.disabled(busy)
-                    if !results.isEmpty {
-                        ForEach(results) { record in
-                            if let url=NexusImageHistory.imageURL(record) {
-                                ImageFilePreview(url:url,fit:true).frame(height:270).clipped().clipShape(RoundedRectangle(cornerRadius:18))
-                                HStack {
-                                    ShareLink(item:url) { Label("分享",systemImage:"square.and.arrow.up") }
-                                    #if os(iOS)
-                                    Button {Task {await saveToPhotos(url)}} label:{Label("存相册",systemImage:"square.and.arrow.down")}.disabled(savingPhotos || busy)
-                                    #endif
-                                    Spacer()
-                                    Button("以此图继续修改") { useReference(url) }.disabled(busy || editsEndpoint.isEmpty)
-                                }.font(.footnote)
-                                Button { projectRecord=record } label: {Label("加入工程资料",systemImage:"folder.badge.plus")}
-                                    .font(.footnote).disabled(busy)
-                            }
-                        }
-                    }
-                    if results.count>=2 {
-                        VStack(alignment:.leading,spacing:7) {
-                            Text("本机 GIF 分镜").font(.headline)
-                            Text("按当前作品顺序合成 384×384 GIF；不做 AI 插帧，不会请求模型。").font(.caption).foregroundStyle(.secondary)
-                            Picker("每帧时长",selection:$gifDelay){Text("快速 0.25秒").tag(0.25);Text("标准 0.38秒").tag(0.38);Text("慢速 0.7秒").tag(0.7)}
-                            Button(makingGIF ? "正在制作 GIF…":"将当前作品制作 GIF"){confirmGIF=true}.disabled(busy || makingGIF)
-                            if let gifURL {ShareLink(item:gifURL){Label("分享 / 保存真实 GIF",systemImage:"square.and.arrow.up")}}
-                        }.padding(10).nexusGlass(radius:14)
-                    }
-                    if let context=remoteContext {
-                        VStack(alignment:.leading,spacing:8) {
-                            Text("服务端任务 · "+context.templateName).font(.headline)
-                            Text("job_id: "+context.jobID).font(.caption2).textSelection(.enabled)
-                            Text(remoteJob?.displayProgress ?? "尚未读取服务器状态").font(.footnote).foregroundStyle(.secondary)
-                            if remoteJob == nil || !busy {
-                                Button("恢复查询此任务") {resumeRemote()}.disabled(busy || cancellingJob || !matches(context))
-                            }
-                            if context.settings.cancelEndpoint != nil {
-                                Button(cancellingJob ? "等待取消回执…":"请求服务端取消",role:.destructive){confirmRemoteCancel=true}.disabled(cancellingJob || !matches(context))
-                            }
-                            if !matches(context) {Text("任务的原服务配置已更改；不会把当前密钥发送到旧接口。请恢复原配置，或复制任务编号后移除本机回执。").font(.caption).foregroundStyle(.secondary)}
-                            if !busy {Button("移除本机回执（不取消服务端）"){confirmForgetJob=true}.font(.caption)}
-                        }.padding(10).nexusGlass(radius:14)
-                    }
-                    if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
-                    if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-                    if busy {
-                        HStack { ProgressView();Text("等待服务商返回，本机不会虚构进度");Spacer();Button("停止等待",role:.cancel){stop()} }
-                            .font(.footnote)
-                    } else if remoteContext==nil {
-                        Button { start() } label: {
-                            Text(results.isEmpty ? (referenceImages.isEmpty ? "生成图像":"编辑图像"):"再次生成").frame(maxWidth:.infinity)
-                        }.buttonStyle(.borderedProminent)
-                            .disabled(makingGIF || loadingReferences || loadingMask || (canvasExpansion==nil && (subject+prompt).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
-                    }
-                    if jobSettings != nil {Text("异步协议仅用于纯文本生成；参考图编辑仍走明确配置的同步编辑入口。").font(.caption2).foregroundStyle(.secondary)}
-                    Text("目标模型："+modelName+" · "+(NexusImageRequest.endpoint(endpoint)?.host ?? "未配置")).font(.caption2).foregroundStyle(.secondary)
-                    Text(costEstimate).font(.caption2).foregroundStyle(.secondary)
-                }.padding(18)
-            }.navigationTitle(template.name).toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭") { if busy { stop() };dismiss() }.disabled(makingGIF) } }
-            .confirmationDialog("向服务端发送取消请求？",isPresented:$confirmRemoteCancel,titleVisibility:.visible){Button("请求取消",role:.destructive){Task{await cancelRemote()}};Button("继续等待",role:.cancel){}}
-            .alert("移除本机任务回执？",isPresented:$confirmForgetJob){Button("移除",role:.destructive){forgetRemote()};Button("保留",role:.cancel){}}message:{Text("服务端仍可能继续处理或计费。此操作不发送取消请求。")}
-            .confirmationDialog("将当前作品按顺序合成为本机 GIF？",isPresented:$confirmGIF,titleVisibility:.visible){Button("制作 GIF"){Task{await makeGIF()}};Button("取消",role:.cancel){}}
+        NavigationStack { editorPresentation }
+    }
+    private var editorPresentation:some View {
+        editorDialogs
             .sheet(isPresented:$showCanvas){canvasEditor}
             .sheet(item:$projectRecord) { record in
                 if let model { NexusImageProjectPicker(model:model,record:record) }
@@ -459,7 +396,146 @@ struct NexusImageEditor:View {
             }
             .interactiveDismissDisabled(makingGIF)
             .onAppear {restoreRemote()}
-            .onDisappear { if busy { stop() };referenceToken=UUID() }
+            .onDisappear { if busy {stop()};referenceToken=UUID() }
+    }
+    private var editorDialogs:some View {
+        editorNavigation
+            .confirmationDialog("向服务端发送取消请求？",isPresented:$confirmRemoteCancel,titleVisibility:.visible) {
+                Button("请求取消",role:.destructive){Task{await cancelRemote()}}
+                Button("继续等待",role:.cancel){}
+            }
+            .alert("移除本机任务回执？",isPresented:$confirmForgetJob) {
+                Button("移除",role:.destructive){forgetRemote()}
+                Button("保留",role:.cancel){}
+            } message:{Text("服务端仍可能继续处理或计费。此操作不发送取消请求。")}
+            .confirmationDialog("将当前作品按顺序合成为本机 GIF？",isPresented:$confirmGIF,titleVisibility:.visible) {
+                Button("制作 GIF"){Task{await makeGIF()}}
+                Button("取消",role:.cancel){}
+            }
+    }
+    private var editorNavigation:some View {
+        editorScroll
+            .navigationTitle(template.name)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction) {
+                    Button("关闭"){if busy {stop()};dismiss()}.disabled(makingGIF)
+                }
+            }
+    }
+    private var editorScroll:some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:14) {
+                promptSection
+                parameters.disabled(busy)
+                referenceSection.disabled(busy)
+                resultsSection
+                gifSection
+                remoteSection
+                generationControls
+                providerSection
+            }.padding(18)
+        }
+    }
+    private var promptSection:some View {
+        VStack(alignment:.leading,spacing:10) {
+            TextField("描述你的主体",text:$subject,axis:.vertical).textFieldStyle(.roundedBorder).disabled(busy)
+            Text("方案提示词").font(.headline)
+            TextEditor(text:$prompt).frame(height:145).padding(8).nexusGlass(radius:14).disabled(busy)
+        }
+    }
+    @ViewBuilder private var resultsSection:some View {
+        if !results.isEmpty {
+            ForEach(results) { record in
+                if let url=NexusImageHistory.imageURL(record) {
+                    VStack(alignment:.leading,spacing:10) {
+                        ImageFilePreview(url:url,fit:true).frame(height:270).clipped().clipShape(RoundedRectangle(cornerRadius:18))
+                        resultActions(record,url:url)
+                    }
+                }
+            }
+        }
+    }
+    private func resultActions(_ record:NexusGeneratedImage,url:URL)->some View {
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                ShareLink(item:url) { Label("分享",systemImage:"square.and.arrow.up") }
+                #if os(iOS)
+                Button {Task {await saveToPhotos(url)}} label:{Label("存相册",systemImage:"square.and.arrow.down")}.disabled(savingPhotos || busy)
+                #endif
+                Spacer()
+                Button("以此图继续修改"){useReference(url)}.disabled(busy || editsEndpoint.isEmpty)
+            }.font(.footnote)
+            Button {projectRecord=record} label:{Label("加入工程资料",systemImage:"folder.badge.plus")}.font(.footnote).disabled(busy)
+        }
+    }
+    @ViewBuilder private var gifSection:some View {
+        if results.count>=2 {
+            VStack(alignment:.leading,spacing:7) {
+                Text("本机 GIF 分镜").font(.headline)
+                Text("按当前作品顺序合成 384×384 GIF；不做 AI 插帧，不会请求模型。").font(.caption).foregroundStyle(.secondary)
+                Picker("每帧时长",selection:$gifDelay) {
+                    Text("快速 0.25秒").tag(0.25)
+                    Text("标准 0.38秒").tag(0.38)
+                    Text("慢速 0.7秒").tag(0.7)
+                }
+                Button(makingGIF ? "正在制作 GIF…":"将当前作品制作 GIF"){confirmGIF=true}.disabled(busy || makingGIF)
+                if let gifURL {ShareLink(item:gifURL){Label("分享 / 保存真实 GIF",systemImage:"square.and.arrow.up")}}
+            }.padding(10).nexusGlass(radius:14)
+        }
+    }
+    @ViewBuilder private var remoteSection:some View {
+        if let context=remoteContext {
+            remoteCard(context)
+        }
+    }
+    private func remoteCard(_ context:NexusImagePendingJob)->some View {
+        let matching=matches(context)
+        return VStack(alignment:.leading,spacing:8) {
+            Text("服务端任务 · "+context.templateName).font(.headline)
+            Text("job_id: "+context.jobID).font(.caption2).textSelection(.enabled)
+            Text(remoteJob?.displayProgress ?? "尚未读取服务器状态").font(.footnote).foregroundStyle(.secondary)
+            if remoteJob==nil || !busy {
+                Button("恢复查询此任务"){resumeRemote()}.disabled(busy || cancellingJob || !matching)
+            }
+            if context.settings.cancelEndpoint != nil {
+                Button(cancellingJob ? "等待取消回执…":"请求服务端取消",role:.destructive){confirmRemoteCancel=true}.disabled(cancellingJob || !matching)
+            }
+            if !matching {
+                Text("任务的原服务配置已更改；不会把当前密钥发送到旧接口。请恢复原配置，或复制任务编号后移除本机回执。").font(.caption).foregroundStyle(.secondary)
+            }
+            if !busy {Button("移除本机回执（不取消服务端）"){confirmForgetJob=true}.font(.caption)}
+        }.padding(10).nexusGlass(radius:14)
+    }
+    private var generationDisabled:Bool {
+        let empty=(subject+prompt).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        return makingGIF || loadingReferences || loadingMask || (canvasExpansion==nil && empty)
+    }
+    private var generationTitle:String {
+        if !results.isEmpty {return "再次生成"}
+        return referenceImages.isEmpty ? "生成图像":"编辑图像"
+    }
+    @ViewBuilder private var generationControls:some View {
+        if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
+        if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+        if busy {
+            HStack {
+                ProgressView()
+                Text("等待服务商返回，本机不会虚构进度")
+                Spacer()
+                Button("停止等待",role:.cancel){stop()}
+            }.font(.footnote)
+        } else if remoteContext==nil {
+            Button {start()} label:{Text(generationTitle).frame(maxWidth:.infinity)}
+                .buttonStyle(.borderedProminent).disabled(generationDisabled)
+        }
+    }
+    private var providerSection:some View {
+        VStack(alignment:.leading,spacing:6) {
+            if jobSettings != nil {
+                Text("异步协议仅用于纯文本生成；参考图编辑仍走明确配置的同步编辑入口。").font(.caption2).foregroundStyle(.secondary)
+            }
+            Text("目标模型："+modelName+" · "+(NexusImageRequest.endpoint(endpoint)?.host ?? "未配置")).font(.caption2).foregroundStyle(.secondary)
+            Text(costEstimate).font(.caption2).foregroundStyle(.secondary)
         }
     }
     @MainActor private func makeGIF() async {

@@ -178,6 +178,13 @@ public enum NexusAvatarProfileCheck {
         precondition(DotMood.resolve(active:true,status:"工具完成") != .completed)
         precondition(DotMood.resolve(active:true,status:"approval_requested") == .approval)
         precondition(DotMood.resolve(active:false,status:nil,online:false,completed:true) == .offline)
+        precondition(DotToolPose.resolve(status:"工具 exec_command") == .terminal)
+        precondition(DotToolPose.resolve(status:"未知动作") == .generic)
+        precondition(DotMotionSignature.forMood(.typing).pitch > DotMotionSignature.forMood(.idle).pitch)
+        precondition(DotMotionSignature.forMood(.listening).gazeSweep < DotMotionSignature.forMood(.searching).gazeSweep)
+        precondition(DotMotionSignature.forMood(.completed).lift > DotMotionSignature.forMood(.idle).lift)
+        precondition(DotAudioEnvelope.quantized(nil)==nil && DotAudioEnvelope.quantized(Double.nan)==nil && DotAudioEnvelope.quantized(2)==16)
+        precondition(DotAudioEnvelope.speakingMouth(1)>DotAudioEnvelope.speakingMouth(0))
         let portable=AvatarRenderManifest(original)
         let manifestData=try portable.encoded(),manifestText=String(decoding:manifestData,as:UTF8.self)
         precondition(portable.modeID=="robot" && portable.previewSVG.hasPrefix("<svg ") && !portable.previewSVG.contains("<script") && !manifestText.contains(original.name))
@@ -372,6 +379,71 @@ enum DotMood: String, CaseIterable, Hashable {
     }
 }
 
+
+/// Tool-specific pose is selected only from a real tool/status label, never
+/// by guessing which tool might be running. Generic is always a safe fallback.
+enum DotToolPose:String,CaseIterable,Hashable {
+    case generic,terminal,files,browser,repository,calculation,clock
+    var title:String {
+        switch self {case .generic:return "通用工具";case .terminal:return "终端";case .files:return "文件";case .browser:return "浏览器";case .repository:return "代码仓库";case .calculation:return "计算";case .clock:return "时钟"}
+    }
+    static func resolve(status:String?)->Self {
+        let s=status?.lowercased() ?? ""
+        if s.contains("terminal") || s.contains("exec_command") || s.contains("shell") || s.contains("命令") {return .terminal}
+        if s.contains("github") || s.contains("git_") || s.contains("仓库") {return .repository}
+        if s.contains("browser") || s.contains("网页") || s.contains("浏览器") {return .browser}
+        if s.contains("calculator") || s.contains("计算") || s.contains("math") {return .calculation}
+        if s.contains("clock") || s.contains("时钟") {return .clock}
+        if s.contains("file") || s.contains("文件") || s.contains("library") {return .files}
+        return .generic
+    }
+}
+
+/// Per-mood motion signature lets the renderer animate distinct postures
+/// instead of merely changing eye position on a generic breathing loop.
+struct DotMotionSignature {
+    let pitch:Double
+    let roll:Double
+    let yawAmplitude:Double
+    let lift:Double
+    let breathe:Double
+    let squash:Double
+    let period:Double
+    let gazeSweep:Double
+    let blinkMin:Double
+    let blinkMax:Double
+    static func forMood(_ mood:DotMood)->Self {
+        switch mood {
+        case .idle:return .init(pitch:0,roll:0,yawAmplitude:0.075,lift:0,breathe:0.031,squash:0.012,period:3.2,gazeSweep:0.012,blinkMin:2.8,blinkMax:5.4)
+        case .typing:return .init(pitch:0.13,roll:0,yawAmplitude:0.035,lift:-0.025,breathe:0.018,squash:0.012,period:2.5,gazeSweep:0.008,blinkMin:3.1,blinkMax:5.5)
+        case .thinking:return .init(pitch:-0.07,roll:-0.055,yawAmplitude:0.085,lift:0.015,breathe:0.043,squash:0.024,period:3.2,gazeSweep:0.012,blinkMin:2.7,blinkMax:4.8)
+        case .reading:return .init(pitch:0.11,roll:0,yawAmplitude:0.045,lift:-0.015,breathe:0.018,squash:0.012,period:2.2,gazeSweep:0.038,blinkMin:2.5,blinkMax:4.4)
+        case .searching:return .init(pitch:0.01,roll:0,yawAmplitude:0.22,lift:0.01,breathe:0.029,squash:0.009,period:2.2,gazeSweep:0.045,blinkMin:2.6,blinkMax:4.9)
+        case .coding:return .init(pitch:0.10,roll:-0.015,yawAmplitude:0.035,lift:-0.015,breathe:0.018,squash:0.010,period:1.8,gazeSweep:0.024,blinkMin:2.6,blinkMax:4.8)
+        case .tool:return .init(pitch:0.04,roll:0.035,yawAmplitude:0.075,lift:0,breathe:0.025,squash:0.016,period:2.3,gazeSweep:0.018,blinkMin:2.8,blinkMax:4.8)
+        case .dispatching:return .init(pitch:-0.045,roll:-0.05,yawAmplitude:0.07,lift:0.035,breathe:0.035,squash:0.014,period:1.9,gazeSweep:0.018,blinkMin:3,blinkMax:5)
+        case .listening:return .init(pitch:0.055,roll:0.035,yawAmplitude:0.012,lift:0,breathe:0.014,squash:0.008,period:3.6,gazeSweep:0.003,blinkMin:4.0,blinkMax:6.4)
+        case .speaking:return .init(pitch:-0.015,roll:0,yawAmplitude:0.045,lift:0.015,breathe:0.035,squash:0.018,period:2.0,gazeSweep:0.010,blinkMin:2.6,blinkMax:4.8)
+        case .completed:return .init(pitch:-0.12,roll:0,yawAmplitude:0.065,lift:0.06,breathe:0.04,squash:0.022,period:1.6,gazeSweep:0.009,blinkMin:2.0,blinkMax:3.3)
+        case .approval:return .init(pitch:-0.025,roll:-0.05,yawAmplitude:0.025,lift:0.025,breathe:0.018,squash:0.010,period:2.1,gazeSweep:0.007,blinkMin:3.5,blinkMax:5.5)
+        case .error:return .init(pitch:0.02,roll:0.14,yawAmplitude:0.035,lift:-0.035,breathe:0.014,squash:0.015,period:2.5,gazeSweep:0.010,blinkMin:2.3,blinkMax:4.0)
+        case .sleeping:return .init(pitch:0.095,roll:0.07,yawAmplitude:0.012,lift:-0.09,breathe:0.019,squash:0.012,period:4.2,gazeSweep:0,blinkMin:4,blinkMax:6)
+        case .offline:return .init(pitch:0.11,roll:-0.055,yawAmplitude:0,lift:-0.11,breathe:0.009,squash:0.008,period:4.8,gazeSweep:0,blinkMin:4,blinkMax:6)
+        }
+    }
+}
+
+/// Optional actual device audio envelope only; no microphone-driven mouth.
+/// A nil value means no amplitude evidence and falls back to decorative state motion.
+enum DotAudioEnvelope {
+    static func normalized(_ value:Double?)->Double? {
+        guard let value,value.isFinite else{return nil}
+        return min(max(value,0),1)
+    }
+    static func quantized(_ value:Double?)->Int? {normalized(value).map{Int(($0*16).rounded())}}
+    static func speakingMouth(_ value:Double)->Double {0.018+0.047*min(max(value,0),1)}
+}
+
 /// Small, intentionally flat editor thumbnails / non-iOS fallback. The hero
 /// character on iPhone is the actual SceneKit body, not this thumbnail.
 private struct Petal: Shape {
@@ -400,8 +472,13 @@ struct DotFace: View {
     var mood:DotMood?=nil
     var thumbnail=false
     var tapToken=0
-    init(active: Bool=false, preview: Persona?=nil, mood: DotMood?=nil, thumbnail: Bool=false, tapToken: Int=0) {
-        self.active=active; self.preview=preview; self.mood=mood; self.thumbnail=thumbnail; self.tapToken=tapToken
+    var toolPose:DotToolPose = .generic
+    var connectionOnline:Bool?=nil
+    var speechLevel:Double?=nil
+    var listeningLevel:Double?=nil
+    var replayToken=0
+    init(active: Bool=false, preview: Persona?=nil, mood: DotMood?=nil, thumbnail: Bool=false, tapToken: Int=0,toolPose:DotToolPose = .generic,connectionOnline:Bool?=nil,speechLevel:Double?=nil,listeningLevel:Double?=nil,replayToken:Int=0) {
+        self.active=active; self.preview=preview; self.mood=mood; self.thumbnail=thumbnail; self.tapToken=tapToken;self.toolPose=toolPose;self.connectionOnline=connectionOnline;self.speechLevel=speechLevel;self.listeningLevel=listeningLevel;self.replayToken=replayToken
     }
     private var appearance: Persona { (preview ?? Persona.read(stored)).normalized }
     private var state: DotMood { mood ?? (active ? .thinking : .idle) }
@@ -426,7 +503,7 @@ struct DotFace: View {
                 if appearance.mode == 0 {portrait(appearance,0)}
                 else {modeThumbnail(appearance)}
             }
-            else { Sculpture(style:appearance,mood:visibleState,still:still,feedback:tapToken,detail:renderTier) }
+            else { Sculpture(style:appearance,mood:visibleState,still:still,feedback:tapToken,detail:renderTier,toolPose:toolPose,connectionOnline:connectionOnline,speechLevel:speechLevel,listeningLevel:listeningLevel,replayToken:replayToken) }
             #else
             TimelineView(.animation(minimumInterval:1/24,paused:still)) { context in
                 let t=still ? 0:context.date.timeIntervalSinceReferenceDate
@@ -548,6 +625,8 @@ struct FaceStudio: View {
     @State private var part=0
     @State private var play=false
     @State private var previewMood=DotMood.idle
+    @State private var previewToolPose=DotToolPose.generic
+    @State private var replayToken=0
     @State private var taps=0
     @State private var showOutfits=false
     @State private var confirmExit=false
@@ -768,7 +847,7 @@ struct FaceStudio: View {
     }
     private var preview: some View {
         VStack(spacing:3) {
-            DotFace(active:play,preview:draft,mood:previewMood,tapToken:taps)
+            DotFace(active:play,preview:draft,mood:previewMood,tapToken:taps,toolPose:previewToolPose,replayToken:replayToken)
                 .frame(maxWidth:240,maxHeight:240)
                 .frame(height:240)
                 .scaleEffect(x:reduced ? 1:1+min(abs(drag.width),60)/900,y:reduced ? 1:1-min(abs(drag.width),60)/1200)
@@ -783,14 +862,24 @@ struct FaceStudio: View {
                 .simultaneousGesture(DragGesture(minimumDistance:10).updating($drag) { value,state,_ in state=value.translation })
                 .animation(reduced ? nil:.spring(response:0.32,dampingFraction:0.48),value:drag)
                 .accessibilityLabel("实时三维形象预览，点击切换动作")
+            previewControls
+        }
+    }
+    private var previewControls:some View {
+        VStack(spacing:4) {
             HStack(spacing:8) {
                 Text("轻点互动 · 拖动回弹").font(.caption2).foregroundStyle(.secondary)
                 Menu {
-                    ForEach(DotMood.allCases,id:\.self) { mood in
-                        Button(mood.previewTitle) { previewMood=mood;play=mood != .idle;Haptics.tick() }
-                    }
+                    ForEach(DotMood.allCases,id:\.self){mood in Button(mood.previewTitle){previewMood=mood;play=mood != .idle;Haptics.tick()}}
                 } label:{Label("预览："+previewMood.previewTitle,systemImage:"play.circle").font(.caption2)}
                 .accessibilityLabel("选择形象动作预览")
+                Button {replayToken+=1;Haptics.tick()} label:{Image(systemName:"arrow.clockwise.circle")}.accessibilityLabel("重播当前预览动作")
+            }
+            if previewMood == .tool {
+                Menu {
+                    ForEach(DotToolPose.allCases,id:\.self){pose in Button(pose.title){previewToolPose=pose;replayToken+=1}}
+                }label:{Label(previewToolPose.title,systemImage:"wrench.and.screwdriver").font(.caption2)}
+                .accessibilityLabel("预览工具道具")
             }
         }
     }

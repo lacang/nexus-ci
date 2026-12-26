@@ -106,4 +106,7 @@ func runVoiceDuplexChecks(_ check: (Bool, String) -> Void) {
     check(!audioOwnership.release(second) && audioOwnership.owns(first), "错误 owner 不能释放音频")
     check(audioOwnership.release(first) && audioOwnership.claim(second), "原音频结束后通话可接管")
     check(!audioOwnership.release(first) && audioOwnership.owns(second), "旧回调不能关闭新通话音频")
+    check(VoiceRecoveryDraft.merge("已写好的内容", "未确认的语音") == "已写好的内容\n未确认的语音", "恢复语音不覆盖已有文字草稿")
+    check(VoiceRecoveryDraft.merge("", "未确认的语音") == "未确认的语音", "失败语音只恢复可编辑文字")
+    check(VoiceRecoveryDraft.merge("原草稿", "   ") == "原草稿", "空恢复不破坏草稿")
 }

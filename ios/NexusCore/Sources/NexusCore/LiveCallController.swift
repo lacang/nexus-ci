@@ -416,6 +416,15 @@ final class LiveCallController: ObservableObject, Identifiable {
         }
     }
 
+    /// Unconfirmed does not mean undelivered. Restore as editable text only;
+    /// never silently retry, overwrite a typed draft, or switch conversation.
+    func restoreFailedPhrase() {
+        guard active, model.authenticated, privacyPermits, !failedPhrase.isEmpty else { return }
+        typedDraft = VoiceRecoveryDraft.merge(typedDraft, failedPhrase)
+        failedPhrase = ""
+        notice = "已恢复为待编辑文字。原请求可能已执行，请先核对会话记录再手动发送。"
+    }
+
     func submitTyped() {
         let phrase = typedDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard active, !phrase.isEmpty else { return }
@@ -433,7 +442,6 @@ final class LiveCallController: ObservableObject, Identifiable {
         guard active, privacyPermits, !audioSuspended, (!paused || manual), !cancelPending, !heldForStop else { return }
         stopPlayback()
         notice = nil
-        failedPhrase = ""
         reply = ""
         enqueued = ""
         turn = UUID()
@@ -475,7 +483,7 @@ final class LiveCallController: ObservableObject, Identifiable {
             }
             guard active, turn == request, !Task.isCancelled else { return }
             guard let row = rows.last, row.role == "assistant", row.id != previous, !row.interrupted else {
-                failedPhrase = phrase
+                failedPhrase = VoiceRecoveryDraft.merge(failedPhrase, phrase)
                 notice = "未确认本轮完整回复。已保留识别文字，请先核对会话历史，不会自动重复发送。"
                 return
             }

@@ -112,6 +112,7 @@ public final class AppModel: ObservableObject {
     #endif
     @Published var dotRun = UUID()
     @Published var dotCompletionStamp: Date?
+    private var deferredLaunchLink: NexusDeferredLaunchLink?
     @Published var dotSteps = [String]()
     @Published public var selectedTab: NexusTab = .dot { didSet { quick = false } }
     public func openDSHWebHub() {
@@ -278,6 +279,7 @@ public final class AppModel: ObservableObject {
         for a in ["hermes", "dsh"] {
             if let d = UserDefaults.standard.string(forKey: "nexus.draft.\(a)") { drafts[a] = d }
         }
+        applyStartupDestination()
     }
 
     public var client: APIClient {
@@ -298,6 +300,43 @@ public final class AppModel: ObservableObject {
     public var selectedProviderId: String? {
         if case .provider(let id) = selectedEngine { return id }
         return nil
+    }
+
+    // MARK: 本机启动导航（不发送消息，不请求额外权限）
+    private func applyStartupDestination() {
+        let defaults = UserDefaults.standard
+        let destination = NexusStartupDestination.resolve(defaults.string(forKey: NexusStartupDestination.key),
+                                                          legacyDot: defaults.bool(forKey: "startDot"))
+        showFeatureHub = false; showDSHWebHub = false
+        selectedTab = .dot; quick = false
+        switch destination {
+        case .home: quick = true
+        case .dot: break
+        case .hermes: selectedTab = .chat; selectedEngine = .hermes
+        case .dsh: selectedTab = .chat; selectedEngine = .dsh; showDSHWebHub = true
+        case .dshMac: selectedTab = .chat; selectedEngine = .dshmac
+        case .codex: selectedTab = .chat; selectedEngine = .codex
+        case .provider(let id): selectedTab = .chat; selectedEngine = .provider(id)
+        case .lastEngine:
+            if let saved = defaults.string(forKey: "nexus.selectedEngine"), let value = ChatEngine(storageKey: saved) {
+                selectedTab = .chat; selectedEngine = value
+                showDSHWebHub = (value == .dsh)
+            }
+        case .tasks: selectedTab = .tasks
+        case .projects: selectedTab = .projects
+        case .devices: selectedTab = .devices
+        case .features: showFeatureHub = true
+        }
+    }
+
+    /// A valid explicit deep link always takes precedence over the startup
+    /// preference; wait for existing auth and global lock before routing.
+    @discardableResult private func consumeDeferredLaunchLink() -> Bool {
+        guard authenticated, !locked, !booting, let saved = deferredLaunchLink else { return false }
+        deferredLaunchLink = nil
+        guard saved.ready(authenticated: authenticated, locked: locked, booting: booting, currentServer: serverURL) else { return false }
+        handleDeepLink(saved.url)
+        return true
     }
 
     // MARK: 启动与认证
@@ -322,7 +361,7 @@ public final class AppModel: ObservableObject {
                 booting = false
                 startEventStream()
                 await refreshAll()
-                if selectedTab == .chat && !locked { await onChatAppear() }
+                if !consumeDeferredLaunchLink(), selectedTab == .chat && !locked { await onChatAppear() }
             } else {
                 clearCredentials()
             }
@@ -346,18 +385,21 @@ public final class AppModel: ObservableObject {
             KeychainStore.save(r.cookie, key: "session_cookie")
             KeychainStore.save(r.csrf, key: "csrf")
             UserDefaults.standard.set(trimmed, forKey: "nexus.serverURL")
+            if let pending = deferredLaunchLink, !pending.matches(trimmed) { deferredLaunchLink = nil }
+            if deferredLaunchLink == nil { applyStartupDestination() }
             authenticated = true
             biometricAvailable = checkBiometric()
             if biometricEnabled { locked = true }
             startEventStream()
             await refreshAll()
-            if selectedTab == .chat && !locked { await onChatAppear() }
+            if !consumeDeferredLaunchLink(), selectedTab == .chat && !locked { await onChatAppear() }
         } catch {
             loginError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 
     public func logout() async {
+        deferredLaunchLink = nil
         #if os(iOS)
         endLiveCall()
         #endif
@@ -725,7 +767,7 @@ public final class AppModel: ObservableObject {
         guard authenticated, !locked else { return }
         if !eventConnected { startEventStream() }
         await refreshAll()
-        if selectedTab == .chat && !locked { await onChatAppear() }
+        if !consumeDeferredLaunchLink(), selectedTab == .chat && !locked { await onChatAppear() }
     }
 
     // MARK: 深链
@@ -736,11 +778,15 @@ public final class AppModel: ObservableObject {
             return
         }
         #endif
-        showFeatureHub = false
         guard let link = parseNexusDeepLink(url) else { return }
-        drawerOpen = false
+        if booting || !authenticated || locked {
+            deferredLaunchLink = NexusDeferredLaunchLink(url: url, server: serverURL)
+            return
+        }
+        deferredLaunchLink = nil
+        showFeatureHub = false; drawerOpen = false
         if let tab = link.tab { selectedTab = tab }
-        if let engine = link.engine { Task { await selectEngine(engine) } }
+        if let engine = link.engine { showDSHWebHub = false; Task { await selectEngine(engine) } }
         if let target = link.target { openTarget(target) }
         if link.openOps { presentOps(link.opsSection ?? .attention) }
     }
@@ -773,7 +819,11 @@ public final class AppModel: ObservableObject {
         let ok = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "解锁天枢 Nexus") { success, _ in cont.resume(returning: success) }
         }
-        if ok && authenticated && !Task.isCancelled { locked = false; Haptics.success(); return true }
+        if ok && authenticated && !Task.isCancelled {
+            locked = false; Haptics.success()
+            _ = consumeDeferredLaunchLink()
+            return true
+        }
         return false
     }
 

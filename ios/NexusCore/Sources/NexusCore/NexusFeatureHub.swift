@@ -65,7 +65,7 @@ struct NexusFeatureHub: View {
     // One authoritative registry for discovery, search, favourites and ordering.
     // IDs remain stable when labels change; new tools append automatically.
     private enum Tool: String, CaseIterable, Identifiable {
-        case images, schedules, skills, hermes, projects, documents, devices, ops, providers, settings
+        case images, schedules, skills, hermes, projects, documents, search, devices, ops, providers, settings
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -75,6 +75,7 @@ struct NexusFeatureHub: View {
             case .hermes: return "Hermes 手机版"
             case .projects: return "工程"
             case .documents: return "资料空间"
+            case .search: return "联网搜索"
             case .devices: return "设备"
             case .ops: return "运维中心"
             case .providers: return "模型连接"
@@ -89,6 +90,7 @@ struct NexusFeatureHub: View {
             case .hermes: return "globe"
             case .projects: return "folder"
             case .documents: return "doc.text"
+            case .search: return "magnifyingglass"
             case .devices: return "desktopcomputer"
             case .ops: return "waveform.path.ecg"
             case .providers: return "point.3.connected.trianglepath.dotted"
@@ -103,6 +105,7 @@ struct NexusFeatureHub: View {
             case .hermes: return "原版网页入口"
             case .projects: return "GitHub 与跨端任务"
             case .documents: return "本机私有资料与回复收藏"
+            case .search: return "仅批准搜索词与真实来源"
             case .devices: return "设备与在线状态"
             case .ops: return "太医与待办消息"
             case .providers: return "供应商与模型"
@@ -117,6 +120,7 @@ struct NexusFeatureHub: View {
             case .hermes: return "网页 智能体"
             case .projects: return "文件 仓库"
             case .documents: return "资料 收藏 回复 文档 搜索"
+            case .search: return "搜索 网络 来源 引用"
             case .devices: return "服务器 Mac"
             case .ops: return "通知 消息 监控"
             case .providers: return "API Key 供应商"
@@ -256,6 +260,8 @@ struct NexusFeatureHub: View {
             Button { model.showFeatureHub = false; model.selectedTab = .projects } label: { tile(tool) }.accessibilityIdentifier("hub.projects")
         case .documents:
             NavigationLink { NexusDocumentsView(model:model) } label:{tile(tool)}
+        case .search:
+            NavigationLink { NexusSearchView(model:model) } label:{tile(tool)}
         case .devices:
             Button { model.showFeatureHub = false; model.selectedTab = .devices } label: { tile(tool) }
         case .ops:
@@ -549,6 +555,7 @@ struct NexusSkillsView: View {
             NavigationLink("真实连接器授权与测试") { ConnectorManagementView(model:model) }
             NavigationLink("GitHub · 仓库与最近提交") { RepositoryHub(model:model) }
             NavigationLink("浏览服务器工具和技能") { ToolDirectory(model:model) }
+            NavigationLink("Hermes 实际插件盘点") { NexusPluginInventoryView(model:model) }
             NavigationLink("模型/API 供应商") { ProvidersView(model:model) }
             #if os(iOS)
             Button("DSH 工作区") { model.openDSHWebHub() }

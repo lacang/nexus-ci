@@ -274,3 +274,9 @@ struct VoiceAudioOwnership {
         return true
     }
 }
+
+enum VoiceRecoveryDraft {
+    static func merge(_ existing: String, _ recovered: String) -> String {
+        [existing, recovered].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n")
+    }
+}

@@ -56,7 +56,9 @@ struct LiveTalk: View {
                 }.accessibilityLabel("本次通话权限与记录")
             }
             Spacer(minLength: 0)
-            DotFace(active: call.streaming || call.speaking || !call.capturedPhrase.isEmpty, mood: call.avatarMood)
+            DotFace(active: call.streaming || call.speaking || !call.capturedPhrase.isEmpty, mood: call.avatarMood,
+                    speechLevel: call.speaking && !cloud.audibleText.isEmpty ? call.playbackMeter : nil,
+                    listeningLevel: input.active && !call.paused ? call.microphoneMeter : nil)
                 .frame(maxHeight: 260)
                 .scaleEffect(avatarScale)
                 .animation(reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeOut(duration: 0.10), value: avatarScale)
@@ -84,7 +86,11 @@ struct LiveTalk: View {
                 if let notice = call.notice { Text(notice).foregroundStyle(.secondary) }
                 if let issue = cloud.problem { Text(issue).foregroundStyle(.secondary) }
                 if let error = call.problem { Text(error).foregroundStyle(.red) }
-                if !call.failedPhrase.isEmpty { Text("未确认的语音：" + call.failedPhrase).font(.caption) }
+                if !call.failedPhrase.isEmpty {
+                    Text("未确认的语音：" + call.failedPhrase).font(.caption)
+                    Button("恢复为待编辑文字，不自动发送") { call.restoreFailedPhrase() }
+                        .buttonStyle(.bordered)
+                }
                 if call.heldForStop {
                     if call.requiresVerification {
                         Button("重新核验上一轮") { call.verifyStop() }.disabled(call.verifying)

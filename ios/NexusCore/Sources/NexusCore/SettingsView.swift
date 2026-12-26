@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage("nexus.dockLabels") private var dockLabels = false
     @AppStorage("quickTurns") private var turns = 5
     @AppStorage("startDot") private var startDot = false
+    @AppStorage("nexus.startupDestination") private var startup = ""
     @AppStorage("personal.bio") private var about = "请用简体中文直接回答，区分事实、推测和未验证的内容。"
     @State private var daysSinceInstall = 0
     @State private var showUnlock = false
@@ -49,7 +50,23 @@ struct SettingsView: View {
                         }
                       }.padding(.vertical, 2)
                     }
-                    Toggle("启动时打开 Dot",isOn:$startDot)
+                    Picker("默认启动页或聊天对象", selection: $startup) {
+                        Text("沿用旧设置").tag("")
+                        ForEach(NexusStartupDestination.fixedOptions.indices, id: \.self) { index in
+                            let option = NexusStartupDestination.fixedOptions[index]
+                            Text(option.title).tag(option.key)
+                        }
+                        ForEach(model.providers.filter { $0.isConfigured && $0.isEnabled }) { provider in
+                            Text("普通模型 · " + provider.name).tag("provider:" + provider.id)
+                        }
+                        if startup.hasPrefix("provider:"), !model.providers.contains(where: { "provider:" + $0.id == startup && $0.isConfigured && $0.isEnabled }) {
+                            Text("原选供应商（当前未确认）").tag(startup)
+                        } else if !startup.isEmpty && !startup.hasPrefix("provider:") && !NexusStartupDestination.fixedOptions.contains(where: { $0.key == startup }) {
+                            Text("未知旧设置").tag(startup)
+                        }
+                    }
+                    if startup.isEmpty { Toggle("旧设置：启动时打开 Dot", isOn: $startDot) }
+                    Text("下次冷启动或登录生效。你点击的深链优先，不会自动发送消息。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                     Stepper("短对话保留最近 \(turns) 轮",value:$turns,in:1...10)
                     NavigationLink("技能与连接器") { NexusSkillsView(model:model) }
                 }
