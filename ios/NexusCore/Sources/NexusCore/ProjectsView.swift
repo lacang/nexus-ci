@@ -4,12 +4,20 @@ struct ProjectsView: View {
     @ObservedObject var model: AppModel
     @State private var query = ""
     @State private var statusFilter = "all"
+    @State private var archivedShelf = false
+    @ObservedObject private var shelf=NexusProjectShelf.shared
+    private func shelfEntry(_ project:ProjectV2)->NexusProjectShelf.Entry {
+        shelf.entry(shelf.key(server:model.serverURL,project:project.id))
+    }
 
     private var statuses: [String] {
         Array(Set(model.projectsV2.compactMap { $0.status }.filter { !$0.isEmpty })).sorted()
     }
     private var projects: [ProjectV2] {
-        ProjectV2Filter.filter(model.projectsV2, query: query, status: statusFilter == "all" ? nil : statusFilter)
+        // Preserve the server ordering within each group, not random dictionary order.
+        let visible=ProjectV2Filter.filter(model.projectsV2,query:query,status:statusFilter=="all" ? nil:statusFilter)
+            .filter {shelfEntry($0).archived==archivedShelf}
+        return visible.filter{shelfEntry($0).pinned}+visible.filter{!shelfEntry($0).pinned}
     }
 
     var body: some View {
@@ -42,6 +50,9 @@ struct ProjectsView: View {
                             .buttonStyle(NexusPressStyle()).accessibilityLabel("清空工程搜索")
                         }
                     }.padding(.horizontal, NexusSpace.sm).frame(minHeight: 44).nexusGlass(radius: 18)
+                    Picker("本机工程列表",selection:$archivedShelf) {
+                        Text("工程").tag(false);Text("本机归档").tag(true)
+                    }.pickerStyle(.segmented)
                     HStack(spacing: NexusSpace.sm) {
                         Menu {
                             Button("全部状态") { statusFilter = "all" }
@@ -74,16 +85,17 @@ struct ProjectsView: View {
                     }
                 } else if projects.isEmpty {
                     Section {
-                        EmptyStateView("没有匹配的工程", systemImage: "magnifyingglass", description: "调整搜索词或状态筛选。")
+                        EmptyStateView("没有匹配的工程", systemImage: "magnifyingglass", description: archivedShelf ? "这里只显示你在本机归档的工程；不会删除服务器工程。" : "调整搜索词或状态筛选，也可查看本机归档。")
                     }
                 } else {
-                    Section("工程") {
+                    Section(archivedShelf ? "本机归档" : "工程 · 置顶在前") {
                         ForEach(projects) { p in
+                            let entry=shelfEntry(p)
                             NavigationLink {
                                 ProjectDetailV2View(model: model, projectId: p.id)
                             } label: {
-                                ProjectV2Row(project: p)
-                            }
+                                ProjectV2Row(project:p,symbol:entry.symbol ?? "folder",pinned:entry.pinned)
+                            }.contextMenu { NexusProjectShelfActions(model:model,shelf:shelf,project:p.id,server:model.serverURL,login:model.cookie) }
                         }
                     }
                 }
@@ -100,13 +112,15 @@ struct ProjectsView: View {
 
 struct ProjectV2Row: View {
     let project: ProjectV2
+    var symbol:String = "folder"
+    var pinned=false
     @AppStorage("nexus.displayDensity") private var densityValue = 1
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var density: NexusDisplayDensity { .resolve(densityValue, accessibility: dynamicTypeSize.isAccessibilitySize) }
 
     var body: some View {
         HStack(alignment: .top, spacing: NexusSpace.md) {
-            NexusGlyph(symbol: "folder", size: 20)
+            NexusGlyph(symbol:symbol,size:20)
                 .foregroundStyle(Color.nexusAccent)
                 .frame(width: 42, height: 42)
                 .background(Color.nexusAccent.opacity(0.09), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
@@ -116,6 +130,7 @@ struct ProjectV2Row: View {
                     Text(project.displayName).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
                         .lineLimit(2).layoutPriority(1)
                     Spacer(minLength: 0)
+                    if pinned {Image(systemName:"pin.fill").font(.caption).foregroundStyle(Color.nexusAccent).accessibilityLabel("本机置顶")}
                     if let status = project.status, !status.isEmpty { StatusPill(status, tone: NexusTone.status(status)) }
                 }
                 if let goal = project.goal, !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -158,6 +173,7 @@ struct ProjectV2Row: View {
 struct ProjectDetailV2View: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var privacy = NexusChatPrivacy.shared
+    @ObservedObject private var shelf=NexusProjectShelf.shared
     let projectId: String
     @State private var detail: ProjectV2Detail?
     @State private var error: String?
@@ -165,8 +181,16 @@ struct ProjectDetailV2View: View {
     @State private var pane = 0
     @State private var selectedDeliverable: SelectedDeliverable?
 
-    private var project: ProjectV2? {
-        detail?.project ?? model.projectsV2.first { $0.id == projectId }
+    private struct Scope:Hashable { let server:String; let login:String; let project:String }
+    private var scope:Scope? {
+        guard model.authenticated, !model.locked, let login=model.cookie, !login.isEmpty else { return nil }
+        return Scope(server:model.serverURL,login:login,project:projectId)
+    }
+    @State private var displayed:Scope?
+    @State private var request:UUID?
+    private var project:ProjectV2? {
+        guard let scope, displayed == scope, detail?.project?.id == scope.project else { return nil }
+        return detail?.project
     }
 
     var body: some View {
@@ -185,6 +209,11 @@ struct ProjectDetailV2View: View {
                 if pane == 0 { sevenSections(p) }
                 if pane == 4 { evidenceSection(p); secondarySection(p) }
                 if pane == 2 {
+                Section("文字资料") {
+                    NavigationLink { NexusDocumentsView(model:model,projectScope:projectId) } label: {
+                        Label("本机文字资料",systemImage:"doc.text")
+                    }.accessibilityIdentifier("project.localTextAssets")
+                }
                 Section("图片资料") {
                     NavigationLink { NexusProjectImagesView(model: model, projectID: projectId) } label: {
                         Label("工程图片资产", systemImage: "photo.on.rectangle.angled")
@@ -197,7 +226,17 @@ struct ProjectDetailV2View: View {
                 }
                 }
                 if pane == 3 { relatedSessionsSection }
-                if pane == 1 { relatedTasksSection }
+                if pane == 1 {
+                    if let origin=displayed, origin==scope {
+                        Section("工程操作"){
+                            NavigationLink {
+                                NexusProjectDispatchView(model:model,project:p,server:origin.server,login:origin.login)
+                            } label: { Label("从工程派发到 DSH Mac",systemImage:"paperplane") }
+                            .accessibilityIdentifier("project.dispatch")
+                        }
+                    }
+                    relatedTasksSection
+                }
                 if let src = p.source, !src.isEmpty {
                     Section {
                         KeyValueRow("来源", src)
@@ -214,7 +253,10 @@ struct ProjectDetailV2View: View {
         .nexusNavigationSurface()
         .navigationTitle("工程详情")
         .refreshable { await load(force: true) }
-        .task { await load(force: false) }
+        .task(id:scope) {
+            request=nil; displayed=nil; detail=nil; error=nil; selectedDeliverable=nil
+            await load(force:true)
+        }
         .sheet(item: $selectedDeliverable) { sel in
             DeliverablePreviewSheet(selection: sel)
         }
@@ -224,11 +266,13 @@ struct ProjectDetailV2View: View {
         Section {
             VStack(alignment: .leading, spacing: NexusSpace.md) {
                 HStack(spacing: NexusSpace.sm) {
-                    Image(systemName: "folder.fill").font(.title3).foregroundStyle(Color.nexusAccent)
+                    NexusGlyph(symbol:shelf.entry(shelf.key(server:model.serverURL,project:p.id)).symbol ?? "folder",size:24).foregroundStyle(Color.nexusAccent)
                     Text(p.id).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary).textSelection(.enabled)
                     Spacer(minLength: 0)
                     StatusPill(p.status ?? "未获取到", tone: NexusTone.status(p.status))
                 }
+                Menu {NexusProjectShelfActions(model:model,shelf:shelf,project:p.id,server:model.serverURL,login:model.cookie)}
+                    label:{Label("本机显示与归档",systemImage:"slider.horizontal.3")}
                 Text(p.displayName).font(NexusFont.title).foregroundStyle(Color.nexusTextPrimary)
                 if let goal = p.goal, !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(goal).font(NexusFont.body).foregroundStyle(Color.nexusTextPrimary).fixedSize(horizontal: false, vertical: true)
@@ -338,10 +382,13 @@ struct ProjectDetailV2View: View {
     }
 
     private func evidenceLine(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: NexusSpace.xs) {
+        VStack(alignment:.leading,spacing:NexusSpace.xxs) {
+            if NexusEvidenceLink.webURL(text) != nil { NexusEvidenceLink(raw:text) }
+            HStack(alignment: .top, spacing: NexusSpace.xs) {
             Text(text).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextTertiary).lineLimit(3)
             Spacer(minLength: 0)
-            CopyButton(text, label: "复制")
+                CopyButton(text, label: "复制")
+            }
         }
     }
 
@@ -361,11 +408,7 @@ struct ProjectDetailV2View: View {
                         }
                         if let url = ev.url, !url.isEmpty {
                             HStack(spacing: NexusSpace.sm) {
-                                Button {
-                                    if let u = URL(string: url) { NexusPlatform.openExternal(u) }
-                                } label: {
-                                    Label("打开", systemImage: "arrow.up.right.square").font(NexusFont.caption)
-                                }
+                                NexusEvidenceLink(raw:url)
                                 CopyButton(url, label: "复制链接")
                             }
                         }
@@ -414,11 +457,13 @@ struct ProjectDetailV2View: View {
             if sessions.isEmpty {
                 Text("未获取到").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             } else {
-                ForEach(sessions) { s in
-                    let target = NexusTarget(type: "session", id: s.id, agent: s.agent ?? "hermes")
+                ForEach(Array(sessions.enumerated()),id: \.offset) { _, s in
+                    if let target=relatedSessionTarget(s) {
                     let permitted = model.chatPrivacyTargetPermits(target)
                     Button {
                         Task {
+                            guard scope != nil, displayed == scope, model.chatPrivacyTargetPermits(target) else { return }
+                            model.pendingTarget=nil; model.showOpsCenter=false; model.showFeatureHub=false; model.quick=false
                             await model.openSessionTarget(target)
                         }
                     } label: {
@@ -426,18 +471,26 @@ struct ProjectDetailV2View: View {
                             VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                                 Text(permitted ? (s.title ?? "未命名会话") : "受保护会话").font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
                                 if permitted {
-                                    Text("\(model.agentName(s.agent ?? "hermes")) · \(nexusTimeAgo(s.updated_at))")
+                                    Text("\(model.agentName(target.agent ?? "")) · \(nexusTimeAgo(s.updated_at))")
                                         .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                                 } else { Label("解锁后查看", systemImage: "lock").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary) }
                             }
                             Spacer()
-                            Text("打开").font(NexusFont.caption).foregroundStyle(Color.nexusAccent)
+                            if permitted { Text("打开").font(NexusFont.caption).foregroundStyle(Color.nexusAccent) }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).disabled(!permitted)
+                    } else { Label("会话来源或标识未确认，不能打开",systemImage:"link.badge.plus").font(NexusFont.caption) }
                 }
             }
         }
+    }
+
+    private func relatedSessionTarget(_ s:SessionItem) -> NexusTarget? {
+        guard let agent=s.agent, !s.id.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return nil }
+        let providerID=agent.hasPrefix("provider:") ? String(agent.dropFirst(9)) : agent
+        guard ["hermes","dot","dsh","codex"].contains(agent) || model.providers.contains(where:{$0.id==providerID && !providerID.isEmpty}) else { return nil }
+        return NexusTarget(type:"session",id:s.id,agent:agent)
     }
 
     private var relatedTasksSection: some View {
@@ -447,9 +500,9 @@ struct ProjectDetailV2View: View {
                 Text("未获取到").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
             } else {
                 ForEach(Array(tasks.enumerated()), id: \.offset) { _, t in
-                    if let parsed = parseRelatedTask(t) {
-                        Button {
-                            model.pendingTarget = parsed.target
+                    if let parsed = parseRelatedTask(t), let agent=parsed.target.agent {
+                        NavigationLink {
+                            TaskDetailV2View(model:model,agent:agent,taskId:parsed.target.id)
                         } label: {
                             HStack(spacing: NexusSpace.sm) {
                                 VStack(alignment: .leading, spacing: NexusSpace.xxs) {
@@ -462,7 +515,7 @@ struct ProjectDetailV2View: View {
                             }
                         }
                         .buttonStyle(.plain)
-                    }
+                    } else { Label("任务来源或标识未确认，不能打开",systemImage:"link.badge.plus").font(NexusFont.caption) }
                 }
             }
         }
@@ -471,17 +524,21 @@ struct ProjectDetailV2View: View {
     private func parseRelatedTask(_ v: JSONValue) -> (title: String, target: NexusTarget)? {
         guard let obj = v.objectValue else { return nil }
         let id = obj["id"]?.stringValue ?? ""
-        if id.isEmpty { return nil }
-        let agent = obj["agent"]?.stringValue
+        guard !id.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, let agent=obj["agent"]?.stringValue, !agent.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return nil }
         let title = obj["title"]?.stringValue ?? obj["goal"]?.stringValue ?? id
         return (title, NexusTarget(type: "task", id: id, agent: agent))
     }
 
-    private func load(force: Bool) async {
-        loading = true
-        defer { loading = false }
-        let r = await model.projectDetailV2(projectId, force: force)
-        if let d = r.detail { detail = d; error = nil }
-        else if let e = r.error { error = e }
+    private func load(force:Bool) async {
+        guard let expected=scope else { loading=false; return }
+        let id=UUID(); request=id; loading=true
+        let r=await model.projectDetailV2(projectId, force:force)
+        guard !Task.isCancelled, scope==expected, request==id else { return }
+        loading=false; request=nil
+        if let d=r.detail, d.project?.id==expected.project { detail=d; displayed=expected }
+        else { detail=nil; displayed=nil }
+        if let reason=r.error {
+            error=(project == nil ? "" : "显示上次读取的工程，未刷新。") + reason
+        } else { error=nil }
     }
 }

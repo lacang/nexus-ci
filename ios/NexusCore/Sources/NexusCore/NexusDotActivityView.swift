@@ -56,13 +56,18 @@ struct NexusDotActivityEntry: View {
     }
 }
 
+private struct NexusActivityOrigin:Hashable {let server:String;let login:String}
 struct NexusDotActivityView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     @AppStorage("dot.face") private var face = Data()
     @State private var collection = NexusActivityCollection()
-    @State private var expanded: Set<NexusActivityGroup> = [.processing, .needsAttention]
-    @State private var loadedServer: String?
+    @State private var expanded: Set<NexusActivityGroup> = [.processing, .needsAttention, .completed]
+    @State private var showAll: Set<NexusActivityGroup> = []
+    @State private var searchText = ""
+    private let previewCount = 3
+    private var query: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+    @State private var loadedServer: NexusActivityOrigin?
     @State private var requestID = UUID()
     @State private var loading = false
     @State private var problem: String?
@@ -70,8 +75,9 @@ struct NexusDotActivityView: View {
     @State private var showGoalEditor = false
     @State private var goalReceipt: String?
 
-    private var context: String? {
-        model.authenticated && !model.locked ? model.serverURL : nil
+    private var context:NexusActivityOrigin? {
+        guard model.authenticated,!model.locked,let login=model.cookie,!login.isEmpty else{return nil}
+        return NexusActivityOrigin(server:model.serverURL,login:login)
     }
     private var scopedCollection: NexusActivityCollection? {
         guard let context, loadedServer == context else { return nil }
@@ -80,13 +86,18 @@ struct NexusDotActivityView: View {
 
     var body: some View {
         List {
-            profile
+            if query.isEmpty { profile }
             activityStatus
-            newGoalEntry
+            if query.isEmpty { newGoalEntry }
             if let data = scopedCollection {
                 sourceWarnings(data)
+                let visible = matchingItems(data)
                 ForEach(NexusActivityGroup.allCases) { group in
-                    activityGroup(group, data: data)
+                    let hits = visible.filter { $0.group == group }
+                    if query.isEmpty || !hits.isEmpty { activityGroup(group, items:hits, data:data) }
+                }
+                if !query.isEmpty && visible.isEmpty {
+                    Text("已读取且可查看的活动中没有匹配项。").foregroundStyle(Color.nexusTextSecondary)
                 }
                 loadMore(data)
             }
@@ -94,6 +105,7 @@ struct NexusDotActivityView: View {
         .listStyle(.inset)
         .nexusNavigationSurface()
         .navigationTitle("活动")
+        .searchable(text:$searchText, prompt:"搜索已读取的活动")
         .nexusVisibleNavigationBar()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -149,7 +161,7 @@ struct NexusDotActivityView: View {
     @ViewBuilder private var newGoalSheet: some View {
         if let server = context, let data = scopedCollection {
             NavigationStack {
-                NexusActivityGoalEditor(model: model, sourceServer: server, existing: nil,
+                NexusActivityGoalEditor(model: model, sourceServer: server.server, sourceLogin:server.login, existing: nil,
                                         candidates: data.linkableTasks) { _ in
                     goalReceipt = "目标已保存（服务端确认），未自动派发。"
                     requestID = UUID(); loading = false
@@ -230,18 +242,41 @@ struct NexusDotActivityView: View {
         }
     }
 
-    @ViewBuilder private func activityGroup(_ group: NexusActivityGroup, data: NexusActivityCollection) -> some View {
-        let items = data.items(in: group)
+    private func matchingItems(_ data: NexusActivityCollection) -> [NexusActivityItem] {
+        let term = query
+        guard !term.isEmpty else { return data.items }
+        return data.items.filter { item in
+            guard activityPermits(model, item.target) else { return false }
+            return item.title.localizedCaseInsensitiveContains(term)
+                || item.progress.localizedCaseInsensitiveContains(term)
+                || activitySourceName(item.source).localizedCaseInsensitiveContains(term)
+        }
+    }
+
+    @ViewBuilder private func activityGroup(_ group: NexusActivityGroup, items: [NexusActivityItem], data: NexusActivityCollection) -> some View {
+        let finding = !query.isEmpty
+        let allVisible = finding || showAll.contains(group)
         Section {
-            groupHeader(group, count: items.count)
-                .listRowBackground(Color.clear)
-            if expanded.contains(group) {
+            if finding {
+                Text(group.title + " · " + String(items.count) + " 项匹配").font(NexusFont.headline)
+            } else {
+                groupHeader(group, count: items.count).listRowBackground(Color.clear)
+            }
+            if finding || expanded.contains(group) {
                 if items.isEmpty {
                     Text(data.emptyCertain && problem == nil ? "暂无" + group.title + "的活动" : "当前已读取范围暂无此类活动")
                         .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                 } else {
-                    ForEach(items) { item in
+                    ForEach(allVisible ? items : Array(items.prefix(previewCount))) { item in
                         activityLink(item)
+                    }
+                    if !finding && items.count > previewCount {
+                        Button {
+                            if allVisible { showAll.remove(group) } else { showAll.insert(group) }
+                        } label: {
+                            Text(allVisible ? "只显示前 " + String(previewCount) + " 项" : "展开其余 " + String(items.count - previewCount) + " 项")
+                                .frame(maxWidth:.infinity, minHeight:44, alignment:.leading).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityIdentifier("dot.activity.overflow." + group.rawValue)
                     }
                 }
             }
@@ -275,9 +310,9 @@ struct NexusDotActivityView: View {
     }
 
     @ViewBuilder private func activityLink(_ item: NexusActivityItem) -> some View {
-        if activityPermits(model, item.target) {
+        if let origin=context,loadedServer==origin,activityPermits(model, item.target) {
             NavigationLink {
-                NexusActivityDetailView(model: model, id: item.id, sourceServer: model.serverURL, initialTarget: item.target,
+                NexusActivityDetailView(model: model, id: item.id, source:origin, initialTarget: item.target,
                                         candidates: scopedCollection?.linkableTasks ?? [])
                     .nexusVisibleNavigationBar()
             } label: {
@@ -314,6 +349,8 @@ struct NexusDotActivityView: View {
         loading = false
         showGoalEditor = false
         goalReceipt = nil
+        showAll = []; searchText = ""
+        expanded = [.processing, .needsAttention, .completed]
     }
 
     private func scheduleEventRefresh() {
@@ -353,6 +390,7 @@ struct NexusDotActivityView: View {
             guard !Task.isCancelled, requestID == token, context == server,
                   client.cookie == model.client.cookie else { return }
             if let api = error as? APIError, api.statusCode == 401 { model.handleUnauthorized(); invalidate(); return }
+            if let api=error as? APIError, [403,404].contains(api.statusCode ?? 0) { collection=NexusActivityCollection();loadedServer=nil;showGoalEditor=false }
             problem = activityReadError(error)
         }
     }
@@ -364,9 +402,23 @@ private struct NexusActivityRow: View {
     private var attention: Bool { item.group == .needsAttention }
     private var icon: String {
         if !permitted { return "lock" }
-        if attention { return "exclamationmark.circle" }
-        if item.group == .completed { return "checkmark.circle" }
-        return item.kind == "goal" ? "scope" : "clock"
+        if item.kind == "goal" { return "scope" }
+        switch item.target?.type {
+        case "project": return "folder"
+        case "device": return "desktopcomputer"
+        case "incident": return "exclamationmark.triangle"
+        case "notification", "message": return "bell"
+        case "session", "chat": return "bubble.left.and.bubble.right"
+        default: break
+        }
+        switch (item.target?.agent ?? item.source).lowercased() {
+        case "hermes": return "bubble.left.and.bubble.right"
+        case "dsh", "dsh-server", "dsh_server": return "server.rack"
+        case "dsh-mac", "dshmac", "dsh_mac": return "laptopcomputer"
+        case "codex": return "chevron.left.forwardslash.chevron.right"
+        case "zero": return "gamecontroller"
+        default: return item.kind == "attention" ? "exclamationmark.circle" : "list.bullet.rectangle"
+        }
     }
 
     var body: some View {
@@ -402,7 +454,7 @@ private struct NexusActivityDetailView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     let id: String
-    let sourceServer: String
+    let source:NexusActivityOrigin
     let initialTarget: NexusActivityTarget?
     let candidates: [NexusActivityItem]
     @State private var showGoalEditor = false
@@ -411,10 +463,11 @@ private struct NexusActivityDetailView: View {
     @State private var loading = false
     @State private var problem: String?
     @State private var requestID = UUID()
-    @State private var loadedServer: String?
+    @State private var loadedServer: NexusActivityOrigin?
 
-    private var context: String? {
-        model.authenticated && !model.locked && model.serverURL == sourceServer ? model.serverURL : nil
+    private var context:NexusActivityOrigin? {
+        guard model.authenticated,!model.locked,model.cookie == source.login,model.serverURL == source.server else{return nil}
+        return source
     }
     private var permitted: Bool {
         context != nil &&
@@ -458,7 +511,7 @@ private struct NexusActivityDetailView: View {
     @ViewBuilder private var editGoalSheet: some View {
         if permitted, let item, item.goalCanEdit {
             NavigationStack {
-                NexusActivityGoalEditor(model: model, sourceServer: sourceServer, existing: item,
+                NexusActivityGoalEditor(model: model, sourceServer:source.server, sourceLogin:source.login, existing: item,
                                         candidates: candidates) { saved in
                     self.item = saved
                     requestID = UUID(); loading = false
@@ -553,7 +606,7 @@ private struct NexusActivityDetailView: View {
             let payload: NexusActivityDetail = try await client.decode(NexusActivityDetail.self, path: path)
             guard !Task.isCancelled, requestID == token, context == server,
                   client.cookie == model.client.cookie else { return }
-            guard payload.item.id == id else { problem = "活动身份不匹配，未打开详情。"; return }
+            guard payload.item.id == id else { item=nil;loadedServer=nil;receivedTarget=nil;problem = "活动身份不匹配，未打开详情。"; return }
             receivedTarget = payload.item.target
             guard activityPermits(model, receivedTarget) else {
                 item = nil; loadedServer = nil
@@ -567,6 +620,7 @@ private struct NexusActivityDetailView: View {
             if let api = error as? APIError, api.statusCode == 401 {
                 model.handleUnauthorized(); item = nil; loadedServer = nil; return
             }
+            if let api=error as? APIError, [403,404].contains(api.statusCode ?? 0) {item=nil;loadedServer=nil;receivedTarget=nil;showGoalEditor=false}
             problem = activityReadError(error)
         }
     }

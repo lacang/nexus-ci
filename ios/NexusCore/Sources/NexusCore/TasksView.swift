@@ -5,6 +5,20 @@ struct TasksView: View {
     @State private var query = ""
     @State private var agentFilter = "all"
 
+    private var agents:[String] {
+        let rows=(model.tasksV2?.tasks ?? [])+(model.tasksV2?.scheduled ?? [])+(model.tasksV2?.history ?? [])
+        return Set(rows.compactMap(\.agent).filter{!$0.isEmpty}).union(agentFilter=="all" ? [] : [agentFilter]).sorted()
+    }
+    private struct RowKey:Hashable { let source:String; let task:String }
+    private struct IndexedTask:Identifiable {let id:RowKey;let task:TaskV2}
+    private func indexed(_ rows:[TaskV2])->[IndexedTask] {
+        var seen=Set<RowKey>()
+        return rows.compactMap {t in
+            let key=RowKey(source:t.agent ?? "",task:t.id)
+            guard seen.insert(key).inserted else {return nil}
+            return IndexedTask(id:key,task:t)
+        }
+    }
     private var filter: TaskV2Filter { TaskV2Filter(query: query, agent: agentFilter) }
     private var running: [TaskV2] { filter.apply(model.tasksV2?.tasks ?? []) }
     private var scheduled: [TaskV2] { filter.apply(model.tasksV2?.scheduled ?? []) }
@@ -41,7 +55,7 @@ struct TasksView: View {
                     HStack(spacing: NexusSpace.sm) {
                         Menu {
                             Button("全部智能体") { agentFilter = "all" }
-                            ForEach(["hermes", "dsh", "dsh-mac", "codex", "zero"], id: \.self) { a in
+                            ForEach(agents, id: \.self) { a in
                                 Button(model.agentName(a)) { agentFilter = a }
                             }
                         } label: {
@@ -82,11 +96,15 @@ struct TasksView: View {
                 Text(emptyText).font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                     .padding(.vertical, NexusSpace.xs)
             } else {
-                ForEach(tasks) { t in
-                    NavigationLink {
-                        TaskDetailV2View(model: model, agent: t.agent ?? "hermes", taskId: t.id)
-                    } label: {
-                        TaskV2Row(model: model, task: t)
+                ForEach(indexed(tasks)) { item in
+                    let t=item.task
+                    if let node=t.agent,!node.isEmpty {
+                        NavigationLink { TaskDetailV2View(model:model,agent:node,taskId:t.id) } label: { TaskV2Row(model:model,task:t) }
+                    } else {
+                        VStack(alignment:.leading) {
+                            TaskV2Row(model:model,task:t)
+                            Text("来源未确认，暂不能打开详情。").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -94,7 +112,7 @@ struct TasksView: View {
             HStack {
                 Text(title)
                 Spacer()
-                Text("\(tasks.count)").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                Text("\(indexed(tasks).count)").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
             }
         }
     }
@@ -143,21 +161,44 @@ struct TaskDetailV2View: View {
     @State private var error: String?
     @State private var loading = true
     @State private var selectedDeliverable: SelectedDeliverable?
-    @State private var confirmStop = false
-    @State private var actionError: String?
-
-    private var cachedTask: TaskV2? {
-        let all = (model.tasksV2?.tasks ?? []) + (model.tasksV2?.scheduled ?? []) + (model.tasksV2?.history ?? [])
-        return all.first { ($0.agent ?? "") == agent && $0.id == taskId }
+    private struct Scope:Hashable { let server:String; let login:String; let agent:String; let task:String }
+    @State private var loadedScope:Scope?
+    @State private var stopScope:Scope?
+    @State private var writing:UUID?
+    @State private var reading:UUID?
+    @State private var reread=false
+    @State private var stopRequested=false
+    @State private var confirmStop=false
+    @State private var actionError:String?
+    @State private var actionNote:String?
+    @State private var showUnlock=false
+    @State private var canUnlock=false
+    private var scope:Scope? {
+        guard model.authenticated, !model.locked, let login=model.cookie, !login.isEmpty, !agent.isEmpty, !taskId.isEmpty else {return nil}
+        return Scope(server:model.serverURL,login:login,agent:agent,task:taskId)
     }
-    private var task: TaskV2? { detail?.task ?? cachedTask }
+    private var matchingEvent:Int? {
+        model.events.last(where:{ $0.agent==agent && $0.task_id==taskId })?.seq
+    }
+    /// A cached or changed row can be displayed, but cannot authorize a destructive request.
+    private var verifiedTask:TaskV2? {
+        guard let scope, loadedScope==scope, let t=detail?.task, t.id==taskId, t.agent==agent else {return nil}
+        return t
+    }
+
+    private var task: TaskV2? { verifiedTask }
 
     var body: some View {
         List {
-            if let err = error ?? actionError {
-                Section { ErrorBanner(err) { Task { await load() } } }
+            if let err=error { Section { ErrorBanner(err) { Task { await load() } } } }
+            if let actionError {
+                Section {
+                    Label(actionError,systemImage:"exclamationmark.triangle").foregroundStyle(Color.nexusWarning)
+                    if canUnlock { Button("口令解锁（解锁后仍需重新确认停止）") {showUnlock=true} }
+                }
             }
-            if loading && detail == nil && cachedTask == nil {
+            if let actionNote { Section { Label(actionNote,systemImage:"info.circle").foregroundStyle(.secondary) } }
+            if loading && verifiedTask == nil {
                 Section { LoadingRow("正在读取任务详情…") }
             }
             if let t = task {
@@ -168,11 +209,17 @@ struct TaskDetailV2View: View {
                 resultsSection(t)
                 deliverablesSection(t)
                 eventsSection
-                if t.can_stop == true && isTaskActive(t.status) {
+                sourceSessionSection(t)
+                if let target=verifiedTask, target.can_stop == true && isTaskActive(target.status) {
+                    let supported=NexusTaskStopIntent.target(target) != nil
                     Section {
-                        Button(role: .destructive) { confirmStop = true } label: {
-                            Label("停止任务", systemImage: "stop.circle")
-                        }
+                        Button(role:.destructive) {
+                            guard let scope, writing==nil, !stopRequested else {return}
+                            stopScope=scope; confirmStop=true
+                        } label: {
+                            Label(writing != nil ? "正在请求停止…" : stopRequested ? "已提交停止请求" : "停止任务",systemImage:"stop.circle")
+                        }.disabled(!supported || writing != nil || stopRequested)
+                        if !supported {Text("来源未提供可核实的停止目标，不能向其他会话发送停止请求。").font(.caption).foregroundStyle(.secondary)}
                     }
                 }
             } else if error == nil && !loading {
@@ -185,29 +232,61 @@ struct TaskDetailV2View: View {
         .nexusNavigationSurface()
         .navigationTitle(task?.title ?? "任务详情")
         .refreshable { await load() }
-        .task { await load() }
-        .onChange(of: model.lastEventSeq) { _ in
-            if task == nil || isTaskActive(task?.status) {
-                Task { await load(silent: true) }
-            }
+        .task(id:scope) {
+            reading=nil; reread=false; writing=nil; stopScope=nil; stopRequested=false; confirmStop=false
+            detail=nil; loadedScope=nil; error=nil; actionError=nil; actionNote=nil; canUnlock=false; showUnlock=false
+            await load()
         }
+        .onChange(of:matchingEvent) { newValue in
+            guard newValue != nil else {return}
+            Task { await load(silent:true) }
+        }
+        .sheet(isPresented:$showUnlock) { UnlockSheet(model:model) { canUnlock=false } }
         .sheet(item: $selectedDeliverable) { sel in
             DeliverablePreviewSheet(selection: sel)
         }
         .confirmationDialog("停止这个任务？", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("停止", role: .destructive) {
-                if let t = task {
-                    Task {
-                        let r = await model.stopV2Task(t)
-                        if let msg = r.message { actionError = r.ok ? nil : msg }
-                        await load()
-                        if r.ok { await model.refreshTasksV2() }
-                    }
+                guard let target=stopScope,target==scope,writing==nil,!stopRequested,
+                      let t=verifiedTask,t.can_stop==true,NexusTaskStopIntent.target(t) != nil,isTaskActive(t.status) else {return}
+                let request=UUID(); writing=request; actionError=nil; actionNote=nil; canUnlock=false
+                Task { @MainActor in
+                    guard scope==target,writing==request else {return}
+                    let r=await model.stopV2Task(t)
+                    guard scope==target,writing==request else {return}
+                    writing=nil
+                    if r.ok { stopRequested=true; actionNote="已提交停止请求；最终状态以服务端任务详情为准。" }
+                    else { actionError=r.message ?? "服务端未确认停止。"; canUnlock=r.needsUnlock }
+                    await load()
                 }
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text(task?.title ?? "")
+            Text(agent=="dsh-mac" ? "向这条 Mac 任务提交取消请求；不会取消其他任务。" : "向该任务已核实的来源会话提交中断当前回复的请求。不会取消其他会话或定时计划。")
+        }
+    }
+
+    @ViewBuilder private func sourceSessionSection(_ t:TaskV2) -> some View {
+        if let node=t.session_agent, ["hermes","dsh"].contains(node), let sid=t.session_id,
+           !sid.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            Section("来源会话") {
+                Button {
+                    guard let origin=scope, let current=verifiedTask,current.session_agent==node,current.session_id==sid,
+                          model.streaming[node] != true else {return}
+                    model.showFeatureHub=false;model.showOpsCenter=false;model.pendingTarget=nil
+                    model.selectedTab = .chat; model.showDSHWebHub=false
+                    let engine:ChatEngine = node=="hermes" ? .hermes : .dsh
+                    model.selectedEngine=engine; UserDefaults.standard.set(engine.storageKey,forKey:"nexus.selectedEngine")
+                    model.chatError=nil
+                    Task { @MainActor in
+                        guard model.authenticated,!model.locked,model.cookie==origin.login,model.serverURL==origin.server,
+                              model.selectedEngine==engine,model.selectedTab == .chat else {return}
+                        await model.selectSession(node,sid)
+                    }
+                } label: { Label("返回原始"+(node=="hermes" ? " Hermes " : " DSH ")+"会话",systemImage:"arrowshape.turn.up.left") }
+                    .disabled(verifiedTask==nil || model.streaming[node]==true)
+                if model.streaming[node]==true { Text("该节点正在回复，结束后可打开原始会话。").font(.caption).foregroundStyle(.secondary) }
+            }
         }
     }
 
@@ -338,15 +417,18 @@ struct TaskDetailV2View: View {
             HStack(spacing: NexusSpace.xs) {
                 Text(r.name ?? "未命名").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
                 Spacer()
-                Button("预览") {
-                    selectedDeliverable = SelectedDeliverable(name: r.name ?? "交付物", text: r.text ?? "", url: r.url)
+                if r.text?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty == false || r.url?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty == false {
+                    Button("预览") {
+                        guard verifiedTask != nil else {return}
+                        selectedDeliverable = SelectedDeliverable(name:r.name ?? "交付物",text:r.text ?? "",url:r.url)
+                    }.buttonStyle(.borderless).font(NexusFont.caption)
+                } else {
+                    Text("只有名称，暂无可预览内容").font(NexusFont.caption).foregroundStyle(.secondary)
                 }
-                .font(NexusFont.caption)
-                if let text = r.text, !text.isEmpty {
-                    Button("复制") { NexusPlatform.copy(text) }.font(NexusFont.caption)
-                }
+                if let text = r.text,!text.isEmpty { CopyButton(text,label:"复制内容") }
             }
             if let url = r.url, !url.isEmpty {
+                NexusEvidenceLink(raw:url)
                 Text(url).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary).lineLimit(2).textSelection(.enabled)
             }
             if let text = r.text, !text.isEmpty {
@@ -398,10 +480,22 @@ struct TaskDetailV2View: View {
         return !["completed", "done", "success", "failed", "error", "cancelled", "canceled", "stopped", "finished"].contains(s)
     }
 
-    private func load(silent: Bool = false) async {
-        if !silent { loading = true }
-        defer { loading = false }
-        let r = await model.taskDetailV2(agent: agent, id: taskId)
-        if let d = r.detail { detail = d; error = nil } else if !silent { error = r.error }
+    @MainActor private func load(silent:Bool=false) async {
+        guard let target=scope else {loading=false;return}
+        if reading != nil {reread=true;return}
+        let request=UUID();reading=request
+        if !silent {loading=true}
+        defer {if reading==request {reading=nil;loading=false}}
+        repeat {
+            reread=false
+            let r=await model.taskDetailV2(agent:target.agent,id:target.task)
+            guard !Task.isCancelled,scope==target,reading==request else {return}
+            if let d=r.detail,let task=d.task,task.id==target.task,task.agent==target.agent {
+                detail=d;loadedScope=target;error=nil
+            } else {
+                loadedScope=nil
+                error=r.error ?? "服务器没有返回该任务的详情。"
+            }
+        } while reread
     }
 }

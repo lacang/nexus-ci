@@ -179,22 +179,13 @@ struct DSHServerView: View {
 
     private var dshComposer: some View {
         VStack(spacing: NexusSpace.xs) {
-            if !pickerFiles.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: NexusSpace.xs) {
-                        ForEach(pickerFiles) { f in
-                            HStack(spacing: NexusSpace.xxs) {
-                                Text(f.name).font(NexusFont.caption2).lineLimit(1)
-                                Button { pickerFiles.removeAll { $0.id == f.id } } label: {
-                                    Image(systemName: "xmark.circle.fill").font(.caption2)
-                                }
-                                .buttonStyle(.borderless)
-                            }
-                            .padding(.horizontal, NexusSpace.sm).padding(.vertical, NexusSpace.xs)
-                            .background(RoundedRectangle(cornerRadius: NexusRadius.sm, style: .continuous).fill(Color.nexusGroupedFill))
+            NexusDraftTray(count:pickerFiles.count){
+                ScrollView(.horizontal,showsIndicators:false){
+                    HStack(spacing:NexusSpace.xs){
+                        ForEach(pickerFiles){f in
+                            NexusDraftChip(name:f.name,icon:"doc",locked:streaming){guard !streaming else{return};pickerFiles.removeAll{$0.id==f.id}}
                         }
-                    }
-                    .padding(.horizontal, NexusSpace.md)
+                    }.padding(.horizontal,NexusSpace.md)
                 }
             }
             if let err = pickerError {
@@ -974,15 +965,41 @@ struct MacTaskDetailSheet: View {
     @State private var confirmCancel = false
     @State private var actionError: String?
 
-    private var detail: MacTaskDetail? { model.macTaskDetails[taskId] }
-    private var task: MacTaskItem? { detail?.task ?? model.macTasks.first { $0.id == taskId } }
+    private struct Origin:Hashable {let server:String;let login:String;let task:String}
+    @State private var bound:Origin?
+    @State private var shown:Origin?
+    @State private var receipt:MacTaskDetail?
+    @State private var fetched=false
+    @State private var readKey=UUID()
+    @State private var reload=0
+    @State private var staged:Origin?
+    @State private var busy=false
+    @State private var requested=false
+    @State private var note:String?
+    @State private var pollNote:String?
+    private var origin:Origin?{
+        guard model.authenticated,!model.locked,let login=model.cookie,!login.isEmpty,
+              (1...64).contains(taskId.utf8.count),taskId.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0==45 || $0==95 }) else{return nil}
+        return Origin(server:model.serverURL,login:login,task:taskId)
+    }
+    private var detail:MacTaskDetail?{
+        guard let origin, bound==origin, shown==origin,receipt?.task?.id==origin.task else{return nil}
+        return receipt
+    }
+    private var task:MacTaskItem?{detail?.task}
+    private var cancellable:Bool {
+        guard !busy,!requested,actionError==nil,let state=task?.status?.lowercased() else{return false}
+        return ["queued","pending","running","started","in_progress"].contains(state)
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                if let err = actionError ?? model.macErrors["task"] {
-                    Section { ErrorBanner(err) }
+                if let err=actionError,origin==bound {
+                    Section { ErrorBanner(err) { reload+=1 } }
                 }
+                if let note,origin==bound {Section {Text(note)}}
+                if let pollNote,origin==bound {Section {Text(pollNote).font(.footnote)}}
                 if let t = task {
                     Section("任务") {
                         KeyValueRow("标题", t.title)
@@ -1008,14 +1025,16 @@ struct MacTaskDetailSheet: View {
                             .clipShape(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous))
                         }
                     }
-                    if isActive(t.status) {
+                    if cancellable {
                         Section {
-                            Button(role: .destructive) { confirmCancel = true } label: {
+                            Button(role: .destructive) { staged=origin;confirmCancel=true } label: {
                                 Label("取消任务", systemImage: "stop.circle")
                             }
                         }
                     }
-                } else {
+                } else if origin==nil || (bound != nil && bound != origin) {
+                    Section {Text("登录、服务器或任务来源已变，请关闭后重新打开。")}
+                } else if !fetched {
                     Section { LoadingRow("正在读取任务…") }
                 }
                 Section("实时事件") {
@@ -1044,27 +1063,62 @@ struct MacTaskDetailSheet: View {
             }
             .navigationTitle("Mac 任务")
             .toolbar { ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } } }
-            .task {
-                await model.loadMacTaskDetail(taskId)
-                while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    if Task.isCancelled { break }
-                    if let s = task?.status, !isActive(s) { break }
-                    await model.loadMacTaskDetail(taskId)
-                }
-            }
-            .confirmationDialog("取消这个 Mac 任务？", isPresented: $confirmCancel, titleVisibility: .visible) {
-                Button("取消任务", role: .destructive) {
-                    Task {
-                        if let err = await model.cancelMacTask(taskId) { actionError = err } else {
-                            await model.loadMacTaskDetail(taskId)
-                        }
+            .task(id:reload) {
+                guard let expected=origin else {return}
+                if bound == nil {bound=expected}
+                guard bound==expected else {return}
+                let key=UUID();readKey=key;pollNote=nil
+                for tick in 0..<36 {
+                    guard !Task.isCancelled, origin==expected,readKey==key else{return}
+                    if tick>0 {
+                        do {try await Task.sleep(nanoseconds:UInt64(min(15,2+tick))*1_000_000_000)} catch {return}
                     }
+                    guard await read(expected,key:key) else{return}
+                    guard let status=task?.status, isActive(status) else{return}
                 }
-                Button("返回", role: .cancel) {}
-            } message: {
-                Text("会终止 Mac 上的任务进程组。")
+                if origin==expected && readKey==key {pollNote="已暂停自动刷新，下拉可重新读取。"}
             }
+            .refreshable {reload+=1}
+            .onChange(of:origin){ value in
+                if bound != value {readKey=UUID();receipt=nil;shown=nil;staged=nil;confirmCancel=false;actionError=nil;note=nil;pollNote=nil}
+            }
+            .confirmationDialog("向这个 Mac 任务发送取消请求？",isPresented:$confirmCancel,titleVisibility:.visible) {
+                Button("发送取消请求",role:.destructive){let expected=staged;Task{await stop(expected)}}
+                Button("返回",role:.cancel){staged=nil}
+            } message:{Text("节点接单不代表任务已经停止，以之后读取的任务状态为准。")}
         }
+    }
+    private func read(_ expected:Origin,key:UUID) async -> Bool {
+        guard origin==expected,bound==expected,readKey==key else{return false}
+        do {
+            let fresh:MacTaskDetail=try await model.client.decode(MacTaskDetail.self,path:"api/dsh-mac/tasks/\(expected.task)?after=0")
+            guard !Task.isCancelled,origin==expected,readKey==key else{return false}
+            fetched=true
+            guard fresh.task?.id==expected.task else{receipt=nil;shown=nil;actionError="节点未返回所选任务。";return false}
+            receipt=fresh;shown=expected;actionError=nil
+            if requested,let status=fresh.task?.status,!isActive(status){note="已核对节点最终状态：\(status)"}
+            return true
+        } catch {
+            guard !Task.isCancelled,origin==expected,readKey==key else{return false}
+            fetched=true
+            if let api=error as? APIError,let code=api.statusCode,[401,403,404].contains(code){receipt=nil;shown=nil;if code==401{model.handleUnauthorized()}}
+            actionError=receipt==nil ? "无法读取任务，请重试。" : "刷新失败，显示的是上次读取的状态。"
+            return false
+        }
+    }
+    private func stop(_ expected:Origin?) async {
+        guard let expected,origin==expected,bound==expected,shown==expected,cancellable else{return}
+        staged=nil;busy=true;requested=true
+        defer {if origin==expected {busy=false}}
+        do {
+            let reply:NexusTaskStopReply=try await model.client.decode(NexusTaskStopReply.self,path:"api/dsh-mac/tasks/\(expected.task)/cancel",method:"POST",body:Data("{}".utf8))
+            guard origin==expected else{return}
+            if reply.accepted(for:.macTask) {note="已收到取消请求；尚未确认停止。"}
+            else {requested=false;note="节点未接受取消请求。"}
+        } catch {
+            guard origin==expected else{return}
+            note="未确认取消回执，请先核对任务状态，不会自动重发。"
+        }
+        reload+=1
     }
 }

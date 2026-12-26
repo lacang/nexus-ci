@@ -16,13 +16,17 @@ struct NexusProjectImagesView: View {
     var body: some View {
         List {
             Section {
-                Text("这里只读取当前工程已保存的 PNG 资产。点击单项才领取原图；不会调用图片生成模型、上传或向外部发送。")
+                Text("静态图片与动态 GIF 分开读取。这里只列出当前工程已保存的 PNG 资产。点击单项才领取原图；不会调用图片生成模型、上传或向外部发送。")
                     .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                 if loading { ProgressView("读取工程图片名单…") }
                 if let error { ErrorBanner(error) }
                 if loaded && assets.isEmpty { Text("当前工程没有保存的图片资产。").foregroundStyle(Color.nexusTextSecondary) }
             }
-            Section("图片资产") {
+            Section("动态图片") {
+                NavigationLink {NexusProjectGIFGallery(model:model,projectID:projectID)} label:{Label("查看工程 GIF",systemImage:"photo.stack")}
+                Text("打开只读取目录，点击单项后才加载原动画。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+            }
+            Section("静态图片（PNG）") {
                 ForEach(assets) { item in
                     Button {
                         selected = item

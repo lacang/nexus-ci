@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
 
 /// This sheet presents a model-owned call. Its disappearance/minimization
 /// never owns microphone or network task lifetime.
@@ -10,7 +11,14 @@ struct LiveTalk: View {
     @ObservedObject private var input: NexusDictation
     @ObservedObject private var cloud: VoiceQueue
     @State private var showBackgroundTasks = false
+    @State private var showCapturePath = false
+    @State private var capturePathMessage = ""
     @AppStorage("dot.face") private var storedPersona = Data()
+    // Meter updates redraw the call several times per second; decoding the
+    // complete persona (including assets/voice preferences) is not audio work.
+    @State private var backgroundHue: Int?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(call: LiveCallController) {
@@ -28,6 +36,7 @@ struct LiveTalk: View {
             reduceMotion: reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled))
     }
 
+    @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var transcriptExpanded = false
     @State private var confirmSaveDraft = false
@@ -43,6 +52,19 @@ struct LiveTalk: View {
                 .accessibilityLabel(call.modelLabel)
             Spacer(minLength: 2)
             Menu {
+                Menu("下一轮回复的朗读方式") {
+                    Button { call.selectNextSpeechOutput(cloud: false) } label: {
+                        Label("本机系统朗读", systemImage: !call.nextTurnUsesCloud ? "checkmark" : "iphone")
+                    }
+                    Button { call.selectNextSpeechOutput(cloud: true) } label: {
+                        Label("豆包云朗读（按字符计费）", systemImage: call.nextTurnUsesCloud ? "checkmark" : "cloud")
+                    }.disabled(!call.cloudSpeechAllowed)
+                    Text("只改下一轮声音，不重播当前回复，也不切换聊天模型。")
+                }
+                Button("查看当前音频路径") {
+                    capturePathMessage = input.capturePathReadback()
+                    showCapturePath = true
+                }
                 Button("独立后台任务") { showBackgroundTasks = true }
                     .disabled(!call.backgroundTasksAvailable)
                 Toggle("本次保存文字记录", isOn: $call.saveTranscript)
@@ -60,6 +82,9 @@ struct LiveTalk: View {
                 Image(systemName: "ellipsis.circle").font(.title2)
                     .frame(width: 44, height: 44)
             }.accessibilityLabel("本次通话权限与记录")
+                .alert("当前音频路径（打开时读取）", isPresented: $showCapturePath) {
+                    Button("好", role: .cancel) {}
+                } message: { Text(capturePathMessage) }
         }
     }
 
@@ -69,6 +94,14 @@ struct LiveTalk: View {
                 listeningLevel: input.active && !call.paused ? call.microphoneMeter : nil)
             .frame(height: CGFloat(layout.avatarHeight))
             .frame(maxWidth: .infinity)
+            .overlay(alignment: .bottom) {
+                // An opaque accent keeps the persona color visible without
+                // reintroducing a tinted/translucent background.
+                if reduceTransparency, let hue = backgroundHue, Persona.palette.indices.contains(hue) {
+                    Capsule().fill(Persona.palette[hue]).frame(width: 24, height: 3)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .scaleEffect(avatarScale)
             .animation(reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeOut(duration: 0.10), value: avatarScale)
     }
@@ -76,6 +109,11 @@ struct LiveTalk: View {
     private var statusRegion: some View {
         VStack(spacing: 6) {
             Text(call.phase).font(.headline).foregroundStyle(.secondary)
+            if input.permissionDenied, let settings = URL(string: UIApplication.openSettingsURLString) {
+                Button("打开系统设置，检查语音权限") { openURL(settings) }
+                    .frame(minHeight: 44)
+                    .accessibilityHint("跳转到本应用的系统设置；回来后需手动打开麦克风。")
+            }
             if call.backgroundAllowed {
                 Label("本次允许后台/锁屏 · 可说“挂断通话”", systemImage: "mic.fill")
                     .font(.caption).foregroundStyle(.orange)
@@ -89,6 +127,10 @@ struct LiveTalk: View {
             if call.speaking && !cloud.audibleText.isEmpty {
                 ProgressView(value: call.playbackMeter).padding(.horizontal, 48)
                     .accessibilityLabel("豆包音频实测音量")
+                if !call.cloudPlaybackTime.isEmpty {
+                    Text("本段已播放 " + call.cloudPlaybackTime)
+                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                }
             }
             if !call.currentRoute.isEmpty {
                 Text(call.currentRoute).font(.caption).foregroundStyle(.secondary)
@@ -116,12 +158,25 @@ struct LiveTalk: View {
                     .lineLimit(transcriptExpanded ? nil : 2)
                     .accessibilityLabel("识别文字：" + heard)
             }
+            if transcriptExpanded, !call.currentSpokenWord.isEmpty {
+                Text("正在朗读：" + call.currentSpokenWord)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
             if !answer.isEmpty {
                 Text(answer).lineLimit(transcriptExpanded ? nil : 3)
             }
             if let notice = call.notice { Text(notice).foregroundStyle(.secondary) }
             if let issue = cloud.problem { Text(issue).foregroundStyle(.secondary) }
             if let error = call.problem { Text(error).foregroundStyle(.red) }
+            if !call.provisionalReview.isEmpty {
+                Text("识别中断，未发送：" + call.provisionalReview).font(.caption)
+                    .lineLimit(transcriptExpanded ? nil : 3)
+                HStack {
+                    Button("放入文字草稿") { call.reviewInterruptedInput(adopt: true) }.frame(minHeight: 44)
+                    Button("丢弃片段") { call.reviewInterruptedInput(adopt: false) }.frame(minHeight: 44)
+                }
+            }
             if !call.failedPhrase.isEmpty {
                 Text("未确认的语音：" + call.failedPhrase).font(.caption)
                     .lineLimit(transcriptExpanded ? nil : 3)
@@ -186,20 +241,21 @@ struct LiveTalk: View {
                         Label(choice.name, systemImage: call.route == choice ? "checkmark" : "speaker.wave.2")
                     }
                 }
-                Text("切换路线会停止当前回复")
+                Text(call.paused ? "麦克风保持关闭；下次打开时使用所选路线" : "切换路线会停止当前回复")
             } label: {
-                Image(systemName: "speaker.wave.2").frame(width: size, height: size).nexusGlass(radius: size / 2)
-            }.accessibilityLabel("音频路线")
+                Image(systemName: "speaker.wave.2").frame(width: size, height: size).nexusGlass(radius: size / 2).contentShape(Rectangle())
+            }.accessibilityLabel("音频路线").accessibilityValue(call.route.name)
             Button { call.toggleMicrophone() } label: {
                 Image(systemName: call.paused ? "mic.slash.fill" : "mic.fill")
-                    .frame(width: size, height: size).nexusGlass(radius: size / 2)
+                    .frame(width: size, height: size).nexusGlass(radius: size / 2).contentShape(Rectangle())
             }.accessibilityLabel(call.paused ? "打开麦克风" : "关闭麦克风")
+                .accessibilityValue(input.active && !call.paused ? "正在收音" : "未收音")
             Button { call.interruptTurn() } label: {
-                Image(systemName: "stop.fill").frame(width: size, height: size).nexusGlass(radius: size / 2)
+                Image(systemName: "stop.fill").frame(width: size, height: size).nexusGlass(radius: size / 2).contentShape(Rectangle())
             }.accessibilityLabel("停止本轮回复").disabled(!call.canInterrupt)
             Button { model.endLiveCall() } label: {
                 Image(systemName: "phone.down.fill").foregroundStyle(.white)
-                    .frame(width: size, height: size).background(.red, in: Circle())
+                    .frame(width: size, height: size).background(.red, in: Circle()).contentShape(Rectangle())
             }.accessibilityLabel("挂断")
         }.font(.title2).buttonStyle(.plain)
     }
@@ -225,11 +281,19 @@ struct LiveTalk: View {
                 controls(layout)
             }.padding(.horizontal, 16).padding(.vertical, 6)
         }.background {
-            NexusBackdrop().overlay {
-                RadialGradient(colors: [Persona.palette[Persona.read(storedPersona).hue].opacity(0.18), .clear],
-                               center: .center, startRadius: 30, endRadius: 430)
-                    .allowsHitTesting(false)
-            }.ignoresSafeArea()
+            if reduceTransparency {
+                Color(uiColor: .systemBackground).ignoresSafeArea().allowsHitTesting(false)
+            } else {
+                NexusBackdrop().overlay {
+                    if let hue = backgroundHue, Persona.palette.indices.contains(hue) {
+                        RadialGradient(colors: [Persona.palette[hue].opacity(contrast == .increased ? 0.08 : 0.18), .clear],
+                                       center: .center, startRadius: 30, endRadius: 430)
+                    }
+                }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .onChange(of: storedPersona, initial: true) { _, data in
+            backgroundHue = Persona.read(data).hue
         }
         .interactiveDismissDisabled(true)
         .sheet(isPresented: $showBackgroundTasks) {
@@ -263,7 +327,24 @@ struct LiveCallPill: View {
                     }
                 }.frame(minHeight: 44)
             }.buttonStyle(.plain).accessibilityLabel("返回正在进行的语音通话")
+                .accessibilityValue(call.phase)
+                .contextMenu {
+                    if call.canInterrupt {
+                        Button { call.interruptTurn() } label: {
+                            Label("停止本轮回复，不挂断", systemImage: "stop.fill")
+                        }
+                    }
+                }
             Spacer(minLength: 0)
+            // Keep the microphone privacy control reachable without opening
+            // a full-screen call over the page the user is working on.
+            Button { call.toggleMicrophone() } label: {
+                Image(systemName: call.paused ? "mic.slash.fill" : "mic.fill")
+                    .frame(width: 44, height: 44)
+            }.buttonStyle(.plain)
+                .accessibilityLabel(call.paused ? "打开通话麦克风" : "关闭通话麦克风")
+                .accessibilityHint("保留本次通话和当前页面")
+                .disabled(!call.active || call.inBackground || model.locked || !model.authenticated)
             Button { model.endLiveCall() } label: {
                 Image(systemName: "phone.down.fill").foregroundStyle(.white)
                     .frame(width: 44, height: 44).background(.red, in: Circle())

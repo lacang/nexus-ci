@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct NexusLocalAssistant: Identifiable,Codable {
+struct NexusLocalAssistant: Identifiable,Codable,Equatable {
     var id=UUID()
     var name:String
     var instructions:String
@@ -10,27 +10,37 @@ struct NexusLocalAssistant: Identifiable,Codable {
     var enabled:Bool=true
 }
 enum NexusAssistantStore {
+    private static let lock=NSLock()
     private static func path() throws -> URL {
         let base=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
         return base.appendingPathComponent("NexusLocalAssistantConfigs.json")
     }
-    static func read() -> [NexusLocalAssistant] {
-        guard let url=try? path(),let data=try? Data(contentsOf:url),data.count<=1_000_000 else {return []}
-        return (try? JSONDecoder().decode([NexusLocalAssistant].self,from:data)) ?? []
+    private static func decode(_ path:URL)throws->[NexusLocalAssistant] {
+        guard FileManager.default.fileExists(atPath:path.path) else{return []}
+        let info=try path.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey,.isSymbolicLinkKey])
+        guard info.isRegularFile==true,info.isSymbolicLink != true,(info.fileSize ?? Int.max)<=1_000_000 else{throw URLError(.cannotDecodeContentData)}
+        let data=try Data(contentsOf:path);guard data.count<=1_000_000 else{throw URLError(.dataLengthExceedsMaximum)}
+        let rows=try JSONDecoder().decode([NexusLocalAssistant].self,from:data)
+        guard rows.count<=100,rows.allSatisfy(checked),Set(rows.map(\.id)).count==rows.count else{throw URLError(.cannotDecodeContentData)}
+        return rows
     }
+    static func readChecked()throws->[NexusLocalAssistant] {
+        lock.lock();defer{lock.unlock()}
+        return try decode(path())
+    }
+    static func read() -> [NexusLocalAssistant] {(try? readChecked()) ?? []}
     static func checked(_ a:NexusLocalAssistant)->Bool {
         !a.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && a.name.count<=80 &&
         !a.instructions.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && a.instructions.count<=5000 && a.description.count<=500
     }
-    static func save(_ configs:[NexusLocalAssistant]) throws {
+    static func save(_ configs:[NexusLocalAssistant],expecting:[NexusLocalAssistant]?=nil) throws {
+        lock.lock();defer{lock.unlock()}
         guard configs.count<=100,configs.allSatisfy(checked) else {throw URLError(.dataLengthExceedsMaximum)}
         let data=try JSONEncoder().encode(configs)
         guard data.count<=1_000_000 else {throw URLError(.dataLengthExceedsMaximum)}
         var url=try path()
-        if FileManager.default.fileExists(atPath:url.path) {
-            let previous=try Data(contentsOf:url)
-            guard previous.count<=1_000_000,(try? JSONDecoder().decode([NexusLocalAssistant].self,from:previous)) != nil else {throw URLError(.cannotDecodeContentData)}
-        }
+        let previous=try decode(url)
+        if let expecting,previous != expecting {throw CocoaError(.fileWriteFileExists)}
         #if os(iOS)
         try data.write(to:url,options:[.atomic,.completeFileProtection])
         #else
@@ -64,11 +74,14 @@ struct NexusAssistantsView:View {
         List {
             Section {
                 Text("自定义助手配置仅保存在本机。不是外部平台 GPT，不自动建立代理、工具权限或联网；普通模型对话的共享权限中可明确选择此配置。").font(.caption).foregroundStyle(.secondary)
-                Button("新建助手") {editing=NexusLocalAssistant(name:"",instructions:"",description:"",enabled:false)}
+                Button("新建本机助手") {editing=NexusLocalAssistant(name:"",instructions:"",description:"",enabled:false)}
                 Button("导入 JSON 配置") {importing=true}
                 if let problem {Text(problem).foregroundStyle(.red).font(.caption)}
             }
-            Section("自定义助手") {
+            Section("外部平台 · 不在天枢运行") {
+                NavigationLink {NexusPlatformGPTDirectory()} label:{Label("已保存的 ChatGPT 平台 GPT",systemImage:"arrow.up.forward.app")}
+            }
+            Section("天枢自建助手 · 可在本轮授权中选择") {
                 ForEach(items.filter{query.isEmpty || ($0.name+" "+$0.description).localizedCaseInsensitiveContains(query)}) { item in
                     VStack(alignment:.leading,spacing:4) {
                         Button(item.name) {editing=item}.font(.headline)
@@ -79,7 +92,8 @@ struct NexusAssistantsView:View {
                     }.swipeActions {Button("删除",role:.destructive){removing=item;confirmRemove=true}}
                 }
             }
-        }.navigationTitle("自定义助手").searchable(text:$query,prompt:"搜索助手")
+        }.navigationTitle("助手目录").searchable(text:$query,prompt:"搜索本机助手")
+            .onAppear{do{items=try NexusAssistantStore.readChecked();problem=nil}catch{problem="本机助手配置无法读取，不会清空或覆盖。"}}
             .fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { result in
                 do {editing=try NexusAssistantStore.importJSON(result.get())} catch {problem="配置导入失败："+error.localizedDescription}
             }
@@ -89,19 +103,20 @@ struct NexusAssistantsView:View {
                 Button("取消",role:.cancel){}
             }
     }
-    private func save(_ item:NexusLocalAssistant) {
+    @discardableResult private func save(_ item:NexusLocalAssistant)->Bool {
         var next=items
         if let i=next.firstIndex(where:{$0.id==item.id}) {next[i]=item}else{next.append(item)}
-        persist(next)
+        return persist(next)
     }
-    private func persist(_ next:[NexusLocalAssistant]) {
-        do{try NexusAssistantStore.save(next);items=next;problem=nil}catch{problem="未保存："+error.localizedDescription}
+    @discardableResult private func persist(_ next:[NexusLocalAssistant])->Bool {
+        do{try NexusAssistantStore.save(next,expecting:items);items=next;problem=nil;return true}catch{problem="未保存："+error.localizedDescription;return false}
     }
 }
 private struct AssistantConfigEditor:View {
     @Environment(\.dismiss) private var dismiss
     @State var item:NexusLocalAssistant
-    let onSave:(NexusLocalAssistant)->Void
+    let onSave:(NexusLocalAssistant)->Bool
+    @State private var saveError:String?
     var body:some View {
         NavigationStack {
             Form {
@@ -110,7 +125,8 @@ private struct AssistantConfigEditor:View {
                 TextEditor(text:$item.instructions).frame(minHeight:180)
                 Toggle("供显式选择",isOn:$item.enabled)
                 Text("先审核配置内容。保存不会自动发送、调用模型或申请权限。").font(.caption).foregroundStyle(.secondary)
-                Button("保存配置") {onSave(item);dismiss()}.disabled(!NexusAssistantStore.checked(item))
+                if let saveError {Text(saveError).font(.caption).foregroundStyle(.red)}
+                Button("保存配置") {if onSave(item){dismiss()}else{saveError="没有写入；请保留此编辑并检查存储或重新打开最新版本。"}}.disabled(!NexusAssistantStore.checked(item))
             }.navigationTitle("助手配置").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}}
         }
     }

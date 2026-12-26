@@ -358,17 +358,8 @@ struct NexusSchedulesView: View {
     }
 }
 
-struct NexusLocalSkill: Identifiable, Codable {
-    var id = UUID()
-    var name: String
-    var instruction: String
-    // Optional for backward compatibility with already installed v0.9 entries.
-    var source: String?
-    var version: String?
-    var description: String?
-    var enabled: Bool?
-    var isEnabled: Bool { enabled != false }
-    var declarations: NexusSkillDeclarations { NexusSkillDeclarations.parse(instruction) }
+extension NexusLocalSkill {
+    var declarations:NexusSkillDeclarations { NexusSkillDeclarations.parse(instruction) }
 }
 
 /// Only bounded declared metadata, not actual runtime grants or dependency health.
@@ -482,6 +473,7 @@ struct NexusSkillsView: View {
     @State private var description = ""
     @State private var enabled = true
     @State private var editID: UUID?
+    @State private var historyID: UUID?
     @State private var editor = false
     @State private var importing = false
     @State private var zipImport = false
@@ -491,6 +483,7 @@ struct NexusSkillsView: View {
     @State private var zipBusy = false
     @State private var gitImport = false
     @State private var trustedImport = false
+    @State private var dshSnapshotImport=false
     @State private var batchReview = false
     @State private var candidates = [NexusLocalSkill]()
     @State private var chosen = Set<UUID>()
@@ -506,11 +499,15 @@ struct NexusSkillsView: View {
         name=skill.name;instruction=skill.instruction;source=skill.source ?? "本机手写";version=skill.version ?? ""
         description=skill.description ?? "";enabled=skill.isEnabled
         editID=existing ? skill.id : skills.first(where:{$0.source != nil && $0.source != "本机手写" && $0.source != "本机内置" && $0.source == skill.source})?.id
+        // Importing a replacement does not grant permission to re-enable it.
+        if !existing, let editID, let old=skills.first(where:{$0.id==editID}) { enabled=old.isEnabled }
         editor=true
     }
-    private func save(_ skill:NexusLocalSkill) {
+    private func save(_ skill:NexusLocalSkill, preserveEnabled:Bool=false) {
         if let index=(skills.firstIndex(where:{$0.id == skill.id}) ?? skills.firstIndex(where:{skill.source != nil && skill.source != "本机手写" && skill.source != "本机内置" && $0.source==skill.source})) {
-            var next=skill;next.id=skills[index].id;skills[index]=next
+            let old=skills[index]
+            skills[index]=NexusSkillHistory.replacing(old, with:skill, preserveEnabled:preserveEnabled)
+            checkedSkills.removeValue(forKey:old.id)
         } else { skills.append(skill) }
         NexusSkillStore.save(skills)
     }
@@ -540,6 +537,9 @@ struct NexusSkillsView: View {
             } message: {
                 Text(zipName+" 将发送给当前登录的私有 Nexus 服务器解析，不发送给模型，不安装、不执行、不保留压缩包。")
             }
+            .sheet(isPresented:$dshSnapshotImport,onDismiss:finishGitImport) {
+                NexusDSHSkillSnapshotsView(model:model) {skill in candidates=[skill];chosen=[skill.id];dshSnapshotImport=false}
+            }
             .sheet(isPresented:$trustedImport,onDismiss:finishGitImport) {
                 TrustedSkillDirectoryView(model:model) {skill in candidates=[skill];chosen=[skill.id];trustedImport=false}
             }
@@ -548,6 +548,15 @@ struct NexusSkillsView: View {
             }
             .sheet(isPresented:$batchReview) { batchSheet }
             .sheet(isPresented:$editor) { editorSheet }
+            .sheet(isPresented:Binding(get:{historyID != nil},set:{if !$0 {historyID=nil}})) {
+                if let id=historyID, let skill=skills.first(where:{$0.id==id}) {
+                    NexusSkillHistoryView(skill:skill) { revision in
+                        guard let idx=skills.firstIndex(where:{$0.id==id}), let restored=NexusSkillHistory.restoring(revision.id,in:skills[idx]) else {return}
+                        skills[idx]=restored;checkedSkills.removeValue(forKey:id);NexusSkillStore.save(skills)
+                        historyID=nil
+                    }
+                }
+            }
     }
     private var connectionSection: some View {
         Section("连接") {
@@ -586,6 +595,7 @@ struct NexusSkillsView: View {
             Button { importing=true } label: { Label("导入 SKILL.md、多个文件或文件夹",systemImage:"square.and.arrow.down") }
             Button { zipImport=true } label: { Label(zipBusy ? "正在安全预览 ZIP" : "导入 ZIP 文本技能",systemImage:"doc.zipper") }.disabled(zipBusy)
             Button { gitImport=true } label: { Label("从已授权 GitHub 仓库导入",systemImage:"arrow.down.doc") }
+            Button {dshSnapshotImport=true} label:{Label("从 DSH Server / Mac 导入已审核技能",systemImage:"tray.and.arrow.down")}
             Button {trustedImport=true} label:{Label("可信已安装技能目录",systemImage:"checkmark.shield")}
             ForEach(skills.filter(matches)) { skill in skillRow(skill) }
             Button { edit(NexusLocalSkill(name:"",instruction:"",source:"本机手写"),existing:false);editID=nil } label: {
@@ -635,13 +645,16 @@ struct NexusSkillsView: View {
         let d=skill.declarations
         checkedSkills[skill.id]=nil
         do {
-            checkedSkills[skill.id]=try await model.decode(SkillCheckResult.self,path:"api/nexus/skill-check",method:"POST",payload:["dependencies":d.references("dependencies"),"permissions":d.references("permissions")])
+            let result=try await model.decode(SkillCheckResult.self,path:"api/nexus/skill-check",method:"POST",payload:["dependencies":d.references("dependencies"),"permissions":d.references("permissions")])
+            guard skills.contains(where:{$0.id==skill.id && $0.instruction==skill.instruction}) else {return}
+            checkedSkills[skill.id]=result
         } catch {problem="实际依赖信息不可用："+error.localizedDescription}
     }
     private func skillMenu(_ skill:NexusLocalSkill) -> some View {
         Menu {
             Button("查看与编辑/更新") { edit(skill,existing:true) }
-            Button("删除",role:.destructive) { skills.removeAll{$0.id==skill.id};NexusSkillStore.save(skills) }
+            Button("版本历史（\(skill.revisions?.count ?? 0)）") { historyID=skill.id }
+            Button("删除",role:.destructive) { skills.removeAll{$0.id==skill.id};checkedSkills.removeValue(forKey:skill.id);NexusSkillStore.save(skills) }
         } label: { Image(systemName:"ellipsis.circle").frame(width:44,height:44) }
     }
     private func enabledBinding(_ skill:NexusLocalSkill) -> Binding<Bool> {
@@ -714,7 +727,7 @@ struct NexusSkillsView: View {
         }
     }
     private func saveBatch() {
-        for skill in candidates where chosen.contains(skill.id) { save(skill) }
+        for skill in candidates where chosen.contains(skill.id) { save(skill,preserveEnabled:true) }
         batchReview=false;candidates=[]
     }
     private var editorSheet: some View {

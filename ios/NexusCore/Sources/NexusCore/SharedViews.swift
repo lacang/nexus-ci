@@ -331,7 +331,7 @@ struct AttachmentPreviewSheet: View {
     }
 }
 
-private struct NexusZoomImage: View {
+struct NexusZoomImage: View {
     let image: Image
     @Environment(\.dismiss) private var dismiss
     @State private var zoom: CGFloat = 1
@@ -373,11 +373,7 @@ struct DeliverablePreviewSheet: View {
                 Section {
                     KeyValueRow("类型", selection.type.isEmpty ? "未获取到" : selection.type, missingIfEmpty: false)
                     if let url = selection.url, !url.isEmpty {
-                        Button {
-                            if let u = URL(string: url) { NexusPlatform.openExternal(u) }
-                        } label: {
-                            Label("打开链接", systemImage: "arrow.up.right.square")
-                        }
+                        NexusEvidenceLink(raw:url)
                         CopyablePathRow(label: "链接", path: url)
                     }
                 }

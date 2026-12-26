@@ -14,9 +14,9 @@ public struct ActionResult {
 public final class AppModel: ObservableObject {
     // MARK: 连接与认证
     @Published public var serverURL: String { didSet {
-        if oldValue != serverURL { versionInfo = nil; backendReceipt = nil }
+        if oldValue != serverURL { versionInfo = nil; backendReceipt = nil; NexusPersonaContract.revoke(); projectsV2=[]; projectDetails=[:]; projectsV2Error=nil }
     } }
-    @Published public var cookie: String?
+    @Published public var cookie: String? { didSet { if oldValue != cookie { NexusPersonaContract.revoke(); projectsV2=[]; projectDetails=[:]; projectsV2Error=nil } } }
     @Published public var csrf: String?
     @Published public var authenticated = false
     @Published public var booting = true
@@ -534,8 +534,10 @@ public final class AppModel: ObservableObject {
         if serverURL == versionServer && cookie == versionCookie { versionInfo = vv }
         tasksV2 = tt.value
         tasksV2Error = tt.error
-        projectsV2 = pp.value
-        projectsV2Error = pp.error
+        if authenticated && !locked && serverURL == versionServer && cookie == versionCookie {
+            projectsV2 = pp.value
+            projectsV2Error = pp.error
+        }
         providers = ppr.value
         if let err = ppr.error { providersError = err } else { providersError = nil }
         _ = await refreshOpsCenter()

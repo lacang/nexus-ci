@@ -6,6 +6,31 @@ struct DuplexRecognitionEvent: Equatable {
     let segment: UUID
     let text: String
     let final: Bool
+    let failed: Bool
+    init(segment: UUID, text: String, final: Bool, failed: Bool = false) {
+        self.segment = segment; self.text = text; self.final = final; self.failed = failed
+    }
+}
+
+/// Accept real synthesizer boundaries only. In particular, future words in a
+/// queued sentence must not be treated as acoustic echo or shown as spoken.
+struct VoiceSpokenWindow {
+    private(set) var current = ""
+    private(set) var echo = ""
+    private var seenThrough = 0
+
+    mutating func advance(in text: String, range: NSRange) {
+        let units = text.utf16.count
+        guard range.location >= 0, range.length > 0, range.location < units,
+              range.length <= units - range.location else { return }
+        let end = range.location + range.length
+        guard end > seenThrough, let full = Range(range, in: text) else { return }
+        let start = max(seenThrough, range.location)
+        guard let added = Range(NSRange(location: start, length: end - start), in: text) else { return }
+        current = String(text[full].prefix(80))
+        echo = String((echo + String(text[added])).suffix(24))
+        seenThrough = end
+    }
 }
 
 enum DuplexText {
@@ -93,7 +118,7 @@ struct DuplexCaptureBuffer {
 
     @discardableResult
     mutating func ingest(_ event: DuplexRecognitionEvent, playback: String = "") -> Bool {
-        guard !finalized.contains(event.segment) else { return false }
+        guard !event.failed, !finalized.contains(event.segment) else { return false }
         let previous = phrase
         if current != event.segment {
             commitCurrent()
@@ -112,11 +137,32 @@ struct DuplexCaptureBuffer {
         return previous != phrase
     }
 
+    /// A recoverable partial from a failing ASR task is neither final speech
+    /// nor permission to send a model request. Do not disturb another segment.
+    mutating func retireFailure(_ event: DuplexRecognitionEvent, playback: String) -> (confirmed: String, uncertain: String)? {
+        guard event.failed, !finalized.contains(event.segment), current == nil || current == event.segment else { return nil }
+        let candidate = event.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let usable = !candidate.isEmpty && !DuplexText.likelyEcho(candidate, playback: playback)
+        guard (current == event.segment && !partial.isEmpty) || usable else { return nil }
+        let confirmed = pieces.joined(separator: " ")
+        let uncertain = usable ? candidate : partial
+        current = event.segment
+        _ = take()
+        return (confirmed, uncertain)
+    }
+
     mutating func take() -> String {
         commitCurrent()
         let value = phrase
         pieces.removeAll(keepingCapacity: true)
         return value
+    }
+
+    /// Preserve only finalized recognition when capture must stop. Partial
+    /// hypotheses can still change and are not silently converted into drafts.
+    mutating func takeConfirmedOnly() -> String {
+        partial = ""
+        return take()
     }
 
     mutating func clear() {
@@ -170,7 +216,8 @@ struct VoiceCallLifecycle: Equatable {
     mutating func resume() { if active && !inBackground { presented = true } }
 
     mutating func allowBackground(_ allowed: Bool) {
-        guard active, !inBackground else { return }
+        // Only a visible user can grant, but revocation always wins.
+        guard active && (!allowed || !inBackground) else { return }
         backgroundAllowed = allowed
     }
 
@@ -238,8 +285,14 @@ enum VoiceBackgroundPolicy {
 
 struct VoiceBackgroundNoticeQueue {
     private var seen = Set<String>()
-    private var pending: [String] = []
+    private var pending: [(id: String, message: String)] = []
+    private var sequenceByID: [String: Int] = [:]
+    func number(for id: String) -> Int? { sequenceByID[id] }
+    mutating func keepAuthorized(_ ids: Set<String>) {
+        pending.removeAll { !ids.contains($0.id) }
+    }
     mutating func observe(id: String, status: String, enabled: Bool) {
+        if sequenceByID[id] == nil { sequenceByID[id] = sequenceByID.count + 1 }
         let label: String
         switch status {
         case "completed": label = "已完成"
@@ -248,12 +301,14 @@ struct VoiceBackgroundNoticeQueue {
         default: return
         }
         guard seen.insert(id).inserted, enabled else { return }
-        pending.append("后台任务" + label + "，可以查看任务回执。")
+        // Only a call-local ordinal and terminal category enter speech.
+        guard let number = sequenceByID[id] else { return }
+        pending.append((id, "后台任务" + String(number) + "号" + label + "，可以查看任务回执。"))
     }
     mutating func next(enabled: Bool) -> String? {
         guard enabled else { pending.removeAll(); return nil }
         guard !pending.isEmpty else { return nil }
-        return pending.removeFirst()
+        return pending.removeFirst().message
     }
     mutating func discard() { pending.removeAll() }
 }
@@ -272,6 +327,22 @@ struct VoiceAudioOwnership {
         guard owner == id else { return false }
         owner = nil
         return true
+    }
+}
+
+/// Text input is intentionally independent from a failed route. Do not
+/// reopen a mic or attempt TTS to deliver an explicitly typed message.
+enum VoiceTurnSpeechOutput {
+    /// A call-local choice can only narrow global permission; changing to
+    /// an external processor is never implicit and revocation takes priority.
+    static func cloudForNextTurn(requested: Bool, globallyAllowed: Bool) -> Bool {
+        requested && globallyAllowed
+    }
+}
+
+enum VoiceTurnIOPolicy {
+    static func permitsDispatch(typed: Bool, muted: Bool, suspended: Bool) -> Bool {
+        typed || (!muted && !suspended)
     }
 }
 
@@ -347,5 +418,29 @@ enum VoiceRecoveryAccess {
                         locked: Bool, requireUnlocked: Bool) -> Bool {
         binding.generation == generation && binding.server == server && authenticated && hasCredential &&
             !binding.session.isEmpty && privacyAllowed && (!requireUnlocked || !locked)
+    }
+}
+
+  
+/// Byte-free meter history of the current take, at most 120 seconds × 10 bins.
+/// nil is unmeasured (e.g. while the main thread was suspended), not silence.
+struct VoiceTakeWaveform {
+    private var values: [Int: Double] = [:]
+    mutating func observe(seconds: Double, amplitude: Double) {
+        guard seconds.isFinite, seconds >= 0, seconds <= 121,
+              amplitude.isFinite, amplitude >= 0 else { return }
+        let bin = min(1199, Int(seconds * 10))
+        values[bin] = max(values[bin] ?? 0, min(1, amplitude))
+    }
+    func bars(duration: Double, limit: Int = 40) -> [Double?] {
+        guard duration.isFinite, duration > 0, limit > 0 else { return [] }
+        let bins = max(1, Int(ceil(min(120,duration) * 10)))
+        let count = min(80, min(limit, bins))
+        var result = [Double?](repeating: nil, count: count)
+        for (index,value) in values where index < bins {
+            let column = min(count-1, index * count / bins)
+            result[column] = max(result[column] ?? 0, value)
+        }
+        return result
     }
 }

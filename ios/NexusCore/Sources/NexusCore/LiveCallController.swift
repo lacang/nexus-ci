@@ -18,8 +18,19 @@ final class LiveCallController: ObservableObject, Identifiable {
     let cloud = VoiceQueue()
     let input = NexusDictation()
     let backgroundTasks = VoiceBackgroundClient()
-    private let speaker = DuplexLocalSpeaker()
-    private let useCloud: Bool
+    private var speaker = DuplexLocalSpeaker()
+    private var useCloud: Bool
+    @Published private(set) var nextTurnUsesCloud: Bool
+    var cloudSpeechAllowed: Bool { UserDefaults.standard.bool(forKey: "useDoubaoVoice") }
+    func selectNextSpeechOutput(cloud requested: Bool) {
+        guard active, !model.locked, !inBackground, privacyPermits, model.authenticated else { return }
+        guard !requested || cloudSpeechAllowed else {
+            notice = "请先在语音与朗读设置中明确允许豆包按字符合成。"
+            return
+        }
+        nextTurnUsesCloud = requested
+        notice = requested ? "下一轮回复将使用豆包朗读；不更换聊天模型。" : "下一轮回复将使用本机朗读。"
+    }
     private let serverAtStart: String
     private let credentialAtStart: String?
     private var boundSession: String?
@@ -71,6 +82,9 @@ final class LiveCallController: ObservableObject, Identifiable {
     @Published private(set) var queuedPhrase = ""
     private var queuedManually = false
     @Published var typedDraft = ""
+    // Interrupted microphone hypotheses are short-lived and never enter the
+    // recovery vault, transcript/history or a model request without approval.
+    @Published private(set) var provisionalReview = ""
     @Published private(set) var dispatching = false
     @Published private(set) var cancelPending = false
     @Published private(set) var heldForStop = false
@@ -90,6 +104,8 @@ final class LiveCallController: ObservableObject, Identifiable {
     @Published private(set) var microphoneMeter = 0.0
     @Published private(set) var playbackMeter = 0.0
     @Published private(set) var currentRoute = ""
+    @Published private(set) var cloudPlaybackTime = ""
+    @Published private(set) var currentSpokenWord = ""
     @Published private var phaseSnapshot = ""
     var canInterrupt: Bool { dispatching || speaker.playing || cloud.playing }
     var modelLabel: String {
@@ -103,7 +119,9 @@ final class LiveCallController: ObservableObject, Identifiable {
         self.q = model.quickStore
         self.mode = mode
         self.provider = provider
-        self.useCloud = UserDefaults.standard.bool(forKey: "useDoubaoVoice")
+        let allowsCloud = UserDefaults.standard.bool(forKey: "useDoubaoVoice")
+        self.useCloud = allowsCloud
+        self.nextTurnUsesCloud = allowsCloud
         self.serverAtStart = model.serverURL
         self.credentialAtStart = model.cookie
         self.quickThreadAtStart = model.quickStore.current.id
@@ -132,6 +150,9 @@ final class LiveCallController: ObservableObject, Identifiable {
         model.$authenticated.dropFirst().sink { [weak self] loggedIn in
             if !loggedIn { self?.end(reason: "认证失效", stopRemote: false) }
         }.store(in: &subscriptions)
+        model.$locked.dropFirst().sink { [weak self] locked in
+            if locked { self?.provisionalReview = "" }
+        }.store(in: &subscriptions)
         model.$cookie.dropFirst().sink { [weak self] value in
             guard let self, value != self.credentialAtStart else { return }
             self.end(reason: "登录凭据已变化", stopRemote: false)
@@ -159,20 +180,17 @@ final class LiveCallController: ObservableObject, Identifiable {
             else if self.privacyProtected { self.enforceProtectedPolicy() }
             self.refreshRecoveryAvailability()
         }.store(in: &subscriptions)
-        NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
-            .receive(on: RunLoop.main).sink { [weak self] notification in
-                guard let self, let reason = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                      AVAudioSession.InterruptionType(rawValue: reason) == .began else { return }
-                if self.inBackground { self.end(reason: "系统音频中断") }
-                else { self.pauseForAudioLoss() }
-            }.store(in: &subscriptions)
-        NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
-            .receive(on: RunLoop.main).sink { [weak self] notification in
-                guard let self, let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-                      AVAudioSession.RouteChangeReason(rawValue: reason) == .oldDeviceUnavailable else { return }
-                if self.inBackground { self.end(reason: "后台音频设备断开") }
-                else { self.pauseForAudioLoss() }
-            }.store(in: &subscriptions)
+        NexusAudioDisruption.events.sink { [weak self] reason in
+            guard let self, self.active else { return }
+            if self.inBackground { self.end(reason: "后台音频中断或设备不可用"); return }
+            if !self.audioSuspended { self.pauseForAudioLoss() }
+            if reason == .servicesReset {
+                // Apple invalidates pre-reset audio objects. Do not silently
+                // reopen the mic: fresh capture starts only on manual resume.
+                self.speaker = DuplexLocalSpeaker()
+                self.notice = "系统音频已重置。可继续打字；要收音请手动打开麦克风。"
+            }
+        }.store(in: &subscriptions)
         authorizationTask = Task { [weak self] in
             guard let self else { return }
             await self.monitorAuthorization()
@@ -225,7 +243,15 @@ final class LiveCallController: ObservableObject, Identifiable {
 
     func openBackgroundTasks() async {
         guard backgroundTasksAvailable, let sid = privacySession else { return }
-        await backgroundTasks.open(model: model, scope: privacyScope, session: sid, call: id) { [weak self] in
+        await backgroundTasks.open(model: model, scope: privacyScope, session: sid, call: id, willSubmit: { [weak self] in
+            guard let self, self.backgroundTasksAvailable, self.privacySession == sid,
+                  !self.audioSuspended, !self.dispatching, !self.streaming, !self.cancelPending,
+                  !self.speaker.playing, !self.cloud.playing, self.capture.phrase.isEmpty,
+                  self.queuedPhrase.isEmpty, self.microphoneMeter < 0.20 else { return }
+            // Local, content-free and no paid TTS. Never interrupt the user's
+            // sentence or another answer in order to acknowledge dispatch.
+            self.speakLocally("收到，我来提交这项后台任务。")
+        }) { [weak self] in
             guard let self else { return false }
             return self.backgroundTasksAvailable && self.privacySession == sid
         }
@@ -233,7 +259,7 @@ final class LiveCallController: ObservableObject, Identifiable {
 
     private func enforceProtectedPolicy() {
         if backgroundTasks.hasBinding { backgroundTasks.close() }
-        if lifecycle.backgroundAllowed { lifecycle.allowBackground(false) }
+        if lifecycle.backgroundAllowed { allowBackground(false) }
         if saveTranscript { saveTranscript = false }
         transcript.removeAll()
     }
@@ -249,11 +275,13 @@ final class LiveCallController: ObservableObject, Identifiable {
             return
         }
         lifecycle.allowBackground(allowed)
+        if !allowed && inBackground { end(reason: "后台通话已撤权") }
     }
 
     func sceneChanged(_ phase: ScenePhase) {
         guard active else { return }
         if phase == .background {
+            provisionalReview = ""
             if privacyProtected {
                 end(reason: "受保护会话离开前台")
                 return
@@ -284,6 +312,9 @@ final class LiveCallController: ObservableObject, Identifiable {
         return model.dotStreaming || model.dotPreparing
     }
     var output: String {
+        // A chat text request can outlive or replace ours. Its stream must not
+        // become an unrelated live caption or be read aloud by this call.
+        guard dispatching, ownsModelRequest(turn) else { return "" }
         if mode == "quick" { return q.pending }
         if mode == "provider" { return model.providerPendingText[provider] ?? "" }
         return model.dotPendingText
@@ -329,7 +360,7 @@ final class LiveCallController: ObservableObject, Identifiable {
         cloud.unauthorized = { [weak self] in self?.model.handleUnauthorized() }
         cloud.canPlay = { [weak self] in
             guard let self else { return false }
-            return self.active && self.model.authenticated && self.privacyPermits && NexusAudioLease.owns(self.id) && (!self.inBackground || !self.privacyProtected)
+            return self.active && self.cloudSpeechAllowed && !self.audioSuspended && self.model.authenticated && self.privacyPermits && NexusAudioLease.owns(self.id) && (!self.inBackground || !self.privacyProtected)
         }
         cloud.fallback = { [weak self] value in
             guard let self, self.active else { return }
@@ -343,6 +374,12 @@ final class LiveCallController: ObservableObject, Identifiable {
             guard privacyPermits else {
                 end(reason: "会话已锁定")
                 return
+            }
+            if !cloudSpeechAllowed && (useCloud || nextTurnUsesCloud) {
+                cloud.stop()
+                useCloud = false
+                nextTurnUsesCloud = false
+                notice = "豆包朗读授权已关闭；后续文字使用本机朗读。"
             }
             refreshRecoveryAvailability()
             if privacyProtected {
@@ -359,11 +396,23 @@ final class LiveCallController: ObservableObject, Identifiable {
                 await input.start(duplex: true, route: route, ownerID: id)
                 if !active || paused { input.stop(keepSession: active); continue }
             }
+            if !input.active && input.problem != nil && !paused {
+                // A rejected permission or a stopped recognizer is not live input.
+                // Do not loop permission prompts; one explicit unmute is one retry.
+                // Leave chat/response output alone on capture-only failures.
+                paused = true
+                parkInputForReview()
+            }
             // A queued TTS HTTP request is not yet audible. The local system
             // synth reports real start/finish only; no fake output amplitude.
             let audible = (speaker.playing && !speaker.audibleText.isEmpty) || !cloud.audibleText.isEmpty
             if speaking != audible { speaking = audible }
+            let word = audible && !inBackground && !model.locked ? speaker.spoken.current : ""
+            if currentSpokenWord != word { currentSpokenWord = word }
             let mic = DuplexMeter.normalized(paused ? 0 : input.level, gain: 5)
+            let clock = !inBackground && !model.locked ? cloud.playbackClock : nil
+            let time = clock.map { "\($0.elapsed)/\($0.duration) 秒" } ?? ""
+            if cloudPlaybackTime != time { cloudPlaybackTime = time }
             let playback = DuplexMeter.normalized(cloud.audibleText.isEmpty ? 0 : cloud.audioLevel, gain: 3)
             if microphoneMeter != mic { microphoneMeter = mic }
             if playbackMeter != playback { playbackMeter = playback }
@@ -380,7 +429,7 @@ final class LiveCallController: ObservableObject, Identifiable {
                 if useCloud { cloud.append(notice, client: model.client) }
                 else { speakLocally(notice) }
             }
-            if !queuedPhrase.isEmpty && !audioSuspended && (!paused || queuedManually) && capture.phrase.isEmpty && !streaming && !dispatching && !cancelPending && !heldForStop {
+            if !queuedPhrase.isEmpty && VoiceTurnIOPolicy.permitsDispatch(typed: queuedManually, muted: paused, suspended: audioSuspended) && capture.phrase.isEmpty && !streaming && !dispatching && !cancelPending && !heldForStop {
                 let phrase = queuedPhrase
                 let manual = queuedManually
                 queuedPhrase = ""
@@ -395,7 +444,23 @@ final class LiveCallController: ObservableObject, Identifiable {
         guard active, !paused else { return }
         // Use only currently audible text as the residual echo reference,
         // never the unspoken SSE tail. The voice-processing input is primary.
-        let reference = speaker.audibleText + cloud.audibleText
+        // Native TTS has real word ranges. The cloud returns only audio and
+        // a whole chunk label: latter may contain a user's NEW interruption
+        // many seconds before the AI audibly reaches those words. Hardware
+        // voice processing remains active for both sources.
+        let reference = speaker.spoken.echo
+        if event.failed {
+            if let retired = capture.retireFailure(event, playback: reference) {
+                endpointTask?.cancel(); endpointTask = nil
+                if !inBackground, !model.locked, privacyPermits {
+                    if !retired.confirmed.isEmpty { typedDraft = VoiceRecoveryDraft.merge(typedDraft, retired.confirmed) }
+                    provisionalReview = String(VoiceRecoveryDraft.merge(provisionalReview, retired.uncertain).suffix(2000))
+                    notice = "本机识别中断；未确认片段没有发送。"
+                }
+                bargedThisCapture = false
+            }
+            return
+        }
         let updated = capture.ingest(event, playback: reference)
         guard updated || event.final, !capture.phrase.isEmpty else { return }
         if !bargedThisCapture && DuplexText.qualifiesForBargeIn(capture.phrase) &&
@@ -495,6 +560,12 @@ final class LiveCallController: ObservableObject, Identifiable {
 
     /// Unconfirmed does not mean undelivered. Restore as editable text only;
     /// never silently retry, overwrite a typed draft, or switch conversation.
+    func reviewInterruptedInput(adopt: Bool) {
+        guard active, !inBackground, !model.locked, privacyPermits else { return }
+        if adopt { typedDraft = VoiceRecoveryDraft.merge(typedDraft, provisionalReview) }
+        provisionalReview = ""
+    }
+
     func restoreFailedPhrase() {
         guard active, model.authenticated, privacyPermits, !failedPhrase.isEmpty else { return }
         typedDraft = VoiceRecoveryDraft.merge(typedDraft, failedPhrase)
@@ -503,6 +574,7 @@ final class LiveCallController: ObservableObject, Identifiable {
     }
 
     func submitTyped() {
+        guard !inBackground, model.authenticated, !model.locked, privacyPermits else { return }
         let phrase = typedDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard active, !phrase.isEmpty else { return }
         typedDraft = ""
@@ -516,8 +588,10 @@ final class LiveCallController: ObservableObject, Identifiable {
     }
 
     private func beginTurn(_ phrase: String, manual: Bool = false) {
-        guard active, privacyPermits, !audioSuspended, (!paused || manual), !cancelPending, !heldForStop else { return }
+        guard active, privacyPermits, VoiceTurnIOPolicy.permitsDispatch(typed: manual, muted: paused, suspended: audioSuspended), !cancelPending, !heldForStop else { return }
         stopPlayback()
+        speaker.captureTurnProfile()
+        useCloud = VoiceTurnSpeechOutput.cloudForNextTurn(requested: nextTurnUsesCloud, globallyAllowed: cloudSpeechAllowed)
         notice = nil
         reply = ""
         enqueued = ""
@@ -536,7 +610,7 @@ final class LiveCallController: ObservableObject, Identifiable {
                     activePhrase = nil
                 }
             }
-            guard active, privacyPermits, !audioSuspended, (!paused || manual), turn == request, !Task.isCancelled else { return }
+            guard active, privacyPermits, VoiceTurnIOPolicy.permitsDispatch(typed: manual, muted: paused, suspended: audioSuspended), turn == request, !Task.isCancelled else { return }
             let onToolDispatch: (String) -> Void = { [weak self] _ in
                 guard let self else { return }
                 let eligible = self.active && self.privacyPermits && !self.privacyProtected && !self.cancelPending && self.dispatching
@@ -548,17 +622,22 @@ final class LiveCallController: ObservableObject, Identifiable {
                 else { self.speakLocally(sentence) }
             }
             if mode == "quick" {
-                let draft = q.current.draft
-                let photos = q.images
-                let thread = q.current.id
-                q.current.draft = phrase
-                q.images = []
-                await q.send(model, onToolDispatch: onToolDispatch, requestID: request)
-                if q.current.id == thread && q.current.draft.isEmpty { q.current.draft = draft; q.images = photos }
+                await q.send(model, onToolDispatch: onToolDispatch, requestID: request, standaloneText: phrase)
             } else if mode == "provider" {
-                await model.sendProvider(provider, text: phrase, onToolDispatch: onToolDispatch, requestID: request)
+                let outcome = await model.sendProviderWithReceipt(provider, text: phrase, onToolDispatch: onToolDispatch, requestID: request, expectedSession: boundSession, consumeComposer: false)
+                guard active, turn == request, !Task.isCancelled else { return }
+                if outcome == .notDispatched {
+                    typedDraft = VoiceRecoveryDraft.merge(typedDraft, phrase)
+                    notice = "本轮未派发，文字已留在通话编辑区，不会自动发送。"
+                    return
+                }
+                if outcome != .completed || model.providerTurns[provider] != request {
+                    failedPhrase = VoiceRecoveryDraft.merge(failedPhrase, phrase)
+                    notice = "无法确认本轮完整回复；请先核对会话，未重复发送。"
+                    return
+                }
             } else {
-                await model.sendDot(phrase, requestID: request)
+                await model.sendDot(phrase, requestID: request, consumeComposer: false)
             }
             guard active, turn == request, !Task.isCancelled else { return }
             guard let row = rows.last, row.role == "assistant", row.id != previous, !row.interrupted else {
@@ -575,6 +654,8 @@ final class LiveCallController: ObservableObject, Identifiable {
 
     private func speak(_ value: String, final: Bool) {
         guard active, dispatching, value.hasPrefix(enqueued) else { return }
+        // Do not replay the text-only part later if the owner resumes audio.
+        if audioSuspended { enqueued = value; return }
         // Drain all complete streaming boundaries or all final text in order.
         // The prefix cursor makes repeated SSE snapshots idempotent.
         while true {
@@ -587,13 +668,17 @@ final class LiveCallController: ObservableObject, Identifiable {
     }
 
     private func speakLocally(_ text: String) {
-        guard active, model.authenticated, privacyPermits, NexusAudioLease.owns(id), !inBackground || !privacyProtected else { return }
+        guard active, !audioSuspended, model.authenticated, model.serverURL == serverAtStart,
+              model.cookie == credentialAtStart, privacyPermits, NexusAudioLease.owns(id), !inBackground || !privacyProtected else { return }
         speaker.append(text)
     }
 
     private func stopPlayback() {
         cloud.stop()
         speaker.stop()
+        cloudPlaybackTime = ""
+        playbackMeter = 0
+        currentSpokenWord = ""
         speaking = false
     }
 
@@ -696,7 +781,21 @@ final class LiveCallController: ObservableObject, Identifiable {
         }
     }
 
+    /// Closing capture is not consent to send or discard a completed phrase.
+    /// Keep it editable, never restart capture or resend automatically.
+    private func parkInputForReview() {
+        endpointTask?.cancel()
+        endpointTask = nil
+        let confirmed = capture.takeConfirmedOnly()
+        let pending = VoiceRecoveryDraft.merge(queuedPhrase, confirmed)
+        if !pending.isEmpty { typedDraft = VoiceRecoveryDraft.merge(typedDraft, pending) }
+        queuedPhrase = ""
+        queuedManually = false
+        bargedThisCapture = false
+    }
+
     func toggleMicrophone() {
+        guard active, !inBackground, model.authenticated, !model.locked, privacyPermits else { return }
         Haptics.tick()
         if paused {
             audioSuspended = false
@@ -705,18 +804,22 @@ final class LiveCallController: ObservableObject, Identifiable {
             notice = nil
         } else {
             paused = true
-            endpointTask?.cancel()
-            endpointTask = nil
-            capture.clear()
-            if !queuedManually { queuedPhrase = "" }
-            bargedThisCapture = false
+            parkInputForReview()
             // Muting input must not tear down the ongoing reply's audio session.
             input.stop(keepSession: true)
         }
     }
 
     func changeRoute(_ choice: NexusDuplexRoute) {
-        guard active, choice != route || input.problem != nil else { return }
+        guard active, !inBackground, model.authenticated, !model.locked, privacyPermits,
+              choice != route || input.problem != nil else { return }
+        // Route selection is never consent to unmute, including after an
+        // unplug or system interruption. Apply it on the next explicit resume.
+        if paused {
+            route = choice
+            notice = "已选择音频路线；麦克风保持关闭。下次打开麦克风时生效。"
+            return
+        }
         pauseForAudioLoss()
         route = choice
         audioSuspended = false
@@ -729,14 +832,10 @@ final class LiveCallController: ObservableObject, Identifiable {
         guard active else { return }
         audioSuspended = true
         paused = true
-        endpointTask?.cancel()
-        endpointTask = nil
-        capture.clear()
-        if !queuedManually { queuedPhrase = "" }
-        bargedThisCapture = false
+        parkInputForReview()
         interruptTurn()
         input.stop()
-        notice = "音频路线发生变化，已暂停麦克风。确认后可重新打开。"
+        notice = "音频路线发生变化，已暂停收音和朗读。可继续打字，或手动重新打开麦克风。"
     }
 
     func end(reason: String = "用户挂断", stopRemote: Bool = true) {
@@ -782,6 +881,7 @@ final class LiveCallController: ObservableObject, Identifiable {
             LocalVoiceCallHistory.save(record, server: serverAtStart)
         }
         transcript.removeAll()
+        provisionalReview = ""
         activePhrase = nil
         failedPhrase = ""
         typedDraft = ""
@@ -797,7 +897,9 @@ private final class DuplexLocalSpeaker: NSObject, ObservableObject, AVSpeechSynt
     private let synth = AVSpeechSynthesizer()
     private var owned: Set<ObjectIdentifier> = []
     private var current: ObjectIdentifier?
+    private var turnProfile = Persona.read(UserDefaults.standard.data(forKey: "dot.face") ?? Data())
     @Published private(set) var audibleText = ""
+    private(set) var spoken = VoiceSpokenWindow()
     var playing: Bool { synth.isSpeaking }
 
     override init() {
@@ -806,8 +908,12 @@ private final class DuplexLocalSpeaker: NSObject, ObservableObject, AVSpeechSynt
         synth.usesApplicationAudioSession = true
     }
 
+    func captureTurnProfile() {
+        turnProfile = Persona.read(UserDefaults.standard.data(forKey: "dot.face") ?? Data())
+    }
+
     func append(_ text: String) {
-        let utterance = NexusLocalSpeech.utterance(text)
+        let utterance = NexusLocalSpeech.utterance(text, persona: turnProfile)
         owned.insert(ObjectIdentifier(utterance))
         synth.speak(utterance)
     }
@@ -815,6 +921,7 @@ private final class DuplexLocalSpeaker: NSObject, ObservableObject, AVSpeechSynt
     func stop() {
         owned.removeAll()
         current = nil
+        spoken = VoiceSpokenWindow()
         audibleText = ""
         synth.stopSpeaking(at: .immediate)
     }
@@ -825,7 +932,17 @@ private final class DuplexLocalSpeaker: NSObject, ObservableObject, AVSpeechSynt
         Task { @MainActor [weak self] in
             guard let self, self.owned.contains(id) else { return }
             self.current = id
+            self.spoken = VoiceSpokenWindow()
             self.audibleText = text
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        let text = utterance.speechString
+        Task { @MainActor [weak self] in
+            guard let self, self.current == id, self.owned.contains(id) else { return }
+            self.spoken.advance(in: text, range: range)
         }
     }
 
@@ -843,6 +960,7 @@ private final class DuplexLocalSpeaker: NSObject, ObservableObject, AVSpeechSynt
         owned.remove(id)
         if current == id {
             current = nil
+            spoken = VoiceSpokenWindow()
             audibleText = ""
         }
     }

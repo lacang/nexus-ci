@@ -14,15 +14,27 @@ final class NexusVoiceRecorder: ObservableObject {
     @Published private(set) var elapsed = 0.0
     @Published private(set) var level = 0.0
     @Published private(set) var samples: [Double] = []
+    @Published private(set) var previewPosition = 0.0
+    private var takeWaveform = VoiceTakeWaveform()
+    var recordedBars: [Double?] { takeWaveform.bars(duration: elapsed) }
     @Published var problem: String?
-    @Published var transcript = ""
+    private var draftRevision: UInt64 = 0
+    @Published var transcript = "" {
+        didSet { if oldValue != transcript { draftRevision &+= 1 } }
+    }
+    // Recognizer hypotheses are never bound directly to the editable draft.
+    @Published private(set) var recognizedCandidate = ""
     @Published private(set) var transcribing = false
     private var speechTask: SFSpeechRecognitionTask?
     private var speechRecognizer: SFSpeechRecognizer?
     private var recorder: AVAudioRecorder?
     private let lease = UUID()
     private var player: AVAudioPlayer?
+    // url always denotes the last confirmed, decodable recording. Keep it
+    // until its replacement is finalized, not merely until permission starts.
     private var url: URL?
+    private var recordingURL: URL?
+    private var priorPresentation: (elapsed: Double, samples: [Double], transcript: String, candidate: String, waveform: VoiceTakeWaveform, cursor: Double)?
     private var generation = UUID()
     private let durationLimit = 120.0
 
@@ -32,7 +44,9 @@ final class NexusVoiceRecorder: ObservableObject {
             problem = "通话进行中，请先挂断再录制独立语音。"
             return
         }
-        discard()
+        cancelTranscription()
+        stopPreview()
+        problem = nil
         let token = generation
         starting = true
         defer { if generation == token { starting = false } }
@@ -48,7 +62,7 @@ final class NexusVoiceRecorder: ObservableObject {
             try session.setCategory(.record, mode: .default)
             try session.setActive(true)
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("nexus-voice-\(UUID().uuidString).m4a")
-            url = file
+            recordingURL = file
             let settings: [String: Any] = [
                 AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
                 AVSampleRateKey: 24_000.0,
@@ -58,13 +72,24 @@ final class NexusVoiceRecorder: ObservableObject {
             ]
             let capture = try AVAudioRecorder(url: file, settings: settings)
             capture.isMeteringEnabled = true
-            capture.prepareToRecord()
-            guard capture.record(forDuration: durationLimit) else { throw URLError(.cannotCreateFile) }
+            guard capture.prepareToRecord(), capture.record(forDuration: durationLimit) else {
+                throw URLError(.cannotCreateFile)
+            }
+            priorPresentation = hasRecording ? (elapsed, samples, transcript, recognizedCandidate, takeWaveform, previewPosition) : nil
+            takeWaveform = VoiceTakeWaveform(); previewPosition = 0
+            elapsed = 0
+            level = 0
+            samples = []
+            transcript = ""
+            recognizedCandidate = ""
+            hasRecording = false
             recorder = capture
             recording = true
         } catch {
-            discard()
-            problem = "无法启动语音录制。"
+            if let candidate = recordingURL { try? FileManager.default.removeItem(at: candidate) }
+            recordingURL = nil
+            releaseSession()
+            problem = hasRecording ? "未能开始重录，上一份录音仍保留。" : "无法启动语音录制。"
         }
     }
 
@@ -77,12 +102,15 @@ final class NexusVoiceRecorder: ObservableObject {
             elapsed = recorder.currentTime
             let power = recorder.averagePower(forChannel: 0)
             level = pow(10.0, Double(power) / 20.0)
+            takeWaveform.observe(seconds: elapsed, amplitude: level)
             samples.append(level)
             if samples.count > 40 { samples.removeFirst(samples.count - 40) }
         }
-        if let player, !player.isPlaying {
+        if let player, player.isPlaying {
+            previewPosition = player.currentTime
+        } else if player != nil {
             self.player = nil
-            playing = false
+            playing = false; previewPosition = 0
             releaseSession()
         }
     }
@@ -94,14 +122,58 @@ final class NexusVoiceRecorder: ObservableObject {
         self.recorder = nil
         recording = false
         level = 0
-        if let url, let length = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-           length > 1000, length <= 10_000_000 {
+        let candidate = recordingURL
+        recordingURL = nil
+        if let candidate,
+           let length = try? candidate.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+           length > 1000, length <= 10_000_000,
+           let decoded = try? AVAudioPlayer(contentsOf: candidate),
+           decoded.duration.isFinite, decoded.duration > 0, decoded.duration <= durationLimit + 1 {
+            // Do not start playback. The media container, not the last meter
+            // tick, gives the duration when recording stopped by itself.
+            let superseded = url
+            url = candidate
+            elapsed = decoded.duration
             hasRecording = true
+            if let superseded { try? FileManager.default.removeItem(at: superseded) }
         } else {
-            hasRecording = false
-            problem = "未得到有效录音，请重新录制。"
+            if let candidate { try? FileManager.default.removeItem(at: candidate) }
+            if let prior = priorPresentation, url != nil {
+                elapsed = prior.elapsed; samples = prior.samples; transcript = prior.transcript; recognizedCandidate = prior.candidate
+                takeWaveform = prior.waveform; previewPosition = prior.cursor
+                hasRecording = true
+                problem = "重录没有得到有效音频，已保留上一份录音和转写。"
+            } else {
+                hasRecording = false; elapsed = 0; samples = []; takeWaveform = VoiceTakeWaveform(); previewPosition = 0
+                problem = "未得到有效录音，请重新录制。"
+            }
         }
+        priorPresentation = nil
         releaseSession()
+    }
+
+    /// Cancel just this replacement. Dismissing/explicitly discarding the
+    /// recording sheet still calls discard() to remove both private files.
+    func cancelTake() {
+        guard recording, let prior = priorPresentation, url != nil else { discard(); return }
+        cancelTranscription()
+        recorder?.stop()
+        recorder = nil
+        if let candidate = recordingURL { try? FileManager.default.removeItem(at: candidate) }
+        recordingURL = nil
+        priorPresentation = nil
+        elapsed = prior.elapsed; samples = prior.samples; transcript = prior.transcript; recognizedCandidate = prior.candidate
+                takeWaveform = prior.waveform; previewPosition = prior.cursor
+        hasRecording = true; recording = false; level = 0
+        releaseSession()
+        problem = nil
+    }
+
+    func systemAudioDisrupted() {
+        guard recording || starting || playing else { return }
+        suspend()
+        // finish() preserves a decodable partial take or the prior good take.
+        if problem == nil { problem = "系统音频已中断，录音和试听已停止；不会自动重启麦克风。" }
     }
 
     func suspend() {
@@ -114,11 +186,19 @@ final class NexusVoiceRecorder: ObservableObject {
 
     func stopPreview() {
         if playing {
+            if let player { previewPosition = max(0,min(elapsed,player.currentTime)) }
             player?.stop()
             player = nil
             playing = false
             releaseSession()
         }
+    }
+
+    /// Scrub the verified local take; never starts playback or sends an attachment.
+    func seekPreview(_ seconds: Double) {
+        guard hasRecording, !starting, !recording, seconds.isFinite else { return }
+        previewPosition = min(elapsed, max(0, seconds))
+        player?.currentTime = previewPosition
     }
 
     func preview() {
@@ -127,13 +207,15 @@ final class NexusVoiceRecorder: ObservableObject {
             problem = "通话进行中，请先挂断再试听独立录音。"
             return
         }
-        guard hasRecording, !recording, let url else { return }
+        guard hasRecording, !starting, !recording, let url else { return }
         guard NexusAudioLease.claim(lease) else { problem = "其他音频正在使用，无法试听。"; return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio)
             try session.setActive(true)
             let audio = try AVAudioPlayer(contentsOf: url)
+            if previewPosition >= audio.duration - 0.05 { previewPosition = 0 }
+            audio.currentTime = max(0, min(previewPosition, audio.duration))
             guard audio.play() else { throw URLError(.cannotDecodeContentData) }
             player = audio
             playing = true
@@ -148,12 +230,15 @@ final class NexusVoiceRecorder: ObservableObject {
     /// Original audio is kept on-device. A local-only recognizer turns a
     /// recorded file into an editable draft if the owner explicitly requests it.
     func transcribe() async {
-        guard hasRecording, !transcribing, !recording, let url else { return }
+        guard hasRecording, !starting, !transcribing, !recording, let url else { return }
         guard !LiveCallController.ownsAudio else { problem = "通话进行中，请先挂断再转写独立录音。"; return }
         stopPreview()
         let token = generation
         transcribing = true
-        transcript = ""
+        // A permission failure or an ASR revision must not erase a manually
+        // corrected message. Adopt automatically only a final into an empty draft.
+        let initialDraft = transcript
+        let initialRevision = draftRevision
         problem = nil
         let authorized = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             SFSpeechRecognizer.requestAuthorization { status in
@@ -176,7 +261,16 @@ final class NexusVoiceRecorder: ObservableObject {
         speechTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor in
                 guard let self, self.generation == token, self.transcribing else { return }
-                if let result { self.transcript = result.bestTranscription.formattedString }
+                if let result {
+                    let fresh = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !fresh.isEmpty {
+                        self.recognizedCandidate = fresh
+                        if result.isFinal && error == nil && initialDraft.isEmpty && self.transcript.isEmpty && self.draftRevision == initialRevision {
+                            self.transcript = fresh
+                            self.recognizedCandidate = ""
+                        }
+                    }
+                }
                 if result?.isFinal == true || error != nil {
                     self.transcribing = false
                     self.speechTask = nil
@@ -187,6 +281,18 @@ final class NexusVoiceRecorder: ObservableObject {
                 }
             }
         }
+    }
+
+    func appendRecognizedCandidate() {
+        guard hasRecording, !recording, !starting, !transcribing else { return }
+        let candidate = recognizedCandidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !candidate.isEmpty else { return }
+        if transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            transcript = candidate
+        } else if transcript.trimmingCharacters(in: .whitespacesAndNewlines) != candidate {
+            transcript += (transcript.hasSuffix("\n") ? "" : "\n") + candidate
+        }
+        recognizedCandidate = ""
     }
 
     func cancelTranscription() {
@@ -214,6 +320,8 @@ final class NexusVoiceRecorder: ObservableObject {
         player?.stop()
         player = nil
         if let url { try? FileManager.default.removeItem(at: url) }
+        if let candidate = recordingURL { try? FileManager.default.removeItem(at: candidate) }
+        recordingURL = nil; priorPresentation = nil
         url = nil
         recording = false
         playing = false
@@ -221,7 +329,9 @@ final class NexusVoiceRecorder: ObservableObject {
         elapsed = 0
         level = 0
         transcript = ""
+        recognizedCandidate = ""
         samples.removeAll(keepingCapacity: true)
+        takeWaveform = VoiceTakeWaveform(); previewPosition = 0
         problem = nil
         releaseSession()
     }
@@ -232,6 +342,7 @@ final class NexusVoiceRecorder: ObservableObject {
 
     deinit {
         if let url { try? FileManager.default.removeItem(at: url) }
+        if let candidate = recordingURL { try? FileManager.default.removeItem(at: candidate) }
         let owner = lease
         Task { @MainActor in NexusAudioLease.release(owner) }
     }

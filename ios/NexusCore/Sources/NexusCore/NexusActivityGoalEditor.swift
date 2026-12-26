@@ -7,6 +7,7 @@ struct NexusActivityGoalEditor: View {
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     @Environment(\.dismiss) private var dismiss
     let sourceServer: String
+    let sourceLogin:String
     let existing: NexusActivityItem?
     let candidates: [NexusActivityItem]
     let saved: (NexusActivityItem) -> Void
@@ -20,10 +21,11 @@ struct NexusActivityGoalEditor: View {
     @State private var blocked = false
     @State private var problem: String?
 
-    init(model: AppModel, sourceServer: String, existing: NexusActivityItem?,
+    init(model: AppModel, sourceServer: String, sourceLogin:String, existing: NexusActivityItem?,
          candidates: [NexusActivityItem], saved: @escaping (NexusActivityItem) -> Void) {
         self.model = model
         self.sourceServer = sourceServer
+        self.sourceLogin=sourceLogin
         self.existing = existing
         self.candidates = candidates
         self.saved = saved
@@ -34,7 +36,7 @@ struct NexusActivityGoalEditor: View {
     }
 
     private var authenticatedContext: Bool {
-        model.authenticated && !model.locked && sourceServer == model.serverURL
+        model.authenticated && !model.locked && !sourceLogin.isEmpty && sourceLogin == model.cookie && sourceServer == model.serverURL
     }
     private var payload: NexusGoalWrite {
         NexusGoalWrite(title: title.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -84,7 +86,8 @@ struct NexusActivityGoalEditor: View {
                     .disabled(!canSave).accessibilityIdentifier("dot.activity.goalSave")
             }
         }
-        .interactiveDismissDisabled(saving)
+        .onChange(of:authenticatedContext){ allowed in if !allowed {confirming=false;title="";progress="";taskIDs=[];problem=nil;blocked=true} }
+        .interactiveDismissDisabled(saving && authenticatedContext)
         .confirmationDialog("确认保存目标？", isPresented: $confirming, titleVisibility: .visible) {
             Button("确认保存") { Task { await save() } }
             Button("取消", role: .cancel) {}

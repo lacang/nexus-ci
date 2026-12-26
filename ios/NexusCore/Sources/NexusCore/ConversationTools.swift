@@ -7,6 +7,8 @@ struct ConversationFiles: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     let sid: String
+    var addQuote:((String)->Bool)? = nil
+    @State private var quoting:AttachmentItem?
     @State private var selected: SelectedAttachment?
     @Environment(\.dismiss) private var dismiss
     private var permitted: Bool { model.chatPrivacyPermits("hermes", sid) }
@@ -19,20 +21,36 @@ struct ConversationFiles: View {
         }
         .navigationTitle("已上传文件")
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
-        .onChange(of: permitted) { allowed in if !allowed { selected = nil } }
+        .onChange(of: permitted) { allowed in if !allowed { selected = nil;quoting=nil } }
     }
     private var filesList: some View {
         List {
             let items = model.attachments[model.attachmentsKey("hermes", sid)] ?? []
             if items.isEmpty { Text("暂无附件，或服务器尚未返回数据").foregroundStyle(.secondary) }
             ForEach(items) { item in
-                Button { selected = SelectedAttachment(item: item, agent: "hermes", sid: sid) } label: {
-                    Label(item.name ?? item.id, systemImage: "doc")
+                HStack {
+                    Button { selected=SelectedAttachment(item:item,agent:"hermes",sid:sid) } label:{ Label(item.name ?? item.id,systemImage:"doc") }
+                        .buttonStyle(.borderless)
+                    Spacer()
+                    if addQuote != nil, item.agent=="hermes", item.session_id==sid {
+                        Button("引用") {guard permitted else {return};quoting=item}
+                            .buttonStyle(.borderless).accessibilityLabel("引用已上传文件："+(item.name ?? "文件"))
+                    }
                 }
             }
         }
         .task { if !sid.isEmpty && permitted { await model.loadAttachments("hermes", sid) } }
         .sheet(item: $selected) { if permitted { AttachmentPreviewSheet(model: model, selection: $0) } }
+        .sheet(item:$quoting) { item in
+            if let addQuote, permitted {
+                NexusAttachmentTextQuote(model:model,sid:sid,item:item,append:{ text in
+                    guard permitted,quoting?.id==item.id,
+                          (model.attachments[model.attachmentsKey("hermes",sid)] ?? []).contains(where:{$0.id==item.id && $0.agent=="hermes" && $0.session_id==sid}) else {return false}
+                    guard addQuote(text) else {return false}
+                    quoting=nil; dismiss();return true
+                })
+            }
+        }
     }
 }
 
@@ -62,10 +80,40 @@ struct NexusCameraPicker: UIViewControllerRepresentable {
 
 #if os(iOS)
 import Speech
+import AudioToolbox
 import AVFoundation
+import Combine
 
 /// The tap keeps running as recognition requests roll over. Audio buffers
 /// and request replacement are synchronized because the tap is not on MainActor.
+/// Only loss/reset events invalidate an owner. Ordinary route updates caused
+/// by selecting an output, and the OS "may resume" hint, never start a mic.
+enum NexusAudioDisruption: Equatable {
+    case interrupted, deviceLost, servicesLost, servicesReset
+    static func classify(_ notice: Notification) -> Self? {
+        switch notice.name {
+        case AVAudioSession.interruptionNotification:
+            guard let raw = notice.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .began else { return nil }
+            return .interrupted
+        case AVAudioSession.routeChangeNotification:
+            guard let raw = notice.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return nil }
+            return .deviceLost
+        case AVAudioSession.mediaServicesWereLostNotification: return .servicesLost
+        case AVAudioSession.mediaServicesWereResetNotification: return .servicesReset
+        default: return nil
+        }
+    }
+    static var events: AnyPublisher<Self,Never> {
+        let names: [Notification.Name] = [AVAudioSession.interruptionNotification,
+            AVAudioSession.routeChangeNotification, AVAudioSession.mediaServicesWereLostNotification,
+            AVAudioSession.mediaServicesWereResetNotification]
+        return Publishers.MergeMany(names.map { NotificationCenter.default.publisher(for: $0) })
+            .compactMap { classify($0) }.receive(on: RunLoop.main).eraseToAnyPublisher()
+    }
+}
+
 enum NexusDuplexRoute: String, CaseIterable, Identifiable {
     case automatic, speaker, receiver, bluetooth
     var id: String { rawValue }
@@ -79,10 +127,23 @@ enum NexusDuplexRoute: String, CaseIterable, Identifiable {
     }
 }
 
-private final class SpeechRequestRouter: @unchecked Sendable {
+/// Invoked synchronously on the input tap's queue, never a main-actor closure.
+protocol NexusLivePCMReceiver: AnyObject {
+    func receiveLiveBlock(_ block: AVAudioPCMBuffer)
+}
+extension SFSpeechAudioBufferRecognitionRequest: NexusLivePCMReceiver {
+    func receiveLiveBlock(_ block: AVAudioPCMBuffer) { append(block) }
+}
+
+final class SpeechRequestRouter: @unchecked Sendable {
     private let lock = NSLock()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var receiver: NexusLivePCMReceiver?
+    private var generation: UUID?
+    private var retainGap = false
+    private var gap: [AVAudioPCMBuffer] = []
+    private var gapSeconds = 0.0
     private var power = 0.0
+    private let maxGap = 0.30
 
     var level: Double {
         lock.lock()
@@ -90,14 +151,58 @@ private final class SpeechRequestRouter: @unchecked Sendable {
         return power
     }
 
-    func replace(_ value: SFSpeechAudioBufferRecognitionRequest?) {
-        lock.lock()
-        request = value
-        if value == nil { power = 0 }
-        lock.unlock()
+    func beginCapture() -> UUID {
+        lock.lock(); defer { lock.unlock() }
+        let id = UUID()
+        generation = id; receiver = nil; power = 0; clearGap()
+        return id
     }
 
-    func append(_ buffer: AVAudioPCMBuffer) {
+    func endCapture() {
+        lock.lock(); defer { lock.unlock() }
+        generation = nil; receiver = nil; power = 0; clearGap()
+    }
+
+    private func clearGap() {
+        gap.removeAll(keepingCapacity: false)
+        gapSeconds = 0; retainGap = false
+    }
+
+    func detach(retainingGap: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        receiver = nil; power = 0; clearGap()
+        retainGap = retainingGap && generation != nil
+    }
+
+    func attach(_ sink: NexusLivePCMReceiver) {
+        lock.lock(); defer { lock.unlock() }
+        guard generation != nil else { return }
+        // Drain in order before any newly arriving tap can append to this request.
+        for block in gap { sink.receiveLiveBlock(block) }
+        clearGap(); receiver = sink
+    }
+
+    /// A tap buffer belongs to AVAudioEngine and cannot be retained as-is.
+    /// Only a bounded *unconsumed* live rollover interval is cloned in RAM.
+    private func copyForGap(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        let frames = buffer.frameLength
+        guard frames > 0, frames <= 8192, buffer.format.sampleRate > 0,
+              buffer.format.channelCount <= 8, Double(frames) / buffer.format.sampleRate <= maxGap,
+              let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: frames) else { return nil }
+        copy.frameLength = frames
+        let from = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: buffer.audioBufferList))
+        let to = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+        guard from.count == to.count else { return nil }
+        for index in 0..<from.count {
+            let bytes = Int(from[index].mDataByteSize)
+            guard bytes > 0, bytes <= Int(to[index].mDataByteSize),
+                  let source = from[index].mData, let destination = to[index].mData else { return nil }
+            destination.copyMemory(from: UnsafeRawPointer(source), byteCount: bytes)
+        }
+        return copy
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer, generation expected: UUID) {
         var rms = 0.0
         if let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 {
             let length = Int(buffer.frameLength)
@@ -110,10 +215,18 @@ private final class SpeechRequestRouter: @unchecked Sendable {
             }
             if count > 0 { rms = sqrt(energy / Double(count)) }
         }
-        lock.lock()
-        if request != nil { power = rms }
-        request?.append(buffer)
-        lock.unlock()
+        lock.lock(); defer { lock.unlock() }
+        guard generation == expected else { return }
+        if let receiver { power = rms; receiver.receiveLiveBlock(buffer); return }
+        guard retainGap, let copy = copyForGap(buffer) else { return }
+        if let previous = gap.last, !previous.format.isEqual(copy.format) {
+            gap.removeAll(); gapSeconds = 0
+        }
+        gap.append(copy); gapSeconds += Double(copy.frameLength) / copy.format.sampleRate
+        while gap.count > 16 || gapSeconds > maxGap {
+            let removed = gap.removeFirst()
+            gapSeconds -= Double(removed.frameLength) / removed.format.sampleRate
+        }
     }
 }
 
@@ -122,6 +235,7 @@ final class NexusDictation: ObservableObject {
     @Published var text = ""
     @Published var active = false
     @Published var problem: String?
+    @Published private(set) var permissionDenied = false
     @Published private(set) var event: DuplexRecognitionEvent?
     private var audio: AVAudioEngine?
     private var recognizer: SFSpeechRecognizer?
@@ -139,6 +253,31 @@ final class NexusDictation: ObservableObject {
     private var consecutiveFailures = 0
     var level: Double { router.level }
 
+    /// Sample only when explicitly requested, against the running input node.
+    /// This reads the system flags, not a measured claim about noise removal.
+    func capturePathReadback() -> String {
+        let session = AVAudioSession.sharedInstance()
+        let path = session.currentRoute
+        let ins = path.inputs.map { $0.portName }.joined(separator: "、")
+        let outs = path.outputs.map { $0.portName }.joined(separator: "、")
+        let route = "输入：" + (ins.isEmpty ? "无" : ins) + "\n输出：" + (outs.isEmpty ? "无" : outs)
+        guard active, let engine = audio, engine.isRunning else {
+            return route + "\n麦克风未运行，没有可核实的语音处理或增益状态。"
+        }
+        let input = engine.inputNode
+        let fmt = input.outputFormat(forBus: 0)
+        let vpio = input.isVoiceProcessingEnabled
+        let bypassed = vpio && input.isVoiceProcessingBypassed
+        let processing = vpio && !bypassed
+        let agc = processing && input.isVoiceProcessingAGCEnabled
+        let routeMode = processing ? "已启用" : (bypassed ? "系统旁路" : "未启用")
+        let gain = processing ? (agc ? "已启用" : "未启用") : "不适用"
+        let tap = fmt.sampleRate.isFinite && fmt.sampleRate > 0
+            ? String(format: "%.0f Hz · %u 声道", fmt.sampleRate, fmt.channelCount) : "未知"
+        return route + "\n采集格式：" + tap + "\n系统语音处理：" + routeMode + "\n自动增益：" + gain +
+            "\n这是系统当前路径的读数，不是降噪量或插话延迟测量。"
+    }
+
     func start(duplex: Bool = false, route: NexusDuplexRoute = .automatic, ownerID: UUID? = nil) async {
         guard !starting, !active, audio == nil else { return }
         if duplex {
@@ -153,11 +292,16 @@ final class NexusDictation: ObservableObject {
         let token = lifecycle
         defer { if lifecycle == token { starting = false } }
         problem = nil
-        let authorized = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            SFSpeechRecognizer.requestAuthorization { status in continuation.resume(returning: status == .authorized) }
+        permissionDenied = false
+        let authorization = await withCheckedContinuation { (continuation: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+            SFSpeechRecognizer.requestAuthorization { status in continuation.resume(returning: status) }
         }
         guard lifecycle == token, !Task.isCancelled else { return }
-        guard authorized else { problem = "未授权语音识别。"; return }
+        guard authorization == .authorized else {
+            permissionDenied = authorization == .denied
+            problem = authorization == .restricted ? "系统限制了语音识别，可继续打字。" : "未授权语音识别，可继续打字。"
+            return
+        }
         let microphone = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             AVAudioSession.sharedInstance().requestRecordPermission { continuation.resume(returning: $0) }
         }
@@ -166,9 +310,11 @@ final class NexusDictation: ObservableObject {
             problem = "已有进行中的通话，请先挂断再使用独立语音输入。"
             return
         }
-        guard microphone else { problem = "未授权麦克风。"; return }
+        guard microphone else {
+            permissionDenied = true; problem = "未授权麦克风，可继续打字。"; return
+        }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")), recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
-            problem = "设备的离线中文语音识别不可用。请使用系统键盘听写。"; return
+            problem = "设备的离线中文语音识别不可用。可继续打字；不会改用云端听写。"; return
         }
         if duplex {
             guard let ownerID, NexusAudioLease.owns(ownerID) else { problem = "通话音频权限已失效。"; return }
@@ -208,8 +354,9 @@ final class NexusDictation: ObservableObject {
                 throw URLError(.cannotDecodeContentData)
             }
             let target = router
+            let tapGeneration = target.beginCapture()
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { audioBuffer, _ in
-                target.append(audioBuffer)
+                target.append(audioBuffer, generation: tapGeneration)
             }
             audio = engine
             consecutiveFailures = 0
@@ -253,7 +400,7 @@ final class NexusDictation: ObservableObject {
         guard duplex, audio != nil, active, segment == expected else { return }
         retry?.cancel()
         retry = nil
-        retireSegment()
+        retireSegment(retainingGap: true)
         beginSegment()
     }
 
@@ -265,7 +412,7 @@ final class NexusDictation: ObservableObject {
         buffer.requiresOnDeviceRecognition = true
         buffer.shouldReportPartialResults = true
         request = buffer
-        router.replace(buffer)
+        router.attach(buffer)
         text = ""
         recognition = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
             Task { @MainActor in
@@ -274,14 +421,18 @@ final class NexusDictation: ObservableObject {
                     self.text = result.bestTranscription.formattedString
                     self.consecutiveFailures = 0
                 }
-                let final = result?.isFinal == true || error != nil
+                // An error carrying only Apple's last hypothesis is not a
+                // final transcript. It must not trigger normal timed dispatch.
+                let final = result?.isFinal == true && error == nil
+                let terminal = final || error != nil
                 if self.duplex {
                     // Publish the latest hypothesis before rotating the request.
-                    if result != nil || final {
-                        self.event = DuplexRecognitionEvent(segment: id, text: self.text, final: final)
+                    if result != nil || terminal {
+                        self.event = DuplexRecognitionEvent(segment: id, text: self.text, final: final, failed: error != nil)
                     }
-                    guard final else { return }
-                    self.retireSegment()
+                    guard terminal else { return }
+                    guard self.segment == id, self.request === buffer else { return }
+                    self.retireSegment(retainingGap: true)
                     let emptyFailure = error != nil && self.text.isEmpty
                     if emptyFailure { self.consecutiveFailures += 1 }
                     let speechMissing = error.map { ($0 as NSError).code } == 1110
@@ -302,16 +453,17 @@ final class NexusDictation: ObservableObject {
                         self.retry = nil
                         self.beginSegment()
                     }
-                } else if final {
+                } else if terminal {
                     self.stop()
+                    if error != nil { self.problem = "本机听写中断，已有文字请先核对。" }
                 }
             }
         }
     }
 
-    private func retireSegment() {
+    private func retireSegment(retainingGap: Bool = false) {
         segment = UUID()
-        router.replace(nil)
+        router.detach(retainingGap: retainingGap)
         let old = request
         request = nil
         old?.endAudio()
@@ -320,6 +472,7 @@ final class NexusDictation: ObservableObject {
     }
 
     func stop(keepSession: Bool = false) {
+        router.endCapture() // retire old taps before releasing anything or changing generation
         lifecycle = UUID()
         starting = false
         retry?.cancel()
@@ -395,6 +548,11 @@ struct NexusDictationSheet: View {
                 .onChange(of: scenePhase) { phase in
                     if phase == .background { dictation.stop(); recorder.suspend() }
                 }
+                .onReceive(NexusAudioDisruption.events) { _ in
+                    // Invalidates pending permission and callbacks as well as active taps.
+                    dictation.stop()
+                    recorder.systemAudioDisrupted()
+                }
                 .onDisappear { dictation.stop(); recorder.discard() }
         }
     }
@@ -419,9 +577,11 @@ struct NexusDictationSheet: View {
             Text(String(format: "%02d:%02d", Int(recorder.elapsed) / 60, Int(recorder.elapsed) % 60))
                 .font(.title.monospacedDigit())
             HStack(alignment: .center, spacing: 3) {
-                ForEach(Array(recorder.samples.enumerated()), id: \.offset) { _, sample in
-                    Capsule().fill(Color.nexusAccent)
-                        .frame(width: 4, height: CGFloat(max(2, min(52, sample * 220))))
+                ForEach(Array((recorder.hasRecording ? recorder.recordedBars : recorder.samples.map { Optional($0) }).enumerated()), id: \.offset) { _, sample in
+                    if let sample {
+                        Capsule().fill(Color.nexusAccent)
+                            .frame(width: 4, height: CGFloat(max(2, min(52, sample * 220))))
+                    } else { Color.clear.frame(width: 4, height: 2) }
                 }
             }.frame(height: 56)
                 .accessibilityLabel("实测录音波形")
@@ -432,15 +592,32 @@ struct NexusDictationSheet: View {
                 ProgressView("准备麦克风")
             } else if recorder.recording {
                 Button("结束录音") { recorder.finish() }.buttonStyle(.borderedProminent)
-                Button("取消录音") { recorder.discard() }.buttonStyle(.bordered)
+                Button("取消本次录音") { recorder.cancelTake() }.buttonStyle(.bordered)
             } else if recorder.hasRecording {
-                Button(recorder.playing ? "停止试听" : "试听录音") { recorder.preview() }.buttonStyle(.borderedProminent)
+                Slider(value: Binding(get: { recorder.previewPosition }, set: { recorder.seekPreview($0) }),
+                       in: 0...max(0.001, recorder.elapsed))
+                    .accessibilityLabel("原录音试听位置")
+                    .accessibilityValue("\(Int(recorder.previewPosition)) 秒，共 \(Int(recorder.elapsed)) 秒")
+                Text(String(format: "试听 %.1f / %.1f 秒", recorder.previewPosition, recorder.elapsed))
+                    .font(.caption.monospacedDigit())
+                Button(recorder.playing ? "暂停试听" : "试听录音") { recorder.preview() }.buttonStyle(.borderedProminent)
                 Button("重新录制") { Task { await recorder.start() } }.buttonStyle(.bordered)
                 if recorder.transcribing {
                     ProgressView("正在本机转写")
                     Button("停止转写") { recorder.cancelTranscription() }.buttonStyle(.bordered)
                 } else {
                     Button("本机转写录音") { Task { await recorder.transcribe() } }.buttonStyle(.bordered)
+                }
+                if !recorder.recognizedCandidate.isEmpty {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(recorder.transcribing ? "实时转写预览" : "本次识别结果").font(.caption).foregroundStyle(.secondary)
+                        Text(recorder.recognizedCandidate)
+                        if !recorder.transcribing {
+                            Button(recorder.transcript.isEmpty ? "采用本次转写" : "追加到已有文字") {
+                                recorder.appendRecognizedCandidate()
+                            }.buttonStyle(.bordered)
+                        }
+                    }
                 }
                 if !recorder.transcript.isEmpty {
                     TextEditor(text: $recorder.transcript).frame(minHeight: 105).nexusGlass(radius: 18)
@@ -487,13 +664,29 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
     weak var host:AppModel?
     private let cloud = VoiceQueue()
     @Published var voiceProblem:String?
-    private let synthesizer = AVSpeechSynthesizer()
+    private var synthesizer = AVSpeechSynthesizer()
+    #if os(iOS)
+    private var disruptionToken: AnyCancellable?
+    #endif
     private var utterance: AVSpeechUtterance?
     private let leaseID = UUID()
     private var playGeneration = UUID()
     override private init() {
         super.init()
         synthesizer.delegate = self
+        #if os(iOS)
+        disruptionToken = NexusAudioDisruption.events.sink { [weak self] reason in
+            guard let self else { return }
+            if self.activeID != nil {
+                self.stop()
+                self.voiceProblem = "系统音频中断，朗读已停止。需要时请手动重新播放。"
+            }
+            if reason == .servicesReset {
+                self.synthesizer = AVSpeechSynthesizer()
+                self.synthesizer.delegate = self
+            }
+        }
+        #endif
     }
     func toggle(_ message: ChatMessage) {
         #if os(iOS)

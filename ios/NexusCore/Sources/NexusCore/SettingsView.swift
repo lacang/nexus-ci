@@ -6,6 +6,9 @@ struct SettingsView: View {
     @AppStorage("quietTaps") private var quiet = false
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("accentIndex") private var accent = 0
+    @AppStorage("nexus.customAccentHex") private var customAccent = ""
+    @AppStorage("nexus.navigationMotion") private var navMotion = 1
+    @Environment(\.accessibilityReduceMotion) private var systemReducedMotion
     @AppStorage("nexus.glassIntensity") private var glassIntensity = 1
     @AppStorage("nexus.reduceMotion") private var reduceMotion = false
     @AppStorage("nexus.readingSize") private var readingSize = 0
@@ -24,6 +27,8 @@ struct SettingsView: View {
             List {
                 Section("普通模型共享背景") {
                     TextField("我的称呼和偏好",text:$about,axis:.vertical).lineLimit(2...6)
+                    NavigationLink("能力注册表 · 来源与权限") { NexusCapabilityRegistryView(model:model) }
+                    NavigationLink("我的共享记忆 · 长期或限时") { NexusOwnerFactsView(model:model) }
                     Text("默认不发送个人资料。在普通对话输入框「共享权限」中逐轮明确选择，换供应商或模型需要重新批准。").font(.footnote).foregroundStyle(.secondary)
                     NavigationLink("GitHub 连接与项目") { RepositoryHub(model:model) }
                 }
@@ -38,18 +43,28 @@ struct SettingsView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                       HStack(spacing: 3) {
                         ForEach(NexusBackdrop.colors.indices,id:\.self) { i in
-                            Button { accent = i } label: {
+                            Button { customAccent = ""; accent = i } label: {
                                 ZStack {
                                     Circle().fill(NexusBackdrop.tint(i)).frame(width: 28, height: 28)
-                                    if accent == i {
+                                    if customAccent.isEmpty && accent == i {
                                         Circle().strokeBorder(NexusBackdrop.tint(i), lineWidth: 2).frame(width: 36, height: 36)
                                     }
                                 }
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
-                            }.buttonStyle(NexusPressStyle()).accessibilityLabel("主题色 \(i+1)")
-                                .accessibilityAddTraits(accent == i ? .isSelected : [])
+                            }.buttonStyle(NexusPressStyle()).accessibilityLabel("主题色 · " + NexusAppearanceValues.presetName(i))
+                                .accessibilityAddTraits(customAccent.isEmpty && accent == i ? .isSelected : [])
                         }
                       }.padding(.vertical, 2)
+                    }
+                    NavigationLink {
+                        NexusCustomAccentEditor(initial:customAccent) { value in customAccent = value }
+                    } label: {
+                        HStack {
+                            Text("自定义主题色")
+                            Spacer()
+                            Text(customAccent.isEmpty ? "未启用" : "#" + customAccent)
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                     Picker("默认启动页或聊天对象", selection: $startup) {
                         Text("沿用旧设置").tag("")
@@ -76,6 +91,12 @@ struct SettingsView: View {
                         Text("不透明").tag(0); Text("标准").tag(1); Text("通透").tag(2)
                     }
                     Toggle("减少应用动态效果", isOn: $reduceMotion)
+                    Picker("导航动效强度", selection:$navMotion) {
+                        Text("轻柔").tag(0); Text("标准").tag(1); Text("明显").tag(2)
+                    }.disabled(reduceMotion || systemReducedMotion)
+                    if reduceMotion || systemReducedMotion {
+                        Text("已按减少动态效果设置关闭导航动效。").font(.caption).foregroundStyle(.secondary)
+                    }
                     Picker("界面显示密度", selection: $density) {
                         Text("紧凑").tag(0); Text("标准").tag(1); Text("宽松").tag(2)
                     }
@@ -179,6 +200,9 @@ struct SettingsView: View {
                             Label("口令解锁敏感操作", systemImage: "lock.open")
                         }
                     }
+                    NavigationLink {
+                        NexusAccountLoginsView(model:model)
+                    } label: { Label("天枢登录设备",systemImage:"person.2.badge.gearshape") }
                     Text("会话 Cookie 与 CSRF 只保存在本机 Keychain；退出登录即撤销本机会话。")
                         .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                 } header: {
@@ -213,8 +237,7 @@ struct SettingsView: View {
                 }
             }
             .nexusGroupedList()
-            .scrollContentBackground(.hidden)
-            .background(NexusBackdrop())
+            .nexusNavigationSurface()
             .navigationTitle("设置")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } }

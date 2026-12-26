@@ -66,10 +66,11 @@ enum LocalVoiceCallHistory {
 struct VoiceCallHistory: View {
     @ObservedObject var model: AppModel
     @State private var records: [LocalVoiceCallRecord] = []
+    @State private var loadedServer: String?
     @State private var confirmClear = false
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     private func permitsRecord(_ record: LocalVoiceCallRecord) -> Bool {
-        guard model.authenticated, !model.locked, let scope = record.scope, let sid = record.sessionID else { return false }
+        guard model.authenticated, !model.locked, loadedServer == model.serverURL, let scope = record.scope, let sid = record.sessionID else { return false }
         // Even a temporarily unlocked protected chat must not appear via the
         // unprotected local history route or reveal its metadata there.
         return !model.chatPrivacyProtected(scope, sid)
@@ -114,13 +115,17 @@ struct VoiceCallHistory: View {
                     }
             }
         }.navigationTitle("通话记录").onAppear { refresh() }
+            .onChange(of: model.serverURL) { _, _ in refresh() }
+            .onChange(of: model.cookie) { _, _ in refresh() }
+            .onChange(of: model.locked) { _, _ in refresh() }
             .onReceive(privacy.objectWillChange) { _ in
                 Task { @MainActor in refresh() }
             }
     }
 
     private func refresh() {
-        guard model.authenticated, !model.locked else { records = []; return }
+        guard model.authenticated, !model.locked else { records = []; loadedServer = nil; return }
+        loadedServer = model.serverURL
         records = LocalVoiceCallHistory.load(server: model.serverURL)
     }
 
@@ -132,6 +137,10 @@ struct VoiceCallHistory: View {
                 Text("请求：\(record.usage.attemptedRequests) 次 · \(record.usage.attemptedCharacters) 字符")
                 Text("收到有效音频：\(record.usage.observedCompletedRequests) 次 · \(record.usage.observedCompletedCharacters) 字符")
                 Text("字符数来自客户端实际尝试和收到的音频，不是官方账单。取消中的请求、文本模型费用及最终实付未知。").font(.caption).foregroundStyle(.secondary)
+            }
+            if let scope = record.scope, let sid = record.sessionID, let server = loadedServer,
+               scope == "hermes" || scope.hasPrefix("provider:") {
+                VoiceHistoryReceiptLookup(model: model, scope: scope, session: sid, call: record.id, server: server)
             }
             Section("文字回看") {
                 if let transcript = record.transcript, !transcript.isEmpty {

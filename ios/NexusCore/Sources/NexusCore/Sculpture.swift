@@ -38,7 +38,7 @@ struct Sculpture {
         var still: Bool?
         var feedback = 0
         var toolPose:DotToolPose = .generic
-        var knownOnline:Bool?
+        var connectivity=AvatarConnectivityEdges()
         var speechBin:Int?
         var listeningBin:Int?
         var replay=0
@@ -81,10 +81,7 @@ struct Sculpture {
             c.rig?.updateAudioEnvelope(speech:speech.map{Double($0)/16},listening:listening.map{Double($0)/16},mood:mood)
             c.speechBin=speech;c.listeningBin=listening
         }
-        if let online=connectionOnline {
-            if c.knownOnline==false && online && !frozen {c.rig?.reconnected()}
-            c.knownOnline=online
-        }
+        if c.connectivity.observe(connectionOnline),!frozen {c.rig?.reconnected()}
         if c.feedback != feedback {
             c.feedback=feedback
             if !frozen { c.rig?.tap(variant: feedback % 3) }
@@ -439,26 +436,50 @@ fileprivate final class AvatarRig {
         let head=SCNNode();head.position=SCNVector3(0,0.42,0);doll.addChildNode(head)
         head.name="human.head"
         ellipsoid(0.52,0.56,0.40,SCNVector3(0,0.015,-0.09),hair,head)
-        ellipsoid(0.47,0.49,0.36,SCNVector3(0,-0.04,0.10),skin,head)
+        if let mesh=NexusHumanMesh.face(full:detail == .full) {
+            add(geometry(mesh),skin,SCNVector3(0,-0.04,0.10),head).name="human.face.sculpted"
+        }else{ellipsoid(0.47,0.49,0.36,SCNVector3(0,-0.04,0.10),skin,head)}
         for side in [SCNFloat(-1),SCNFloat(1)] {
             ellipsoid(0.11,0.15,0.10,SCNVector3(side*0.45,-0.12,0.08),skin,head)
             let temple=ellipsoid(0.13,0.32,0.16,SCNVector3(side*0.40,0.09,-0.01),hair,head)
             temple.eulerAngles.z=side*0.22
             let eye=SCNNode();head.addChildNode(eye);eyes.append(eye)
             eye.position=SCNVector3(side*0.19,-0.085,0.435)
-            let scale:SCNFloat=p.eyes==7 ? 0.27:(p.eyes==1 ? 0.72:1.0)
-            ellipsoid(0.115,0.135*scale,0.035,SCNVector3Zero,white,eye)
+            let spec=NexusHumanEyeSpec.styles[p.eyes]
+            let w=SCNFloat(spec.width),h=SCNFloat(spec.height)
             let gaze=SCNNode();eye.addChildNode(gaze);gazes.append(gaze)
-            ellipsoid(0.075,0.103*scale,0.021,SCNVector3(0,-0.002,0.035),iris,gaze)
-            ellipsoid(0.047,0.075*scale,0.012,SCNVector3(0,-0.003,0.053),shoe,gaze)
-            ellipsoid(0.023,0.025*scale,0.009,SCNVector3(-0.018,0.038*scale,0.065),white,gaze)
+            if spec.closed {
+                line((-5...5).map{ j in
+                    let x=SCNFloat(j)/5*w
+                    return SCNVector3(x,0.015-0.035*(x/w)*(x/w),0.036)
+                },r:0.013,mat:hair,parent:gaze)
+            }else{
+                ellipsoid(w,h,0.032,SCNVector3Zero,white,eye)
+                let iw=w*0.66,ih=h*0.72
+                ellipsoid(iw,ih,0.024,SCNVector3(0,-0.002,0.037),iris,gaze)
+                ellipsoid(iw*0.60,ih*0.70,0.012,SCNVector3(0,-0.003,0.058),shoe,gaze)
+                if spec.star {
+                    sculptedBadge(starPath(points:4,outer:CGFloat(iw*0.62),inner:CGFloat(iw*0.26)),thickness:0.006,bevel:0.0015,mat:white,at:SCNVector3(-iw*0.08,ih*0.25,0.073),parent:gaze)
+                }else if spec.highlight {
+                    ellipsoid(iw*0.27,ih*0.26,0.009,SCNVector3(-iw*0.23,ih*0.39,0.073),white,gaze)
+                }
+                if spec.ring {
+                    let ring=torus(CGFloat(iw*0.63),0.007,surface(AvatarColor(white:0.72,alpha:1),roughness:0.32),SCNVector3(0,0,0.066),gaze)
+                    ring.eulerAngles.x=SCNFloat.pi/2
+                    ring.scale=SCNVector3(1,1,ih/iw)
+                }
+                if spec.lashes {
+                    for i in 0..<3 {
+                        let x=side*(w*0.45+SCNFloat(i)*0.018)
+                        pill(SCNVector3(x,h*0.81-SCNFloat(i)*0.015,0.038),SCNVector3(x+side*0.026,h*1.13-SCNFloat(i)*0.01,0.042),r:0.008,mat:hair,parent:eye)
+                    }
+                }
+            }
             let brow=SCNNode();brow.position=SCNVector3(side*0.19,0.095,0.415);head.addChildNode(brow);humanBrows.append(brow)
             pill(SCNVector3(-0.09,0,0),SCNVector3(0.09,0,0),r:0.018,mat:hair,parent:brow)
         }
-        // Layered hair volumes: separate curved fringe and back silhouette.
-        for j in 0..<4 {
-            let strand=ellipsoid(0.16,0.23,0.18,SCNVector3(-0.27+SCNFloat(j)*0.15,0.27+(j==1 ? 0.06:0),0.24),hair,head)
-            strand.eulerAngles.z=SCNFloat(j-1)*0.30
+        if let mesh=NexusHumanMesh.fringe(full:detail == .full) {
+            add(geometry(mesh),hair,SCNVector3Zero,head).name="human.fringe.swept"
         }
         ellipsoid(0.053,0.067,0.06,SCNVector3(0,-0.195,0.448),skin,head)
         let mouth=ellipsoid(0.070,0.032,0.015,SCNVector3(0,-0.30,0.405),lip,head)

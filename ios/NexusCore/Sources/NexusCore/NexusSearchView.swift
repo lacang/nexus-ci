@@ -27,7 +27,7 @@ struct NexusSearchView:View {
                 Button("同意仅发送搜索词"){Task{await execute()}}
                 Button("取消",role:.cancel){}
             }message:{Text("接收方："+(adapter?.destination ?? "未知")+"\n仅发送："+approvedQuery+"\n不会提交个人记忆、对话历史或项目。")}
-            .sheet(item:$saveResult){doc in NexusDocumentEditor(draft:doc,onSave:{value in
+            .sheet(item:$saveResult){doc in NexusDocumentEditor(draft:doc,model:model,onSave:{value in
                 guard saveServer==model.serverURL else{return false}
                 do{try NexusDocumentStore.add(value,server:saveServer);return true}catch{self.error="保存失败："+error.localizedDescription;return false}
             })}

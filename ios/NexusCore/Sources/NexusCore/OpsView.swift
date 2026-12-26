@@ -8,6 +8,7 @@ struct OpsCenterView: View {
     @State private var target: NexusTarget?
     @State private var resolveIncident: Incident?
     @State private var resolveNote = ""
+    @State private var resolving = false
     @State private var actionError: String?
     @State private var actionMessage: String?
     @State private var showUnlock = false
@@ -16,7 +17,14 @@ struct OpsCenterView: View {
     @State private var marking = false
 
     private var openIncidents: Int { model.incidents.filter { $0.resolved != true }.count }
-    private var attentionTotal: Int { model.attention.count + model.incidents.count }
+    private var additionalAttention: [AttentionItem] {
+        let incidentIDs = Set(model.incidents.map(\.id))
+        return model.attention.filter { item in
+            guard item.resolved != true else { return false }
+            return !(item.source == "taiyi" && item.kind == "incident" && incidentIDs.contains(item.target?.id ?? item.id))
+        }
+    }
+    private var attentionTotal: Int { openIncidents + additionalAttention.count }
 
     var body: some View {
         NavigationStack {
@@ -39,6 +47,13 @@ struct OpsCenterView: View {
                     }
                     if section == .attention {
                         attentionContent
+                        Section {
+                            NavigationLink {
+                                DeviceOperationReceiptsView(model: model, scope: "ops")
+                            } label: {
+                                Label("事件结案回执", systemImage: "list.bullet.rectangle")
+                            }
+                        }
                     } else {
                         messagesContent
                     }
@@ -78,11 +93,7 @@ struct OpsCenterView: View {
                 UnlockSheet(model: model) {
                     if let pending = pendingResolveAfterUnlock {
                         pendingResolveAfterUnlock = nil
-                        Task {
-                            let r = await model.resolveIncident(id: pending.id, note: pending.note)
-                            if r.ok { actionMessage = "异常已解决"; actionError = nil }
-                            else { actionError = r.message }
-                        }
+                        Task { await submitResolution(id: pending.id, note: pending.note, mayUnlock: false) }
                     }
                 }
             }
@@ -94,19 +105,9 @@ struct OpsCenterView: View {
                     let note = resolveNote
                     resolveIncident = nil
                     resolveNote = ""
-                    Task {
-                        let r = await model.resolveIncident(id: inc.id, note: note)
-                        if r.ok {
-                            actionMessage = "异常已解决：\(inc.title ?? inc.id)"
-                            actionError = nil
-                        } else if r.needsUnlock {
-                            pendingResolveAfterUnlock = (inc.id, note)
-                            showUnlock = true
-                        } else {
-                            actionError = r.message
-                        }
-                    }
+                    Task { await submitResolution(id: inc.id, note: note, mayUnlock: true) }
                 }
+                .disabled(resolving || resolveNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } message: {
                 Text("将通过太医真实接口解决，并写入审计。")
             }
@@ -138,13 +139,43 @@ struct OpsCenterView: View {
         }
     }
 
+    @MainActor private func submitResolution(id: String, note: String, mayUnlock: Bool) async {
+        guard !resolving else { return }
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { actionError = "请填写处理备注"; return }
+        var segment = CharacterSet.alphanumerics
+        segment.insert(charactersIn: "._-")
+        guard let safeID = id.addingPercentEncoding(withAllowedCharacters: segment), !safeID.isEmpty else {
+            actionError = "无效的事件编号"; return
+        }
+        resolving = true
+        actionError = nil
+        actionMessage = nil
+        defer { resolving = false }
+        let r = await model.submitObservedDeviceAction(path: "api/ops/incidents/\(safeID)/resolve", payload: ["note": trimmed, "confirm": true])
+        if r.ok {
+            actionMessage = "结案命令已收到回执。" + (r.message ?? "")
+            await model.refreshOpsCenter()
+        } else if r.needsUnlock && mayUnlock {
+            pendingResolveAfterUnlock = (id, trimmed)
+            showUnlock = true
+        } else { actionError = r.message }
+    }
+
     // MARK: 待处理
     @ViewBuilder
     private var attentionContent: some View {
         if let err = model.opsError {
             Section { ErrorBanner(err) { Task { await model.refreshOpsCenter() } } }
         }
-        if model.oppsAllQuiet {
+        if !didInit && model.opsError == nil {
+            Section { LoadingRow("正在核实运维状态…") }
+        } else if model.opsError == nil && !model.oppsAllQuiet && model.incidents.isEmpty && model.attention.isEmpty {
+            Section {
+                Text("数据尚不完整，不能确认当前没有异常。")
+            }
+        }
+        if didInit && model.opsError == nil && model.oppsAllQuiet {
             Section {
                 EmptyStateView("当前安静", systemImage: "checkmark.circle", description: "没有需要处理的异常或提醒。")
             }
@@ -156,20 +187,21 @@ struct OpsCenterView: View {
             return (a.timestamps?.updated_at ?? 0) > (b.timestamps?.updated_at ?? 0)
         }
         if !incidents.isEmpty {
-            Section("太医异常") {
+            Section(openIncidents == 0 ? "已处理的太医记录" : "太医异常") {
                 ForEach(incidents) { inc in
                     IncidentRow(model: model, incident: inc) { t in
                         handleTarget(t)
                     } onResolve: {
+                        guard !resolving else { return }
                         resolveNote = ""
                         resolveIncident = inc
                     }
                 }
             }
         }
-        if !model.attention.isEmpty {
+        if !additionalAttention.isEmpty {
             Section("关注项") {
-                ForEach(model.attention) { item in
+                ForEach(additionalAttention) { item in
                     AttentionRow(model: model, item: item) {
                         if let t = item.target { handleTarget(t) }
                     }
@@ -239,7 +271,10 @@ struct OpsCenterView: View {
 }
 
 private extension AppModel {
-    var oppsAllQuiet: Bool { attentionQuiet && incidents.isEmpty && attention.isEmpty }
+    var oppsAllQuiet: Bool {
+        let historicalOnly = !incidents.isEmpty && incidents.allSatisfy { $0.resolved == true }
+        return opsError == nil && (opsQuiet || historicalOnly) && attentionQuiet && attention.isEmpty
+    }
 }
 
 // MARK: - 六问卡片组件

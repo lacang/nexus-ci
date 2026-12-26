@@ -1,9 +1,67 @@
 import Foundation
+#if os(iOS)
+import AVFoundation
+#endif
 #if canImport(NexusCore)
 @testable import NexusCore
 #endif
 
+#if os(iOS)
+private final class NexusTestTapReceiver: NexusLivePCMReceiver {
+    var samples: [Float] = []
+    func receiveLiveBlock(_ block: AVAudioPCMBuffer) { samples.append(block.floatChannelData![0][0]) }
+}
+#endif
+
 func runVoiceDuplexChecks(_ check: (Bool, String) -> Void) {
+    #if os(iOS)
+    // Synthetic in-memory tap blocks only. No recognition, microphone or network.
+    if let fmt = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1),
+       let raw = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: 1024),
+       let samples = raw.floatChannelData?[0] {
+        raw.frameLength = 1024
+        for index in 0..<1024 { samples[index] = 0 }
+        let router = SpeechRequestRouter()
+        let gen = router.beginCapture()
+        let sink = NexusTestTapReceiver()
+        router.attach(sink)
+        samples[0] = 0.1; router.append(raw, generation: gen)
+        router.detach(retainingGap: true)
+        samples[0] = 0.2; router.append(raw, generation: gen)
+        samples[0] = 0.3; router.append(raw, generation: gen)
+        samples[0] = 0.4
+        router.attach(sink)
+        check(sink.samples == [0.1,0.2,0.3], "换段只接续未识别的原始音频且不持有系统借出的 buffer")
+        router.detach(retainingGap: true)
+        for index in 0..<10 { samples[0] = Float(index); router.append(raw, generation: gen) }
+        sink.samples.removeAll()
+        router.attach(sink)
+        check(sink.samples == [6,7,8,9], "超过300毫秒只留最新整块")
+        router.detach(retainingGap: true)
+        router.append(raw, generation: gen); router.endCapture()
+        let next = router.beginCapture(); sink.samples.removeAll()
+        router.attach(sink)
+        router.append(raw, generation: gen)
+        check(sink.samples.isEmpty, "停麦清空所有换段音频并拒绝旧 tap")
+        router.append(raw, generation: next)
+        check(sink.samples.count == 1, "显式新一代采集可用且没有旧帧")
+        router.endCapture()
+    } else { check(false, "测试 PCM 格式应可构造") }
+    #endif
+    var waveform = VoiceTakeWaveform()
+    waveform.observe(seconds: 0.02, amplitude: 0)
+    waveform.observe(seconds: 0.23, amplitude: 0.8)
+    waveform.observe(seconds: 0.27, amplitude: 0.3)
+    waveform.observe(seconds: .nan, amplitude: 1)
+    check(waveform.bars(duration: 0.4, limit: 4) == [0,nil,0.8,nil],
+          "录音全程波形保留真静音、未测空档和同格真实峰值")
+    waveform.observe(seconds: 119.9, amplitude: 1)
+    check(waveform.bars(duration: 120).count == 40 && waveform.bars(duration: 120)[39] == 1,
+          "两分钟录音全程可查看，末尾不会挤掉开头")
+    var testInterjection = DuplexCaptureBuffer()
+    let remoteFuture = "这句话模型等会儿才会说到"
+    check(testInterjection.ingest(.init(segment: UUID(), text: remoteFuture, final: false), playback: "")
+          && testInterjection.phrase == remoteFuture, "没有对齐时间的云播报不会用未来文字吞掉用户插话")
     let first = UUID(), second = UUID(), third = UUID()
     var capture = DuplexCaptureBuffer()
     check(capture.ingest(DuplexRecognitionEvent(segment: first, text: "今天", final: false)), "语音实时部分结果")
@@ -31,6 +89,41 @@ func runVoiceDuplexChecks(_ check: (Bool, String) -> Void) {
     let echoID = UUID()
     _ = capture.ingest(DuplexRecognitionEvent(segment: echoID, text: "我们开始", final: true), playback: "现在我们开始")
     check(capture.take().isEmpty, "残余回声不成为下一轮发送文本")
+    var failedCapture = DuplexCaptureBuffer()
+    let previous = UUID(), uncertain = UUID(), foreign = UUID()
+    _ = failedCapture.ingest(.init(segment: previous, text: "已经确认", final: true))
+    _ = failedCapture.ingest(.init(segment: uncertain, text: "还未", final: false))
+    check(failedCapture.retireFailure(.init(segment: foreign, text: "错轮", final: false, failed: true), playback: "") == nil, "错轮识别故障不能撤销当前片段")
+    let failEvent = DuplexRecognitionEvent(segment: uncertain, text: "还未确认", final: false, failed: true)
+    check(!failedCapture.ingest(failEvent), "错误不是可以发送的终稿")
+    let review = failedCapture.retireFailure(failEvent, playback: "")
+    check(review?.confirmed == "已经确认" && review?.uncertain == "还未确认", "故障分开已确认的词和需要用户确认的词")
+    check(failedCapture.take().isEmpty && failedCapture.retireFailure(failEvent, playback: "") == nil, "迟到或重复的错误不会重新派发或复制片段")
+    check(failedCapture.retireFailure(.init(segment: foreign, text: "播放声音", final: false, failed: true), playback: "正在播放声音") == nil, "回声错误不保留为本人的输入")
+    var parked = DuplexCaptureBuffer()
+    let confirmedID = UUID(), hypothesisID = UUID()
+    _ = parked.ingest(.init(segment: confirmedID, text: "先保留这句", final: true))
+    _ = parked.ingest(.init(segment: hypothesisID, text: "还没说完", final: false))
+    check(parked.takeConfirmedOnly() == "先保留这句", "静音或耳机断开，只保留已确认文字")
+    check(parked.phrase.isEmpty && parked.takeConfirmedOnly().isEmpty, "连续中断不会重复搬移待发文字")
+    check(!parked.ingest(.init(segment: hypothesisID, text: "迟到的最终识别", final: true)), "中断后迟到的识别不能重新入队")
+    check(VoiceTurnIOPolicy.permitsDispatch(typed: true, muted: true, suspended: true), "拔耳机后仍能纯文字发言")
+    check(!VoiceTurnIOPolicy.permitsDispatch(typed: false, muted: true, suspended: true), "音频中断不自动发送语音")
+    check(!VoiceTurnIOPolicy.permitsDispatch(typed: false, muted: false, suspended: true), "路线未恢复不接受新的语音派发")
+    check(VoiceTurnIOPolicy.permitsDispatch(typed: false, muted: false, suspended: false), "有效路线允许已确认语音")
+    check(!VoiceTurnSpeechOutput.cloudForNextTurn(requested: true, globallyAllowed: false), "本次选择不能越过云合成授权")
+    check(!VoiceTurnSpeechOutput.cloudForNextTurn(requested: false, globallyAllowed: true), "允许付费合成仍可只用本机")
+    check(VoiceTurnSpeechOutput.cloudForNextTurn(requested: true, globallyAllowed: true), "需要双重允许才在下一轮用云合成")
+    var window = VoiceSpokenWindow()
+    let scheduledSpeech = "今天先喝茶，明天再聊"
+    window.advance(in: scheduledSpeech, range: NSRange(location: 0, length: 2))
+    check(window.current == "今天" && !window.echo.contains("明天"), "未来尚未朗读的文字不算回声")
+    window.advance(in: scheduledSpeech, range: NSRange(location: 1, length: 3))
+    check(window.echo == "今天先喝", "重叠朗读边界不重复加字")
+    window.advance(in: scheduledSpeech, range: NSRange(location: 0, length: 1))
+    check(window.echo == "今天先喝", "迟到的旧朗读下标不回退")
+    window.advance(in: "🙂", range: NSRange(location: Int.max, length: 9))
+    check(window.echo == "今天先喝", "无效 UTF16 范围不溢出也不显示虚假词")
     let spoken = "你好。今天"
     let part1 = DuplexText.nextSpeechChunk(spoken, after: "", final: false)
     check(part1 == "你好。", "首句标点到达后立即播放")
@@ -64,7 +157,9 @@ func runVoiceDuplexChecks(_ check: (Bool, String) -> Void) {
     lifecycle.allowBackground(true)
     check(lifecycle.enterBackground() && lifecycle.active && lifecycle.inBackground && !lifecycle.presented, "明确允许才可后台保活，隐藏通话页")
     lifecycle.allowBackground(false)
-    check(lifecycle.backgroundAllowed, "隐藏时不改变前台明确许可")
+    check(!lifecycle.backgroundAllowed, "后台撤权必须立即生效")
+    lifecycle.allowBackground(true)
+    check(!lifecycle.backgroundAllowed, "已隐藏时禁止重新授权")
     lifecycle.enterForeground(); lifecycle.resume()
     check(lifecycle.presented && !lifecycle.inBackground, "回前台复用同通话")
     lifecycle.end()
@@ -98,6 +193,14 @@ func runVoiceDuplexChecks(_ check: (Bool, String) -> Void) {
     check(notices.next(enabled: true)?.contains("已完成") == true, "已确认完成可播报一次")
     check(notices.next(enabled: true)?.contains("已确认取消") == true, "不同任务结果独立排队")
     check(notices.next(enabled: true) == nil, "重复回执不重复播报")
+    check(notices.number(for: "a") == 1 && notices.number(for: "b") == 2, "同一通话的任务编号和界面稳定一致")
+    var selective = VoiceBackgroundNoticeQueue()
+    selective.observe(id: "private_receipt_id", status: "completed", enabled: true)
+    selective.observe(id: "another_private_id", status: "failed", enabled: true)
+    selective.keepAuthorized(["another_private_id"])
+    let aloud = selective.next(enabled: true)
+    check(aloud?.contains("2号已失败") == true && aloud?.contains("private") == false, "播报只含本次序号及真实终态，不含服务端身份")
+    check(selective.next(enabled: true) == nil, "已经撤权的排队结果不会在空闲时被播报")
     notices.observe(id: "c", status: "failed", enabled: true)
     check(notices.next(enabled: false) == nil && notices.next(enabled: true) == nil, "取消朗读权限清空旧通知")
     var audioOwnership = VoiceAudioOwnership()

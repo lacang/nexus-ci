@@ -155,6 +155,7 @@ struct ProviderEditView: View {
                     .lineLimit(2...6)
                     .font(NexusFont.monoSmall)
                     .autocorrectionDisabled()
+                Text("手填模型和当前默认项不会被自动刷新替换。火山方舟接入点可直接填写完整 ep-… ID；目录未列出不等于离线。").font(.caption).foregroundStyle(.secondary)
                 Picker("默认模型", selection: $selectedModel) {
                     Text("未选择").tag("")
                     ForEach(modelOptions, id: \.self) { m in

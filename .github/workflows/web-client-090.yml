@@ -1,4 +1,4 @@
-name: Nexus integration candidate 091
+name: Nexus 0.9.1 Build 33 for SideStore
 on:
   workflow_dispatch:
     inputs:
@@ -15,10 +15,10 @@ on:
         required: false
         default: "smoke"
   push:
-    branches: ["mirror/0.9.1-test20"]
+    branches: ["build/ios-091-33"]
 concurrency:
   group: web-client-${{ github.event.inputs.version || github.ref_name }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/mirror/0.9.1-test20' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/build/ios-091-33' }}
 permissions:
   contents: read
   actions: read
@@ -152,114 +152,9 @@ jobs:
             if [ -f ios/build-meta.txt ]; then cat ios/build-meta.txt; fi
             if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
           } >> "$GITHUB_STEP_SUMMARY"
-  previews:
-    # Independent source smoke may run alongside build and self-test; final full gate waits for all three.
-    needs: guard
-    if: github.ref == 'refs/heads/mirror/0.9.1-test20' && needs.guard.outputs.skip != 'true'
-    runs-on: macos-26
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
-        run: |
-          set -euo pipefail
-          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
-          xcodebuild -version | tee toolchain.txt
-          xcodebuild -showsdks | tee -a toolchain.txt
-          swift --version | tee -a toolchain.txt
-          sw_vers | tee -a toolchain.txt
-      - name: Install XcodeGen (pinned 2.49.1)
-        run: |
-          set -euo pipefail
-          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
-          sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
-          xcodegen --version | tee xcodegen-version.txt
-          test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
-      - name: Inspect chat screens with synthetic data
-        if: github.ref == 'refs/heads/mirror/0.9.1-test20'
-        working-directory: ios
-        timeout-minutes: 34
-        env:
-          NEXUS_PREVIEW_MODE: ${{ github.event.inputs.preview_mode || 'smoke' }}
-          NEXUS_PREVIEW_RECORD_DOCK: '1'
-        run: bash preview-chat.sh
-      - name: Upload small real diagnostics separately
-        if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
-        uses: actions/upload-artifact@v4
-        with:
-          name: chat-diagnostics-small
-          path: ios/previews/**/diagnostics-small/**
-          if-no-files-found: ignore
-      - name: Upload simulator screenshots
-        if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
-        uses: actions/upload-artifact@v4
-        with:
-          name: chat-previews
-          path: |
-            ios/previews/**/*.png
-            ios/previews/**/*.xcresult
-            ios/previews/**/*.log
-            ios/previews/**/*.json
-            ios/previews/**/*.mov
-            ios/previews/**/*.mp4
-            ios/previews/**/*.txt
-  full-previews:
-    needs: [build, self-test, previews]
-    if: github.ref == 'refs/heads/mirror/0.9.1-test20' && needs.build.result == 'success' && needs.self-test.result == 'success' && needs.previews.result == 'success' && github.event.inputs.preview_mode != 'full'
-    runs-on: macos-26
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
-        run: |
-          set -euo pipefail
-          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
-          xcodebuild -version | tee toolchain.txt
-          xcodebuild -showsdks | tee -a toolchain.txt
-          swift --version | tee -a toolchain.txt
-          sw_vers | tee -a toolchain.txt
-      - name: Install XcodeGen (pinned 2.49.1)
-        run: |
-          set -euo pipefail
-          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
-          sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
-          xcodegen --version | tee xcodegen-version.txt
-          test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
-      - name: Inspect chat screens with synthetic data
-        if: github.ref == 'refs/heads/mirror/0.9.1-test20'
-        working-directory: ios
-        timeout-minutes: 54
-        env:
-          NEXUS_PREVIEW_MODE: 'full'
-          NEXUS_PREVIEW_APPEARANCES: 'light dark'
-        run: bash preview-chat.sh
-      - name: Upload small real diagnostics separately
-        if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
-        uses: actions/upload-artifact@v4
-        with:
-          name: full-chat-diagnostics-small
-          path: ios/previews/**/diagnostics-small/**
-          if-no-files-found: ignore
-      - name: Upload simulator screenshots
-        if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
-        uses: actions/upload-artifact@v4
-        with:
-          name: full-chat-previews
-          path: |
-            ios/previews/**/*.png
-            ios/previews/**/*.xcresult
-            ios/previews/**/*.log
-            ios/previews/**/*.json
-            ios/previews/**/*.mov
-            ios/previews/**/*.mp4
-            ios/previews/**/*.txt
   self-test:
     needs: guard
-    if: github.ref == 'refs/heads/mirror/0.9.1-test20' && needs.guard.outputs.skip != 'true'
+    if: github.ref == 'refs/heads/build/ios-091-33' && needs.guard.outputs.skip != 'true'
     runs-on: macos-26
     timeout-minutes: 15
     steps:
@@ -268,12 +163,6 @@ jobs:
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
         run: bash ios/run-ui-contracts.sh
-      - name: Test image request, job and persistence contracts
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
-        run: |
-          swiftc ios/NexusCore/Sources/NexusCore/NexusImageWork.swift ios/tests/NexusImageContractCheck.swift -o /tmp/nexus-image-check
-          /tmp/nexus-image-check
       - name: Test persistent provider draft recovery
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer

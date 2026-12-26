@@ -149,7 +149,9 @@ struct ModelPanel: View {
                     Text("当前接口未声明可调档位，沿用模型默认值。")
                         .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                 } else {
-                    strengthGrid
+                    if let pair=NexusBinaryReasoning(options) {
+                        NexusBinaryReasoningControl(pair:pair,value:choice.effort) {choice.effort=$0}
+                    } else {strengthGrid}
                     Text(details[choice.provider]?[choice.model]?.reasoning_source ?? "档位来源未核实").font(.caption2).foregroundStyle(.secondary)
                 }
             }

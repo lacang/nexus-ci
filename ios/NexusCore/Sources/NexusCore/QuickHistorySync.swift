@@ -14,7 +14,7 @@ struct QuickSyncMessage: Codable, Equatable {
 struct QuickSyncThread: Codable, Equatable, Identifiable {
     let id:UUID
     let title:String
-    let draft:String
+    var draft:String
     let pinned:Bool
     let archived:Bool
     let last_provider:String
@@ -52,7 +52,7 @@ struct QuickSyncReceipt: Decodable {
     }
     func mergeSynced(_ threads:[QuickSyncThread]) -> Int {
         guard !busy else { return 0 }
-        var known=([current]+history).filter { !$0.temporary && (!$0.rows.isEmpty || !$0.draft.isEmpty) }.map(QuickSyncThread.init)
+        var known=([current]+history).filter { !$0.temporary && !privacyProtected($0) && (!$0.rows.isEmpty || !$0.draft.isEmpty) }.map(QuickSyncThread.init)
         var inserted=0
         for item in threads {
             if privacyProtected(item.local(copy: false)) { continue }
@@ -65,91 +65,133 @@ struct QuickSyncReceipt: Decodable {
         return inserted
     }
 }
-struct QuickHistorySyncView: View {
+private struct QuickManifest:Decodable{
+    struct Entry:Decodable,Identifiable{let id:UUID;let title:String;let rows:Int}
+    let schema:String,revision:Int,updated_at:Int?,items:[Entry]
+}
+private struct QuickSelectedUpload:Encodable{let confirmed:Bool,expected_revision:Int,include_drafts:Bool,threads:[QuickSyncThread]}
+private struct QuickSelectedDownload:Encodable{let confirmed:Bool,expected_revision:Int,include_drafts:Bool,ids:[UUID]}
+private struct QuickMergeReceipt:Decodable{let revision:Int,thread_count:Int,selected_count:Int,preserved_count:Int}
+struct QuickHistorySyncView:View{
     @ObservedObject var app:AppModel
     @ObservedObject var q:QuickStore
-    @ObservedObject private var privacy = NexusChatPrivacy.shared
-    @State private var remote:QuickSyncSnapshot?
+    @ObservedObject private var privacy=NexusChatPrivacy.shared
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.dismiss) private var dismiss
+    @State private var remote:QuickManifest?
     @State private var loading=false
     @State private var error:String?
     @State private var info:String?
-    @State private var upload=false
-    @State private var restore=false
-    @Environment(\.dismiss) private var dismiss
-    var body:some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text("仅在你确认后，同步普通短对话的文字历史到当前 Nexus 私有服务器。不会发送给模型。不含临时对话、图片/文件、工具权限或密钥；文字回复可能包含你曾共享的资料，请先确认。").font(.footnote).foregroundStyle(.secondary)
-                    Text("服务器保留最新一次上传的文字快照并使用版本锁；其他设备已更新时不会覆盖。").font(.footnote).foregroundStyle(.secondary)
+    @State private var localSelection=Set<UUID>()
+    @State private var remoteSelection=Set<UUID>()
+    @State private var includeDrafts=false
+    @State private var request=UUID()
+    @State private var manifestOrigin=""
+    @State private var plan:Plan?
+    private struct Plan:Identifiable{
+        let id=UUID(),origin:String,revision:Int,drafts:Bool,rows:[QuickSyncThread],ids:[UUID],upload:Bool
+    }
+    private var origin:String{
+        guard scene == .active,q.ownsSyncArchive(app.serverURL) else{return ""}
+        return SharedScope.fence(app,nonce:"quick-sync")
+    }
+    private var local:[QuickSyncThread]{origin.isEmpty ? [] : q.exportThreads.filter{includeDrafts || !$0.rows.isEmpty}}
+    private var visibleRemote:[QuickManifest.Entry]{
+        guard !origin.isEmpty,manifestOrigin==origin else{return []}
+        return (remote?.items ?? []).filter{!q.privacyProtected(QuickThread(id:$0.id))}
+    }
+    private var selectedRows:[QuickSyncThread]{
+        local.filter{localSelection.contains($0.id)}.map{t in var copy=t;if !includeDrafts{copy.draft=""};return copy}
+    }
+    private var selectedRemoteIDs:[UUID]{visibleRemote.map(\.id).filter{remoteSelection.contains($0)}}
+    var body:some View{
+        NavigationStack{
+            List{
+                Section("同步范围"){
+                    Text("打开本页只读取远端标题及条数，不下载正文。只传你勾选的普通短对话；不含附件、临时或隐私保护会话、共享授权。正文仍可能包含敏感资料，请核对所选范围；明显的明文凭据会拦截。").font(.footnote)
+                    Toggle("包含选中会话的草稿",isOn:$includeDrafts)
+                    Text("默认不传草稿，也不清空对方已有草稿。上传只更新所选会话，不替换整库。").font(.caption).foregroundStyle(.secondary)
                 }
-                Section("本机记录") {
-                    Text("\(q.exportThreads.count) 个可同步普通对话")
-                    if q.hasProtectedHistory { Text("存在隐私保护会话，禁止替换服务器快照，以免外发或误删远端旧记录。").font(.footnote).foregroundStyle(.secondary) }
+                Section("从本机选 · 上传"){
+                    ForEach(local){t in pick(t.title.isEmpty ? "未命名短对话":t.title,count:t.rows.count,id:t.id,local:true)}
+                    if local.isEmpty {Text("没有可同步的普通文字对话").foregroundStyle(.secondary)}
+                    Button("上传所选 "+String(selectedRows.count)+" 个对话"){prepare(true)}
+                        .disabled(loading || q.busy || manifestOrigin != origin || remote==nil || selectedRows.isEmpty)
                 }
-                remoteSection
-                Section("同步操作") {
-                    Button("上传本机文字快照（替换服务器快照）",role:.destructive) { upload=true }
-                        .disabled(loading || q.busy || remote==nil || q.hasProtectedHistory)
-                    Button("恢复服务器文字对话（合并保留本机）") { restore=true }
-                        .disabled(loading || q.busy || (remote?.threads.isEmpty ?? true))
-                    Button("刷新服务器版本") { Task { await refresh() } }.disabled(loading)
-                    if loading { ProgressView() }
-                    if let info { Text(info).font(.caption).foregroundStyle(.secondary) }
-                    if let error { Text(error).font(.caption).foregroundStyle(.red) }
+                Section("从服务器选 · 恢复"){
+                    if let r=remote,manifestOrigin==origin,!origin.isEmpty{Text("远端版本 "+String(r.revision)+" · "+String(visibleRemote.count)+" 个可见对话").font(.caption)}
+                    ForEach(visibleRemote){t in pick(t.title.isEmpty ? "未命名短对话":t.title,count:t.rows,id:t.id,local:false)}
+                    Button("恢复所选 "+String(selectedRemoteIDs.count)+" 个对话"){prepare(false)}.disabled(loading || q.busy || selectedRemoteIDs.isEmpty)
+                    Button("刷新远端清单"){Task{await refresh()}}.disabled(loading || origin.isEmpty)
+                    if loading{ProgressView()}
+                    if let info{Text(info).font(.caption)}
+                    if let error{Text(error).foregroundStyle(.red).font(.caption)}
                 }
+            }.navigationTitle("跨设备文字历史").toolbar{Button("关闭"){dismiss()}}
+            .task(id:origin){
+                request=UUID();remote=nil;manifestOrigin="";localSelection=[];remoteSelection=[];includeDrafts=false;plan=nil;error=nil;info=nil;loading=false
+                if !origin.isEmpty{await refresh()}
             }
-            .navigationTitle("跨设备文字历史")
-            .toolbar { Button("关闭") { dismiss() } }
-            .task { await refresh() }
-            .confirmationDialog("确认替换服务器快照？",isPresented:$upload,titleVisibility:.visible) {
-                Button("确认上传",role:.destructive) { Task { await push() } }
-                Button("取消",role:.cancel) {}
-            } message: { Text("将替换服务器现有文字快照。不会修改本机历史；如果版本已变化则拒绝覆盖。") }
-            .confirmationDialog("合并服务器文字记录？",isPresented:$restore,titleVisibility:.visible) {
-                Button("确认恢复") {
-                    if let remote { let count=q.mergeSynced(remote.threads);info="已合并 \(count) 个对话；相同内容不会重复，本机附件和原记录保留。" }
-                }
-                Button("取消",role:.cancel) {}
-            } message: { Text("不同内容的同一会话保存为同步副本，不覆盖本机记录。服务器快照无附件。") }
+            .confirmationDialog("确认所选同步范围？",isPresented:Binding(get:{plan != nil},set:{if !$0{plan=nil}}),titleVisibility:.visible,presenting:plan){p in
+                Button(p.upload ? "确认上传所选并更新同 ID 会话":"确认读取并合并所选"){Task{await perform(p)}}
+                Button("取消",role:.cancel){}
+            }message:{p in Text((p.upload ? "更新服务器所选 "+String(p.rows.count)+" 个对话，其余远端记录保留。":"仅读取所选 "+String(p.ids.count)+" 个对话，同名不同内容保留本机副本。")+(p.drafts ? "包含草稿。":"不传草稿。"))}
         }
     }
-    @ViewBuilder private var remoteSection:some View {
-        Section("当前服务器快照") {
-            if let remote {
-                Text("\(remote.threads.count) 个对话 · 版本 \(remote.revision)")
-                if let updated=remote.updated_at {
-                    Text(Date(timeIntervalSince1970:TimeInterval(updated)),style:.date)
-                    Text(Date(timeIntervalSince1970:TimeInterval(updated)),style:.time)
-                }
-            } else { Text("状态未核实").foregroundStyle(.secondary) }
-        }
+    private func pick(_ title:String,count:Int,id:UUID,local isLocal:Bool)->some View{
+        let checked=(isLocal ? localSelection : remoteSelection).contains(id)
+        return Button{
+            if isLocal{if checked{localSelection.remove(id)}else{localSelection.insert(id)}}
+            else{if checked{remoteSelection.remove(id)}else{remoteSelection.insert(id)}}
+        }label:{HStack{Image(systemName:checked ? "checkmark.circle.fill":"circle");Text(title).lineLimit(2);Spacer();Text(String(count)+" 条").font(.caption).foregroundStyle(.secondary)}}
+        .disabled(loading).accessibilityLabel(title+(checked ? "，已选择":"，未选择"))
     }
-    @MainActor private func refresh() async {
-        guard !loading else { return }
-        loading=true;error=nil;remote=nil
-        defer { loading=false }
-        do { remote=try await app.client.decode(QuickSyncSnapshot.self,path:"api/chat/quick-archive") }
-        catch { if let api=error as? APIError,api.statusCode==401 { app.handleUnauthorized() };self.error="服务器快照读取失败，无法核实版本。"}
+    private func prepare(_ up:Bool){
+        guard !q.busy,!loading,!origin.isEmpty,manifestOrigin==origin,let remote else{return}
+        plan=Plan(origin:origin,revision:remote.revision,drafts:includeDrafts,rows:up ? selectedRows : [],ids:up ? [] : selectedRemoteIDs,upload:up)
     }
-    @MainActor private func push() async {
-        guard !loading, !q.busy, !q.hasProtectedHistory, let remote else { return }
-        loading=true;error=nil
-        do {
-            let payload=QuickSyncUpload(confirmed:true,expected_revision:remote.revision,threads:q.exportThreads)
-            let data=try JSONEncoder().encode(payload)
-            guard data.count<=8*1024*1024 else { throw URLError(.dataLengthExceedsMaximum) }
-            let (body,_)=try await app.client.raw("api/chat/quick-archive",method:"PUT",body:data,timeout:15)
-            let ack=try JSONDecoder().decode(QuickSyncReceipt.self,from:body)
-            info="服务器已确认版本 \(ack.revision)，\(ack.thread_count) 个文字对话"
-        } catch {
-            let api=error as? APIError
-            if api?.statusCode==401 { app.handleUnauthorized() }
-            self.error=api?.statusCode==409 ? "服务器已被其他设备更新，未覆盖，刷新后重新决定。" : "无法确认上传；请刷新服务器快照。"
+    @MainActor private func refresh() async{
+        let source=origin,token=UUID();guard !source.isEmpty else{return}
+        request=token;loading=true;error=nil;remote=nil;manifestOrigin="";remoteSelection=[]
+        defer{if token==request{loading=false}}
+        do{
+            let r=try await app.client.decode(QuickManifest.self,path:"api/chat/quick-archive/manifest")
+            guard token==request,source==origin,!Task.isCancelled else{return}
+            guard r.schema=="nexus.quick-manifest/1" else{throw URLError(.badServerResponse)}
+            remote=r;manifestOrigin=source
+        }catch{if token==request,source==origin,!Task.isCancelled{self.error="无法读取远端清单。旧服务不支持按所选同步，不会退回上传整库。"}}
+    }
+    @MainActor private func perform(_ p:Plan) async{
+        guard !loading,!q.busy,!origin.isEmpty,origin==p.origin,manifestOrigin==p.origin,remote?.revision==p.revision,includeDrafts==p.drafts else{return}
+        let token=UUID();request=token;loading=true;error=nil;info=nil
+        defer{if token==request{loading=false}}
+        do{
+            let client=app.client
+            if p.upload{
+                guard !p.rows.isEmpty,p.rows==selectedRows else{throw URLError(.userAuthenticationRequired)}
+                let data=try JSONEncoder().encode(QuickSelectedUpload(confirmed:true,expected_revision:p.revision,include_drafts:p.drafts,threads:p.rows))
+                guard data.count<=8*1024*1024 else{throw URLError(.dataLengthExceedsMaximum)}
+                let (raw,_)=try await client.raw("api/chat/quick-archive",method:"PATCH",body:data,timeout:20)
+                guard token==request,p.origin==origin,!Task.isCancelled else{return}
+                let ack=try JSONDecoder().decode(QuickMergeReceipt.self,from:raw)
+                guard ack.revision==p.revision+1,ack.selected_count==p.rows.count else{throw URLError(.badServerResponse)}
+                info="已上传 "+String(ack.selected_count)+" 个，其余 "+String(ack.preserved_count)+" 个保留。";localSelection=[]
+                await refresh()
+            }else{
+                guard !p.ids.isEmpty,p.ids==selectedRemoteIDs else{throw URLError(.dataNotAllowed)}
+                let data=try JSONEncoder().encode(QuickSelectedDownload(confirmed:true,expected_revision:p.revision,include_drafts:p.drafts,ids:p.ids))
+                let (raw,_)=try await client.raw("api/chat/quick-archive/restore",method:"POST",body:data,timeout:20)
+                guard token==request,p.origin==origin,!Task.isCancelled,!q.busy,p.ids==selectedRemoteIDs else{return}
+                guard raw.count<=8*1024*1024+4096 else{throw URLError(.dataLengthExceedsMaximum)}
+                let snap=try JSONDecoder().decode(QuickSyncSnapshot.self,from:raw)
+                guard snap.revision==p.revision,snap.threads.map(\.id)==p.ids,p.drafts || snap.threads.allSatisfy({$0.draft.isEmpty}) else{throw URLError(.badServerResponse)}
+                let count=q.mergeSynced(snap.threads);remoteSelection=[];info="已合并 "+String(count)+" 个新对话；相同内容跳过，本机原记录保留。"
+            }
+        }catch{
+            guard token==request,p.origin==origin,!Task.isCancelled else{return}
+            if let api=error as? APIError,api.statusCode==409{self.error="服务器版本已变化；未覆盖，请刷新清单后重选。"}
+            else if let api=error as? APIError,api.statusCode==400,api.errorDescription?.contains("明文凭据")==true{self.error="所选记录疑似包含明文凭据，服务器未接受上传。请减少范围并先检查该对话。"}
+            else{self.error="未获得相符回执；请刷新清单核对后再决定。"}
         }
-        loading=false
-        let note=error
-        await refresh()
-        if error==nil { error=note }
     }
 }

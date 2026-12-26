@@ -12,6 +12,7 @@ struct NexusGlassDock: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage("nexus.reduceMotion") private var appReduceMotion = false
     @AppStorage("nexus.glassIntensity") private var intensity = 1
+    @AppStorage("nexus.navigationMotion") private var navMotion = 1
     @Namespace private var selectionGlass
     @Namespace private var fallbackSelection
 
@@ -40,7 +41,7 @@ struct NexusGlassDock: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 4)
-            .animation(policy.animated ? .spring(response: 0.38, dampingFraction: 0.84) : nil, value: selection)
+            .animation(policy.animated ? .spring(response:NexusAppearanceValues.dockSeconds(navMotion), dampingFraction:NexusAppearanceValues.dockDamping(navMotion)) : nil, value: selection)
             .transaction { transaction in
                 if !policy.animated {
                     transaction.animation = nil

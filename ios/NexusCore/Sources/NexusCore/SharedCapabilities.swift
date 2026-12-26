@@ -8,13 +8,27 @@ public struct SharedScope {
     let baseURL: String
     let nonce: String
     let confirmedAt: Int
+    let sessionFence:String
     let ids: [String]
     let local: [SharedItem]
     let labels: [String]
-    func matches(_ provider: String, _ model: String, _ baseURL: String? = nil) -> Bool {
-        guard self.provider == provider && self.model == model && (baseURL == nil || self.baseURL == baseURL) else {return false}
+    @MainActor static func fence(_ app:AppModel,nonce:String)->String {
+        guard app.authenticated,!app.locked,let cookie=app.cookie,!cookie.isEmpty else{return ""}
+        // Local in-memory equality guard only. Never included in payload, logs, history or telemetry.
+        guard let data=try? JSONEncoder().encode([nonce,app.serverURL,cookie]) else{return ""}
+        return SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
+    }
+    @MainActor func matches(_ provider: String, _ model: String, _ baseURL: String? = nil, in app:AppModel) -> Bool {
+        guard !sessionFence.isEmpty,sessionFence==Self.fence(app,nonce:nonce),
+              (0...900).contains(Int(Date().timeIntervalSince1970)-confirmedAt),self.provider == provider && self.model == model && (baseURL == nil || self.baseURL == baseURL) else {return false}
         for item in local {
-            if item.id.hasPrefix("local.assistant.") {
+            if item.id=="local.profile" {
+                guard !app.personalContext.isEmpty,String(app.personalContext.prefix(5000))==item.preview else{return false}
+            } else if item.id=="local.repo" {
+                guard !app.repoContext.isEmpty,String(app.repoContext.prefix(5000))==item.preview else{return false}
+            } else if item.id.hasPrefix("local.fact.") {
+                guard NexusOwnerFactStore.matches(item,server:app.serverURL) else{return false}
+            } else if item.id.hasPrefix("local.assistant.") {
                 guard NexusAssistantStore.read().contains(where:{$0.enabled && "local.assistant."+$0.id.uuidString==item.id && $0.instructions==item.preview && $0.name==item.label}) else {return false}
             } else if item.id.hasPrefix("local.document.") {
                 guard NexusDocumentStore.selectedStillValid(item) else {return false}
@@ -66,27 +80,38 @@ struct SharedCapabilitiesSheet: View {
     @State private var error: String?
     @State private var query = ""
     @State private var loading = true
+    @State private var contextSession=""
 
     private func shareable(_ text:String) -> Bool {
         let pattern = #"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|access[_ -]?token|secret|password|passphrase|credential|授权码|密码|密钥|令牌)\s*[:=]|\bbearer\s+\S{8,}|\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{8,})"#
         return text.range(of:pattern,options:.regularExpression)==nil
     }
+    private var requestedKinds:Set<String>{
+        if initialKind=="reference" {return ["memory","project","document","assistant","connector"]}
+        if let kind=initialKind {return [kind]}
+        return ["memory","project","document","skill","assistant","connector"]
+    }
     private var local: [SharedItem] {
         var list: [SharedItem] = []
         // Device profile and repo summaries must also be explicitly selected.
-        if !app.personalContext.isEmpty && shareable(app.personalContext) {
+        if requestedKinds.contains("memory") && !app.personalContext.isEmpty && shareable(app.personalContext) {
             list.append(SharedItem(id:"local.profile",kind:"memory",label:"本机个人简介",preview:String(app.personalContext.prefix(5000))))
         }
-        if !app.repoContext.isEmpty && shareable(app.repoContext) {
+        if requestedKinds.contains("memory") {
+            for fact in (try? NexusOwnerFactStore.live(server:app.serverURL)) ?? [] where fact.active && shareable(fact.title) && shareable(fact.text) {
+                list.append(SharedItem(id:NexusOwnerFactStore.id(fact,server:app.serverURL),kind:"memory",label:fact.title,preview:fact.text,source:"本机手工记忆",permission:"仅本轮显式选择"))
+            }
+        }
+        if requestedKinds.contains("project") && !app.repoContext.isEmpty && shareable(app.repoContext) {
             list.append(SharedItem(id:"local.repo",kind:"project",label:"本机附加 GitHub 摘要",preview:String(app.repoContext.prefix(5000))))
         }
-        for skill in NexusSkillStore.read().filter({$0.isEnabled && shareable($0.instruction)}) {
+        for skill in (requestedKinds.contains("skill") ? NexusSkillStore.read() : []).filter({$0.isEnabled && shareable($0.instruction)}) {
             list.append(SharedItem(id:"local.skill."+String(describing:skill.id),kind:"skill",label:skill.name,preview:String(skill.instruction.prefix(5000))))
         }
-        for assistant in NexusAssistantStore.read().filter({$0.enabled && shareable($0.instructions)}) {
+        for assistant in (requestedKinds.contains("assistant") ? NexusAssistantStore.read() : []).filter({$0.enabled && shareable($0.instructions)}) {
             list.append(SharedItem(id:"local.assistant."+assistant.id.uuidString,kind:"assistant",label:assistant.name,preview:assistant.instructions))
         }
-        for doc in (try? NexusDocumentStore.readChecked(app.serverURL)) ?? [] where shareable(doc.text) {
+        for doc in (requestedKinds.contains("document") ? ((try? NexusDocumentStore.readChecked(app.serverURL)) ?? []) : []) where shareable(doc.text) {
             list.append(SharedItem(id:NexusDocumentStore.sharedID(doc,server:app.serverURL),kind:"document",label:doc.title,preview:String(doc.text.prefix(5000))))
         }
         return list
@@ -152,15 +177,17 @@ struct SharedCapabilitiesSheet: View {
                         let chosen = all.filter { selected.contains($0.id) }
                         let ids = chosen.filter { !$0.id.hasPrefix("local.") }.map(\.id)
                         let local = chosen.filter { $0.id.hasPrefix("local.") }
-                        apply(chosen.isEmpty ? nil : SharedScope(provider:provider,model:modelID,baseURL:baseURL,nonce:UUID().uuidString.lowercased(),confirmedAt:Int(Date().timeIntervalSince1970),ids:ids,local:local,labels:chosen.map(\.label)))
+                        let nonce=UUID().uuidString.lowercased(),fence=SharedScope.fence(app,nonce:nonce)
+                        guard chosen.isEmpty || (!fence.isEmpty && contextSession==SharedScope.fence(app,nonce:"catalog")) else{error="登录会话已变化，请重新打开授权。";return}
+                        apply(chosen.isEmpty ? nil : SharedScope(provider:provider,model:modelID,baseURL:baseURL,nonce:nonce,confirmedAt:Int(Date().timeIntervalSince1970),sessionFence:fence,ids:ids,local:local,labels:chosen.map(\.label)))
                         dismiss()
                     }.disabled(loading || modelID.isEmpty || selectedTextSize > 15000 || (count > 0 && !secureDestination))
                     .accessibilityIdentifier("shared.confirm")
                 }
             }
-            .task {
-                query=initialSearch
-                if initialKind==nil, let prior, prior.matches(provider,modelID,baseURL) {
+            .task(id:SharedScope.fence(app,nonce:"catalog")) {
+                selected=[];catalog=nil;query=initialSearch
+                if initialKind==nil, let prior, prior.matches(provider,modelID,baseURL,in:app) {
                     selected = Set(prior.ids + prior.local.map(\.id))
                 }
                 await refresh()
@@ -168,11 +195,17 @@ struct SharedCapabilitiesSheet: View {
         }
     }
     @MainActor private func refresh() async {
+        let origin=SharedScope.fence(app,nonce:"catalog");contextSession=origin
         loading = true; error = nil
-        defer { loading = false }
+        defer {if contextSession==origin {loading=false}}
+        guard !origin.isEmpty else{catalog=nil;error="请先登录当前服务器。";return}
         do {
-            catalog = try await app.client.decode(SharedCatalog.self,path:"api/nexus/shared-capabilities")
+            let kinds=requestedKinds.sorted().joined(separator:",")
+            let result=try await app.client.decode(SharedCatalog.self,path:"api/nexus/shared-capabilities?kinds="+kinds)
+            guard contextSession==origin,SharedScope.fence(app,nonce:"catalog")==origin else{return}
+            catalog=result
         } catch {
+            guard contextSession==origin,SharedScope.fence(app,nonce:"catalog")==origin else{return}
             catalog = nil
             self.error = "服务器共享目录暂不可读取；本机主动选择仍可用。"
         }

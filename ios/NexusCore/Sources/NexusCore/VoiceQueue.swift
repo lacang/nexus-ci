@@ -9,6 +9,9 @@ import AVFoundation
     private var worker: Task<Void, Never>?
     private var epoch = UUID()
     private var paused = false
+    // Only resume a player this control actually paused. A decoded-but-not-
+    // started or naturally finished segment must never be restarted here.
+    private var pausedPlayer: AVAudioPlayer?
     private var failed = false
     private struct PendingAudio {
         let text: String
@@ -19,6 +22,17 @@ import AVFoundation
     var playing: Bool { worker != nil }
     private(set) var audibleText = ""
     private(set) var audioLevel = 0.0
+    /// The speech endpoint supplies audio, not aligned words. Expose only
+    /// what the decoder/player actually knows; never infer spoken text.
+    var playbackClock: (elapsed: Int, duration: Int)? {
+        guard let player, !paused, player.isPlaying, !audibleText.isEmpty,
+              player.currentTime.isFinite, player.duration.isFinite, player.duration > 0,
+              player.duration <= 86_400 else { return nil }
+        let total = Int(ceil(player.duration))
+        let elapsed = Int(floor(max(0, min(Double(total), player.currentTime))))
+        return (elapsed, total)
+    }
+
     var finished: (() -> Void)?
     /// Optional local synthesis for the unplayed portion when the remote TTS
     /// fails. The normal message reader may choose to show the failure instead.
@@ -57,11 +71,21 @@ import AVFoundation
                   response.mimeType?.lowercased().hasPrefix("audio/") == true else {
                 throw URLError(.cannotDecodeContentData)
             }
-            self.usage.completed(value.unicodeScalars.count)
+            // HTTP/MIME alone does not prove the body contains playable audio.
             try Task.checkCancellation()
             return data
         }
         prefetch = PendingAudio(text: value, task: task)
+    }
+
+    private func waitForPlaybackPermission(token: UUID) async throws -> Bool {
+        while epoch == token {
+            try Task.checkCancellation()
+            guard canPlay?() != false else { endWorker(); return false }
+            if !paused { return true }
+            try await Task.sleep(nanoseconds: 60_000_000)
+        }
+        return false
     }
 
     private func run(client: APIClient, token: UUID) async {
@@ -70,6 +94,7 @@ import AVFoundation
             if token == epoch {
                 fetching = nil
                 prefetch = nil
+                pausedPlayer = nil
                 player = nil
                 audibleText = ""
                 audioLevel = 0
@@ -79,9 +104,9 @@ import AVFoundation
         }
         do {
             while token == epoch {
-                guard canPlay?() != false else { stop(); return }
+                guard canPlay?() != false else { endWorker(); return }
                 try Task.checkCancellation()
-                while paused { try await Task.sleep(nanoseconds: 60_000_000) }
+                guard try await waitForPlaybackPermission(token: token) else { return }
                 prepareNext(client: client)
                 guard let job = prefetch else { break }
                 prefetch = nil
@@ -90,13 +115,17 @@ import AVFoundation
                 let data = try await job.task.value
                 try Task.checkCancellation()
                 guard epoch == token else { return }
-                guard canPlay?() != false else { stop(); return }
+                guard canPlay?() != false else { endWorker(); return }
                 fetching = nil
                 let audio = try AVAudioPlayer(data: data)
+                guard audio.duration.isFinite, audio.duration > 0, audio.prepareToPlay() else {
+                    throw URLError(.cannotDecodeContentData)
+                }
+                usage.completed(job.text.unicodeScalars.count)
                 audio.isMeteringEnabled = true
                 player = audio
-                while paused { try await Task.sleep(nanoseconds: 60_000_000) }
-                guard canPlay?() != false else { stop(); return }
+                guard try await waitForPlaybackPermission(token: token) else { return }
+                guard canPlay?() != false else { endWorker(); return }
                 guard audio.play() else { throw URLError(.cannotDecodeContentData) }
                 audibleText = job.text
                 unplayed = "" // never replay a segment once playback started
@@ -104,7 +133,7 @@ import AVFoundation
                 // This keeps playback smooth without synthesizing unbounded
                 // future text the user may cancel.
                 while audio.isPlaying || paused {
-                    guard canPlay?() != false else { stop(); return }
+                    guard canPlay?() != false else { endWorker(); return }
                     audio.updateMeters()
                     audioLevel = paused ? 0 : pow(10.0, Double(audio.averagePower(forChannel: 0)) / 20.0)
                     prepareNext(client: client)
@@ -143,12 +172,33 @@ import AVFoundation
     }
 
     func pause(_ on: Bool) {
-        guard canPlay?() != false else { stop(); return }
+        guard canPlay?() != false else { endWorker(); return }
+        guard paused != on else { return }
         paused = on
-        if on { player?.pause() } else { player?.play() }
+        if on {
+            if let audio = player, audio.isPlaying {
+                pausedPlayer = audio
+                audio.pause()
+                audioLevel = 0
+            }
+        } else if let audio = pausedPlayer {
+            pausedPlayer = nil
+            if player === audio && !audio.play() {
+                problem = "音频路线不可用，已停止朗读。"
+                endWorker(retainingProblem: true)
+            }
+        }
     }
 
-    func stop() {
+    private func endWorker(retainingProblem: Bool = false) {
+        let notify = worker != nil
+        stop(retainingProblem: retainingProblem)
+        if notify { finished?() }
+    }
+
+    func stop() { stop(retainingProblem: false) }
+
+    private func stop(retainingProblem: Bool) {
         epoch = UUID()
         worker?.cancel()
         fetching?.cancel()
@@ -161,9 +211,10 @@ import AVFoundation
         player = nil
         audibleText = ""
         audioLevel = 0
+        pausedPlayer = nil
         paused = false
         failed = false
-        problem = nil
+        if !retainingProblem { problem = nil }
     }
 }
 
@@ -171,17 +222,22 @@ import AVFoundation
 /// fallback in calls. Cloud voice selection stays under its existing server
 /// authorization rather than exposing provider credentials in the app.
 enum NexusLocalSpeech {
-    static func utterance(_ text: String) -> AVSpeechUtterance {
+    static func utterance(_ text: String, persona: Persona? = nil) -> AVSpeechUtterance {
         let value = AVSpeechUtterance(string: text)
         let preferences = UserDefaults.standard
-        if let identifier = preferences.string(forKey: "nexus.voice.local.id"),
-           !identifier.isEmpty, let voice = AVSpeechSynthesisVoice(identifier: identifier) {
+        let local = persona?.normalized
+        let role = local?.hasLocalSpeechProfile == true
+        let globalID = preferences.string(forKey: "nexus.voice.local.id")
+        let chosenID = role ? local?.localVoiceID : globalID
+        if let id = chosenID, !id.isEmpty, let voice = AVSpeechSynthesisVoice(identifier: id) {
             value.voice = voice
+        } else if role, chosenID != nil, let id = globalID, !id.isEmpty, let fallback = AVSpeechSynthesisVoice(identifier: id) {
+            value.voice = fallback
         } else if text.unicodeScalars.contains(where: { (0x4e00...0x9fff).contains($0.value) }) {
             value.voice = AVSpeechSynthesisVoice(language: "zh-CN")
         }
-        let savedRate = preferences.object(forKey: "nexus.voice.local.rate") as? Double ?? Double(AVSpeechUtteranceDefaultSpeechRate)
-        let savedPitch = preferences.object(forKey: "nexus.voice.local.pitch") as? Double ?? 1.0
+        let savedRate = local?.localRate ?? (preferences.object(forKey: "nexus.voice.local.rate") as? Double) ?? Double(AVSpeechUtteranceDefaultSpeechRate)
+        let savedPitch = local?.localPitch ?? (preferences.object(forKey: "nexus.voice.local.pitch") as? Double) ?? 1.0
         value.rate = Float(min(Double(AVSpeechUtteranceMaximumSpeechRate), max(Double(AVSpeechUtteranceMinimumSpeechRate), savedRate)))
         value.pitchMultiplier = Float(min(2.0, max(0.5, savedPitch)))
         return value
@@ -212,8 +268,8 @@ enum NexusLocalSpeech {
         return true
         #endif
     }
-    func play(_ text: String) {
-        let utterance = NexusLocalSpeech.utterance(text)
+    func play(_ text: String, persona: Persona? = nil) {
+        let utterance = NexusLocalSpeech.utterance(text, persona: persona)
         current = utterance
         synth.speak(utterance)
     }
@@ -238,10 +294,79 @@ enum NexusLocalSpeech {
     }
 }
 
+/// Edits the avatar editor's draft, not the active profile or a server account.
+/// Its enclosing Save/Undo/Cancel actions also control these local settings.
+struct PersonaNativeVoiceSection: View {
+    let profile: Persona
+    let onChange: (Persona) -> Void
+    init(profile: Persona, onChange: @escaping (Persona) -> Void) {
+        self.profile = profile
+        self.onChange = onChange
+    }
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var preview = VoicePreviewPlayback()
+    @State private var note = ""
+    @AppStorage("nexus.voice.local.id") private var globalID = ""
+    @AppStorage("nexus.voice.local.rate") private var globalRate = Double(AVSpeechUtteranceDefaultSpeechRate)
+    @AppStorage("nexus.voice.local.pitch") private var globalPitch = 1.0
+    private var choices: [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices().filter {
+            $0.language.hasPrefix("zh") || $0.identifier == profile.localVoiceID || $0.identifier == globalID
+        }.sorted { ($0.language + $0.name) < ($1.language + $1.name) }
+    }
+    private func edit(_ modify: (inout Persona) -> Void) {
+        var next = profile
+        modify(&next)
+        onChange(next.normalized)
+    }
+    var body: some View {
+        Section("角色的本机声音") {
+            Toggle("使用这个形象自己的音色", isOn: Binding(get: { profile.hasLocalSpeechProfile }, set: { yes in
+                preview.stop()
+                edit { p in
+                    p.localVoiceID = yes && !globalID.isEmpty ? globalID : nil
+                    p.localRate = yes ? globalRate : nil
+                    p.localPitch = yes ? globalPitch : nil
+                }
+            }))
+            if profile.hasLocalSpeechProfile {
+                Picker("本机音色", selection: Binding(get: { profile.localVoiceID ?? "" }, set: { id in edit { $0.localVoiceID = id.isEmpty ? nil : id } })) {
+                    Text("系统自动选择").tag("")
+                    if let id = profile.localVoiceID, !choices.contains(where: { $0.identifier == id }) {
+                        Text("原音色在本机不可用").tag(id)
+                    }
+                    ForEach(choices, id: \.identifier) { v in Text(v.name + " · " + v.language).tag(v.identifier) }
+                }
+                Text("角色语速")
+                Slider(value: Binding(get: { profile.localRate ?? globalRate }, set: { rate in edit { $0.localRate = rate } }),
+                    in: Double(AVSpeechUtteranceMinimumSpeechRate)...Double(AVSpeechUtteranceMaximumSpeechRate))
+                Text("角色语调")
+                Slider(value: Binding(get: { profile.localPitch ?? globalPitch }, set: { pitch in edit { $0.localPitch = pitch } }), in: 0.5...2.0)
+            }
+            Button("试听这个形象（仅本机）") {
+                guard phase == .active else { return }
+                #if os(iOS)
+                guard !LiveCallController.ownsAudio else { note = "通话进行中，请先挂断再试听。"; return }
+                #endif
+                preview.stop()
+                guard preview.begin() else { note = "其他音频正在使用；没有打断当前播放。"; return }
+                note = ""
+                preview.play("你好，我是" + profile.name + "。", persona: profile)
+            }
+            if !note.isEmpty { Text(note).font(.caption) }
+            Text("保存形象后用于该形象在通话中的系统朗读和本机回退。普通消息仍用全局音色。声音偏好只留在本机，不随 JSON 或服务器同步，不开启云语音。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .onChange(of: phase) { p in if p != .active { preview.stop() } }
+        .onDisappear { preview.stop() }
+    }
+}
+
 struct VoicePreferences:View {
     @ObservedObject var model:AppModel
     @AppStorage("useDoubaoVoice") var enabled = false
     @State var note = ""
+    @State private var verifiedPreview: PreviewBinding?
     @StateObject var voice = VoiceQueue()
     @AppStorage("nexus.voice.local.id") private var localVoice = ""
     @AppStorage("nexus.voice.local.rate") private var localRate = Double(AVSpeechUtteranceDefaultSpeechRate)
@@ -253,6 +378,18 @@ struct VoicePreferences:View {
             .filter { $0.language.hasPrefix("zh") || $0.identifier == localVoice }
             .sorted { ($0.language + $0.name) < ($1.language + $1.name) }
     }
+    /// In-memory identity only; neither the login cookie nor a fingerprint is persisted.
+    private struct PreviewBinding: Equatable {
+        let server: String
+        let cookie: String
+    }
+    private var currentBinding: PreviewBinding? {
+        guard scenePhase == .active, model.authenticated, !model.locked, let cookie = model.cookie, !cookie.isEmpty else { return nil }
+        return PreviewBinding(server: model.serverURL, cookie: cookie)
+    }
+    private var canPreviewCloud: Bool {
+        enabled && currentBinding != nil && currentBinding == verifiedPreview
+    }
     struct Config:Decodable { let configured:Bool; let speaker:String }
     var body:some View {
         Form {
@@ -261,18 +398,24 @@ struct VoicePreferences:View {
                 Text("开启后只把待朗读的文字交给豆包合成，按字符计费。麦克风在本机识别，对话继续使用你选择的文字模型。关闭后使用系统朗读。").font(.footnote).foregroundStyle(.secondary)
                 Text(note).font(.callout)
                 if let problem = voice.problem { Text(problem).foregroundStyle(.red) }
-                Button("试听豆包女声") {
+                Button("试听已配置的云端音色（按字符计费）") {
+                    guard canPreviewCloud, let binding = currentBinding else { note = "请先开启云朗读并核对当前服务器的配置。"; return }
                     #if os(iOS)
                     guard !LiveCallController.ownsAudio else { note = "通话中不能单独试听；请先挂断。"; return }
                     #endif
                     voice.stop()
                     localPreview.stop()
                     guard localPreview.begin() else { note = "其他音频正在使用，无法试听。"; return }
-                    voice.canPlay = { [weak owner = localPreview] in owner?.owns() == true }
+                    voice.canPlay = { [weak owner = localPreview, weak host = model] in
+                        guard let host else { return false }
+                        return owner?.owns() == true && host.authenticated && !host.locked &&
+                            host.serverURL == binding.server && host.cookie == binding.cookie &&
+                            UserDefaults.standard.bool(forKey: "useDoubaoVoice")
+                    }
                     voice.finished = { [weak owner = localPreview] in owner?.release() }
                     voice.unauthorized = { [weak host = model] in host?.handleUnauthorized() }
-                    voice.append("你好，我是天枢。现在可以边听边聊了。",client:model.client)
-                }
+                    voice.append("你好，我是天枢。",client:model.client)
+                }.disabled(!canPreviewCloud)
             }
             Section("系统本机朗读") {
                 Picker("音色", selection: $localVoice) {
@@ -313,11 +456,23 @@ struct VoicePreferences:View {
         .onChange(of: model.locked) { locked in
             if locked { voice.stop(); localPreview.stop() }
         }
-        .task {
+        .onChange(of: enabled) { allowed in
+            if !allowed && voice.playing { voice.stop(); localPreview.release() }
+        }
+        .task(id: currentBinding) {
+            verifiedPreview = nil
+            if voice.playing { voice.stop(); localPreview.release() }
+            guard let binding = currentBinding else { note = "前台解锁并登录后可核验云语音配置。"; return }
+            note = "正在核验当前服务器的语音配置…"
             do {
                 let config = try await model.client.decode(Config.self,path:"api/nexus/speech")
+                guard !Task.isCancelled, binding == currentBinding else { return }
+                verifiedPreview = config.configured ? binding : nil
                 note = config.configured ? "服务器已配置 · "+config.speaker : "服务端尚未配置豆包语音密钥"
-            } catch { note = "无法读取语音配置，请核对服务端版本和连接。" }
+            } catch {
+                guard !Task.isCancelled, binding == currentBinding else { return }
+                note = "无法读取语音配置，请核对服务端版本和连接。"
+            }
         }
     }
 }

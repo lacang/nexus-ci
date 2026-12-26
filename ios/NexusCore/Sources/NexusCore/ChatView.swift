@@ -102,6 +102,7 @@ struct ModelChatView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     let providerId: String
+    var findTarget: UUID? = nil
     @State private var showImagePicker = false
     @State private var showFilePicker = false
     @State private var pendingImages: [PendingImage] = []
@@ -150,6 +151,17 @@ struct ModelChatView: View {
         model.chatPrivacyPermits("provider:"+providerId,value.session) &&
         model.chatPrivacyKey("provider:"+providerId,value.session).map{!privacy.isProtected($0)}==true
     }
+    private var draftEditAction: ((String) -> Void)? {
+        guard let sid = session?.id, let key = pickerKey, draftStorageReady, !streaming, !preparingSend,
+              draftText.isEmpty, pendingImages.isEmpty, pendingFiles.isEmpty, model.chatPrivacyPermits("provider:"+providerId,sid) else { return nil }
+        let server = model.serverURL
+        return { text in
+            guard model.authenticated, !model.locked, server == model.serverURL, key == pickerKey,
+                  model.providerCurrentSession[providerId] == sid, model.chatPrivacyPermits("provider:"+providerId,sid),
+                  draftStorageReady, !streaming, !preparingSend, draftText.isEmpty, pendingImages.isEmpty, pendingFiles.isEmpty else { return }
+            draftText = text
+        }
+    }
     private var replySaveAction:((String)->Void)? {
         guard let sid=session?.id,let key=model.chatPrivacyKey("provider:"+providerId,sid),!privacy.isProtected(key),
               model.chatPrivacyPermits("provider:"+providerId,sid) else {return nil}
@@ -192,14 +204,14 @@ struct ModelChatView: View {
             }
             ConversationFeed(messages: messages, pending: model.providerPendingText[providerId] ?? "",
                              status: model.providerPendingStatus[providerId] ?? "", streaming: streaming,
-                             conversationKey:session.map { "provider:"+providerId+":"+$0.id },onSaveReply:replySaveAction)
+                             conversationKey:session.map { "provider:"+providerId+":"+$0.id },scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction)
                 .id(model.providerCurrentSession[providerId])
             composer
         }
         .sheet(isPresented: $model.showChatHistory) {
             ProviderSessionsView(model: model, providerId: providerId)
         }
-        .sheet(item:$savedReply){reply in NexusDocumentEditor(draft:reply,onSave:saveReply)}
+        .sheet(item:$savedReply){reply in NexusDocumentEditor(draft:reply,model:model,onSave:saveReply)}
         .sheet(item:$reanswer){value in ModelReanswerView(app:model,sourceProvider:value.provider,sourceModel:value.model,question:value.question,originalAnswer:value.original,permits:{canReanswer(value)})}
         .sheet(isPresented:$showShared) {
             SharedCapabilitiesSheet(app:model,provider:providerId,modelID:actualModel,prior:sharedScope,initialSearch:sharedQuery,initialKind:sharedKind) { scope in
@@ -251,41 +263,20 @@ struct ModelChatView: View {
                 }
                 Spacer()
             }.font(.caption).padding(.horizontal,NexusSpace.md)
-            if !pendingImages.isEmpty || !pendingFiles.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: NexusSpace.xs) {
-                        ForEach(pendingImages) { img in
-                            HStack(spacing: NexusSpace.xxs) {
-                                Image(systemName: "photo").font(NexusFont.caption2)
-                                Text(img.name).font(NexusFont.caption2).lineLimit(1)
-                                Button {
-                                    pendingImages.removeAll { $0.id == img.id }
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill").font(.caption2)
-                                }
-                                .buttonStyle(.borderless)
+            NexusDraftTray(count:pendingImages.count+pendingFiles.count){
+                ScrollView(.horizontal,showsIndicators:false){
+                    HStack(spacing:NexusSpace.xs){
+                        ForEach(pendingImages){img in
+                            NexusDraftChip(name:img.name,icon:"photo",locked:streaming || preparingSend){
+                                guard !streaming,!preparingSend else{return}; pendingImages.removeAll{$0.id==img.id}
                             }
-                            .padding(.horizontal, NexusSpace.sm)
-                            .padding(.vertical, NexusSpace.xs)
-                            .background(RoundedRectangle(cornerRadius: NexusRadius.sm, style: .continuous).fill(Color.nexusGroupedFill))
                         }
-                        ForEach(pendingFiles) { f in
-                            HStack(spacing: NexusSpace.xxs) {
-                                Image(systemName: "doc").font(NexusFont.caption2)
-                                Text(f.name).font(NexusFont.caption2).lineLimit(1)
-                                Button {
-                                    pendingFiles.removeAll { $0.id == f.id }
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill").font(.caption2)
-                                }
-                                .buttonStyle(.borderless)
+                        ForEach(pendingFiles){f in
+                            NexusDraftChip(name:f.name,icon:"doc",locked:streaming || preparingSend){
+                                guard !streaming,!preparingSend else{return}; pendingFiles.removeAll{$0.id==f.id}
                             }
-                            .padding(.horizontal, NexusSpace.sm)
-                            .padding(.vertical, NexusSpace.xs)
-                            .background(RoundedRectangle(cornerRadius: NexusRadius.sm, style: .continuous).fill(Color.nexusGroupedFill))
                         }
-                    }
-                    .padding(.horizontal, NexusSpace.md)
+                    }.padding(.horizontal,NexusSpace.md)
                 }
             }
             recoveryNotice
@@ -598,6 +589,7 @@ struct ProviderSessionsView: View {
 struct HermesChatView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var privacy = NexusChatPrivacy.shared
+    var findTarget: UUID? = nil
     @State private var sessionSearch = ""
     @State private var pickerImages: [Data] = []
     @State private var pickerSid: String?
@@ -623,6 +615,17 @@ struct HermesChatView: View {
         Binding(get: { model.draft(for: agent) }, set: { model.setDraft($0, for: agent) })
     }
 
+    private var draftEditAction: ((String) -> Void)? {
+        guard let sid = model.currentSessionId[agent], !streaming, draft.wrappedValue.isEmpty,
+              pickerImages.isEmpty, pickerFiles.isEmpty, model.chatPrivacyPermits(agent,sid) else { return nil }
+        let server = model.serverURL
+        return { text in
+            guard model.authenticated, !model.locked, server == model.serverURL, sid == model.currentSessionId[agent],
+                  model.chatPrivacyPermits(agent,sid), !streaming, draft.wrappedValue.isEmpty,
+                  pickerImages.isEmpty, pickerFiles.isEmpty else { return }
+            model.setDraft(text, for:agent)
+        }
+    }
     private var replySaveAction:((String)->Void)? {
         guard let sid=model.currentSessionId[agent],let key=model.chatPrivacyKey(agent,sid),!privacy.isProtected(key),model.chatPrivacyPermits(agent,sid) else{return nil}
         return {text in
@@ -645,7 +648,7 @@ struct HermesChatView: View {
                     .padding(.bottom, NexusSpace.sm)
             }
             ConversationFeed(messages: messages, pending: model.pendingText[agent] ?? "",
-                             status: model.pendingStatus[agent] ?? "", streaming: streaming, conversationKey:model.currentSessionId[agent].map { "hermes:"+$0 },onSaveReply:replySaveAction) { item in
+                             status: model.pendingStatus[agent] ?? "", streaming: streaming, conversationKey:model.currentSessionId[agent].map { "hermes:"+$0 },scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction) { item in
                 let sid = item.session_id ?? model.currentSessionId[agent] ?? ""
                 selectedAttachment = SelectedAttachment(item: item, agent: item.agent ?? agent, sid: sid)
             }.id(model.currentSessionId[agent])
@@ -655,7 +658,7 @@ struct HermesChatView: View {
         .onChange(of: model.currentSessionId[agent]) { movePicker(to: $0);savedReply=nil }
         .onDisappear { movePicker(to: nil) }
         .sheet(isPresented: $model.showChatHistory) { sessionsSheet }
-        .sheet(item:$savedReply){reply in NexusDocumentEditor(draft:reply,onSave:saveReply)}
+        .sheet(item:$savedReply){reply in NexusDocumentEditor(draft:reply,model:model,onSave:saveReply)}
         .sheet(item: $selectedAttachment) { sel in
             AttachmentPreviewSheet(model: model, selection: sel)
         }
@@ -669,32 +672,16 @@ struct HermesChatView: View {
 
     private var composer: some View {
         VStack(spacing: NexusSpace.xs) {
-            if !pickerImages.isEmpty || !pickerFiles.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: NexusSpace.xs) {
+            NexusDraftTray(count:pickerImages.count+pickerFiles.count) {
+                ScrollView(.horizontal,showsIndicators:false){
+                    HStack(spacing:NexusSpace.xs){
                         if !pickerImages.isEmpty {
-                            HStack(spacing: NexusSpace.xxs) {
-                                Label("已选 \(pickerImages.count) 张图片", systemImage: "photo").font(NexusFont.caption2)
-                                Button("清除") { pickerImages = [] }.font(NexusFont.caption2)
-                            }
-                            .padding(.horizontal, NexusSpace.sm).padding(.vertical, NexusSpace.xs)
-                            .background(RoundedRectangle(cornerRadius: NexusRadius.sm, style: .continuous).fill(Color.nexusGroupedFill))
+                            NexusDraftChip(name:"全部 \(pickerImages.count) 张图片",icon:"photo",locked:streaming){guard !streaming else{return};pickerImages=[]}
                         }
-                        ForEach(pickerFiles) { f in
-                            HStack(spacing: NexusSpace.xxs) {
-                                Text(f.name).font(NexusFont.caption2).lineLimit(1)
-                                Button {
-                                    pickerFiles.removeAll { $0.id == f.id }
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill").font(.caption2)
-                                }
-                                .buttonStyle(.borderless)
-                            }
-                            .padding(.horizontal, NexusSpace.sm).padding(.vertical, NexusSpace.xs)
-                            .background(RoundedRectangle(cornerRadius: NexusRadius.sm, style: .continuous).fill(Color.nexusGroupedFill))
+                        ForEach(pickerFiles){f in
+                            NexusDraftChip(name:f.name,icon:"doc",locked:streaming){guard !streaming else{return};pickerFiles.removeAll{$0.id==f.id}}
                         }
-                    }
-                    .padding(.horizontal, NexusSpace.md)
+                    }.padding(.horizontal,NexusSpace.md)
                 }
             }
             if let err = pickerError {

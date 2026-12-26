@@ -87,10 +87,12 @@ struct ServerPanelView: View {
     @ObservedObject var model: AppModel
     @State private var panel: ServerPanel?
     @State private var error: String?
+    @State private var latestRequest = UUID()
     @State private var loading = true
     @State private var pendingConfirm: ServerActionRequest?
     @State private var pendingAfterUnlock: ServerActionRequest?
     @State private var showUnlock = false
+    @State private var performingAction = false
     @State private var outcome: String?
     @State private var outcomeOK = true
     @State private var logsName: String?
@@ -111,6 +113,7 @@ struct ServerPanelView: View {
                 }
             }
             if let p = panel {
+                DeviceHistoryLink(model: model, deviceId: "server")
                 overviewSection(p)
                 metricsSection(p)
                 containersSection(p)
@@ -126,8 +129,7 @@ struct ServerPanelView: View {
         .listStyle(.plain)
         .nexusNavigationSurface()
         .navigationTitle("云服务器")
-        .refreshable { await load() }
-        .task { await load() }
+        .modifier(DevicePanelRefresh(read: { force in await load(force: force) }))
         .confirmationDialog(
             pendingConfirm?.label ?? "确认执行？",
             isPresented: Binding(get: { pendingConfirm != nil }, set: { if !$0 { pendingConfirm = nil } }),
@@ -176,14 +178,19 @@ struct ServerPanelView: View {
         }
     }
 
-    private func load() async {
+    @MainActor
+    private func load(force: Bool = false) async {
+        let request = UUID()
+        latestRequest = request
         loading = true
-        defer { loading = false }
+        defer { if latestRequest == request { loading = false } }
         do {
-            let r: ServerPanel = try await model.client.decode(ServerPanel.self, path: "api/devices/server/panel")
+            let r: ServerPanel = try await model.client.decode(ServerPanel.self, path: "api/devices/server/panel" + (force ? "?force=true" : ""))
+            guard latestRequest == request, !Task.isCancelled else { return }
             panel = r
             error = r.error
         } catch {
+            guard latestRequest == request, !Task.isCancelled else { return }
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -209,9 +216,12 @@ struct ServerPanelView: View {
         await perform(req)
     }
 
-    private func perform(_ req: ServerActionRequest) async {
+    @MainActor private func perform(_ req: ServerActionRequest) async {
+        guard !performingAction else { return }
+        performingAction = true
+        defer { performingAction = false }
         outcome = nil
-        let r = await model.performAction(path: "api/devices/server/action", payload: [
+        let r = await model.submitObservedDeviceAction(path: "api/devices/server/action", payload: [
             "action": req.action,
             "target": req.target,
             "confirm": true,
@@ -223,8 +233,8 @@ struct ServerPanelView: View {
             return
         }
         outcomeOK = r.ok
-        outcome = r.ok ? "已执行：\(req.label)\(r.message.map { " · \($0)" } ?? "")" : "执行失败：\(r.message ?? "未知错误")"
-        if r.ok { await load() }
+        outcome = r.ok ? "已执行：\(req.label)\(r.message.map { " · \($0)" } ?? "")" : "未收到完成回执：\(r.message ?? "原因未知")。先查看操作回执和设备状态，不要直接重试。"
+        if r.ok { await load(force: true) }
     }
 
     @ViewBuilder
@@ -232,7 +242,7 @@ struct ServerPanelView: View {
         Section("概览") {
             HStack(spacing: NexusSpace.sm) {
                 Text("状态").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).frame(width: 76, alignment: .leading)
-                StatusPill(p.online == true ? "在线" : "离线", tone: p.online == true ? .success : .neutral)
+                StatusPill(p.online == true ? "在线" : (p.online == false ? "离线" : "状态未知"), tone: p.online == true ? .success : .neutral)
                 Spacer()
             }
             KeyValueRow("主机名", p.hostname)
@@ -336,16 +346,11 @@ struct ServerPanelView: View {
                                 logsError = nil
                             }
                             .font(NexusFont.caption)
-                            if let name = c.name {
-                                if allowed.contains("container_restart") {
-                                    actionButton("重启", action: "container_restart", name: name)
-                                }
-                                if allowed.contains("container_start") {
-                                    actionButton("启动", action: "container_start", name: name)
-                                }
-                                if allowed.contains("container_stop") {
-                                    actionButton("停止", action: "container_stop", name: name)
-                                }
+                            // This field lists target container names, not action verbs.
+                            if p.online == true, let name = c.name, allowed.contains(name) {
+                                actionButton("重启", action: "container_restart", name: name)
+                                actionButton("启动", action: "container_start", name: name)
+                                actionButton("停止", action: "container_stop", name: name)
                             }
                         }
                     }
@@ -364,6 +369,7 @@ struct ServerPanelView: View {
         }
         .font(NexusFont.caption)
         .buttonStyle(.bordered)
+        .disabled(performingAction)
         .tint(action == "container_stop" ? Color.nexusDanger : Color.nexusAccent)
     }
 
@@ -529,10 +535,12 @@ struct MacPanelView: View {
     @ObservedObject var model: AppModel
     @State private var panel: MacPanel?
     @State private var error: String?
+    @State private var latestRequest = UUID()
     @State private var loading = true
     @State private var pendingConfirm: MacActionRequest?
     @State private var pendingAfterUnlock: MacActionRequest?
     @State private var showUnlock = false
+    @State private var performingAction = false
     @State private var outcome: String?
     @State private var outcomeOK = true
     @State private var browseRoot: String?
@@ -552,6 +560,7 @@ struct MacPanelView: View {
                 }
             }
             if let p = panel {
+                DeviceHistoryLink(model: model, deviceId: "mac")
                 overviewSection(p)
                 metricsSection(p)
                 projectsSection(p)
@@ -566,8 +575,7 @@ struct MacPanelView: View {
         .listStyle(.plain)
         .nexusNavigationSurface()
         .navigationTitle("Mac")
-        .refreshable { await load() }
-        .task { await load() }
+        .modifier(DevicePanelRefresh(read: { force in await load(force: force) }))
         .confirmationDialog(
             pendingConfirm?.label ?? "确认执行？",
             isPresented: Binding(get: { pendingConfirm != nil }, set: { if !$0 { pendingConfirm = nil } }),
@@ -600,14 +608,19 @@ struct MacPanelView: View {
         }
     }
 
-    private func load() async {
+    @MainActor
+    private func load(force: Bool = false) async {
+        let request = UUID()
+        latestRequest = request
         loading = true
-        defer { loading = false }
+        defer { if latestRequest == request { loading = false } }
         do {
-            let r: MacPanel = try await model.client.decode(MacPanel.self, path: "api/devices/mac/panel")
+            let r: MacPanel = try await model.client.decode(MacPanel.self, path: "api/devices/mac/panel" + (force ? "?force=true" : ""))
+            guard latestRequest == request, !Task.isCancelled else { return }
             panel = r
             error = r.error
         } catch {
+            guard latestRequest == request, !Task.isCancelled else { return }
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
@@ -621,9 +634,12 @@ struct MacPanelView: View {
         await perform(req)
     }
 
-    private func perform(_ req: MacActionRequest) async {
+    @MainActor private func perform(_ req: MacActionRequest) async {
+        guard !performingAction else { return }
+        performingAction = true
+        defer { performingAction = false }
         outcome = nil
-        let r = await model.performAction(path: "api/devices/mac/action", payload: [
+        let r = await model.submitObservedDeviceAction(path: "api/devices/mac/action", payload: [
             "action": req.action,
             "confirm": true,
         ])
@@ -633,8 +649,8 @@ struct MacPanelView: View {
             return
         }
         outcomeOK = r.ok
-        outcome = r.ok ? "已执行：\(req.label)\(r.message.map { " · \($0)" } ?? "")" : "执行失败：\(r.message ?? "未知错误")"
-        if r.ok { await load() }
+        outcome = r.ok ? "已执行：\(req.label)\(r.message.map { " · \($0)" } ?? "")" : "未收到完成回执：\(r.message ?? "原因未知")。先查看操作回执和设备状态，不要直接重试。"
+        if r.ok { await load(force: true) }
     }
 
     @ViewBuilder
@@ -642,7 +658,7 @@ struct MacPanelView: View {
         Section("概览") {
             HStack(spacing: NexusSpace.sm) {
                 Text("状态").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary).frame(width: 76, alignment: .leading)
-                StatusPill(p.online == true ? "在线" : "离线", tone: p.online == true ? .success : .neutral)
+                StatusPill(p.online == true ? "在线" : (p.online == false ? "离线" : "状态未知"), tone: p.online == true ? .success : .neutral)
                 Spacer()
             }
             KeyValueRow("主机名", p.hostname)
@@ -663,7 +679,7 @@ struct MacPanelView: View {
                     KeyValueRow("CPU 负载", load.displayText)
                 }
                 if let mem = m["memory"]?.objectValue {
-                    KeyValueRow("内存", "\(nexusBytes(mem["used"]?.doubleValue)) / \(nexusBytes(mem["total"]?.doubleValue)) · 可用 \(nexusBytes(mem["available"]?.doubleValue))")
+                    KeyValueRow(mem["method"]?.stringValue == "free_inactive_speculative_estimate" ? "内存（可用量为估算）" : "内存", "\(nexusBytes(mem["used"]?.doubleValue)) / \(nexusBytes(mem["total"]?.doubleValue)) · 可用 \(nexusBytes(mem["available"]?.doubleValue))")
                 }
                 if let disk = m["disk"]?.objectValue {
                     KeyValueRow("磁盘", "\(nexusBytes(disk["used"]?.doubleValue)) / \(nexusBytes(disk["total"]?.doubleValue))\((disk["pct"]?.doubleValue).map { String(format: " · %.1f%%", $0) } ?? "")")
@@ -813,6 +829,7 @@ struct MacPanelView: View {
                     } label: {
                         Label(actionLabel(action), systemImage: "exclamationmark.triangle")
                     }
+                    .disabled(performingAction || p.online != true || p.capabilities?.first(where: { $0.name == action })?.available != true)
                 }
             }
         }
@@ -832,6 +849,7 @@ struct GenericDevicePanelView: View {
     let deviceId: String
     @State private var device: GenericDeviceInfo?
     @State private var error: String?
+    @State private var latestRequest = UUID()
     @State private var loading = true
 
     private var title: String {
@@ -872,12 +890,17 @@ struct GenericDevicePanelView: View {
                     }
                     KeyValueRow("状态", d.status)
                     KeyValueRow("摘要", d.summary)
-                    if let detail = d.detail, !detail.displayText.isEmpty {
-                        KeyValueRow("详情", detail.displayText)
+                    if let detail = d.detail, let feed = detail["device_telemetry"] {
+                        DeviceTelemetryFields(feed: feed)
+                    }
+                    if let detail = d.detail, let fields = detail.objectValue {
+                        let safeDetail = JSONValue.object(fields.filter { $0.key != "device_telemetry" })
+                        if !safeDetail.displayText.isEmpty { KeyValueRow("详情", safeDetail.displayText) }
                     }
                     KeyValueRow("来源", d.source)
                     KeyValueRow("读取时间", nexusClock(d.fetched_at))
                 }
+                DeviceHistoryLink(model: model, deviceId: deviceId)
                 Section("能力") {
                     let caps = d.capabilities ?? []
                     if caps.isEmpty {
@@ -909,19 +932,360 @@ struct GenericDevicePanelView: View {
         .listStyle(.plain)
         .nexusNavigationSurface()
         .navigationTitle(title)
-        .refreshable { await load() }
-        .task { await load() }
+        .modifier(DevicePanelRefresh(read: { force in await load(force: force) }))
     }
 
+    @MainActor
+    private func load(force: Bool = false) async {
+        let request = UUID()
+        latestRequest = request
+        loading = true
+        defer { if latestRequest == request { loading = false } }
+        do {
+            let r: GenericDevicePanelResponse = try await model.client.decode(GenericDevicePanelResponse.self, path: "api/devices/\(deviceId)/panel" + (force ? "?force=true" : ""))
+            guard latestRequest == request, !Task.isCancelled else { return }
+            device = r.device
+            error = device == nil ? "服务端未返回设备信息" : nil
+        } catch {
+            guard latestRequest == request, !Task.isCancelled else { return }
+            self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+// Poll only the visible panel while foregrounded. Pull-to-refresh bypasses the
+// backend snapshot cache; timer ticks use it to coalesce readers.
+private struct DevicePanelRefresh: ViewModifier {
+    @Environment(\.scenePhase) private var phase
+    let read: (Bool) async -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .refreshable { await read(true) }
+            .task(id: phase) {
+                guard phase == .active else { return }
+                await read(false)
+                while !Task.isCancelled {
+                    do { try await Task.sleep(nanoseconds: 45_000_000_000) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    await read(false)
+                }
+            }
+    }
+}
+
+private struct DeviceHistoryLink: View {
+    @ObservedObject var model: AppModel
+    let deviceId: String
+    var body: some View {
+        Section {
+            NavigationLink {
+                DeviceObservationHistoryView(model: model, deviceId: deviceId)
+            } label: {
+                Label("设备观测历史", systemImage: "clock.arrow.circlepath")
+            }
+            NavigationLink {
+                DeviceDiagnosticsView(model: model, deviceId: deviceId)
+            } label: {
+                Label("连接诊断", systemImage: "waveform.path.ecg")
+            }
+            if deviceId == "server" || deviceId == "mac" {
+                NavigationLink {
+                    DeviceOperationReceiptsView(model: model, scope: deviceId)
+                } label: {
+                    Label("设备操作回执", systemImage: "list.bullet.rectangle")
+                }
+            }
+        }
+    }
+}
+
+private struct DeviceObservationPage: Decodable {
+    struct Row: Decodable, Identifiable {
+        let observed_at: Int64
+        let status: String
+        let control_bridge_reachable: Bool?
+        var id: Int64 { observed_at }
+        var label: String {
+            switch status {
+            case "online": return "在线"
+            case "offline": return "明确离线"
+            case "fault": return "通道异常"
+            case "unavailable": return "未接入"
+            default: return "状态未知"
+            }
+        }
+    }
+    let device: String
+    let items: [Row]
+    let last_confirmed_online_at: Int64?
+}
+
+private struct DeviceObservationHistoryView: View {
+    @ObservedObject var model: AppModel
+    let deviceId: String
+    @State private var rows: [DeviceObservationPage.Row] = []
+    @State private var lastOnline: Int64?
+    @State private var error: String?
+    @State private var loading = true
+    var body: some View {
+        List {
+            if let error {
+                Section { ErrorBanner(error) { Task { await load() } } }
+            } else if loading && rows.isEmpty {
+                Section { LoadingRow("正在读取历史…") }
+            } else if rows.isEmpty {
+                Text("尚无观测记录。读取设备面板后，新的观测才会保存在这里。")
+            }
+            if !loading && error == nil {
+                Section("最后确认在线") {
+                    if let lastOnline {
+                        Text(Date(timeIntervalSince1970: Double(lastOnline) / 1000), format: .dateTime.year().month().day().hour().minute().second())
+                    } else {
+                        Text("暂无明确在线观测")
+                    }
+                    Text("这是服务端读到在线证据的时间，不是设备上报的最后心跳。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: NexusSpace.xs) {
+                        HStack {
+                            Text(row.label)
+                            Spacer()
+                            Text(Date(timeIntervalSince1970: Double(row.observed_at) / 1000), format: .dateTime.month().day().hour().minute().second())
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let reachable = row.control_bridge_reachable {
+                            Text(reachable ? "控制桥可达" : "控制桥不可达")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } footer: {
+                Text("只记录读取面板时实际取得的观测，最多保留最近 64 条。没有记录不代表设备关机。")
+            }
+        }
+        .listStyle(.plain)
+        .nexusNavigationSurface()
+        .navigationTitle("观测历史")
+        .task(id: deviceId) { await load() }
+        .refreshable { await load() }
+    }
+    @MainActor
     private func load() async {
         loading = true
         defer { loading = false }
         do {
-            let r: GenericDevicePanelResponse = try await model.client.decode(GenericDevicePanelResponse.self, path: "api/devices/\(deviceId)/panel")
-            device = r.device
-            error = device == nil ? "服务端未返回设备信息" : nil
+            let page = try await model.client.decode(DeviceObservationPage.self, path: "api/devices/\(deviceId)/history")
+            if Task.isCancelled { return }
+            guard page.device == deviceId else { throw URLError(.cannotParseResponse) }
+            rows = page.items
+            lastOnline = page.last_confirmed_online_at
+            error = nil
         } catch {
-            self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            guard !Task.isCancelled else { return }
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct DeviceOperationReceiptPage: Decodable {
+    struct Row: Decodable, Identifiable {
+        let operation_id: String
+        let action: String
+        let target: String
+        let status: String
+        let updated_at: Int64
+        var id: String { operation_id }
+        var statusLabel: String {
+            switch status {
+            case "completed": return "已收到完成回执"
+            case "failed": return "执行失败"
+            case "awaiting_receipt": return "已登记，未收到结果"
+            default: return "结果未知，请勿直接重试"
+            }
+        }
+        var actionLabel: String {
+            switch action {
+            case "container_restart": return "重启容器"
+            case "container_start": return "启动容器"
+            case "container_stop": return "停止容器"
+            case "mac_bridge_restart": return "重启 Mac 桥"
+            case "incident_resolve": return "事件结案"
+            default: return "设备操作"
+            }
+        }
+    }
+    let scope: String
+    let items: [Row]
+}
+
+struct DeviceOperationReceiptsView: View {
+    @ObservedObject var model: AppModel
+    let scope: String
+    @State private var rows: [DeviceOperationReceiptPage.Row] = []
+    @State private var error: String?
+    @State private var loading = true
+
+    var body: some View {
+        List {
+            if let error {
+                Section { ErrorBanner(error) { Task { await load() } } }
+            } else if loading && rows.isEmpty {
+                Section { LoadingRow("正在读取操作回执…") }
+            } else if rows.isEmpty {
+                Text("尚无可追溯的新操作回执。旧日志不会补造流水号。")
+            }
+            Section {
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: NexusSpace.xs) {
+                        Text("\(row.actionLabel) · \(row.target)").font(.headline)
+                        Text(row.statusLabel)
+                        Text(Date(timeIntervalSince1970: Double(row.updated_at) / 1000), format: .dateTime.month().day().hour().minute().second())
+                        Text("流水号：" + row.operation_id).textSelection(.enabled)
+                    }.font(.caption)
+                }
+            } footer: {
+                Text("仅显示日志末段里最近 40 个已登记操作。没有完成回执不等于执行失败。")
+            }
+        }.listStyle(.plain)
+        .nexusNavigationSurface()
+        .navigationTitle("操作回执")
+        .task(id: scope) { await load() }
+        .refreshable { await load() }
+    }
+    @MainActor private func load() async {
+        loading = true
+        defer { loading = false }
+        do {
+            let response = try await model.client.decode(DeviceOperationReceiptPage.self, path: "api/ops/receipts/\(scope)")
+            guard !Task.isCancelled else { return }
+            guard response.scope == scope else { throw URLError(.cannotParseResponse) }
+            rows = response.items
+            error = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct DeviceTelemetryFields: View {
+    let feed: JSONValue
+    private func when(_ key: String) -> String? {
+        guard let ms = feed[key]?.doubleValue, ms.isFinite, ms > 0 else { return nil }
+        return Date(timeIntervalSince1970: ms / 1000).formatted(date: .abbreviated, time: .standard)
+    }
+    private var freshness: String {
+        switch feed["state"]?.stringValue {
+        case "fresh": return "在有效期内"
+        case "stale": return "已过期，不据此判断当前状态"
+        case "missing": return "尚未收到设备上报"
+        case "identity_mismatch": return "设备标识不匹配，已忽略"
+        case "invalid_time": return "设备时间无效，已忽略"
+        case "unsafe_permissions": return "同步文件权限不可信，已忽略"
+        default: return "同步源不可用"
+        }
+    }
+    var body: some View {
+        KeyValueRow("同步源", freshness)
+        if let time = when("observed_at_ms") { KeyValueRow("上游观测时间", time) }
+        if let time = when("last_heartbeat_at_ms") { KeyValueRow("上游最后心跳", time) }
+        if let binding = feed["binding"]?.objectValue,
+           let state = binding["state"]?.stringValue,
+           let ms = binding["observed_at_ms"]?.doubleValue, ms.isFinite, ms > 0 {
+            let actual = state == "paired" ? "已配对" : state == "unpaired" ? "未配对" : state == "revoked" ? "已撤销" : "未知"
+            let historical = binding["freshness"]?.stringValue != "fresh"
+            KeyValueRow(historical ? "上次配对记录（非当前）" : "上游配对记录", actual)
+            KeyValueRow("配对来源观测", Date(timeIntervalSince1970: ms / 1000).formatted(date: .abbreviated, time: .standard))
+        }
+        if let version = feed["software_version"]?.stringValue { KeyValueRow("实报版本", version) }
+        if let foreground = feed["foreground_app_id"]?.stringValue { KeyValueRow("实际前台应用", foreground) }
+        if let v = feed["hub_foreground"]?.boolValue { KeyValueRow("MiTV Hub 前台", v ? "是" : "否") }
+        if let v = feed["jarvis_foreground"]?.boolValue { KeyValueRow("贾维斯前台", v ? "是" : "否") }
+    }
+}
+
+private struct DeviceDiagnosticPage: Decodable {
+    struct Check: Decodable, Identifiable {
+        let key: String
+        let title: String
+        let state: String
+        let evidence: String
+        var id: String { key }
+        var label: String {
+            switch state {
+            case "yes": return "是"
+            case "no": return "否"
+            case "fresh": return "有效期内"
+            case "stale": return "已过期"
+            case "unconfigured": return "未配置"
+            case "present": return "有记录"
+            case "identity_mismatch": return "标识不匹配"
+            case "missing": return "无上报"
+            case "invalid_time", "invalid_snapshot": return "上报无效"
+            case "unsafe_permissions", "unreadable", "invalid_directory": return "来源不可用"
+            default: return "未知"
+            }
+        }
+    }
+    let device: String
+    let observed_at: Int64?
+    let upstream_observed_at: Int64?
+    let panel_fetched_at: Int64?
+    let checks: [Check]
+}
+
+private struct DeviceDiagnosticsView: View {
+    @ObservedObject var model: AppModel
+    let deviceId: String
+    @State private var page: DeviceDiagnosticPage?
+    @State private var latestRequest = UUID()
+    @State private var error: String?
+    var body: some View {
+        List {
+            if let error { Section { ErrorBanner(error) { Task { await load(force: true) } } } }
+            if let page {
+                Section {
+                    if let ts = page.panel_fetched_at ?? page.observed_at {
+                        KeyValueRow("后端面板采集", Date(timeIntervalSince1970: Double(ts) / 1000).formatted(date: .abbreviated, time: .standard))
+                    }
+                    if let ts = page.upstream_observed_at {
+                        KeyValueRow("上游在线证据", Date(timeIntervalSince1970: Double(ts) / 1000).formatted(date: .abbreviated, time: .standard))
+                    }
+                    ForEach(page.checks) { check in
+                        VStack(alignment: .leading, spacing: NexusSpace.xs) {
+                            HStack { Text(check.title); Spacer(); Text(check.label) }
+                            Text(check.evidence).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text("来自同一次设备面板观测。诊断不启动、停止或控制设备。")
+                }
+            } else if error == nil {
+                LoadingRow("正在读取诊断…")
+            }
+        }.listStyle(.plain)
+        .nexusNavigationSurface()
+        .navigationTitle("连接诊断")
+        .task(id: deviceId) { await load() }
+        .refreshable { await load(force: true) }
+    }
+    @MainActor private func load(force: Bool = false) async {
+        let request = UUID()
+        latestRequest = request
+        do {
+            let next = try await model.client.decode(DeviceDiagnosticPage.self, path: "api/devices/\(deviceId)/diagnostics" + (force ? "?force=true" : ""))
+            guard latestRequest == request, !Task.isCancelled else { return }
+            guard next.device == deviceId else { throw URLError(.cannotParseResponse) }
+            page = next
+            error = nil
+        } catch {
+            guard latestRequest == request, !Task.isCancelled else { return }
+            page = nil
+            self.error = error.localizedDescription
         }
     }
 }

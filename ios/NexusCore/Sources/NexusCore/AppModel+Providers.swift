@@ -182,7 +182,7 @@ extension AppModel {
     }
 
     @discardableResult
-    public func sendProviderWithReceipt(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = [], sharedScope: SharedScope? = nil, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil, expectedSession:String? = nil) async -> ProviderSendOutcome {
+    public func sendProviderWithReceipt(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = [], sharedScope: SharedScope? = nil, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil, expectedSession:String? = nil, consumeComposer: Bool = true) async -> ProviderSendOutcome {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return .notDispatched }
         guard !Task.isCancelled,authenticated,providerStreaming[providerId] != true else { return .notDispatched }
@@ -195,7 +195,7 @@ extension AppModel {
               let sid = providerCurrentSession[providerId], !sid.isEmpty else { return .notDispatched }
         guard chatPrivacyPermits("provider:" + providerId, sid) else { return .notDispatched }
         let selectedModel = providerCurrentSessionInfo(providerId)?.model ?? provider(providerId)?.selected_model ?? provider(providerId)?.models?.first ?? ""
-        if let sharedScope, !sharedScope.matches(providerId,selectedModel,provider(providerId)?.base_url ?? "") { providerError = "共享授权已失效，请重新选择"; return .notDispatched }
+        if let sharedScope, !sharedScope.matches(providerId,selectedModel,provider(providerId)?.base_url ?? "",in:self) { providerError = "共享授权已失效，请重新选择"; return .notDispatched }
         guard files.allSatisfy({providerCanInlineFile($0)}) else {
             providerError="当前接口只支持可内联的 UTF-8 文本附件，不支持原生二进制文件。附件未发送。";return .notDispatched
         }
@@ -208,7 +208,7 @@ extension AppModel {
         let localText = trimmed.isEmpty ? (files.isEmpty ? "［图片］" : "［附件］") : trimmed
         let localImages = images.compactMap { Data(base64Encoded: $0.data) }
         providerMessages[providerId, default: []].append(ChatMessage(role: "user", text: localText, localImages: localImages))
-        setProviderDraft("", for: providerId)
+        if consumeComposer { setProviderDraft("", for: providerId) }
         providerStreaming[providerId] = true
         providerPendingText[providerId] = ""
         providerPendingStatus[providerId] = "正在思考…"
@@ -238,14 +238,14 @@ extension AppModel {
                     if ev.reasoning != true { providerPendingText[providerId, default: ""] += ev.text ?? ""; providerPendingStatus[providerId] = "" }
                 case "tool":
                     if ev.phase == "started" { onToolDispatch?(ev.name ?? "工具") }
-                    let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
+                    let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : ev.phase == "failed" ? "工具失败 · \(ev.name ?? "工具")" : ev.phase == "interrupted" ? "本机调用已中断" : ev.phase == "completed" ? "工具完成 · \(ev.name ?? "工具")" : "工具状态未确认"
                     providerPendingStatus[providerId] = label
                 case "done":
                     finished = true
                     let final = providerPendingText[providerId] ?? ""
                     let answer = final.isEmpty ? (ev.messageText ?? ev.text ?? "") : final
                     hasCompleteReply = !answer.isEmpty
-                    providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: answer.isEmpty ? "（本轮未产生文本）" : answer, model: ev.messageModel))
+                    providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: answer.isEmpty ? "（本轮未产生文本）" : answer, model: ev.messageModel,publicReceipt:ev.public_receipt))
                     if let u = ev.usage { providerUsage[providerId] = u }
                     providerPendingText[providerId] = ""
                     providerPendingStatus[providerId] = ""
@@ -280,7 +280,7 @@ extension AppModel {
             }
             if let e = error as? APIError {
                 if e.statusCode == 401 {handleUnauthorized()}
-                if e.statusCode == 400, let message=e.errorDescription, message.contains("供应商明确声明此模型不支持") {preflightRejected=true}
+                if e.statusCode == 400, let message=e.errorDescription, (message.contains("供应商明确声明此模型不支持") || message.contains("本轮授权资料和问题无法完整放入上下文")) {preflightRejected=true}
             }
         }
         providerPendingText[providerId] = ""

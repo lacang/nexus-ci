@@ -179,6 +179,20 @@ public struct QAPair: Identifiable, Equatable {
     public init(label: String, value: String) { self.label = label; self.value = value }
 }
 
+public struct ProviderPublicReceipt: Codable, Equatable {
+    public var elapsed_ms:Int?
+    public var first_text_ms:Int?
+    public var reasoning_request:String?
+    public var returned_model_matches_request:Bool?
+    public var upstream_reasoning_tokens:Int?
+    public var upstream_reasoning_ms:Int?
+    public var summary:String?
+    public var summary_truncated:Bool?
+    public struct ToolEvent:Codable,Equatable {public var name:String;public var phase:String}
+    public var server_skill_texts:Int?
+    public var client_skill_selections:Int?
+    public var tool_events:[ToolEvent]?
+}
 public struct ChatMessage: Identifiable, Equatable {
     public let id: UUID
     public var role: String
@@ -188,10 +202,11 @@ public struct ChatMessage: Identifiable, Equatable {
     public var attachments: [AttachmentItem]
     public var localImages: [Data]
     public var model: String?
-    public init(id: UUID = UUID(), role: String, text: String, ts: Int = Int(Date().timeIntervalSince1970 * 1000), interrupted: Bool = false, attachments: [AttachmentItem] = [], localImages: [Data] = [], model: String? = nil) {
+    public var publicReceipt:ProviderPublicReceipt? = nil
+    public init(id: UUID = UUID(), role: String, text: String, ts: Int = Int(Date().timeIntervalSince1970 * 1000), interrupted: Bool = false, attachments: [AttachmentItem] = [], localImages: [Data] = [], model: String? = nil, publicReceipt:ProviderPublicReceipt? = nil) {
         self.id = id; self.role = role; self.text = text; self.ts = ts
         self.interrupted = interrupted; self.attachments = attachments
-        self.localImages = localImages; self.model = model
+        self.localImages = localImages; self.model = model; self.publicReceipt=publicReceipt
     }
 }
 
@@ -645,6 +660,9 @@ public struct TaskConsumption: Codable, Equatable {
 }
 public struct TaskV2: Codable, Identifiable, Equatable {
     public var id: String
+    /// Only populated when the bridge verified a real backing conversation.
+    public var session_id: String?
+    public var session_agent: String?
     public var agent: String?
     public var device: String?
     public var kind: String?
@@ -1189,6 +1207,7 @@ public struct SSEParser {
 }
 
 public struct StreamEvent: Codable, Equatable {
+    public var public_receipt: ProviderPublicReceipt?
     public var reasoning: Bool?
     public var type: String
     public var text: String?

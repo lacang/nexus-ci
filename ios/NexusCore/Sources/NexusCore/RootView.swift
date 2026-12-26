@@ -6,6 +6,7 @@ import UIKit
 public struct RootView: View {
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("accentIndex") private var accentIndex = 0
+    @AppStorage("nexus.customAccentHex") private var customAccent = ""
     @StateObject private var model = AppModel()
     @ObservedObject private var audioReader = NexusReplyReader.shared
     @ObservedObject private var privacy = NexusChatPrivacy.shared
@@ -40,7 +41,7 @@ public struct RootView: View {
             }
         }
         .preferredColorScheme(appearance == 0 ? nil : (appearance == 1 ? .light : .dark))
-        .tint(NexusBackdrop.tint(accentIndex))
+        .tint(NexusAppearanceValues.tint(accentIndex, hex:customAccent))
         .alert("朗读",isPresented:Binding(get:{audioReader.voiceProblem != nil},set:{if !$0 {audioReader.voiceProblem = nil}})) { Button("知道了") {} } message: { Text(audioReader.voiceProblem ?? "") }
         .onAppear { NexusReplyReader.shared.host = model }
         .task { await model.onAppear() }
@@ -80,6 +81,7 @@ public struct MainTabs: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
     @AppStorage("nexus.dockLabels") private var dockLabels = false
+    @AppStorage("nexus.navigationMotion") private var navMotion = 1
     public init(model: AppModel) { self.model = model }
 
     public var body: some View {
@@ -156,7 +158,7 @@ public struct MainTabs: View {
         }
     }
     private var drawerMotionEnabled: Bool { !reduceMotion && !reduceAppMotion }
-    private var drawerAnimation: Animation? { drawerMotionEnabled ? .easeOut(duration: 0.22) : nil }
+    private var drawerAnimation: Animation? { drawerMotionEnabled ? .easeOut(duration:NexusAppearanceValues.drawerSeconds(navMotion)) : nil }
 
     // Match the original ChatRootView edge gesture: only native agent/chat
     // pages, not QuickChat, feature hub, or the independent DSH web workspace.
@@ -239,8 +241,9 @@ public struct MainTabs: View {
         if !drawerMotionEnabled { drawerMounted = false; return }
         // Keep only the moving glass mounted while settling. The layer is
         // noninteractive as soon as the logical drawer state closes.
+        let delay = UInt64((NexusAppearanceValues.drawerSeconds(navMotion) + 0.06) * 1_000_000_000)
         drawerUnmountTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 280_000_000)
+            try? await Task.sleep(nanoseconds: delay)
             guard !Task.isCancelled, !model.drawerOpen, drawerOpeningDistance == 0 else { return }
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true

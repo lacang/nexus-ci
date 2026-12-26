@@ -63,7 +63,7 @@ public extension Color {
     static let nexusTextPrimary = Color.nexusDynamic(light: 0x000000, dark: 0xFFFFFF)
     static let nexusTextSecondary = Color.nexusDynamic(light: 0x6C6C70, dark: 0x98989F)
     static let nexusTextTertiary = Color.nexusDynamic(light: 0x73737A, dark: 0xA0A0A7)
-    static var nexusAccent: Color { NexusBackdrop.tint(UserDefaults.standard.integer(forKey:"accentIndex")) }
+    static var nexusAccent: Color { NexusAppearanceValues.tint(UserDefaults.standard.integer(forKey:"accentIndex"), hex:UserDefaults.standard.string(forKey:"nexus.customAccentHex") ?? "") }
     static let nexusSuccess = Color.nexusDynamic(light: 0x248A3D, dark: 0x30D158)
     static let nexusWarning = Color.nexusDynamic(light: 0xB2500E, dark: 0xFFD60A)
     static let nexusDanger = Color.nexusDynamic(light: 0xC9271E, dark: 0xFF453A)
@@ -676,10 +676,10 @@ public struct ChatMessageBubble: View {
                 }.accessibilityLabel("复制回复")
                 Button { rate(1) } label: {
                     Image(systemName: localRating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup").frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("本机评价：赞")
+                }.accessibilityLabel("本机评价：赞").accessibilityValue(localRating == 1 ? "已选" : "未选")
                 Button { rate(-1) } label: {
                     Image(systemName: localRating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown").frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("本机评价：不赞")
+                }.accessibilityLabel("本机评价：不赞").accessibilityValue(localRating == -1 ? "已选" : "未选")
                 NexusReplyReadButton(message: message)
                 ShareLink(item: message.text) {
                     NexusGlyph(symbol: "square.and.arrow.up", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
@@ -706,14 +706,6 @@ public struct ChatMessageBubble: View {
             HStack {
                 Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: NexusSpace.xs) {
-                    if !message.localImages.isEmpty {
-                        ForEach(Array(message.localImages.enumerated()), id: \.offset) { _, data in
-                            if let img = nexusImageFromData(data) {
-                                img.resizable().scaledToFit().frame(maxWidth: 180, maxHeight: 180)
-                                    .clipShape(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous))
-                            }
-                        }
-                    }
                     if !message.text.isEmpty {
                         Text(message.text)
                             .font(NexusFont.body)
@@ -725,19 +717,11 @@ public struct ChatMessageBubble: View {
                             .contextMenu {
                                 Button { NexusPlatform.copy(message.text); Haptics.success() } label: { Label("复制", systemImage: "doc.on.doc") }
                                 if let edit = onEditUserMessage {
-                                    Button { edit(message.text) } label: { Label("复制到输入框", systemImage: "square.and.pencil") }
+                                    Button { edit(message.text) } label: { Label("复制文字到草稿", systemImage: "square.and.pencil") }
                                 }
                             }
                     }
-                    ForEach(message.attachments) { a in
-                        Button { onAttachment?(a) } label: {
-                            Label(a.name ?? "附件", systemImage: "paperclip")
-                                .font(NexusFont.caption2).foregroundStyle(Color.nexusAccent).lineLimit(1)
-                                .padding(.horizontal, NexusSpace.sm).padding(.vertical, NexusSpace.xs)
-                                .frame(minHeight: NexusRadius.control).contentShape(Rectangle())
-                                .background(RoundedRectangle(cornerRadius: NexusRadius.sm, style: .continuous).fill(Color.nexusGroupedFill))
-                        }.buttonStyle(.plain)
-                    }
+                    NexusMessageMedia(message:message,onAttachment:onAttachment)
                 }
             }
         } else if message.role == "system" {
@@ -746,6 +730,8 @@ public struct ChatMessageBubble: View {
         } else {
             VStack(alignment: .leading, spacing: NexusSpace.xs) {
                 MarkdownText(message.text)
+                if let receipt=message.publicReceipt {NexusProviderReplyReceipt(receipt:receipt)}
+                NexusMessageMedia(message:message,onAttachment:onAttachment)
                 ViewThatFits(in: .horizontal) {
                     replyActions.fixedSize(horizontal: true, vertical: false)
                     ScrollView(.horizontal, showsIndicators: true) {

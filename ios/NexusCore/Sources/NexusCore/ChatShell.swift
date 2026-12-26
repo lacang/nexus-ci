@@ -27,6 +27,8 @@ struct ChatDrawer: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("nexus.displayDensity") private var densityValue = 1
     @State private var search = ""
+    @State private var includeArchived = false
+    @AppStorage("nexus.drawer.pinnedNative.v1") private var pinnedNative = ""
     // The root's reference gate arbitrates a horizontal drag and a Button's
     // release synchronously, even when SwiftUI retains an old closure.
     private let allowAction: () -> Bool
@@ -108,7 +110,9 @@ struct ChatDrawer: View {
         .task(id: model.drawerOpen) {
             // A canceled partial edge reveal must not load sessions or make
             // new network calls. Fetch only once the logical drawer opens.
-            if model.drawerOpen, model.chatSessions["hermes"] == nil { await model.loadSessions("hermes") }
+            guard model.drawerOpen, model.authenticated, !model.locked else { return }
+            quickHistory.activateHistory(model.serverURL)
+            if model.chatSessions["hermes"] == nil { await model.loadSessions("hermes") }
         }
     }
 
@@ -135,87 +139,151 @@ struct ChatDrawer: View {
         }
     }
 
-    private let periods = ["今天", "昨天", "过去七天", "更早", "时间未知"]
-    private func period(_ stamp: Int?) -> String {
-        guard let stamp, stamp > 0 else { return "时间未知" }
-        let seconds = stamp > 10_000_000_000 ? Double(stamp) / 1000 : Double(stamp)
-        let date = Date(timeIntervalSince1970: seconds)
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "今天" }
-        if calendar.isDateInYesterday(date) { return "昨天" }
-        if let lastWeek = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: Date())), date >= lastWeek { return "过去七天" }
-        return "更早"
-    }
     private func periodLabel(_ title: String) -> some View {
         Text(title).font(NexusFont.caption.weight(.medium)).foregroundStyle(Color.nexusTextSecondary)
             .padding(.leading, 12).padding(.top, NexusSpace.sm)
             .accessibilityAddTraits(.isHeader)
     }
-    private var visibleProviderIDs: [String] {
-        if !query.isEmpty { return model.providerSessions.keys.sorted() }
-        if case .provider(let id) = model.selectedEngine { return [id] }
-        return []
-    }
-    @ViewBuilder private func providerSection(_ id: String) -> some View {
-        let rows = (model.providerSessions[id] ?? []).filter {
-            query.isEmpty || (model.chatPrivacyPermits("provider:" + id, $0.id) && ($0.title ?? "").localizedCaseInsensitiveContains(query))
-        }
-        if !rows.isEmpty {
-            periodLabel(model.providerName(id))
-            ForEach(periods, id: \.self) { name in
-                let section = rows.filter { period($0.updated_at) == name }
-                if !section.isEmpty {
-                    periodLabel(name)
-                    ForEach(section) { session in
-                        let permitted = model.chatPrivacyPermits("provider:" + id, session.id)
-                        row(permitted ? (session.title ?? "新对话") : "受保护会话", permitted ? "bubble.left" : "lock",
-                            active: model.selectedTab == .chat && model.selectedEngine == .provider(id) &&
-                                model.providerCurrentSession[id] == session.id) {
-                            model.selectedTab = .chat; model.showDSHWebHub = false
-                            model.selectedEngine = .provider(id)
-                            UserDefaults.standard.set(ChatEngine.provider(id).storageKey, forKey: "nexus.selectedEngine")
-                            model.providerError = nil
-                            Task { await model.selectProviderSession(id, session.id) }
-                        }.disabled(model.providerStreaming[id] == true)
-                    }
-                }
+    private func matched(_ text: String) -> Bool { text.localizedCaseInsensitiveContains(query) }
+    private var historyItems: [NexusDrawerHistoryItem] {
+        guard model.authenticated, !model.locked else { return [] }
+        let pins = Set(pinnedNative.split(separator:"\n").map(String.init))
+        var items = [NexusDrawerHistoryItem]()
+        if quickHistory.hasHistory(for:model.serverURL) {
+            let unique = [quickHistory.current] + quickHistory.history.filter { $0.id != quickHistory.current.id }
+            for t in unique where !t.temporary {
+                let current = t.id == quickHistory.current.id
+                guard !t.rows.isEmpty || !t.draft.isEmpty || !t.attachedImages.isEmpty || t.failedText != nil ||
+                        (current && (!quickHistory.images.isEmpty || quickHistory.failed != nil)) else { continue }
+                if t.archived && !includeArchived { continue }
+                let ok = quickHistory.privacyPermits(t)
+                guard query.isEmpty || (ok && (matched(t.name) || t.rows.contains { matched($0.text) })) else { continue }
+                items.append(.init(id:.quick(t.id),title:ok ? t.name : "受保护会话",source:"自由对话",
+                                   stamp:ok ? t.rows.last?.ts : nil,pinned:ok && t.pinned,archived:ok && t.archived,permitted:ok))
             }
         }
+        for p in model.providerSessions.keys.sorted() {
+            for sess in model.providerSessions[p] ?? [] {
+                let ok = model.chatPrivacyPermits("provider:" + p, sess.id)
+                guard query.isEmpty || (ok && matched(sess.title ?? "")) else { continue }
+                items.append(.init(id:.provider(p,sess.id),title:ok ? (sess.title ?? "新对话") : "受保护会话",
+                                   source:model.providerName(p),stamp:ok ? (sess.updated_at ?? sess.created_at) : nil,
+                                   pinned:ok && !pins.isEmpty && nativePinKey(.provider(p,sess.id),server:model.serverURL).map(pins.contains) == true,archived:false,permitted:ok))
+            }
+        }
+        for sess in model.chatSessions["hermes"] ?? [] {
+            let archived = model.sessionArchived("hermes",sess)
+            if archived && !includeArchived { continue }
+            let ok = model.chatPrivacyPermits("hermes",sess.id)
+            guard query.isEmpty || (ok && (matched(model.sessionTitle("hermes",sess)) || matched(sess.preview ?? ""))) else { continue }
+            items.append(.init(id:.hermes(sess.id),title:ok ? model.sessionTitle("hermes",sess) : "受保护会话",source:"Hermes",
+                               stamp:ok ? (sess.updated_at ?? sess.created_at) : nil,pinned:ok && !pins.isEmpty && nativePinKey(.hermes(sess.id),server:model.serverURL).map(pins.contains) == true,archived:ok && archived,permitted:ok))
+        }
+        return items
+    }
+
+    private func selected(_ id: NexusHistoryRoute) -> Bool {
+        switch id {
+        case .quick(let q): return model.quick && quickHistory.current.id == q
+        case .hermes(let s): return model.selectedTab == .chat && !model.showDSHWebHub && model.selectedEngine == .hermes && model.currentSessionId["hermes"] == s
+        case .provider(let p,let s): return model.selectedTab == .chat && !model.showDSHWebHub && model.selectedEngine == .provider(p) && model.providerCurrentSession[p] == s
+        }
+    }
+    private func busy(_ route: NexusHistoryRoute) -> Bool {
+        switch route {
+        case .quick: return quickHistory.busy
+        case .hermes: return model.streaming["hermes"] == true
+        case .provider(let p,_): return model.providerStreaming[p] == true
+        }
+    }
+    private func open(_ id: NexusHistoryRoute, server: String, login: String?) {
+        guard model.cookie == login, model.authenticated, !model.locked, server == model.serverURL, !busy(id) else { return }
+        switch id {
+        case .quick(let q):
+            guard quickHistory.hasHistory(for:server), let t = ([quickHistory.current] + quickHistory.history).first(where:{ $0.id == q && !$0.temporary }) else { return }
+            if quickHistory.current.id != q { quickHistory.change(t) }
+            model.selectedTab = .dot; model.quick = true
+        case .hermes(let sid):
+            guard (model.chatSessions["hermes"] ?? []).contains(where:{ $0.id == sid }) else { return }
+            model.selectedTab = .chat; model.showDSHWebHub = false; model.selectedEngine = .hermes; model.chatError = nil
+            UserDefaults.standard.set(ChatEngine.hermes.storageKey,forKey:"nexus.selectedEngine")
+            Task { guard model.cookie == login, model.authenticated, !model.locked, model.serverURL == server, model.selectedEngine == .hermes else { return }
+                await model.selectSession("hermes",sid) }
+        case .provider(let p,let sid):
+            guard (model.providerSessions[p] ?? []).contains(where:{ $0.id == sid }) else { return }
+            model.selectedTab = .chat; model.showDSHWebHub = false; model.selectedEngine = .provider(p); model.providerError = nil
+            UserDefaults.standard.set(ChatEngine.provider(p).storageKey,forKey:"nexus.selectedEngine")
+            Task { guard model.cookie == login, model.authenticated, !model.locked, model.serverURL == server, model.selectedEngine == .provider(p) else { return }
+                await model.selectProviderSession(p,sid) }
+        }
+    }
+    private func nativePinKey(_ route: NexusHistoryRoute, server: String) -> String? {
+        switch route {
+        case .quick: return nil // QuickArchive already owns this state; don't duplicate it.
+        case .hermes(let sid): return NexusChatPrivacyKey.make(server:server,scope:"hermes",session:sid)
+        case .provider(let p,let sid): return NexusChatPrivacyKey.make(server:server,scope:"provider:" + p,session:sid)
+        }
+    }
+    private func setPin(_ value: Bool, for id: NexusHistoryRoute, server: String, login: String?) {
+        guard allowAction(), model.cookie == login, model.authenticated, !model.locked, model.serverURL == server, !busy(id) else { return }
+        switch id {
+        case .quick(let q):
+            guard quickHistory.hasHistory(for:server) else { return }
+            if quickHistory.current.id == q {
+                guard !quickHistory.current.temporary, !quickHistory.current.archived, quickHistory.privacyPermits(quickHistory.current) else { return }
+                quickHistory.current.pinned = value
+            } else if let i = quickHistory.history.firstIndex(where:{ $0.id == q }) {
+                let t = quickHistory.history[i]
+                guard !t.temporary, !t.archived, quickHistory.privacyPermits(t) else { return }
+                quickHistory.history[i].pinned = value
+            }
+            return
+        case .hermes(let sid):
+            guard let s = (model.chatSessions["hermes"] ?? []).first(where:{ $0.id == sid }),
+                  !model.sessionArchived("hermes",s), model.chatPrivacyPermits("hermes",sid) else { return }
+        case .provider(let p,let sid):
+            guard (model.providerSessions[p] ?? []).contains(where:{ $0.id == sid }), model.chatPrivacyPermits("provider:" + p,sid) else { return }
+        }
+        guard let key = nativePinKey(id,server:server) else { return }
+        var saved = Set(pinnedNative.split(separator:"\n").map(String.init))
+        if value { saved.insert(key) } else { saved.remove(key) }
+        pinnedNative = saved.sorted().joined(separator:"\n")
+    }
+    @ViewBuilder private func historyRow(_ item:NexusDrawerHistoryItem, server:String) -> some View {
+        let login = model.cookie
+        let control = row(item.title,item.permitted ? (item.pinned ? "pin.fill":"bubble.left") : "lock",
+                          active:selected(item.id),subtitle:item.source) { open(item.id,server:server,login:login) }
+        if item.permitted && !item.archived {
+            let label = item.pinned ? "取消置顶" : "在本机置顶"
+            control.contextMenu {
+                Button { setPin(!item.pinned,for:item.id,server:server,login:login) } label: {
+                    Label(label,systemImage:item.pinned ? "pin.slash" : "pin")
+                }
+            }.accessibilityAction(named:Text(label)) { setPin(!item.pinned,for:item.id,server:server,login:login) }
+                .disabled(busy(item.id))
+        } else { control.disabled(busy(item.id)) }
     }
     @ViewBuilder private var recent: some View {
-        ForEach(visibleProviderIDs, id: \.self) { id in providerSection(id) }
-        if !query.isEmpty {
-            let threads = ([quickHistory.current] + quickHistory.history.filter { $0.id != quickHistory.current.id }).filter {
-                !$0.temporary && (!$0.rows.isEmpty || !$0.draft.isEmpty) && quickHistory.privacyPermits($0) && $0.name.localizedCaseInsensitiveContains(query)
-            }
-            if !threads.isEmpty {
-                periodLabel("已加载的短对话")
-                ForEach(threads) { thread in
-                    row(thread.name, "bubble.left", active: model.quick && quickHistory.current.id == thread.id) {
-                        if quickHistory.current.id != thread.id { quickHistory.change(thread) }
-                        model.selectedTab = .dot; model.quick = true
-                    }.disabled(quickHistory.busy)
-                }
-            }
+        let groups = NexusDrawerHistoryItem.groups(historyItems)
+        let server = model.serverURL
+        let buckets = NexusDrawerHistoryItem.Bucket.allCases
+        HStack {
+            periodLabel(query.isEmpty ? "最近对话" : "搜索结果")
+            Spacer()
+            Button { guard allowAction() else { return }; includeArchived.toggle() } label: {
+                Image(systemName:includeArchived ? "archivebox.fill" : "archivebox").frame(width:44,height:44)
+            }.buttonStyle(NexusPressStyle()).accessibilityLabel(includeArchived ? "隐藏归档" : "包含归档")
+                .accessibilityAddTraits(includeArchived ? .isSelected : [])
         }
-        periodLabel("Hermes")
-        let sessions = model.visibleSessions("hermes", search: query)
-        if sessions.isEmpty {
-            Text("Hermes 暂无匹配的会话").foregroundStyle(Color.nexusTextSecondary).padding(12)
+        if groups.isEmpty {
+            Text(query.isEmpty ? "暂无已加载的原生对话" : "已加载的对话中没有匹配项")
+                .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).padding(12)
         }
-        ForEach(periods, id: \.self) { name in
-            let section = sessions.filter { period($0.updated_at ?? $0.created_at) == name }
-            if !section.isEmpty {
-                periodLabel(name)
-                ForEach(section) { session in
-                    row(model.sessionTitle("hermes", session), model.chatPrivacyPermits("hermes", session.id) ? "bubble.left" : "lock",
-                        active: model.selectedTab == .chat && model.selectedEngine == .hermes && model.currentSessionId["hermes"] == session.id) {
-                        model.selectedTab = .chat; model.showDSHWebHub = false
-                        model.selectedEngine = .hermes
-                        UserDefaults.standard.set(ChatEngine.hermes.storageKey, forKey: "nexus.selectedEngine")
-                        model.chatError = nil
-                        Task { await model.selectSession("hermes", session.id) }
-                    }.disabled(model.streaming["hermes"] == true)
+        ForEach(buckets,id:\.self) { bucket in
+            if let entries = groups[bucket], !entries.isEmpty {
+                periodLabel(bucket.rawValue)
+                ForEach(entries) { item in
+                    historyRow(item,server:server)
                 }
             }
         }
@@ -232,12 +300,21 @@ struct ChatRootView: View {
     @State private var showActivity = false
     @State private var showProviders = false
 
+    @State private var showConversationExport = false
+    @State private var exportOrigin: [String]?
+    private var canExportChat: Bool {
+        guard let key = privacyKey else { return false }
+        return findContext != nil && !privacy.isProtected(key)
+    }
     @State private var findChat = false
-    @State private var findQuery = ""
+    @State private var findOrigin: [String]?
     @State private var findTarget: UUID?
     @State private var showFiles = false
+    @State private var filesOrigin:[String]?
+    @State private var filesLogin:String?
     @State private var rename = false
     @State private var renameValue = ""
+    @State private var actionOrigin: [String]?
     @State private var archive = false
     @State private var menuError: String?
     private var privacyScope: String? {
@@ -276,13 +353,18 @@ struct ChatRootView: View {
         guard currentPermits else { return [] }
         if dot { return model.dotMessages }
         if let id = model.selectedEngine.providerId { return model.providerMessages[id] ?? [] }
-        return model.messages["hermes"] ?? []
+        return model.selectedEngine == .hermes ? (model.messages["hermes"] ?? []) : []
     }
     private var currentID: String? {
         if dot { return model.dotSessionId }
         if let id = model.selectedEngine.providerId { return model.providerCurrentSession[id] }
-        return model.currentSessionId["hermes"]
+        return model.selectedEngine == .hermes ? model.currentSessionId["hermes"] : nil
     }
+    private var findContext: [String]? {
+        guard model.authenticated, !model.locked, currentPermits, let sid = currentID, let scope = privacyScope else { return nil }
+        return [model.serverURL, dot ? "dot" : scope, sid]
+    }
+    private var finderAllowed: Bool { findOrigin != nil && findOrigin == findContext }
     private var dot: Bool { model.selectedTab == .dot }
     private var title: String {
         guard currentPermits else { return "受保护会话" }
@@ -327,48 +409,60 @@ struct ChatRootView: View {
                 }
             }
             .navigationDestination(isPresented: $showProviders) { ProvidersView(model: model).nexusVisibleNavigationBar() }
+            .sheet(isPresented:$showConversationExport) {
+                let allowed = canExportChat && exportOrigin != nil && exportOrigin == findContext
+                NexusConversationExportView(messages:allowed ? currentMessages : [], permitted:allowed) {
+                    canExportChat && exportOrigin != nil && exportOrigin == findContext
+                }
+            }
             .sheet(isPresented: $findChat) {
-                NavigationStack {
-                    List(currentMessages.filter { findQuery.isEmpty || $0.text.localizedCaseInsensitiveContains(findQuery) }) { message in
-                        if dot {
-                            Button {
-                                findTarget = message.id; findChat = false
-                            } label: {
-                                HStack(spacing: NexusSpace.sm) {
-                                    VStack(alignment: .leading, spacing: NexusSpace.xs) {
-                                        Text(message.role == "user" ? "我" : "回复").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
-                                        Text(message.text).font(NexusFont.callout).foregroundStyle(Color.nexusTextPrimary).lineLimit(5)
-                                    }
-                                    Spacer(minLength: 0)
-                                    RowChevron()
-                                }.frame(minHeight: 44).contentShape(Rectangle())
-                            }.buttonStyle(NexusPressStyle()).accessibilityLabel("定位 " + String(message.text.prefix(80)))
-                        } else {
-                            VStack(alignment: .leading) { Text(message.role == "user" ? "我" : "回复").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary); Text(message.text).textSelection(.enabled) }
-                        }
-                    }.navigationTitle("在会话中查找").searchable(text: $findQuery).toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { findChat = false } } }
+                NexusMessageFinder(messages:finderAllowed ? currentMessages : [], permitted:finderAllowed) { id in
+                    guard finderAllowed, currentMessages.contains(where: { $0.id == id }) else { return }
+                    findTarget = id; findChat = false
                 }
             }
             .sheet(isPresented: $showFiles) {
-                if currentPermits { NavigationStack { ConversationFiles(model: model, sid: currentID ?? "") } }
+                if let origin=filesOrigin, let login=filesLogin, login==model.cookie, origin==findContext,
+                   let sid=currentID, dot || model.selectedEngine == .hermes {
+                    NavigationStack { ConversationFiles(model:model,sid:sid,addQuote:{ text in
+                        guard currentPermits,!busy,filesOrigin==origin,filesLogin==login,model.cookie==login,
+                              findContext==origin,currentID==sid,!text.isEmpty else {return false}
+                        if dot { model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n\n") + text }
+                        else {
+                            let draft=model.draft(for:"hermes")
+                            model.setDraft(draft + (draft.isEmpty ? "" : "\n\n") + text,for:"hermes")
+                        }
+                        showFiles=false;return true
+                    }) }
+                }
             }
             .alert("重命名会话", isPresented: $rename) {
                 TextField("名称", text: $renameValue)
                 Button("取消", role: .cancel) {}
                 Button("保存") {
-                    guard let sid = currentID else { return }
-                    Task {
-                        if let id = model.selectedEngine.providerId, !dot { menuError = await model.renameProviderSession(id, sid: sid, title: renameValue) }
-                        else { menuError = await model.renameSession("hermes", sid, title: renameValue) }
+                    guard let origin = actionOrigin, origin == findContext, let sid = currentID else { return }
+                    let name = renameValue.trimmingCharacters(in:.whitespacesAndNewlines)
+                    let provider = dot ? nil : model.selectedEngine.providerId
+                    guard !name.isEmpty else { return }
+                    Task { @MainActor in
+                        guard origin == findContext else { return }
+                        let result: String?
+                        if let provider { result = await model.renameProviderSession(provider, sid: sid, title: name) }
+                        else { result = await model.renameSession("hermes", sid, title: name) }
+                        if origin == findContext { menuError = result }
                     }
                 }
             }
             .confirmationDialog("归档当前会话？", isPresented: $archive) {
                 Button("归档", role: .destructive) {
-                    guard let sid = currentID else { return }
-                    Task {
-                        menuError = await model.archiveSession("hermes", sid)
-                        if menuError == nil { await model.loadSessions("hermes") }
+                    guard let origin = actionOrigin, origin == findContext, !dot,
+                          model.selectedEngine == .hermes, let sid = currentID else { return }
+                    Task { @MainActor in
+                        guard origin == findContext else { return }
+                        let result = await model.archiveSession("hermes", sid)
+                        guard origin == findContext else { return }
+                        menuError = result
+                        if result == nil { await model.loadSessions("hermes") }
                     }
                 }
             }
@@ -490,8 +584,8 @@ struct ChatRootView: View {
             DotChat(model: model, findTarget: findTarget)
         } else {
             switch model.selectedEngine {
-            case .provider(let id): ModelChatView(model: model, providerId: id).id(id)
-            case .hermes: HermesChatView(model: model)
+            case .provider(let id): ModelChatView(model: model, providerId: id, findTarget:findTarget).id(id)
+            case .hermes: HermesChatView(model: model, findTarget:findTarget)
             case .dsh: DSHServerView(model: model)
             case .dshmac: DSHMacView(model: model)
             case .codex: CodexView(model: model)
@@ -518,14 +612,17 @@ struct ChatRootView: View {
                 }
             }
             if currentID != nil && currentPermits {
-                Button { renameValue = ""; rename = true } label: { Label("重命名", systemImage: "pencil") }.disabled(busy)
+                Button { actionOrigin = findContext; renameValue = ""; rename = actionOrigin != nil } label: { Label("重命名", systemImage: "pencil") }.disabled(busy)
                 if !currentMessages.isEmpty {
                     ShareLink(item: currentMessages.map { ($0.role == "user" ? "我：" : "回复：") + $0.text }.joined(separator: "\n\n")) { Label("分享会话", systemImage: "square.and.arrow.up") }
-                    Button { findQuery = ""; findTarget = nil; findChat = true } label: { Label("在会话中查找", systemImage: "magnifyingglass") }
+                    Button { exportOrigin = findContext; showConversationExport = canExportChat } label: {
+                        Label("导出本机会话",systemImage:"square.and.arrow.down")
+                    }.disabled(!canExportChat)
+                    Button { findOrigin = findContext; findTarget = nil; findChat = findOrigin != nil } label: { Label("在会话中查找", systemImage: "magnifyingglass") }
                 }
                 if dot || model.selectedEngine == .hermes {
-                    Button { showFiles = true } label: { Label("已上传的文件", systemImage: "paperclip") }
-                    if !dot { Button { archive = true } label: { Label("归档", systemImage: "archivebox") }.disabled(busy) }
+                    Button { filesOrigin=findContext; filesLogin=model.cookie; showFiles=filesOrigin != nil && filesLogin != nil } label: { Label("已上传的文件", systemImage: "paperclip") }
+                    if !dot { Button { actionOrigin = findContext; archive = actionOrigin != nil } label: { Label("归档", systemImage: "archivebox") }.disabled(busy) }
                 }
             }
             if model.checkBiometric() { Button { model.setBiometric(true) } label: { Label("锁定天枢", systemImage: "lock.shield") } }
@@ -597,6 +694,16 @@ struct DotChat: View {
                                 session: sid, server: server)
         }
     }
+    private var draftEditAction: ((String) -> Void)? {
+        guard let sid = model.dotSessionId, model.chatPrivacyPermits("hermes",sid),
+              model.dotDraft.isEmpty, model.dotFiles.isEmpty, model.dotPhotos.isEmpty else { return nil }
+        let server = model.serverURL
+        return { text in
+            guard model.authenticated, !model.locked, model.serverURL == server, model.dotSessionId == sid,
+                  model.chatPrivacyPermits("hermes",sid), model.dotFiles.isEmpty, model.dotPhotos.isEmpty else { return }
+            if model.dotDraft.isEmpty { model.dotDraft = text }
+        }
+    }
     var body: some View {
         VStack(spacing: 0) {
             if let err = model.dotError { ErrorBanner(err) { Task { await model.refreshDot() } } }
@@ -607,9 +714,7 @@ struct DotChat: View {
             }
             ConversationFeed(messages: model.dotMessages, pending: model.dotPendingText,
                              status: model.dotPendingStatus, streaming: model.dotStreaming,
-                             conversationKey: model.dotSessionId.map { "dot:" + $0 }, scrollTarget: findTarget, onEditUserMessage: model.dotDraft.isEmpty && model.dotFiles.isEmpty && model.dotPhotos.isEmpty ? { text in
-                                 if model.dotDraft.isEmpty { model.dotDraft = text }
-                             } : nil, onSaveReply: saveReply) { item in
+                             conversationKey: model.dotSessionId.map { "dot:" + $0 }, scrollTarget: findTarget, onEditUserMessage:draftEditAction, onSaveReply: saveReply) { item in
                 selected = SelectedAttachment(item: item, agent: "hermes", sid: model.dotSessionId ?? "")
             }.id(model.dotSessionId)
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -619,7 +724,7 @@ struct DotChat: View {
         .sheet(item: $selected) { AttachmentPreviewSheet(model: model, selection: $0) }
         .sheet(item: $saveRequest) { request in
             if sameAllowedSession(request.session, request.server) {
-                NexusDocumentEditor(draft: request.document) { document in
+                NexusDocumentEditor(draft: request.document,model:model) { document in
                     guard sameAllowedSession(request.session, request.server) else { return false }
                     do { try NexusDocumentStore.add(document, server: request.server); return true }
                     catch { saveError = "本机资料空间写入失败。"; return false }

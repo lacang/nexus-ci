@@ -19,7 +19,7 @@ struct RepoUpdate:Decodable,Identifiable {
 }
 enum GitSource {
     static let key = "github.read.v1"
-    static func read<T:Decodable>(_ path:String,as type:T.Type) async throws -> T {
+    static func read<T:Decodable>(_ path:String,as type:T.Type,maxBytes:Int?=nil) async throws -> T {
         guard let token = KeychainStore.load(key:key), !token.isEmpty else { throw URLError(.userAuthenticationRequired) }
         guard let url = URL(string:"https://api.github.com/"+path),url.host=="api.github.com" else { throw URLError(.badURL) }
         var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:18)
@@ -27,7 +27,20 @@ enum GitSource {
         request.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
         let session = URLSession(configuration:.ephemeral)
         defer { session.finishTasksAndInvalidate() }
-        let (data,response) = try await session.data(for:request)
+        let data:Data, response:URLResponse
+        if let cap=maxBytes {
+            let (bytes,reply)=try await session.bytes(for:request)
+            guard reply.expectedContentLength<=Int64(cap) else {throw URLError(.dataLengthExceedsMaximum)}
+            if (reply as? HTTPURLResponse)?.statusCode != 200 {data=Data()} else {
+                var buffer=Data()
+                for try await byte in bytes {
+                    guard buffer.count<cap else{throw URLError(.dataLengthExceedsMaximum)}
+                    buffer.append(byte)
+                }
+                data=buffer
+            }
+            response=reply
+        } else { (data,response)=try await session.data(for:request) }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw NSError(domain:"GitHub",code:1,userInfo:[NSLocalizedDescriptionKey:"GitHub 请求失败（HTTP "+String((response as? HTTPURLResponse)?.statusCode ?? 0)+"），请检查授权及仓库读取范围。"])
         }
@@ -184,6 +197,8 @@ struct RepoPage:View {
                 Text(repo.description ?? repo.default_branch)
                 Link("在 GitHub 打开",destination:repo.html_url)
                 NavigationLink("关联任务与对话") { WorkList(model:model,repo:repo) }
+                NavigationLink("工作流状态与构建产物") { NexusGitBuildsView(model:model,repo:repo) }
+                NavigationLink("分支与源码变更") { NexusGitAuditView(model:model,repo:repo,kind:.branches,heading:"分支与提交") }
                 Button(attached ? "已备选，返回首页选择共享":"将仓库简介和下列提交摘要加入共享备选") {
                     model.repoContext = repo.full_name+"\n"+(repo.description ?? "")+"\n"+updates.map{String($0.sha.prefix(8))+" "+String($0.commit.message.prefix(256))}.joined(separator:"\n")
                     attached = true

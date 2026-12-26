@@ -10,6 +10,7 @@ func activityLabel(_ value: String?) -> String {
 
 struct NexusBackdrop: View {
     @AppStorage("accentIndex") var hue = 0
+    @AppStorage("nexus.customAccentHex") private var customAccent = ""
     @AppStorage("dot.face") private var profile = Data()
     var followPersona = false
     @Environment(\.accessibilityReduceMotion) var reduced
@@ -20,7 +21,7 @@ struct NexusBackdrop: View {
     var body: some View {
         ZStack {
             Color.chatPaper
-            RadialGradient(colors:[(followPersona ? Persona.palette[Persona.read(profile).hue] : Self.tint(hue)).opacity(0.065),.clear],center:drift ? .topTrailing : .topLeading,startRadius:0,endRadius:440)
+            RadialGradient(colors:[(followPersona ? Persona.palette[Persona.read(profile).hue] : NexusAppearanceValues.tint(hue, hex:customAccent)).opacity(0.065),.clear],center:drift ? .topTrailing : .topLeading,startRadius:0,endRadius:440)
             RadialGradient(colors:[Color.indigo.opacity(0.045),.clear],center:drift ? .bottomLeading : .bottomTrailing,startRadius:0,endRadius:360)
         }.ignoresSafeArea().allowsHitTesting(false)
         .onAppear { if !reduced { withAnimation(.easeInOut(duration:14).repeatForever(autoreverses:true)) { drift = true } } }
@@ -36,6 +37,12 @@ struct Persona: Codable, Equatable {
     // 0 sculptural sprite, 1 minimal, 2 animal, 3 robot, 4 local OBJ, 5 original stylized human.
     var mode=0, customAssetID=""
     var temperament="", address="", speechStyle=""
+    // Optional, per-outfit, local synthesis only. Old profiles follow the
+    // global voice settings; these preferences never leave via profile sharing.
+    var localVoiceID: String?
+    var localRate: Double?
+    var localPitch: Double?
+    var hasLocalSpeechProfile: Bool { localVoiceID != nil || localRate != nil || localPitch != nil }
     static let palette:[Color] = [
         Color(red:0.91,green:0.24,blue:0.49),Color(red:0.48,green:0.43,blue:0.93),
         Color(red:0.10,green:0.46,blue:0.74),Color(red:0.20,green:0.70,blue:0.62),
@@ -46,6 +53,7 @@ struct Persona: Codable, Equatable {
     static let paletteNames=["柔粉","雾紫","天空蓝","薄荷绿","明黄","兰紫","墨黑","暖白","青柠","雪白","深紫"]
     enum CodingKeys: String, CodingKey {
         case name,body,hue,eyes,glasses,ornament,metal,texture,eyeHue,material,light,expression,motion,mode,customAssetID,temperament,address,speechStyle
+        case localVoiceID,localRate,localPitch
     }
     init() {}
     init(from decoder: Decoder) throws {
@@ -58,6 +66,9 @@ struct Persona: Codable, Equatable {
         eyeHue=int(.eyeHue,eyeHue); material=int(.material,material); light=int(.light,light); expression=int(.expression,expression); motion=int(.motion,motion)
         mode=int(.mode,mode); customAssetID=str(.customAssetID,customAssetID)
         temperament=str(.temperament,temperament); address=str(.address,address); speechStyle=str(.speechStyle,speechStyle)
+        localVoiceID=try? c.decode(String.self,forKey:.localVoiceID)
+        localRate=try? c.decode(Double.self,forKey:.localRate)
+        localPitch=try? c.decode(Double.self,forKey:.localPitch)
         self=normalized
     }
     var normalized: Persona {
@@ -78,6 +89,11 @@ struct Persona: Codable, Equatable {
         p.temperament=String(temperament.prefix(160))
         p.address=String(address.prefix(40))
         p.speechStyle=String(speechStyle.prefix(160))
+        if let value=localVoiceID?.trimmingCharacters(in:.whitespacesAndNewlines), !value.isEmpty,
+           value.utf8.count <= 256, value.rangeOfCharacter(from:.controlCharacters) == nil { p.localVoiceID=value }
+        else { p.localVoiceID=nil }
+        p.localRate=localRate.flatMap { $0.isFinite ? min(1,max(0,$0)) : nil }
+        p.localPitch=localPitch.flatMap { $0.isFinite ? min(2,max(0.5,$0)) : nil }
         return p
     }
     var renderKey: String {
@@ -98,6 +114,7 @@ struct AvatarProfileEnvelope: Codable, Equatable {
         let normalized=profile.normalized
         var portable=normalized
         portable.customAssetID="" // UUID is only meaningful on this device
+        portable.localVoiceID=nil; portable.localRate=nil; portable.localPitch=nil
         self.schemaVersion=normalized.mode==5 ? 2:1;self.revision=revision;self.profile=portable
         self.asset=normalized.mode==4 ? AvatarAssetStore.descriptor(normalized.customAssetID):nil
     }
@@ -134,6 +151,8 @@ struct AvatarProfileArchive:Codable,Equatable {
     func validatedProfile() throws -> (Persona,String?) {
         guard supportsCurrentApp else {throw AvatarTransferError.version}
         var p=envelope.profile.normalized
+        // Do not let files or remote profiles enable device-specific voice picks.
+        p.localVoiceID=nil; p.localRate=nil; p.localPitch=nil
         guard p.customAssetID.isEmpty else {throw AvatarTransferError.invalid}
         if p.mode==4 {
             guard let data=obj,let asset=envelope.asset,asset.format=="obj-geometry-v1",
@@ -164,6 +183,13 @@ struct AvatarProfileArchive:Codable,Equatable {
 public enum NexusAvatarProfileCheck {
     /// Pure contract check on Apple CI; no network or persistent asset write.
     public static func run() throws {
+        let legacy=Persona.read(Data(#"{"name":"兼容旧配置"}"#.utf8))
+        precondition(!legacy.hasLocalSpeechProfile)
+        var native=legacy; native.localVoiceID="voice.local.example"; native.localRate=3; native.localPitch=0
+        let stored=try JSONEncoder().encode(native.normalized)
+        let restored=Persona.read(stored)
+        precondition(restored.localVoiceID == native.localVoiceID && restored.localRate == 1 && restored.localPitch == 0.5)
+        precondition(!AvatarProfileEnvelope(profile:restored).profile.hasLocalSpeechProfile)
         var original=Persona();original.mode=3;original.name="契约样本";original.customAssetID=UUID().uuidString
         let archive=try AvatarProfileArchive(profile:original)
         let data=try archive.encoded()
@@ -285,7 +311,7 @@ struct AvatarRenderManifest:Codable {
                     paths+=coords+" Z "
                 }
                 shapes+="<path d=\"\(paths)\" fill=\"none\" stroke=\"\(c)\" stroke-width=\"0.65\" opacity=\"0.8\"/>"
-            }else{shapes+=rect(48,48,104,104,18,c)}
+            }
         default:
             shapes+=rect(65,123,70,48,15,c)+ellipse(100,73,58,60,"#382023")+ellipse(100,78,50,50,"#FAC9AD")
             shapes+=ellipse(79,78,9,12,eye)+ellipse(121,78,9,12,eye)+ellipse(100,102,6,3,"#82414D")
@@ -294,6 +320,7 @@ struct AvatarRenderManifest:Codable {
         return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\">"+shapes+"</svg>"
     }
     func encoded()throws->Data {
+        guard modeID != "obj-geometry-v1" || geometry != nil else {throw AvatarTransferError.asset}
         let data=try JSONEncoder().encode(self)
         guard data.count<=128*1024 else {throw AvatarTransferError.invalid}
         return data
@@ -466,7 +493,7 @@ struct DotFace: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var phase
     @State private var lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
-    @State private var rested=false
+    @State private var restedFor:AvatarIdleWindow?
     var active=false
     var preview:Persona?=nil
     var mood:DotMood?=nil
@@ -482,7 +509,13 @@ struct DotFace: View {
     }
     private var appearance: Persona { (preview ?? Persona.read(stored)).normalized }
     private var state: DotMood { mood ?? (active ? .thinking : .idle) }
-    private var visibleState: DotMood { state == .idle && rested ? .sleeping:state }
+    private var idleWindow:AvatarIdleWindow {
+        .init(idle:state == .idle,foreground:phase == .active,thumbnail:thumbnail,
+              tap:tapToken,replay:replayToken,online:connectionOnline)
+    }
+    private var visibleState: DotMood {
+        idleWindow.eligible && restedFor==idleWindow ? .sleeping:state
+    }
     private var still: Bool { reduced || lowPower || phase != .active || appearance.motion == 3 || thumbnail }
     private var renderTier:AvatarRenderTier {
         #if os(macOS)
@@ -518,12 +551,13 @@ struct DotFace: View {
         }.aspectRatio(1,contentMode:.fit)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task(id:state) {
-            rested=false
-            if state == .idle && !thumbnail {
-                try? await Task.sleep(nanoseconds:45_000_000_000)
-                if !Task.isCancelled { rested=true }
-            }
+        .task(id:idleWindow) {
+            let window=idleWindow
+            restedFor=nil
+            guard window.eligible else{return}
+            do {try await Task.sleep(nanoseconds:45_000_000_000)} catch {return}
+            guard !Task.isCancelled else{return}
+            restedFor=window
         }
         .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)) { _ in
             lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -551,26 +585,25 @@ struct DotFace: View {
                             .overlay(Circle().fill(.white.opacity(0.46)).frame(width:size*0.12,height:size*0.12))}
                     }.offset(y:-size*0.26)
                     Ellipse().fill(color.gradient).frame(width:size*0.67,height:size*0.57).offset(y:-size*0.035)
-                    HStack(spacing:size*0.11){ForEach(0..<2,id:\.self){_ in Capsule().fill(.black.opacity(0.9)).frame(width:size*0.09,height:size*0.13)}}.offset(y:-size*0.06)
+                    HStack(spacing:size*0.11){ForEach(0..<2,id:\.self){_ in NexusAvatarEyeSwatch(index:p.eyes,tint:p.eyeHue<0 ? .black:Persona.palette[p.eyeHue],side:size*0.15)}}.offset(y:-size*0.06)
                     Ellipse().fill(.white.opacity(0.65)).frame(width:size*0.22,height:size*0.13).offset(y:size*0.10)
                     Capsule().fill(.black.opacity(0.8)).frame(width:size*0.06,height:size*0.04).offset(y:size*0.07)
                 case 3:
                     RoundedRectangle(cornerRadius:size*0.12).fill(color).frame(width:size*0.45,height:size*0.34).offset(y:size*0.25)
                     RoundedRectangle(cornerRadius:size*0.16).fill(color.gradient).frame(width:size*0.70,height:size*0.52).offset(y:-size*0.055)
                     RoundedRectangle(cornerRadius:size*0.11).fill(Color.black.opacity(0.86)).frame(width:size*0.56,height:size*0.34).offset(y:-size*0.055)
-                    HStack(spacing:size*0.095){ForEach(0..<2,id:\.self){_ in Capsule().fill(eyeColor).frame(width:size*0.09,height:size*0.13)}}.offset(y:-size*0.055)
+                    HStack(spacing:size*0.095){ForEach(0..<2,id:\.self){_ in NexusAvatarEyeSwatch(index:p.eyes,tint:eyeColor,side:size*0.15)}}.offset(y:-size*0.055)
                     Capsule().fill(color).frame(width:size*0.045,height:size*0.17).offset(y:-size*0.37)
                     Circle().fill(eyeColor).frame(width:size*0.1,height:size*0.1).offset(y:-size*0.47)
                 case 5:
                     Capsule().fill(color).frame(width:size*0.42,height:size*0.35).offset(y:size*0.24)
                     Ellipse().fill(Color(red:0.22,green:0.12,blue:0.11)).frame(width:size*0.63,height:size*0.61).offset(y:-size*0.12)
                     Ellipse().fill(Color(red:0.98,green:0.79,blue:0.68)).frame(width:size*0.53,height:size*0.51).offset(y:-size*0.10)
-                    HStack(spacing:size*0.10){ForEach(0..<2,id:\.self){_ in Capsule().fill(.black.opacity(0.80)).frame(width:size*0.075,height:size*0.12)}}.offset(y:-size*0.08)
+                    HStack(spacing:size*0.10){ForEach(0..<2,id:\.self){_ in NexusAvatarEyeSwatch(index:p.eyes,tint:p.eyeHue<0 ? Color(red:0.27,green:0.16,blue:0.12):Persona.palette[p.eyeHue],side:size*0.14)}}.offset(y:-size*0.08)
                     Capsule().fill(Color(red:0.42,green:0.17,blue:0.20)).frame(width:size*0.08,height:size*0.026).offset(y:size*0.08)
                     HStack(spacing:size*0.02){ForEach(0..<3,id:\.self){_ in Ellipse().fill(Color(red:0.22,green:0.12,blue:0.11)).frame(width:size*0.17,height:size*0.22)}}.offset(y:-size*0.30)
                 default:
-                    RoundedRectangle(cornerRadius:size*0.10).fill(color.opacity(0.17)).frame(width:size*0.58,height:size*0.58)
-                    Text("OBJ").font(.system(size:size*0.18,weight:.semibold)).foregroundStyle(.secondary)
+                    NexusOBJThumb(asset:p.customAssetID,tint:color)
                 }
             }.frame(width:size,height:size)
         }
@@ -712,7 +745,11 @@ struct FaceStudio: View {
                             Haptics.tick(); update { $0[keyPath:keys[part]]=i }
                         } label: {
                             VStack(spacing:8) {
-                                DotFace(preview:sample(i),thumbnail:true).frame(height:69)
+                                if part>=4 {
+                                    NexusAvatarOptionSwatch(part:part,index:i,tint:tint).frame(height:69)
+                                }else{
+                                    DotFace(preview:sample(i),thumbnail:true).frame(height:69)
+                                }
                                 Text(labels[part][i]).font(.caption.weight(selected ? .semibold:.regular)).foregroundStyle(Color.primary)
                             }
                             .frame(maxWidth:.infinity).padding(.vertical,12)
@@ -806,12 +843,14 @@ struct FaceStudio: View {
                 Section("名称") {
                     TextField("Dot 名称",text:Binding(get:{draft.name},set:{value in update{$0.name=String(value.prefix(40))}}))
                 }
+                PersonaNativeVoiceSection(profile: draft) { value in update { $0=value } }
                 Section("交流偏好") {
                     TextField("希望怎样称呼你",text:Binding(get:{draft.address},set:{value in update{$0.address=String(value.prefix(40))}}))
                     TextField("希望的性格",text:Binding(get:{draft.temperament},set:{value in update{$0.temperament=String(value.prefix(160))}}),axis:.vertical).lineLimit(2...4)
                     TextField("希望的交流风格",text:Binding(get:{draft.speechStyle},set:{value in update{$0.speechStyle=String(value.prefix(160))}}),axis:.vertical).lineLimit(2...4)
                 }
-                Section { Text("这些偏好保存在当前形象配置中，可随 JSON 或共享区主动迁移。当前未接入智能体人格执行层，不代表模型已经改变回答风格。不会覆盖记忆、会话、已有模型系统指令。").font(.footnote).foregroundStyle(.secondary) }
+                if let model { NexusPersonaGrantPanel(model:model,saved:Persona.read(saved),draft:draft) }
+                Section { Text("保存形象不代表允许模型读取偏好。JSON 导出和设备间共享始终是单独的主动操作。").font(.footnote).foregroundStyle(.secondary) }
             }
             .navigationTitle("名称与交流偏好")
             .toolbar {ToolbarItem(placement:.confirmationAction){Button("完成编辑"){showPersonaPreferences=false}}}
@@ -859,7 +898,8 @@ struct FaceStudio: View {
                     previewMood=taps%3 == 1 ? .completed:(taps%3 == 2 ? .thinking:.idle)
                     play=previewMood != .idle
                 }
-                .simultaneousGesture(DragGesture(minimumDistance:10).updating($drag) { value,state,_ in state=value.translation })
+                .simultaneousGesture(DragGesture(minimumDistance:10).updating($drag) { value,state,_ in state=value.translation }
+                    .onEnded { _ in taps &+= 1 })
                 .animation(reduced ? nil:.spring(response:0.32,dampingFraction:0.48),value:drag)
                 .accessibilityLabel("实时三维形象预览，点击切换动作")
             previewControls
@@ -961,7 +1001,10 @@ struct FaceStudio: View {
         draftAssets=[]
     }
     private func save() {
-        if let data=try? JSONEncoder().encode(draft.normalized) { saved=data;cleanupDraftAssets(keeping:draft);Haptics.success();dismiss() }
+        if let data=try? JSONEncoder().encode(draft.normalized) {
+            if NexusPersonaContract.Fields(draft) != NexusPersonaContract.Fields(Persona.read(saved)) { NexusPersonaContract.revoke() }
+            saved=data;cleanupDraftAssets(keeping:draft);Haptics.success();dismiss()
+        }
     }
 }
 

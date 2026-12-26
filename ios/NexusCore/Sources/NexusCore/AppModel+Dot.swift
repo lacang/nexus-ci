@@ -115,7 +115,7 @@ extension AppModel {
         }
     }
 
-    public func sendDot(_ text: String, photos: [Data] = [], files: [PendingAttachment] = [], requestID: UUID? = nil) async {
+    public func sendDot(_ text: String, photos: [Data] = [], files: [PendingAttachment] = [], requestID: UUID? = nil, consumeComposer: Bool = true) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard chatPrivacyPermits("hermes", dotSessionId) else { return }
         guard !Task.isCancelled, !dotStreaming, !dotPreparing, !trimmed.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
@@ -125,12 +125,12 @@ extension AppModel {
         dotPreparing = true
         dotError = nil
         let route = dotRoute
-        let job = Task { await performDot(trimmed, photos:photos, files:files, run:run, route:route) }
+        let job = Task { await performDot(trimmed, photos:photos, files:files, run:run, route:route, consumeComposer:consumeComposer) }
         dotJob = job
         await job.value
     }
 
-    private func performDot(_ trimmed:String, photos:[Data], files:[PendingAttachment], run:UUID, route:RouteChoice) async {
+    private func performDot(_ trimmed:String, photos:[Data], files:[PendingAttachment], run:UUID, route:RouteChoice, consumeComposer:Bool) async {
         defer {
             if run == dotRun {
                 dotPreparing = false; dotStreaming = false; dotJob = nil
@@ -168,10 +168,12 @@ extension AppModel {
         let content = ([trimmed] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
         let baseline = dotMessages.count
         dotMessages.append(ChatMessage(role: "user", text: trimmed, attachments: uploaded, localImages: photos))
-        dotFiles = []
-        dotPhotos = []
+        if consumeComposer {
+            dotFiles = []
+            dotPhotos = []
+            if dotDraft.trimmingCharacters(in:.whitespacesAndNewlines) == trimmed { dotDraft = "" }
+        }
         dotPreparing = false
-        if dotDraft.trimmingCharacters(in:.whitespacesAndNewlines) == trimmed { dotDraft = "" }
         dotStreaming = true
         dotPendingText = ""
         dotSteps = []
@@ -186,6 +188,10 @@ extension AppModel {
         var data:[String:Any] = ["text":content,"images":images,"request_id":run.uuidString]
         if !route.model.isEmpty {
             data["provider"] = route.provider; data["model"] = route.model; data["effort"] = route.effort
+        }
+        // Authorize immediately before send, after uploads and request ownership checks.
+        if let pref=NexusPersonaContract.payload(server:serverURL,sessionID:sid,agent:"hermes",routed:!route.model.isEmpty,profile:Persona.read(UserDefaults.standard.data(forKey:"dot.face") ?? Data())) {
+            data["persona_preferences"]=pref
         }
         let body = jsonBody(data)
         let endpoint = route.model.isEmpty ? "message":"routed-message"
@@ -226,8 +232,10 @@ extension AppModel {
                 definitelyRejected = !accepted && [400,403,404,413,422].contains(http)
                 if definitelyRejected, dotMessages.count == baseline + 1 {
                     dotMessages.removeLast()
-                    if dotDraft.isEmpty { dotDraft = trimmed }
-                    dotPhotos = photos; dotFiles = files
+                    if consumeComposer {
+                        if dotDraft.isEmpty { dotDraft = trimmed }
+                        dotPhotos = photos; dotFiles = files
+                    }
                 }
             } else if let network = error as? URLError {
                 streamError = network.code == .timedOut ? "服务器响应超时，未重复发送。" : network.localizedDescription
