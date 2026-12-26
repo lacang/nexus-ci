@@ -201,6 +201,20 @@ final class TapTests:XCTestCase {
             "Keyboard visible: " + String(app.keyboards.firstMatch.exists),
             "Synthetic accessibility hierarchy:", app.debugDescription
         ].joined(separator: "\n")
+        // The job log is the first diagnostic transport. Full XCResult/video
+        // can exceed connector limits, so never hide the hit-test facts in it.
+        print("NEXUS_DOCK_DIAGNOSTIC_BEGIN")
+        print(detail)
+        for id in ["house", "person.2", "terminal", "circle.grid.2x2.fill"] {
+            let item = app.buttons.matching(identifier: "dock." + id).firstMatch
+            if item.exists {
+                print("DOCK " + id + " frame=" + String(describing: item.frame)
+                    + " enabled=" + String(item.isEnabled)
+                    + " hittable=" + String(item.isHittable)
+                    + " selected=" + String(item.isSelected))
+            } else { print("DOCK " + id + " missing") }
+        }
+        print("NEXUS_DOCK_DIAGNOSTIC_END")
         let attachment = XCTAttachment(string: detail)
         attachment.name = "SYNTHETIC-dock-diagnostic-" + identifier
         attachment.lifetime = .keepAlways
@@ -360,6 +374,22 @@ final class TapTests:XCTestCase {
         shot(app, "02-drawer-opaque-open")
         drawerButton(app, "drawer.close")
         assertDrawerClosed(app, "opaque-close")
+    }
+    @MainActor func testActivityEntryUnauthenticated() {
+        let app = openScene("empty")
+        let more = app.buttons["chat.more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 8) && more.isHittable)
+        more.tap()
+        let activity = app.buttons["活动"].firstMatch
+        XCTAssertTrue(activity.waitForExistence(timeout: 8) && activity.isHittable)
+        activity.tap()
+        XCTAssertTrue(app.navigationBars["活动"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["dot.activity.signin"].waitForExistence(timeout: 8)
+            || app.descendants(matching: .any)["dot.activity.signin"].firstMatch.exists,
+            "Synthetic fixture must explicitly show the login-required state, not fabricated activity")
+        let addGoal = app.buttons["dot.activity.newGoal"].firstMatch
+        XCTAssertTrue(addGoal.waitForExistence(timeout:8) && !addGoal.isEnabled, "Unauthenticated fixture must not create or dispatch goals")
+        shot(app, "02-dot-activity-unauthenticated")
     }
     @MainActor func testFirstLevelScreens() {
         for (scene, id) in [
@@ -644,5 +674,35 @@ for appearance in $APPEARANCES; do
         failed=1
     fi
 done
+# Small evidence independent of the potentially hundreds-of-MB video and
+# XCResult. Only explicitly synthetic diagnostics, no account or production.
+python3 - "$OUT" <<'PYDIAG'
+import pathlib, shutil, sys
+root = pathlib.Path(sys.argv[1])
+target = root / "diagnostics-small"
+target.mkdir(exist_ok=True)
+budget = 8 * 1024 * 1024
+seen = []
+candidates = []
+for pattern in ("environment.txt", "results.txt", "*-test-summary.json", "*-test-tests.json",
+                "*/manifest.json", "*/*.txt", "*/*.png"):
+    candidates.extend(sorted(root.glob(pattern)))
+for src in candidates:
+    if not src.is_file() or target in src.parents:
+        continue
+    rel = src.relative_to(root)
+    dest = target / rel
+    if dest.exists():
+        continue
+    size = src.stat().st_size
+    if size > budget or size > 2 * 1024 * 1024:
+        seen.append(f"omitted size {size}: {rel}")
+        continue
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dest)
+    budget -= size
+    seen.append(f"included {size}: {rel}")
+(target / "files.txt").write_text("\n".join(seen) + "\n")
+PYDIAG
 echo "Synthetic preview results: $OUT"
 exit "$failed"

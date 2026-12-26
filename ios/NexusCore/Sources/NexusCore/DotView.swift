@@ -3,6 +3,7 @@ import SwiftUI
 struct DotView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var privacy = NexusChatPrivacy.shared
+    @AppStorage("dot.face") private var face = Data()
     @State private var memoryQuery = ""
     @State private var creating = false
 
@@ -15,14 +16,16 @@ struct DotView: View {
                 VStack {
                     DotFace(active:model.dotStreaming || model.dotPreparing, mood: model.currentDotMood,
                             toolPose: DotToolPose.resolve(status: model.dotPendingStatus), connectionOnline: model.dotStatus?.online).frame(height:130)
+                    Text(Persona.read(face).name).font(NexusFont.headline)
                     Label("编辑形象",systemImage:"pencil")
                 }.frame(maxWidth:.infinity)
             }.listRowBackground(Color.clear)
+            Section { NexusDotActivityEntry(model: model) }
             statusSection
             briefingSection
             memorySection
         }
-        .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("Dot 简报与记忆")
+        .nexusNavigationSurface().navigationTitle("Dot 简报与记忆")
         .refreshable { await model.refreshDot() }
         .task { if !model.dotLoaded { await model.refreshDot() } }
     }

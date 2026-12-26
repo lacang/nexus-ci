@@ -184,6 +184,13 @@ jobs:
           NEXUS_PREVIEW_MODE: ${{ github.event.inputs.preview_mode || 'smoke' }}
           NEXUS_PREVIEW_RECORD_DOCK: '1'
         run: bash preview-chat.sh
+      - name: Upload small real diagnostics separately
+        if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-diagnostics-small
+          path: ios/previews/**/diagnostics-small/**
+          if-no-files-found: ignore
       - name: Upload simulator screenshots
         if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
         uses: actions/upload-artifact@v4
@@ -229,6 +236,13 @@ jobs:
           NEXUS_PREVIEW_MODE: 'full'
           NEXUS_PREVIEW_APPEARANCES: 'light dark'
         run: bash preview-chat.sh
+      - name: Upload small real diagnostics separately
+        if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-chat-diagnostics-small
+          path: ios/previews/**/diagnostics-small/**
+          if-no-files-found: ignore
       - name: Upload simulator screenshots
         if: always() && github.ref == 'refs/heads/mirror/0.9.1-test20'
         uses: actions/upload-artifact@v4

@@ -21,3 +21,6 @@ swiftc "$SRC/NexusDockPolicy.swift" "$TEST/dock/main.swift" -o "$TMP/dock"
 
 swiftc "$SRC/NexusDrawerMotion.swift" "$TEST/drawer/main.swift" -o "$TMP/drawer"
 "$TMP/drawer"
+
+swiftc "$SRC/NexusActivityContract.swift" "$TEST/activity/main.swift" -o "$TMP/activity"
+"$TMP/activity"

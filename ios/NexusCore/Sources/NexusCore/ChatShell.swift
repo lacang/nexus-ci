@@ -221,6 +221,7 @@ struct ChatRootView: View {
     @State private var creating = false
     @State private var showBriefing = false
     @State private var showFaceStudio = false
+    @State private var showActivity = false
     @State private var showProviders = false
 
     @State private var findChat = false
@@ -306,9 +307,12 @@ struct ChatRootView: View {
             }
             .background(NexusSharedBackdrop(followPersona: dot))
             .onChange(of: currentPermits) { allowed in
-                if !allowed { findChat = false; showFiles = false; rename = false; renameValue = ""; showBriefing = false; showFaceStudio = false; archive = false; model.showChatHistory = false }
+                if !allowed { findChat = false; showFiles = false; rename = false; renameValue = ""; showBriefing = false; showFaceStudio = false; showActivity = false; archive = false; model.showChatHistory = false }
             }
             .navigationDestination(isPresented: $showBriefing) { DotView(model: model).nexusVisibleNavigationBar() }
+            .navigationDestination(isPresented: $showActivity) {
+                NexusDotActivityView(model: model).nexusVisibleNavigationBar()
+            }
             .sheet(isPresented: $showFaceStudio) {
                 if dot && currentPermits {
                     NavigationStack { FaceStudio(model: model) }.interactiveDismissDisabled()
@@ -518,6 +522,7 @@ struct ChatRootView: View {
             }
             if model.checkBiometric() { Button { model.setBiometric(true) } label: { Label("锁定天枢", systemImage: "lock.shield") } }
             if dot && currentPermits {
+                Button { showActivity = true } label: { Label("活动", systemImage: "list.bullet.rectangle") }
                 Button { showBriefing = true } label: { Label("简报与记忆", systemImage: "book") }
             } else {
                 Button { model.showChatHistory = true } label: {

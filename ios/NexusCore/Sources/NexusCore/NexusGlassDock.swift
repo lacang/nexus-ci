@@ -28,11 +28,16 @@ struct NexusGlassDock: View {
     }
 
     var body: some View {
-        rail
+        // The only interactive layer is this stable row of ordinary Buttons.
+        // No Button or its label is inside a GlassEffectContainer and neither
+        // glass surface owns accessibility or receives touches.
+        buttonRail
+            .background { selectionRail.allowsHitTesting(false).accessibilityHidden(true) }
             .padding(5)
-            // One continuous backing surface. It lives outside the effect
-            // container so it does not fuse with the moving selection.
-            .nexusGlass(radius: 30)
+            .background {
+                Color.clear.nexusControlGlass(radius: 30, interactive: false)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
             .padding(.horizontal, 20)
             .padding(.vertical, 4)
             .animation(policy.animated ? .spring(response: 0.38, dampingFraction: 0.84) : nil, value: selection)
@@ -44,83 +49,78 @@ struct NexusGlassDock: View {
             }
     }
 
-    @ViewBuilder private var rail: some View {
+    private var buttonRail: some View {
+        HStack(spacing: 5) {
+            ForEach(NexusDockDestination.allCases) { item in
+                dockButton(item)
+            }
+        }
+    }
+
+    private func dockButton(_ item: NexusDockDestination) -> some View {
+        let active = item == selection
+        return Button { select(item) } label: {
+            itemLabel(item, active: active)
+        }
+        .buttonStyle(NexusPressStyle())
+        .accessibilityLabel(item.title)
+        .accessibilityIdentifier("dock." + item.rawValue)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    @ViewBuilder private var selectionRail: some View {
         #if compiler(>=6.2) && os(iOS)
         if #available(iOS 26.0, *), policy.surface == .liquid {
-            liquidRail
+            liquidSelection
         } else {
-            fallbackRail
+            fallbackSelectionRail
         }
         #else
-        fallbackRail
+        fallbackSelectionRail
         #endif
     }
 
     #if compiler(>=6.2) && os(iOS)
     @available(iOS 26.0, *)
-    private var liquidRail: some View {
-        // Exactly one glass effect at rest. A long spacing allows Apple's
-        // matched-geometry transition even when jumping from the first to
-        // the last item; no other glass shape is inside this container.
+    private var liquidSelection: some View {
+        // Exactly one effect at rest; its stable ID moves between the
+        // four layout slots. The entire group is behind the Button row
+        // and hit testing is explicitly disabled by its parent.
         GlassEffectContainer(spacing: 1024) {
             HStack(spacing: 5) {
                 ForEach(NexusDockDestination.allCases) { item in
-                    liquidItem(item)
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            if item == selection {
+                                Color.clear
+                                    .glassEffect(.regular.tint(Color.nexusTextPrimary.opacity(0.10)), in: Capsule())
+                                    .glassEffectID("nexus.dock.selection", in: selectionGlass)
+                                    .glassEffectTransition(policy.animated ? .matchedGeometry : .identity)
+                                    .allowsHitTesting(false).accessibilityHidden(true)
+                            }
+                        }
                 }
             }
         }
-    }
-
-    @available(iOS 26.0, *)
-    private func liquidItem(_ item: NexusDockDestination) -> some View {
-        let active = item == selection
-        return Button { select(item) } label: {
-            if active {
-                itemLabel(item, active: true)
-                    .glassEffect(.regular.tint(Color.nexusTextPrimary.opacity(0.10)).interactive(), in: Capsule())
-                    // A single identity follows selection, NOT a unique ID per tab.
-                    .glassEffectID("nexus.dock.selection", in: selectionGlass)
-                    .glassEffectTransition(policy.animated ? .matchedGeometry : .identity)
-            } else {
-                itemLabel(item, active: false)
-            }
-        }
-        .buttonStyle(NexusPressStyle())
-        .accessibilityLabel(item.title)
-        .accessibilityIdentifier("dock." + item.rawValue)
-        .accessibilityAddTraits(active ? .isSelected : [])
     }
     #endif
 
-    private var fallbackRail: some View {
+    private var fallbackSelectionRail: some View {
         HStack(spacing: 5) {
             ForEach(NexusDockDestination.allCases) { item in
-                fallbackItem(item)
-            }
-        }
-    }
-
-    private func fallbackItem(_ item: NexusDockDestination) -> some View {
-        let active = item == selection
-        return Button { select(item) } label: {
-            itemLabel(item, active: active)
-                .background {
-                    if active {
-                        if policy.animated {
-                            fallbackGlass
-                                .matchedGeometryEffect(id: "nexus.dock.selection", in: fallbackSelection)
-                                .allowsHitTesting(false).accessibilityHidden(true)
-                        } else {
-                            fallbackGlass
-                                .allowsHitTesting(false).accessibilityHidden(true)
+                Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background {
+                        if item == selection {
+                            if policy.animated {
+                                fallbackGlass
+                                    .matchedGeometryEffect(id: "nexus.dock.selection", in: fallbackSelection)
+                            } else {
+                                fallbackGlass
+                            }
                         }
                     }
-                }
+            }
         }
-        .buttonStyle(NexusPressStyle())
-        .accessibilityLabel(item.title)
-        .accessibilityIdentifier("dock." + item.rawValue)
-        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     @ViewBuilder private var fallbackGlass: some View {
