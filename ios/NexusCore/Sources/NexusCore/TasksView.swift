@@ -69,7 +69,7 @@ struct TasksView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(NexusBackdrop())
-            .navigationTitle("任务")
+            .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("任务")
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshTasksV2() }
             .task { await model.refreshTasksV2() }
@@ -185,7 +185,7 @@ struct TaskDetailV2View: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(NexusBackdrop())
-        .navigationTitle(task?.title ?? "任务详情")
+        .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle(task?.title ?? "任务详情")
         .refreshable { await load() }
         .task { await load() }
         .onChange(of: model.lastEventSeq) { _ in

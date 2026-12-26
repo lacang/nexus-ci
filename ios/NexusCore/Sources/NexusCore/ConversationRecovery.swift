@@ -64,3 +64,31 @@ struct EventBytes {
         return parser.feed(line:"")
     }
 }
+
+enum DuplexText {
+    static func clean(_ value:String)->String {
+        String(value.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+    static func tail(_ current:String, after previous:String)->String {
+        guard !previous.isEmpty else { return current }
+        if current.hasPrefix(previous) { return String(current.dropFirst(previous.count)) }
+        let old = clean(previous)
+        guard !old.isEmpty else { return current }
+        let new = clean(current)
+        if old.hasPrefix(new) { return "" }
+        if new.hasPrefix(old) {
+            var n = old.count
+            return String(current.drop(while:{ ch in
+                if !ch.isLetter && !ch.isNumber { return true }
+                if n == 0 { return false }
+                n -= 1; return true
+            }))
+        }
+        return current
+    }
+    static func echoes(_ fresh:String,in spoken:String)->Bool {
+        let value = clean(fresh)
+        if ["停","停下","等下","暂停","等等","打住","别说了","stop"].contains(value) { return false }
+        return value.count >= 2 && clean(spoken).contains(value)
+    }
+}

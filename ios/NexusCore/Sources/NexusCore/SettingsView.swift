@@ -132,7 +132,7 @@ struct SettingsView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(NexusBackdrop())
-            .navigationTitle("设置")
+            .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("设置")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } }
             }

@@ -185,6 +185,7 @@ extension AppModel {
         providerPendingStatus[providerId] = "正在思考…"
         Haptics.impact()
         var payload: [String: Any] = ["text": sendText, "system":personalContext]
+        sharedBySession.removeValue(forKey:providerId+"/"+sid)?.apply(to:&payload)
         if !images.isEmpty {
             payload["images"] = images.map { ["media_type": $0.media_type, "data": $0.data] }
         }

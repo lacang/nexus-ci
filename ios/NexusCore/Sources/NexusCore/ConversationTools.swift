@@ -61,6 +61,8 @@ final class NexusDictation: ObservableObject {
     private var audio: AVAudioEngine?
     private var recognition: SFSpeechRecognitionTask?
     private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var keepSession = false
+    @Published var segment = UUID()
     func start(duplex:Bool = false) async {
         guard !active, audio == nil else { return }
         problem = nil
@@ -78,6 +80,7 @@ final class NexusDictation: ObservableObject {
         do {
             let session = AVAudioSession.sharedInstance()
             try Task.checkCancellation()
+            keepSession = duplex
             if duplex { try session.setCategory(.playAndRecord,mode:.voiceChat,options:[.defaultToSpeaker,.allowBluetooth]) }
             else { try session.setCategory(.record, mode: .measurement, options: []) }
             try session.setActive(true)
@@ -93,12 +96,15 @@ final class NexusDictation: ObservableObject {
             }
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { audioBuffer, _ in buffer.append(audioBuffer) }
             audio = engine; request = buffer
+            segment = UUID()
             text = ""
             recognition = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
                 Task { @MainActor in
                     guard let self, self.request === buffer else { return }
                     if let result { self.text = result.bestTranscription.formattedString }
-                    if result?.isFinal == true || error != nil { self.stop() }
+                    if result?.isFinal == true || error != nil {
+                        self.stop(restarting:self.keepSession)
+                    }
                 }
             }
             engine.prepare()
@@ -109,13 +115,16 @@ final class NexusDictation: ObservableObject {
             problem = "无法启动麦克风。"
         }
     }
-    func stop() {
+    func stop(restarting:Bool = false) {
         if let audio { audio.stop(); audio.inputNode.removeTap(onBus: 0) }
         audio = nil
         request?.endAudio()
         recognition?.cancel()
         request = nil; recognition = nil; active = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if !restarting {
+            keepSession = false
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 }
 

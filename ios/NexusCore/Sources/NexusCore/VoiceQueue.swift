@@ -30,6 +30,8 @@ import AVFoundation
                 while !queue.isEmpty {
                     try Task.checkCancellation()
                     while paused { try await Task.sleep(nanoseconds:80_000_000) }
+                    try Task.checkCancellation()
+                    guard token == epoch, !queue.isEmpty else { return }
                     let value = queue.removeFirst().trimmingCharacters(in:.whitespacesAndNewlines)
                     if value.isEmpty { continue }
                     let body = try JSONEncoder().encode(["text":value])
@@ -38,6 +40,8 @@ import AVFoundation
                     let audio = try AVAudioPlayer(data:data)
                     player = audio
                     while paused { try await Task.sleep(nanoseconds:80_000_000) }
+                    try Task.checkCancellation()
+                    guard token == epoch else { return }
                     guard audio.play() else { throw URLError(.cannotDecodeContentData) }
                     while audio.isPlaying || paused { try await Task.sleep(nanoseconds:45_000_000) }
                 }

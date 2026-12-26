@@ -1,0 +1,190 @@
+name: Verify Nexus mobile 091
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, e.g. 0.3.2"
+        required: true
+        default: "0.9.1"
+      force:
+        description: "Force rebuild even if this version already has a successful build"
+        required: false
+        default: "false"
+  push:
+    branches: ["mirror/web091"]
+concurrency:
+  group: client091-${{ github.event.inputs.version || github.ref_name }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/mirror/web091' }}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  guard:
+    # Linux-only version resolution / dedupe: consumes no macOS minutes.
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      skip: ${{ steps.meta.outputs.skip }}
+    steps:
+      - name: Resolve version and deduplicate
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          FORCE: ${{ github.event.inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.1}"; fi
+          VER="${VER#v}"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          SKIP=false
+          if [ "$FORCE" != "true" ] && [ "$REF_TYPE" != "tag" ]; then
+            n=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "${{ github.api_url }}/repos/${{ github.repository }}/actions/workflows/ios-unsigned-ipa.yml/runs?event=push&status=success&per_page=100" \
+              | python3 -c "import json,sys; v=sys.argv[1]; d=json.load(sys.stdin); print(sum(1 for r in d.get('workflow_runs',[]) if r.get('head_branch')=='v'+v))" "$VER" 2>/dev/null || echo 0)
+            if [ "${n:-0}" -gt 0 ]; then
+              SKIP=true
+              echo "Version v${VER} already has a successful build; skipping (set force=true to rebuild)."
+            fi
+          fi
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+  build:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version | tee toolchain.txt
+          xcodebuild -showsdks | tee -a toolchain.txt
+          swift --version | tee -a toolchain.txt
+          sw_vers | tee -a toolchain.txt
+      - name: Install XcodeGen (pinned 2.49.1)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
+          xcodegen --version | tee xcodegen-version.txt
+          test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build unsigned arm64 iOS app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          START=$(date +%s)
+          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build.log | awk '/error:|BUILD SUCCEEDED|BUILD FAILED/ {print substr($0,1,450)}'
+          echo "BUILD_SECONDS=$(( $(date +%s) - START ))" | tee build-meta.txt
+      - name: Validate app bundle and package IPA
+        working-directory: ios
+        env:
+          VER: ${{ needs.guard.outputs.version }}
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "Nexus.app" | head -1)
+          test -d "$APP"
+          /usr/libexec/PlistBuddy -c "Print" "$APP/Info.plist" | tee plist.txt
+          BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
+          BVER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
+          test "$BID" = "com.tianshu.nexus"
+          test "$BVER" = "$VER"
+          # 防回归：开发者门户 appIdName 不接受非 ASCII；CFBundleName/CFBundleDisplayName 必须为纯 ASCII
+          for KEY in CFBundleName CFBundleDisplayName; do
+            VAL=$(/usr/libexec/PlistBuddy -c "Print :$KEY" "$APP/Info.plist")
+            test -n "$VAL"
+            if printf '%s' "$VAL" | LC_ALL=C grep -q '[^ -~]'; then
+              echo "ERROR: $KEY contains non-ASCII characters: $VAL" >&2
+              exit 1
+            fi
+            echo "ASCII_OK $KEY=$VAL" | tee -a build-meta.txt
+          done
+          file "$APP/Nexus" | tee arch.txt
+          lipo -info "$APP/Nexus" | tee -a arch.txt
+          grep -q "arm64" arch.txt
+          rm -rf Payload && mkdir -p Payload
+          cp -R "$APP" Payload/Nexus.app
+          rm -f "Nexus-${VER}-unsigned.ipa"
+          zip -qry "Nexus-${VER}-unsigned.ipa" Payload
+          shasum -a 256 "Nexus-${VER}-unsigned.ipa" | tee "Nexus-${VER}.sha256"
+          SIZE=$(stat -f%z "Nexus-${VER}-unsigned.ipa")
+          echo "IPA_SIZE=$SIZE" | tee -a build-meta.txt
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-${{ needs.guard.outputs.version }}-unsigned-ipa
+          path: |
+            ios/Nexus-*.ipa
+            ios/Nexus-*.sha256
+            ios/plist.txt
+            ios/arch.txt
+            ios/toolchain.txt
+            ios/build-meta.txt
+          retention-days: 90
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Nexus iOS unsigned IPA"
+            echo "- version: ${{ needs.guard.outputs.version }}"
+            echo "- runner: macos-26 (Xcode 26.2, iOS 26.2 SDK)"
+            echo "- status: ${{ job.status }}"
+            if [ -f ios/build-meta.txt ]; then cat ios/build-meta.txt; fi
+            if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+  previews:
+    if: github.ref == 'refs/heads/mirror/web091'
+    runs-on: macos-26
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version | tee toolchain.txt
+          xcodebuild -showsdks | tee -a toolchain.txt
+          swift --version | tee -a toolchain.txt
+          sw_vers | tee -a toolchain.txt
+      - name: Install XcodeGen (pinned 2.49.1)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
+          xcodegen --version | tee xcodegen-version.txt
+          test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
+      - name: Inspect chat screens with synthetic data
+        if: github.ref == 'refs/heads/mirror/web091'
+        working-directory: ios
+        timeout-minutes: 24
+        run: bash preview-chat.sh
+      - name: Upload simulator screenshots
+        if: always() && github.ref == 'refs/heads/mirror/web091'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-previews
+          path: ios/previews/*.png
+  self-test:
+    if: github.ref == 'refs/heads/mirror/web091'
+    runs-on: macos-26
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test session, streaming and DSH navigation contracts
+        working-directory: ios/NexusCore
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+        run: swift run NexusSelfTest

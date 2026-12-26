@@ -64,6 +64,8 @@ final class TapTests:XCTestCase {
             XCTAssertTrue(button.isHittable,id)
             button.tap()
         }
+        tap("sources.open")
+        tap("完成")
         tap("home.history")
         tap("关闭")
         tap("home.more")
@@ -118,7 +120,7 @@ xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl install "$UDID" sim/Build/Products/Debug-iphonesimulator/Nexus.app
 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-for scene in lock harness quick empty message drawer studio gallery dark; do
+for scene in studio quick harness; do
     if [ "$scene" = dark ]; then xcrun simctl ui "$UDID" appearance dark; fi
     xcrun simctl launch --terminate-running-process "$UDID" com.tianshu.nexus "$scene" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
     sleep 4

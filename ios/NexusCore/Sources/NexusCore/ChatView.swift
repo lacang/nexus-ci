@@ -136,6 +136,13 @@ struct ModelChatView: View {
             ConversationFeed(messages: messages, pending: model.providerPendingText[providerId] ?? "",
                              status: model.providerPendingStatus[providerId] ?? "", streaming: streaming)
                 .id(model.providerCurrentSession[providerId])
+            if let sid = model.providerCurrentSession[providerId] {
+                HStack {
+                    SharedButton(model:model,value:$model.sharedBySession[providerId+"/"+sid,default:SharedSelection()],provider:providerId).disabled(streaming)
+                    Text("共享资料与工具").font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                }.padding(.horizontal)
+            }
             composer
         }
         .sheet(isPresented: $model.showChatHistory) {
@@ -385,6 +392,13 @@ struct HermesChatView: View {
                 let sid = item.session_id ?? model.currentSessionId[agent] ?? ""
                 selectedAttachment = SelectedAttachment(item: item, agent: item.agent ?? agent, sid: sid)
             }.id(model.currentSessionId[agent])
+            if let sid = model.providerCurrentSession[providerId] {
+                HStack {
+                    SharedButton(model:model,value:$model.sharedBySession[providerId+"/"+sid,default:SharedSelection()],provider:providerId).disabled(streaming)
+                    Text("共享资料与工具").font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                }.padding(.horizontal)
+            }
             composer
         }
         .sheet(isPresented: $model.showChatHistory) { sessionsSheet }

@@ -45,6 +45,7 @@ struct LiveTalk: View {
         }
         guard !chunk.isEmpty else { return }
         enqueued += chunk
+        echo = String(enqueued.suffix(240))
         if useCloud { cloud.append(chunk,client:model.client); return }
         let utterance = AVSpeechUtterance(string:chunk)
         utterance.voice = AVSpeechSynthesisVoice(language:"zh-CN")
@@ -59,6 +60,10 @@ struct LiveTalk: View {
     @State private var generation = UUID()
     @State private var lastHeard = ""
     @State private var speaking = false
+    @State private var requestTask: Task<Void,Never>?
+    @State private var heardSegment = UUID()
+    @State private var echo = ""
+    @State private var retryAt = Date.distantPast
     @State private var partial = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
@@ -67,7 +72,10 @@ struct LiveTalk: View {
             Text(mode == "dot" ? "Dot":(mode == "quick" ? shortModel(q.model):model.providerName(provider))).font(.title2.bold())
             Spacer()
             DotFace(active:streaming || speaking || !partial.isEmpty).frame(maxHeight:260)
-            Text(paused ? "麦克风已关闭" : (input.problem ?? (streaming ? activityLabel(model.dotPendingStatus) : (speaking ? "讲解中 · 可以插话" : (input.active ? "在听" : "准备中"))))).foregroundStyle(.secondary)
+            if input.problem != nil {
+                Button("重新开启麦克风") { input.stop(); input.problem = nil }
+            }
+            Text(paused ? "麦克风已关闭" : (input.problem ?? (streaming ? activityLabel(mode == "dot" ? model.dotPendingStatus : (mode == "quick" ? q.status : nil)) : (speaking ? "讲解中 · 可以插话" : (input.active ? "在听" : "准备中"))))).foregroundStyle(.secondary)
             ScrollView {
                 Text(partial.isEmpty ? waiting : partial).foregroundStyle(.secondary)
                 Text(output.isEmpty ? reply : output)
@@ -76,7 +84,7 @@ struct LiveTalk: View {
             }.frame(maxHeight:220)
             Spacer()
             HStack(spacing:28) {
-                Button { Haptics.tick(); paused.toggle(); cloud.stop(); generation = UUID(); speaker.stopSpeaking(at:.immediate); input.stop(); partial = ""; lastHeard = ""; waiting = "" } label: {
+                Button { Haptics.tick(); interruptTurn(); paused.toggle(); cloud.stop(); generation = UUID(); speaker.stopSpeaking(at:.immediate); input.stop(); partial = ""; lastHeard = ""; waiting = "" } label: {
                     Image(systemName:paused ? "mic.slash.fill" : "mic.fill").frame(width:62,height:62).nexusGlass(radius:31)
                 }.accessibilityLabel("麦克风")
                 Button { close(); dismiss() } label: {
@@ -86,12 +94,24 @@ struct LiveTalk: View {
         }.padding().background(NexusBackdrop())
         .onDisappear { close() }
         .onChange(of:scene) { if $0 == .background { close(); dismiss() } }
+        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)) { note in
+            guard let kind = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  kind == AVAudioSession.InterruptionType.began.rawValue else { return }
+            interruptTurn(); paused = true; generation = UUID()
+            cloud.stop(); speaker.stopSpeaking(at:.immediate); input.stop()
+            partial = ""; waiting = ""
+        }
         .onChange(of:input.text) { value in
             guard active, !paused, !value.isEmpty else { return }
-            let fresh = value.hasPrefix(lastHeard) ? String(value.dropFirst(lastHeard.count)) : value
+            if heardSegment != input.segment { lastHeard = ""; heardSegment = input.segment }
+            let fresh = DuplexText.tail(value,after:lastHeard)
+            if (speaker.isSpeaking || cloud.playing) && DuplexText.echoes(fresh,in:echo) {
+                lastHeard = value
+                return
+            }
             partial = fresh.trimmingCharacters(in:.whitespacesAndNewlines)
             if !partial.isEmpty {
-                if dispatching && streaming && turn == generation { interruptTurn() }
+                if dispatching && turn == generation { interruptTurn() }
                 cloud.stop()
                 if speaker.isSpeaking { speaker.stopSpeaking(at:.immediate) }
                 generation = UUID()
@@ -99,18 +119,18 @@ struct LiveTalk: View {
         }
         .task(id:partial) {
             guard !partial.isEmpty else { return }
-            do { try await Task.sleep(nanoseconds:950_000_000) } catch { return }
+            do { try await Task.sleep(nanoseconds:670_000_000) } catch { return }
             guard active, !paused else { return }
             waiting += partial
-            lastHeard = input.text
+            lastHeard = heardSegment == input.segment ? input.text : ""
             partial = ""
         }
         .task {
             NexusReplyReader.shared.stop()
             speaker.usesApplicationAudioSession = true
             while active && !Task.isCancelled {
-                if !paused && !input.active && input.problem == nil {
-                    lastHeard = ""
+                if !paused && !input.active && input.problem == nil && Date() >= retryAt && partial.isEmpty {
+                    retryAt = Date().addingTimeInterval(0.8)
                     await input.start(duplex:true)
                     if !active || paused { input.stop(); continue }
                 }
@@ -123,7 +143,7 @@ struct LiveTalk: View {
                     turn = generation; enqueued = ""; dispatching = true
                     let previous = rows.last?.id
                     let request = generation
-                    Task {
+                    requestTask = Task {
                         defer { if turn == request { dispatching = false } }
                         guard active, generation == request else { return }
                         guard active, !paused else { return }
@@ -140,12 +160,13 @@ struct LiveTalk: View {
                         speak(reply,final:true)
                     }
                 }
-                try? await Task.sleep(nanoseconds:200_000_000)
+                try? await Task.sleep(nanoseconds:85_000_000)
             }
         }
     }
     private func interruptTurn() {
         guard dispatching else { return }
+        requestTask?.cancel(); requestTask = nil
         turn = nil
         dispatching = false
         Haptics.tick()

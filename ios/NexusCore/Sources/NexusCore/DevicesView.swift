@@ -55,7 +55,7 @@ struct DevicesView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(NexusBackdrop())
-            .navigationTitle("设备")
+            .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("设备")
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshDevicesLegacy() }
             .task { await model.refreshDevicesLegacy() }
@@ -127,7 +127,7 @@ struct ServerPanelView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(NexusBackdrop())
-        .navigationTitle("云服务器")
+        .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("云服务器")
         .refreshable { await load() }
         .task { await load() }
         .confirmationDialog(
@@ -171,7 +171,7 @@ struct ServerPanelView: View {
                         Section { LoadingRow("正在读取容器日志…") }
                     }
                 }
-                .navigationTitle("容器日志")
+                .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("容器日志")
                 .toolbar { ToolbarItem(placement: .primaryAction) { Button("关闭") { logsName = nil; logsText = nil; logsError = nil } } }
                 .task { await loadLogs(sel.name) }
             }
@@ -568,7 +568,7 @@ struct MacPanelView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(NexusBackdrop())
-        .navigationTitle("Mac")
+        .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("Mac")
         .refreshable { await load() }
         .task { await load() }
         .confirmationDialog(
@@ -912,7 +912,7 @@ struct GenericDevicePanelView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(NexusBackdrop())
-        .navigationTitle(title)
+        .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle(title)
         .refreshable { await load() }
         .task { await load() }
     }

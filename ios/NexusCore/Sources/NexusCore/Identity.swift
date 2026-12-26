@@ -15,8 +15,8 @@ struct NexusBackdrop: View {
     var body: some View {
         ZStack {
             Color.chatPaper
-            RadialGradient(colors:[Self.tint(hue).opacity(0.065),.clear],center:drift ? .topTrailing : .topLeading,startRadius:0,endRadius:440)
-            RadialGradient(colors:[Color.indigo.opacity(0.045),.clear],center:drift ? .bottomLeading : .bottomTrailing,startRadius:0,endRadius:360)
+            RadialGradient(colors:[Self.tint(hue).opacity(0.115),.clear],center:drift ? .topTrailing : .topLeading,startRadius:0,endRadius:440)
+            RadialGradient(colors:[Color.indigo.opacity(0.085),.clear],center:drift ? .bottomLeading : .bottomTrailing,startRadius:0,endRadius:360)
         }.ignoresSafeArea().allowsHitTesting(false)
         .onAppear { if !reduced { withAnimation(.easeInOut(duration:14).repeatForever(autoreverses:true)) { drift = true } } }
     }
@@ -25,8 +25,8 @@ struct NexusBackdrop: View {
 struct Persona: Codable {
     var name = "Dot", body = 1, hue = 0, eyes = 0, glasses = 1, ornament = 1, metal = 2, texture = 0
     static let palette:[Color] = [
-        Color(red:0.97,green:0.39,blue:0.64),Color(red:0.48,green:0.43,blue:0.93),
-        Color(red:0.18,green:0.62,blue:0.92),Color(red:0.20,green:0.75,blue:0.67),
+        Color(red:0.98,green:0.52,blue:0.69),Color(red:0.48,green:0.43,blue:0.93),
+        Color(red:0.24,green:0.66,blue:0.93),Color(red:0.20,green:0.75,blue:0.67),
         Color(red:1,green:0.69,blue:0.25),Color(red:0.76,green:0.47,blue:0.94),
         Color(red:0.20,green:0.20,blue:0.27),Color(red:0.95,green:0.86,blue:0.77),
         Color(red:0.72,green:0.84,blue:0.40)]
@@ -54,10 +54,11 @@ struct DotFace: View {
     @Environment(\.accessibilityReduceMotion) var reduced
     var active = false
     var preview: Persona? = nil
+    var thumbnail = false
     @State private var bounce = false
     var body: some View {
         #if os(iOS)
-        Sculpture(style:preview ?? Persona.read(stored),busy:active,still:reduced)
+        Sculpture(style:preview ?? Persona.read(stored),busy:active,still:reduced || thumbnail)
             .aspectRatio(1,contentMode:.fit).allowsHitTesting(false)
             .background(alignment:.bottom) { Ellipse().fill(.black.opacity(0.095)).frame(height:6).padding(.horizontal,16).blur(radius:6) }
         #else
@@ -75,7 +76,7 @@ struct DotFace: View {
             let color = NexusBackdrop.tint(p.hue)
             let shape = Petal(variant:p.body)
             ZStack {
-                Ellipse().fill(.black.opacity(0.11)).frame(width:size*0.46,height:size*0.045).blur(radius:size*0.035).offset(y:size*0.445)
+                Ellipse().fill(.black.opacity(0.11)).frame(width:size*0.46,height:size*0.085).blur(radius:size*0.035).offset(y:size*0.445)
                 shape.fill(RadialGradient(colors:[color.opacity(0.58),color,color.mixShade],center:.init(x:0.28,y:0.22),startRadius:0,endRadius:size*0.66))
                     .overlay {
                         if p.texture == 0 {
@@ -127,7 +128,8 @@ struct FaceStudio: View {
     let labels = [["圆球","花朵","四叶","三角","云朵","星形"],["水滴","豆豆","圆眼","星光"],["无","圆框","单片","墨镜"],["无","皇冠","耳机","星星","学士帽","嫩芽","心形"],["亮面","柔雾","颗粒"]]
     var body: some View {
         VStack {
-            DotFace(active:play,preview:draft).frame(maxHeight:295).contentShape(Rectangle()).onTapGesture { play.toggle() }
+            DotFace(active:play,preview:draft).frame(maxHeight:320).contentShape(Rectangle()).onTapGesture { play.toggle() }
+            Button("恢复推荐搭配") { Haptics.tick(); let name = draft.name; draft = Persona(); draft.name = name }.font(.footnote)
             TextField("名称",text:$draft.name).font(.title2.bold()).multilineTextAlignment(.center)
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack { ForEach(groups.indices,id:\.self) { i in
@@ -146,7 +148,7 @@ struct FaceStudio: View {
                     ForEach(labels[part].indices,id:\.self) { i in
                         Button { Haptics.tick(); draft[keyPath:keys[part]] = i } label: {
                             VStack {
-                                DotFace(preview:sample(i)).frame(height:76)
+                                DotFace(preview:sample(i),thumbnail:true).frame(height:76)
                                 Text(labels[part][i]).font(.caption)
                             }.frame(maxWidth:.infinity).padding(8).background(Color.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:22))
                             .overlay(RoundedRectangle(cornerRadius:22).stroke(Color.accentColor,lineWidth:draft[keyPath:keys[part]] == i ? 2 : 0))
@@ -157,7 +159,7 @@ struct FaceStudio: View {
         }.padding(.horizontal).background(NexusBackdrop()).navigationTitle("形象")
         .onAppear { draft = Persona.read(saved) }
         .toolbar {
-            Button { for k in keys.indices { draft[keyPath:keys[k]] = Int.random(in:labels[k].indices) }; draft.hue = Int.random(in:0..<6) } label: { Image(systemName:"shuffle") }
+            Button { Haptics.tick(); for k in keys.indices { draft[keyPath:keys[k]] = Int.random(in:labels[k].indices) }; draft.hue = Int.random(in:0..<6) } label: { Image(systemName:"shuffle") }
             Button("保存") { Haptics.success(); saved = (try? JSONEncoder().encode(draft)) ?? saved; dismiss() }.disabled(draft.name.trimmingCharacters(in:.whitespaces).isEmpty)
         }
     }

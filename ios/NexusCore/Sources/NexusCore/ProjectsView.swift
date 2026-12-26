@@ -78,7 +78,7 @@ struct ProjectsView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(NexusBackdrop())
-            .navigationTitle("工程")
+            .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("工程")
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshProjectsV2() }
             .task { await model.refreshProjectsV2() }
@@ -176,7 +176,7 @@ struct ProjectDetailV2View: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(NexusBackdrop())
-        .navigationTitle(project?.displayName ?? projectId)
+        .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle(project?.displayName ?? projectId)
         .refreshable { await load(force: true) }
         .task { await load(force: false) }
         .sheet(item: $selectedDeliverable) { sel in

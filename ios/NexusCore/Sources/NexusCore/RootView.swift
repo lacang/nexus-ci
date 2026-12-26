@@ -48,6 +48,8 @@ public struct MainTabs: View {
         ZStack(alignment: .leading) {
             VStack(spacing:0) {
                 pages.frame(maxWidth: .infinity,maxHeight:.infinity)
+                    .environment(\.defaultMinListRowHeight,48)
+                    .font(.body)
                 if !keyboardVisible { dock }
             }.background(NexusBackdrop())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -102,10 +104,10 @@ public struct MainTabs: View {
             dockButton("首页", symbol: "house", active: !model.showFeatureHub && model.quick) {
                 model.showFeatureHub = false; model.selectedTab = .dot; model.quick = true
             }
-            dockButton("智能体", symbol: "person.2", active: !model.showFeatureHub && !model.quick && ((model.selectedTab == .chat && ![.dsh,.dshmac].contains(model.selectedEngine)) || model.selectedTab == .dot)) {
+            dockButton("智能体", symbol: "bubble.left.and.bubble.right", active: !model.showFeatureHub && !model.quick && ((model.selectedTab == .chat && ![.dsh,.dshmac].contains(model.selectedEngine)) || model.selectedTab == .dot)) {
                 model.showFeatureHub = false; model.selectedTab = .dot
             }
-            dockButton("DSH", symbol: "terminal", active: !model.showFeatureHub && model.selectedTab == .chat && [.dsh,.dshmac].contains(model.selectedEngine)) {
+            dockButton("DSH", symbol: "rectangle.on.rectangle", active: !model.showFeatureHub && model.selectedTab == .chat && [.dsh,.dshmac].contains(model.selectedEngine)) {
                 model.openDSHWebHub()
             }
             dockButton("功能中心", symbol: "circle.grid.2x2.fill", active: model.showFeatureHub || [.tasks, .devices, .projects].contains(model.selectedTab)) {
@@ -117,9 +119,12 @@ public struct MainTabs: View {
     private func dockButton(_ title: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button { Haptics.tick(); action() } label: {
             Image(systemName: symbol).font(.system(size: 21, weight: active ? .semibold : .regular))
-                .foregroundStyle(active ? Color.primary : Color.secondary)
+                .foregroundStyle(active ? Color.nexusAccent : Color.secondary)
                 .frame(maxWidth: .infinity).frame(height: 44)
-                .background(active ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 17)).contentShape(Rectangle())
+                .background(active ? Color.accentColor.opacity(0.13) : Color.clear, in: Capsule())
+                .symbolVariant(active ? .fill : SymbolVariants.none)
+                .scaleEffect(active ? 1.08 : 1)
+                .animation(.easeInOut(duration:0.22),value:active).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
     }
     @ViewBuilder private var pages: some View {

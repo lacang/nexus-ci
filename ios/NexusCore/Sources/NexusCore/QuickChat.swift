@@ -6,6 +6,7 @@ import PhotosUI
 
 struct QuickThread: Identifiable {
     let id = UUID()
+    var shared = SharedSelection()
     var rows = [ChatMessage]()
     var draft = ""
     var pinned = false
@@ -54,6 +55,7 @@ struct QuickThread: Identifiable {
         let limit = UserDefaults.standard.integer(forKey:"quickTurns")
         let tail = Array(current.rows.suffix(2 * (limit == 0 ? 5 : limit)))
         let selection = model
+        let shared = current.shared; current.shared = SharedSelection()
         let route = provider
         let level = effort
         let photos = images
@@ -77,6 +79,7 @@ struct QuickThread: Identifiable {
             } else if !tail.isEmpty {
                 body["text"] = tail.map { ($0.role == "user" ? "我：" : "助手：") + $0.text }.joined(separator:"\n") + "\n我：" + (body["text"] as? String ?? question)
             }
+            shared.apply(to:&body)
             if !photos.isEmpty { body["images"] = photos.map { ["data":$0.base64EncodedString(),"media_type":"image/jpeg"] } }
 
             var done = false
@@ -210,6 +213,7 @@ struct QuickChat: View {
                 }.font(.subheadline.weight(.medium)).padding(.horizontal,16).frame(minHeight:35)
             }.buttonStyle(.plain).disabled(q.busy).accessibilityIdentifier("home.model")
             Spacer(minLength:0)
+            SharedButton(model:model,value:$q.current.shared,provider:q.provider).disabled(q.busy)
             Button { git = true } label: { Image(systemName:"folder.badge.plus").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("关联 GitHub 项目")
             #if os(iOS)
             Button { if q.model.isEmpty { picker = true } else { calling = true } } label: { Image(systemName:"waveform").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("模型语音通话").disabled(q.busy)

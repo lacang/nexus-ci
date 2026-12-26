@@ -6,7 +6,7 @@ extension View {
     @ViewBuilder func nexusGlass(radius: CGFloat = 24) -> some View {
         #if compiler(>=6.2) && os(iOS)
         if #available(iOS 26.0, *) {
-            self.background { Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous)).allowsHitTesting(false) }.contentShape(Rectangle())
+            self.background { Color.clear.glassEffect(.regular.tint(Color.nexusAccent.opacity(0.035)), in: RoundedRectangle(cornerRadius: radius, style: .continuous)).allowsHitTesting(false) }.contentShape(Rectangle())
         } else { classicGlass(radius) }
         #else
         classicGlass(radius)
@@ -64,17 +64,17 @@ struct NexusFeatureHub: View {
                     #endif
                 }.buttonStyle(.plain).padding(18)
             }
-            .navigationTitle("天枢 · 工具")
+            .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("天枢 · 工具")
             .searchable(text: $query, prompt: "搜索工具")
             .background(NexusBackdrop())
         }
     }
     private func tile(_ label: String, _ icon: String, _ subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: icon).font(.title2).foregroundStyle(Color.nexusAccent)
-            Text(label).font(.headline)
-            Text(subtitle).font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, minHeight: 105, alignment: .leading).padding(16).nexusGlass(radius: 18)
+            HStack { Image(systemName:icon).font(.system(size:21,weight:.medium)).foregroundStyle(Color.nexusAccent).frame(width:41,height:41).background(Color.nexusAccent.opacity(0.10),in:Circle()); Spacer(); Image(systemName:"chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary) }
+            Text(label).font(.title3.weight(.semibold))
+            Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, minHeight: 105, alignment: .leading).padding(16).nexusGlass(radius: 26)
     }
 }
 
@@ -134,7 +134,7 @@ struct NexusSchedulesView: View {
         .toolbar { Button { modifying = ScheduleChange(action:"create",job:"",title:"Dot") } label: { Image(systemName:"plus") }.accessibilityLabel("新增定时任务") }
         .sheet(item:$modifying) { change in ScheduleAction(model:model,change:change) }
         .scrollContentBackground(.hidden).background(NexusBackdrop())
-        .navigationTitle("定时任务").searchable(text: $query, prompt: "搜索任务")
+        .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("定时任务").searchable(text: $query, prompt: "搜索任务")
         .refreshable { await model.refreshTasksV2() }.task { await model.refreshTasksV2() }
     }
 }
@@ -220,7 +220,7 @@ struct NexusSkillsView: View {
             }
         }
         .searchable(text: $query, prompt: "搜索技能")
-        .navigationTitle("技能与连接")
+        .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("技能与连接")
         .task { registry = try? await model.client.decode(Registry.self,path:"api/nexus/catalog") }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.data]) { result in
             do {
@@ -241,7 +241,7 @@ struct NexusSkillsView: View {
                         } else { skills.append(NexusLocalSkill(name: name, instruction: instruction)) }
                         NexusSkillStore.save(skills); editor = false
                     }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }.navigationTitle("技能指令").toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { editor = false } } }
+                }.scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("技能指令").toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { editor = false } } }
             }
         }
     }

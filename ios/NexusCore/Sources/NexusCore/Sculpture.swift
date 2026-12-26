@@ -27,7 +27,7 @@ struct Sculpture: UIViewRepresentable {
         camera.camera?.orthographicScale = 1.48
         camera.position = SCNVector3(0,0.16,6)
         root.addChildNode(camera)
-        for (x,y,z,power) in [(-4,6,3,720),(5,3,2,260),(-1,2,-4,1100),(0,-4,2,95)] {
+        for (x,y,z,power) in [(-4,6,3,530),(5,3,2,165),(-1,2,-4,870),(0,-4,2,55)] {
             let light = SCNNode()
             light.light = SCNLight()
             light.light?.type = .omni
@@ -36,11 +36,11 @@ struct Sculpture: UIViewRepresentable {
             root.addChildNode(light)
         }
         let fill = SCNNode()
-        fill.light = SCNLight(); fill.light?.type = .ambient; fill.light?.intensity = 490
+        fill.light = SCNLight(); fill.light?.type = .ambient; fill.light?.intensity = 635
         root.addChildNode(fill)
         let doll = SCNNode()
         root.addChildNode(doll)
-        let ink = UIColor(white:0.085,alpha:1)
+        let ink = UIColor(red:0.10,green:0.082,blue:0.155,alpha:1)
         let color = UIColor(Persona.palette[p.hue])
         let metal = UIColor(Persona.palette[p.metal])
         @discardableResult func mesh(_ shape: SCNGeometry,_ tint:UIColor,_ x:Float,_ y:Float,_ z:Float,_ parent:SCNNode? = nil) -> SCNNode {
@@ -49,6 +49,11 @@ struct Sculpture: UIViewRepresentable {
             m.lightingModel = .blinn
             m.specular.contents = UIColor(white:tint == ink ? 0.12:0.52,alpha:1)
             m.shininess = 0.32
+            if tint == metal {
+                m.specular.contents = UIColor(white:0.85,alpha:1)
+                m.shininess = 0.48
+                m.fresnelExponent = 1.4
+            }
             shape.materials = [m]
             let n = SCNNode(geometry:shape)
             n.position = SCNVector3(x,y,z)
@@ -58,35 +63,20 @@ struct Sculpture: UIViewRepresentable {
         func orb(_ size:CGFloat,_ tint:UIColor,_ x:Float,_ y:Float,_ z:Float,_ parent:SCNNode? = nil) -> SCNNode {
             mesh(SCNSphere(radius:size),tint,x,y,z,parent)
         }
-        // Smooth closed surface with a scalloped equator and rounded poles.
-        let surface = SCNSphere(radius:1)
-        surface.segmentCount = still ? 72:160
-        surface.firstMaterial?.isDoubleSided = true
+        let surface = CloudHull.build(p.body, detail:still ? 48:100)
         let body = mesh(surface,color,0,0,0)
-        body.scale = SCNVector3(1,1,0.79)
-        let lobes = [0,7,4,3,10,5][p.body]
-        let depth = [0.0,0.072,0.14,0.135,0.06,0.17][p.body]
-        surface.shaderModifiers = [.geometry:"""
-        #pragma body
-        float3 v = _geometry.position.xyz;
-        float r = length(v.xy);
-        if (r > 0.001) {
-            float a = atan2(v.x,v.y);
-            float k = \(Float(lobes));
-            float d = \(Float(depth));
-            float wave = k*a + 0.26*sin(3.0*a);
-            float f = 1.0 + d*r*r*(cos(wave)-0.13*cos(2.0*wave));
-            float2 u = v.xy/r;
-            float2 t = float2(u.y,-u.x);
-            _geometry.position.xy *= f;
-            _geometry.normal = normalize(float3(u*r*f + t*d*r*r*r*(k+0.78*cos(3.0*a))*(sin(wave)-0.26*sin(2.0*wave)),v.z*(f+2.0*d*r*r*cos(k*a))*f));
-        }
-        """]
-        surface.firstMaterial?.specular.contents = UIColor(white:0.23,alpha:1)
-        surface.firstMaterial?.shininess = 0.16
-        if p.texture != 0 {
-            surface.firstMaterial?.specular.contents = UIColor(white:0.16,alpha:1)
-            surface.firstMaterial?.shininess = 0.08
+        let skin = surface.firstMaterial!
+        skin.lightingModel = .blinn
+        skin.ambient.contents = color
+        skin.specular.contents = UIColor(white:p.texture == 0 ? 0.40:0.09,alpha:1)
+        skin.shininess = p.texture == 0 ? 0.27:0.065
+        skin.emission.contents = UIColor(white:0.025,alpha:1)
+        if !still {
+            let inhale = SCNAction.customAction(duration:3.8) { node,t in
+                let v = Float(sin(t * 2 * .pi / 3.8))
+                node.scale = SCNVector3(1-0.009*v,1+0.016*v,1)
+            }
+            body.runAction(.repeatForever(inhale))
         }
         if p.texture == 2 {
             surface.firstMaterial?.shaderModifiers = [.surface:"""
@@ -99,13 +89,13 @@ struct Sculpture: UIViewRepresentable {
             let x = side*0.295
             let eye = SCNNode()
             doll.addChildNode(eye)
-            eye.position = SCNVector3(x,0.01,0.772)
+            eye.position = SCNVector3(x,0.015,0.763)
             let s:CGFloat = p.eyes == 1 ? 0.103:0.181
             orb(s,ink,0,0,0,eye).scale = SCNVector3(1,p.eyes == 2 ? 1:1.52,0.62)
             orb(s*0.32,.white,-Float(s)*0.23,Float(s)*0.46,Float(s)*0.6,eye)
             orb(s*0.12,.white,Float(s)*0.32,-Float(s)*0.27,Float(s)*0.63,eye)
-            let blush = orb(0.105,UIColor(red:0.99,green:0.42,blue:0.56,alpha:1),side*0.55,-0.22,0.644)
-            blush.scale = SCNVector3(1,0.48,0.2)
+            let blush = orb(0.112,UIColor(red:0.99,green:0.42,blue:0.56,alpha:1),side*0.53,-0.218,0.645)
+            blush.scale = SCNVector3(1,0.43,0.28)
             blush.eulerAngles.y = side*0.52
             if p.eyes == 3 { orb(0.024,.white,0.05,-0.05,0.10,eye) }
             if !still {
@@ -117,7 +107,9 @@ struct Sculpture: UIViewRepresentable {
                 rim.eulerAngles.x = .pi/2; rim.scale.z = 1.37
             }
             if p.glasses == 3 { orb(0.298,ink,x,0.04,0.92).scale = SCNVector3(1,0.78,0.24) }
-            if p.ornament == 2 { orb(0.25,metal,side*1.0,0.05,0).scale = SCNVector3(0.6,1.36,1) }
+            if p.ornament == 2 {
+                orb(0.21,ink,side*0.91,0.05,0).scale = SCNVector3(0.7,1.64,1.16)
+                orb(0.25,metal,side*1.0,0.05,0).scale = SCNVector3(0.6,1.36,1) }
         }
         if [1,3].contains(p.glasses) { mesh(SNCylinderShape(),ink,0,0.02,0.92).eulerAngles.z = .pi/2 }
         let hat = SCNNode()
@@ -126,15 +118,14 @@ struct Sculpture: UIViewRepresentable {
         hat.eulerAngles = SCNVector3(0.17,0,0.105)
         switch p.ornament {
         case 1:
-            mesh(SCNCone(topRadius:0.435,bottomRadius:0.36,height:0.22),metal,0,0.07,0,hat)
-            mesh(SCNTorus(ringRadius:0.378,pipeRadius:0.039),metal,0,0.025,0,hat)
-            orb(0.063,.white,0,0.126,0.425,hat)
-            for i in 0..<7 {
-                let a = Float(i)*2*Float.pi/7
-                let x = sin(a)*0.396, z = cos(a)*0.396
-                mesh(SCNCone(topRadius:0.026,bottomRadius:0.191,height:0.278),metal,x,0.24,z,hat)
-                orb(0.062,metal,x,0.395,z,hat)
+            let crown = CloudHull.crown()
+            mesh(crown,metal,0,0,0,hat)
+            mesh(SCNTorus(ringRadius:0.39,pipeRadius:0.033),metal,0,0.035,0,hat)
+            for i in 0..<5 {
+                let a = Float(i)*2*Float.pi/5
+                orb(0.05,metal,sin(a)*0.472,0.418,cos(a)*0.472,hat)
             }
+            orb(0.057,UIColor(red:0.90,green:0.99,blue:1,alpha:1),0,0.122,0.414,hat).scale = SCNVector3(0.78,1,0.52)
         case 2:
             mesh(SCNTorus(ringRadius:1.038,pipeRadius:0.058),metal,0,-0.85,-0.26,hat).eulerAngles.x = 1.14
         case 3,6:
@@ -152,6 +143,8 @@ struct Sculpture: UIViewRepresentable {
             badge.chamferRadius = 0.047
             mesh(badge,metal,0,0.18,0.18,hat)
         case 4:
+            mesh(SCNCylinder(radius:0.014,height:0.31),metal,0.59,0.05,0,hat)
+            orb(0.045,metal,0.59,-0.115,0,hat)
             mesh(SCNCylinder(radius:0.35,height:0.23),metal,0,0.08,0,hat)
             mesh(SCNBox(width:0.91,height:0.08,length:0.91,chamferRadius:0.03),metal,0,0.21,0,hat).eulerAngles.y = .pi/4
         case 5:

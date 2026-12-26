@@ -197,7 +197,7 @@ struct ChatRootView: View {
                     }
                     #endif
                     if dot {
-                        Button { showBriefing = true } label: { DotFace(active: model.dotStreaming).frame(width: 63,height: 63).offset(y:-5).allowsHitTesting(false).frame(width:49,height:46).contentShape(Rectangle()) }.accessibilityLabel("Dot 简报与形象")
+                        Button { showBriefing = true } label: { DotFace(active: model.dotStreaming).frame(width: 72,height: 72).offset(y:-5).allowsHitTesting(false).frame(width:49,height:46).contentShape(Rectangle()) }.accessibilityLabel("Dot 简报与形象")
                     }
                     if dot || model.selectedEngine.isProvider || model.selectedEngine == .hermes {
                         Button { create() } label: {

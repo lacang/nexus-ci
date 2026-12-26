@@ -106,7 +106,7 @@ struct RepositoryHub:View {
                 }
             }
             NavigationLink("跨端记录与手动归类") { WorkList(model:model,repo:nil) }
-        }.navigationTitle("GitHub 工程").searchable(text:$query,prompt:"搜索仓库")
+        }.scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle("GitHub 工程").searchable(text:$query,prompt:"搜索仓库")
         .task { await reload() }.refreshable { await reload() }
     }
     func reload() async {
@@ -164,7 +164,7 @@ struct WorkList:View {
                     } label: { Image(systemName:"folder.badge.plus").frame(width:44,height:44) }
                 }.padding(.vertical,5)
             }
-        }.searchable(text:$query).navigationTitle(repo?.name ?? "跨端记录")
+        }.searchable(text:$query).scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle(repo?.name ?? "跨端记录")
     }
     func bind(_ row:WorkEntry,_ id:Int?) {
         var map = (try? JSONDecoder().decode([String:Int].self,from:bindings)) ?? [:]
@@ -193,7 +193,7 @@ struct RepoPage:View {
                 if !error.isEmpty { Text(error).foregroundStyle(.secondary) }
                 ForEach(updates) { u in Link(destination:u.html_url) { Text(u.commit.message).lineLimit(3).font(.body) } }
             }
-        }.navigationTitle(repo.name)
+        }.scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle(repo.name)
         .task {
             do { updates = try await GitSource.read("repos/"+repo.full_name+"/commits?per_page=10",as:[RepoUpdate].self) }
             catch { self.error = error.localizedDescription }

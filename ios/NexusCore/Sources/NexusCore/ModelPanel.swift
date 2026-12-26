@@ -70,7 +70,7 @@ struct ModelPanel:View {
                 if let error = model.providersError { Text(error).foregroundStyle(.red) }
                 NavigationLink("管理供应商与密钥") { ProvidersView(model:model) }
             }.searchable(text:$search,prompt:"搜索全部模型")
-            .navigationTitle(dot ? "Dot 使用的模型":"选择模型")
+            .scrollContentBackground(.hidden).background(NexusBackdrop()).navigationTitle(dot ? "Dot 使用的模型":"选择模型")
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement:.confirmationAction) { Button("应用") {

@@ -12,6 +12,10 @@ func decode<T: Decodable>(_ type: T.Type, _ json: String) -> T? {
     try? JSONDecoder().decode(T.self, from: Data(json.utf8))
 }
 
+check(DuplexText.tail("今天好，明天呢",after:"今天好。") == "明天呢","punctuation revision")
+check(DuplexText.echoes("下午三点",in:"今天下午三点见"),"speaker echo")
+check(!DuplexText.echoes("停下",in:"现在停下"),"barge in")
+check(DuplexText.tail("重复",after:"") == "重复","new segment")
 do {
     let origin = MobileSite.parse("https://example.com:8082/dsh/")!
     for bad in ["http://example.com", "https://u:p@example.com","https://example.com/m/api/", "https://example.com/?key=x","https://example.com/#token=x"] {

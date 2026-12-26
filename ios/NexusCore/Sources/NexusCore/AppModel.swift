@@ -28,6 +28,7 @@ public final class AppModel: ObservableObject {
     }
     var quickStore = QuickStore()
     @Published var repos = [SourceRepo]()
+    @Published var sharedBySession = [String:SharedSelection]()
     @Published var repoContext = ""
     @Published var quick = !UserDefaults.standard.bool(forKey:"startDot")
     @Published var dotRoute = RouteChoice()
@@ -322,7 +323,7 @@ public final class AppModel: ObservableObject {
         dotSessionId = nil; dotMessages = []; dotStreaming = false; dotPendingText = ""; dotPendingStatus = ""; dotDraft = ""
         providers = []; providerPresets = []; providersError = nil
         quickStore.run = UUID(); quickStore = QuickStore(); quick = !UserDefaults.standard.bool(forKey:"startDot")
-        repos = []; repoContext = ""; dotRoute = RouteChoice()
+        sharedBySession = [:]; repos = []; repoContext = ""; dotRoute = RouteChoice()
         providerSessions = [:]; providerCurrentSession = [:]; providerMessages = [:]; providerStreaming = [:]
         providerPendingText = [:]; providerPendingStatus = [:]; providerDrafts = [:]; providerError = nil; providerUsage = [:]
         chatSessions = [:]; currentSessionId = [:]; messages = ["hermes": [], "dsh": []]
