@@ -113,16 +113,4 @@ YAML
 xcodegen generate
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; ds=[d for r,l in json.load(sys.stdin)["devices"].items() if "iOS-26" in r for d in l if "iPhone" in d["name"]]; print(next((d for d in ds if "Pro Max" in d["name"]),ds[0])["udid"])')
 xcrun simctl boot "$UDID" || xcrun simctl bootstatus "$UDID"
-xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
-    -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim CODE_SIGNING_ALLOWED=NO build
-xcrun simctl bootstatus "$UDID" -b
-xcrun simctl install "$UDID" sim/Build/Products/Debug-iphonesimulator/Nexus.app
-xcrun simctl status_bar "$UDID" override --time "9:41" --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-for scene in lock harness quick empty message drawer studio gallery dark; do
-    if [ "$scene" = dark ]; then xcrun simctl ui "$UDID" appearance dark; fi
-    xcrun simctl launch --terminate-running-process "$UDID" com.tianshu.nexus "$scene" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
-    sleep 4
-    xcrun simctl io "$UDID" screenshot "$OUT/$scene.png"
-done
-xcrun simctl ui "$UDID" appearance light
-xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test
+xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test | grep -E "Test Case|error:|TEST |failed|passed|[Tt]ap "
