@@ -151,21 +151,29 @@ public enum NexusFont {
 
 // MARK: - 触觉
 public enum Haptics {
+    @MainActor static func tick() {
+        #if os(iOS)
+        if !UserDefaults.standard.bool(forKey:"quietTaps") { UISelectionFeedbackGenerator().selectionChanged() }
+        #endif
+    }
     @MainActor
     public static func impact() {
         #if canImport(UIKit) && os(iOS)
+        guard !UserDefaults.standard.bool(forKey:"quietTaps") else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         #endif
     }
     @MainActor
     public static func success() {
         #if canImport(UIKit) && os(iOS)
+        guard !UserDefaults.standard.bool(forKey:"quietTaps") else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         #endif
     }
     @MainActor
     public static func warning() {
         #if canImport(UIKit) && os(iOS)
+        guard !UserDefaults.standard.bool(forKey:"quietTaps") else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
         #endif
     }

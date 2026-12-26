@@ -12,6 +12,17 @@ func decode<T: Decodable>(_ type: T.Type, _ json: String) -> T? {
     try? JSONDecoder().decode(T.self, from: Data(json.utf8))
 }
 
+do {
+    let origin = MobileSite.parse("https://example.com:8082/dsh/")!
+    for bad in ["http://example.com", "https://u:p@example.com","https://example.com/m/api/", "https://example.com/?key=x","https://example.com/#token=x"] {
+        check(MobileSite.parse(bad)==nil, "网页入口拦截不合规地址")
+    }
+    check(MobileSite.permits(URL(string:"https://example.com:8082/chat")!,home:origin),"当前站点")
+    check(!MobileSite.permits(URL(string:"https://example.com/chat")!,home:origin),"端口隔离")
+    check(!MobileSite.permits(URL(string:"https://example.com.evil:8082/chat")!,home:origin),"域名隔离")
+    check(MobileSite.permits(URL(string:"blob:https://example.com:8082/file")!,home:origin),"下载本站文件")
+    check(Set(MobileSite.allCases.map{$0.storeID}).count == 3,"网页存储隔离")
+}
 // DSH mobile origin policy
 do {
     check(DSHMobileSite.accepts(DSHMobileSite.home), "DSH home")
@@ -113,7 +124,7 @@ do {
     check(DotMemorySearch.filter(mem, query: "不存在").isEmpty, "记忆无匹配")
     let dotSess = decode(DotSessionResponse.self, "{\"session\":{\"id\":\"api_dot_2\",\"title\":\"Dot\"}}")
     check(dotSess?.session?.id == "api_dot_2", "DotSessionResponse 解码")
-    check(AppModel.appVersion == "0.6.0", "客户端版本 0.6.0")
+    check(AppModel.appVersion == "0.9.0", "客户端版本 0.9.0")
 }
 
 // MARK: DSH Server
@@ -292,9 +303,9 @@ do {
     } else {
         check(false, "Markdown 代码块类型")
     }
-    let c = APIClient(baseURL: URL(string: "https://120.53.91.20:8082/nexus")!, cookie: "nexus_session=abc", csrf: "csrf123")
+    let c = APIClient(baseURL: URL(string: "https://nexus.example.invalid/nexus")!, cookie: "nexus_session=abc", csrf: "csrf123")
     let req = c.makeRequest("api/agents", method: "POST", body: Data("{}".utf8))
-    check(req.url?.absoluteString == "https://120.53.91.20:8082/nexus/api/agents", "URL 拼接")
+    check(req.url?.absoluteString == "https://nexus.example.invalid/nexus/api/agents", "URL 拼接")
     check(req.value(forHTTPHeaderField: "Cookie") == "nexus_session=abc", "Cookie 头")
     check(req.value(forHTTPHeaderField: "X-Nexus-CSRF") == "csrf123", "CSRF 头")
     let patch = c.makeRequest("api/chat/sessions/s1", method: "PATCH", body: Data("{}".utf8))

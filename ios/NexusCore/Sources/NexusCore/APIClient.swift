@@ -85,8 +85,8 @@ public struct APIClient {
         return URLSession(configuration: cfg)
     }()
 
-    public func raw(_ path: String, method: String = "GET", body: Data? = nil) async throws -> (Data, HTTPURLResponse) {
-        let req = makeRequest(path, method: method, body: body)
+    public func raw(_ path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 30) async throws -> (Data, HTTPURLResponse) {
+        let req = makeRequest(path, method: method, body: body, timeout:timeout)
         do {
             let (data, resp) = try await APIClient.plainSession.data(for: req)
             guard let http = resp as? HTTPURLResponse else { throw APIError.invalidResponse }

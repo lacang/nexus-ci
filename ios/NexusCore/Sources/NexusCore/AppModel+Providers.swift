@@ -184,15 +184,17 @@ extension AppModel {
         providerPendingText[providerId] = ""
         providerPendingStatus[providerId] = "正在思考…"
         Haptics.impact()
-        var payload: [String: Any] = ["text": sendText]
+        var payload: [String: Any] = ["text": sendText, "system":personalContext]
         if !images.isEmpty {
             payload["images"] = images.map { ["media_type": $0.media_type, "data": $0.data] }
         }
         let body = jsonBody(payload)
+        let turn = UUID(); providerTurns[providerId] = turn
         var finished = false
         var streamError: String?
         do {
             try await streamSSE(path: "api/chat/sessions/\(enc(sid))/messages", body: body) { ev in
+                guard providerTurns[providerId] == turn else { return }
                 switch ev.type {
                 case "status":
                     providerPendingStatus[providerId] = activityLabel(ev.stage)
@@ -217,6 +219,7 @@ extension AppModel {
                     break
                 }
             }
+            guard providerTurns[providerId] == turn else { return }
             if !finished && providerStreaming[providerId] == true {
                 let partial = providerPendingText[providerId] ?? ""
                 if let err = streamError {
@@ -228,6 +231,7 @@ extension AppModel {
                 }
             }
         } catch {
+            guard providerTurns[providerId] == turn else { return }
             if providerStreaming[providerId] == true {
                 let partial = providerPendingText[providerId] ?? ""
                 let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -247,7 +251,8 @@ extension AppModel {
 
     public func stopProvider(_ providerId: String) async {
         guard let sid = providerCurrentSession[providerId], providerStreaming[providerId] == true else { return }
-        providerPendingStatus[providerId] = "正在请求停止…"
+        providerTurns[providerId] = nil; providerStreaming[providerId] = false
+        providerPendingText[providerId] = ""; providerPendingStatus[providerId] = ""; Haptics.impact()
         _ = try? await client.raw("api/chat/sessions/\(enc(sid))/stop", method: "POST", body: Data("{}".utf8))
     }
 

@@ -22,12 +22,38 @@ public final class AppModel: ObservableObject {
     @Published public var loginBusy = false
 
     // MARK: 导航 / 全局弹层
+    var personalContext:String {
+        let bio = UserDefaults.standard.string(forKey:"personal.bio") ?? "请用简体中文直接回答，区分事实、推测和未验证的内容。"
+        return bio
+    }
     var quickStore = QuickStore()
+    @Published var repos = [SourceRepo]()
+    @Published var repoContext = ""
     @Published var quick = !UserDefaults.standard.bool(forKey:"startDot")
+    @Published var dotRoute = RouteChoice()
+    var dotJob: Task<Void,Never>?
+    var providerTurns = [String: UUID]()
+    @Published var showDSHWebHub = false
+    #if os(iOS)
+    let mobile = MobileLibrary()
+    var pendingMobile:MobileSite?
+    @Published var webSite:MobileSite?
+    func openWeb(_ site:MobileSite) {
+        drawerOpen = false
+        Haptics.tick()
+        webSite = site
+    }
+    #endif
     @Published var dotRun = UUID()
     @Published var dotSteps = [String]()
     @Published public var selectedTab: NexusTab = .dot { didSet { quick = false } }
+    public func openDSHWebHub() {
+        drawerOpen = false; showFeatureHub = false
+        selectedTab = .chat; selectedEngine = .dsh; showDSHWebHub = true
+        Haptics.tick()
+    }
     func openNode(_ node: ChatEngine) {
+        showDSHWebHub = false
         drawerOpen = false
         showFeatureHub = false
         selectedTab = .chat
@@ -165,14 +191,14 @@ public final class AppModel: ObservableObject {
     @Published public var biometricAvailable = false
     @Published public var elevatedRemaining = 0
 
-    public nonisolated static let appVersion = "0.6.0"
+    public nonisolated static let appVersion = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.9.0"
     private var eventTask: Task<Void, Never>?
     private var lastEventRefresh: Date = .distantPast
     private var eventRefreshScheduled = false
 
     public init() {
         let saved = UserDefaults.standard.string(forKey: "nexus.serverURL")
-        self.serverURL = saved ?? "https://120.53.91.20:8082/nexus"
+        self.serverURL = saved ?? (Bundle.main.object(forInfoDictionaryKey:"NexusBase") as? String ?? "")
         self.cookie = KeychainStore.load(key: "session_cookie")
         self.csrf = KeychainStore.load(key: "csrf")
         self.lastEventSeq = UserDefaults.standard.integer(forKey: "nexus.lastEventSeq")
@@ -188,7 +214,7 @@ public final class AppModel: ObservableObject {
     }
 
     public var client: APIClient {
-        let url = URL(string: serverURL.trimmingCharacters(in: .whitespacesAndNewlines)) ?? URL(string: "https://120.53.91.20:8082/nexus")!
+        let url = URL(string: serverURL.trimmingCharacters(in: .whitespacesAndNewlines)) ?? URL(string: "https://nexus.example.invalid/nexus")!
         return APIClient(baseURL: url, cookie: cookie, csrf: csrf)
     }
 
@@ -244,7 +270,7 @@ public final class AppModel: ObservableObject {
         defer { loginBusy = false }
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), scheme == "https" else {
-            loginError = "必须使用 HTTPS 入口（例如 https://120.53.91.20:8082/nexus）"
+            loginError = "必须使用 HTTPS 入口（例如 https://nexus.example.invalid/nexus）"
             return
         }
         do {
@@ -281,6 +307,9 @@ public final class AppModel: ObservableObject {
         selectedTab = .dot
         #if os(iOS)
         #endif
+        #if os(iOS)
+        webSite = nil; pendingMobile = nil; mobile.clear()
+        #endif
         cookie = nil; csrf = nil; authenticated = false; locked = false
         KeychainStore.delete(key: "session_cookie")
         KeychainStore.delete(key: "csrf")
@@ -289,9 +318,11 @@ public final class AppModel: ObservableObject {
         tasksV2 = nil; tasksV2Error = nil; projectsV2 = []; projectsV2Error = nil; projectDetails = [:]
         dotPhotos = []; dotFiles = []; dotPreparing = false
         dotStatus = nil; dotBriefing = nil; dotMemory = nil; dotLoaded = false; dotError = nil
+        dotJob?.cancel(); dotJob = nil; dotRun = UUID(); providerTurns.removeAll(); showDSHWebHub = false
         dotSessionId = nil; dotMessages = []; dotStreaming = false; dotPendingText = ""; dotPendingStatus = ""; dotDraft = ""
         providers = []; providerPresets = []; providersError = nil
         quickStore.run = UUID(); quickStore = QuickStore(); quick = !UserDefaults.standard.bool(forKey:"startDot")
+        repos = []; repoContext = ""; dotRoute = RouteChoice()
         providerSessions = [:]; providerCurrentSession = [:]; providerMessages = [:]; providerStreaming = [:]
         providerPendingText = [:]; providerPendingStatus = [:]; providerDrafts = [:]; providerError = nil; providerUsage = [:]
         chatSessions = [:]; currentSessionId = [:]; messages = ["hermes": [], "dsh": []]
@@ -646,8 +677,8 @@ public final class AppModel: ObservableObject {
         let ok = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "解锁天枢 Nexus") { success, _ in cont.resume(returning: success) }
         }
-        if ok { locked = false }
-        return ok
+        if ok && authenticated && !Task.isCancelled { locked = false; Haptics.success(); return true }
+        return false
     }
 
     private struct UnlockResponse: Codable {

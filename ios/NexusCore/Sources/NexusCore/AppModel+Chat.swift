@@ -7,11 +7,13 @@ extension AppModel {
 
     // MARK: 引擎切换
     public func onChatAppear() async {
+        guard !showDSHWebHub else { return }
         if providers.isEmpty { await fetchProviders() }
         await selectEngine(selectedEngine)
     }
 
     public func selectEngine(_ engine: ChatEngine) async {
+        showDSHWebHub = false
         selectedEngine = engine
         UserDefaults.standard.set(engine.storageKey, forKey: "nexus.selectedEngine")
         chatError = nil
@@ -35,7 +37,7 @@ extension AppModel {
 
     // MARK: 通用 SSE 流
     func streamSSE(path: String, body: Data?, onEvent: (StreamEvent) -> Void) async throws {
-        let req = client.makeRequest(path, method: "POST", body: body, timeout: 3600)
+        let req = client.makeRequest(path, method: "POST", body: body, timeout: 90)
         let (bytes, resp) = try await APIClient.streamSession.bytes(for: req)
         if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
             let data = try await bytes.reduce(into: Data()) { $0.append($1) }
@@ -285,11 +287,11 @@ extension AppModel {
                         dshDeliverables[sid, default: []].append(d)
                     }
                 case "done":
-                    var final = pendingText[agent] ?? ""
-                    if final.isEmpty { final = ev.text ?? ev.messageText ?? "" }
-                    if !final.isEmpty {
+                    var completedText = pendingText[agent] ?? ""
+                    if completedText.isEmpty { completedText = ev.text ?? ev.messageText ?? "" }
+                    if !completedText.isEmpty {
                         finished = true
-                        messages[agent, default: []].append(ChatMessage(role: "assistant", text: final, model: ev.messageModel))
+                        messages[agent, default: []].append(ChatMessage(role: "assistant", text: completedText, model: ev.messageModel))
                     }
                 case "error":
                     streamError = ev.messageText ?? ev.text ?? "运行失败"
@@ -303,8 +305,9 @@ extension AppModel {
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
         }
         guard authenticated, currentSessionId[agent] == sid else { return }
-        if !finished {
-            pendingStatus[agent] = "连接中断，正在恢复回复…"
+        if !finished, let streamError { chatError = streamError }
+        else if !finished {
+            pendingStatus[agent] = "正在核对本轮回复…"
             if let recovered = await recoverReply(agent: agent, sid: sid, sent: sendText, baseline: baseline,
                                                    stillCurrent: { self.authenticated && self.currentSessionId[agent] == sid && self.streaming[agent] == true }) {
                 messages[agent] = recovered

@@ -23,7 +23,13 @@ struct NexusBackdrop: View {
 }
 
 struct Persona: Codable {
-    var name = "Dot", body = 1, hue = 0, eyes = 0, glasses = 0, ornament = 1, metal = 2, texture = 0
+    var name = "Dot", body = 1, hue = 0, eyes = 0, glasses = 1, ornament = 1, metal = 2, texture = 0
+    static let palette:[Color] = [
+        Color(red:0.97,green:0.39,blue:0.64),Color(red:0.48,green:0.43,blue:0.93),
+        Color(red:0.18,green:0.62,blue:0.92),Color(red:0.20,green:0.75,blue:0.67),
+        Color(red:1,green:0.69,blue:0.25),Color(red:0.76,green:0.47,blue:0.94),
+        Color(red:0.20,green:0.20,blue:0.27),Color(red:0.95,green:0.86,blue:0.77),
+        Color(red:0.72,green:0.84,blue:0.40)]
     static func read(_ data: Data) -> Persona { (try? JSONDecoder().decode(Self.self, from:data)) ?? Self() }
 }
 private struct Petal: Shape {
@@ -50,12 +56,18 @@ struct DotFace: View {
     var preview: Persona? = nil
     @State private var bounce = false
     var body: some View {
+        #if os(iOS)
+        Sculpture(style:preview ?? Persona.read(stored),busy:active,still:reduced)
+            .aspectRatio(1,contentMode:.fit).allowsHitTesting(false)
+            .background(alignment:.bottom) { Ellipse().fill(.black.opacity(0.095)).frame(height:6).padding(.horizontal,16).blur(radius:6) }
+        #else
         TimelineView(.animation(minimumInterval:1/24,paused:reduced)) { clock in
             let t = reduced ? 0 : clock.date.timeIntervalSinceReferenceDate
             portrait(preview ?? Persona.read(stored),t)
                 .rotationEffect(.degrees(bounce ? 12 : sin(t*2)*(active ? 6 : 1.6)))
                 .offset(y:CGFloat(sin(t*(active ? 4 : 2)) as Double) * (active ? 4 : 2))
         }.aspectRatio(1,contentMode:.fit)
+        #endif
     }
     private func portrait(_ p:Persona,_ t:Double) -> some View {
         GeometryReader { geo in
@@ -115,24 +127,24 @@ struct FaceStudio: View {
     let labels = [["圆球","花朵","四叶","三角","云朵","星形"],["水滴","豆豆","圆眼","星光"],["无","圆框","单片","墨镜"],["无","皇冠","耳机","星星","学士帽","嫩芽","心形"],["亮面","柔雾","颗粒"]]
     var body: some View {
         VStack {
-            DotFace(active:play,preview:draft).frame(maxHeight:250).onTapGesture { play.toggle() }
+            DotFace(active:play,preview:draft).frame(maxHeight:295).contentShape(Rectangle()).onTapGesture { play.toggle() }
             TextField("名称",text:$draft.name).font(.title2.bold()).multilineTextAlignment(.center)
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack { ForEach(groups.indices,id:\.self) { i in
-                    Button(groups[i]) { part = i }.foregroundStyle(part == i ? Color.primary : Color.secondary).padding(11).background(part == i ? Color.primary.opacity(0.07) : .clear,in:Capsule())
+                    Button(groups[i]) { Haptics.tick(); part = i }.foregroundStyle(part == i ? Color.primary : Color.secondary).padding(11).background(part == i ? Color.primary.opacity(0.07) : .clear,in:Capsule())
                 } }
             }.nexusGlass()
             if part == 0 || part == 3 {
-                HStack { ForEach(NexusBackdrop.colors.indices,id:\.self) { i in
-                    Button { if part == 0 { draft.hue = i } else { draft.metal = i } } label: {
-                        Circle().fill(NexusBackdrop.tint(i)).frame(width:32,height:32).padding(3).overlay(Circle().stroke(NexusBackdrop.tint(i),lineWidth:(part == 0 ? draft.hue : draft.metal) == i ? 2 : 0))
+                HStack(spacing:2) { ForEach(Persona.palette.indices,id:\.self) { i in
+                    Button { Haptics.tick(); if part == 0 { draft.hue = i } else { draft.metal = i } } label: {
+                        Circle().fill(Persona.palette[i]).frame(maxWidth:32,maxHeight:32).aspectRatio(1,contentMode:.fit).padding(3).overlay(Circle().stroke(Persona.palette[i],lineWidth:(part == 0 ? draft.hue : draft.metal) == i ? 2 : 0))
                     }.accessibilityLabel("色彩 \(i+1)")
                 } }
             }
             ScrollView {
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3)) {
                     ForEach(labels[part].indices,id:\.self) { i in
-                        Button { draft[keyPath:keys[part]] = i } label: {
+                        Button { Haptics.tick(); draft[keyPath:keys[part]] = i } label: {
                             VStack {
                                 DotFace(preview:sample(i)).frame(height:76)
                                 Text(labels[part][i]).font(.caption)
@@ -146,7 +158,7 @@ struct FaceStudio: View {
         .onAppear { draft = Persona.read(saved) }
         .toolbar {
             Button { for k in keys.indices { draft[keyPath:keys[k]] = Int.random(in:labels[k].indices) }; draft.hue = Int.random(in:0..<6) } label: { Image(systemName:"shuffle") }
-            Button("保存") { saved = (try? JSONEncoder().encode(draft)) ?? saved; dismiss() }.disabled(draft.name.trimmingCharacters(in:.whitespaces).isEmpty)
+            Button("保存") { Haptics.success(); saved = (try? JSONEncoder().encode(draft)) ?? saved; dismiss() }.disabled(draft.name.trimmingCharacters(in:.whitespaces).isEmpty)
         }
     }
     private func sample(_ index:Int) -> Persona { var p = draft; p[keyPath:keys[part]] = index; return p }

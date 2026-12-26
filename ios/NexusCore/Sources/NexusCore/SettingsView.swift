@@ -3,22 +3,31 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("quietTaps") private var quiet = false
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("accentIndex") private var accent = 0
     @AppStorage("quickTurns") private var turns = 5
     @AppStorage("startDot") private var startDot = false
+    @AppStorage("personal.bio") private var about = "请用简体中文直接回答，区分事实、推测和未验证的内容。"
     @State private var daysSinceInstall = 0
     @State private var showUnlock = false
 
     var body: some View {
         NavigationStack {
             List {
+                Section("普通模型共享背景") {
+                    TextField("我的称呼和偏好",text:$about,axis:.vertical).lineLimit(2...6)
+                    Text("每次普通对话都会发送这段文字，可清空。不会自动发送 Dot 私人记忆。").font(.footnote).foregroundStyle(.secondary)
+                    NavigationLink("GitHub 连接与项目") { RepositoryHub(model:model) }
+                }
                 Section("个性化") {
+                    Toggle("触感反馈", isOn: Binding(get:{ !quiet }, set:{ quiet = !$0; Haptics.tick() }))
+                    NavigationLink("语音与朗读") { VoicePreferences(model:model) }
                     NavigationLink("Dot 形象与名称") { FaceStudio() }
                     Picker("外观", selection:$appearance) { Text("系统").tag(0); Text("浅色").tag(1); Text("深色").tag(2) }
                     HStack {
                         ForEach(NexusBackdrop.colors.indices,id:\.self) { i in
-                            Button { accent = i } label: {
+                            Button { accent = i; Haptics.tick() } label: {
                                 Circle().fill(NexusBackdrop.tint(i)).frame(width:28,height:28)
                                     .overlay { if i == accent { Image(systemName:"checkmark").foregroundStyle(.white) } }
                             }.buttonStyle(.plain).accessibilityLabel("主题色 \(i+1)")

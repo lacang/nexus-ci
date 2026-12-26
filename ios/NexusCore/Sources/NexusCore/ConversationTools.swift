@@ -151,6 +151,9 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
     static let shared = NexusReplyReader()
     @Published private(set) var activeID: UUID?
     @Published private(set) var paused = false
+    weak var host:AppModel?
+    private let cloud = VoiceQueue()
+    @Published var voiceProblem:String?
     private let synthesizer = AVSpeechSynthesizer()
     private var utterance: AVSpeechUtterance?
     override private init() {
@@ -159,6 +162,7 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
     }
     func toggle(_ message: ChatMessage) {
         if activeID == message.id {
+            if cloud.playing { paused.toggle(); cloud.pause(paused); return }
             if paused { synthesizer.continueSpeaking(); paused = false }
             else { synthesizer.pauseSpeaking(at: .immediate); paused = true }
             return
@@ -168,12 +172,23 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [])
         try? AVAudioSession.sharedInstance().setActive(true)
         #endif
+        voiceProblem = nil
+        if UserDefaults.standard.bool(forKey:"useDoubaoVoice"), let host {
+            activeID = message.id
+            cloud.finished = { [weak self] in
+                self?.activeID = nil
+                self?.voiceProblem = self?.cloud.problem
+            }
+            cloud.append(message.text,client:host.client)
+            return
+        }
         let next = AVSpeechUtterance(string: message.text)
         if message.text.unicodeScalars.contains(where: { (0x4e00...0x9fff).contains($0.value) }) { next.voice = AVSpeechSynthesisVoice(language: "zh-CN") }
         utterance = next; activeID = message.id; paused = false
         synthesizer.speak(next)
     }
     func stop() {
+        cloud.stop()
         utterance = nil; activeID = nil; paused = false
         synthesizer.stopSpeaking(at: .immediate)
     }

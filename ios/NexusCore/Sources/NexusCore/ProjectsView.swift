@@ -15,6 +15,7 @@ struct ProjectsView: View {
     var body: some View {
         NavigationStack {
             List {
+                NavigationLink { RepositoryHub(model:model) } label: { Label("GitHub 工程与跨端记录",systemImage:"externaldrive.connected.to.line.below").font(.headline) }
                 if let err = model.projectsV2Error {
                     Section { ErrorBanner(err) { Task { await model.refreshProjectsV2() } } }
                 }
@@ -99,12 +100,7 @@ struct ProjectV2Row: View {
                 .font(NexusFont.footnote)
                 .foregroundStyle(Color.nexusTextSecondary)
                 .lineLimit(2)
-            dimension("能力", names(project.capabilities?.map { $0.name }))
-            dimension("资产", names(project.assets?.map { $0.name }))
-            dimension("阶段", project.stage ?? project.status)
-            dimension("成果", names(project.outcomes?.map { $0.name }))
-            dimension("问题", names(project.issues?.map { $0.title }))
-            dimension("下一步", names(project.next_actions?.map { $0.action }))
+            if let stage = project.stage, !stage.isEmpty { Text(stage).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1) }
             HStack(spacing: NexusSpace.xs) {
                 if let p = project.priority, !p.isEmpty { Text("优先级 \(p)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
                 Spacer()

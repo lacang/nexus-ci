@@ -5,18 +5,18 @@ on:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.6.1"
+        default: "0.9.0"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
         default: "false"
   push:
-    branches: ["codex/nexus-060"]
+    branches: ["mirror/0.9.0-web19"]
     tags:
       - "v*"
 concurrency:
   group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/codex/nexus-060' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/mirror/0.9.0-web19' }}
 permissions:
   contents: read
   actions: read
@@ -38,7 +38,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.6.1}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.0}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
@@ -59,7 +59,6 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: bash ios/prepare-dsh.sh
       - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
         run: |
           set -euo pipefail
@@ -88,7 +87,7 @@ jobs:
           xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Release \
             -sdk iphoneos -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build | tee build.log | tail -60
+            build | tee build.log | awk '/error:|BUILD SUCCEEDED|BUILD FAILED/ {print substr($0,1,450)}'
           echo "BUILD_SECONDS=$(( $(date +%s) - START ))" | tee build-meta.txt
       - name: Validate app bundle and package IPA
         working-directory: ios
@@ -147,12 +146,11 @@ jobs:
             if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
           } >> "$GITHUB_STEP_SUMMARY"
   previews:
-    if: github.ref == 'refs/heads/codex/nexus-060'
+    if: github.ref == 'refs/heads/mirror/0.9.0-web19'
     runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: bash ios/prepare-dsh.sh
       - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
         run: |
           set -euo pipefail
@@ -171,23 +169,22 @@ jobs:
           xcodegen --version | tee xcodegen-version.txt
           test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
       - name: Inspect chat screens with synthetic data
-        if: github.ref == 'refs/heads/codex/nexus-060'
+        if: github.ref == 'refs/heads/mirror/0.9.0-web19'
         working-directory: ios
         timeout-minutes: 8
         run: bash preview-chat.sh
       - name: Upload simulator screenshots
-        if: github.ref == 'refs/heads/codex/nexus-060'
+        if: always() && github.ref == 'refs/heads/mirror/0.9.0-web19'
         uses: actions/upload-artifact@v4
         with:
           name: chat-previews
           path: ios/previews/*.png
   self-test:
-    if: github.ref == 'refs/heads/codex/nexus-060'
+    if: github.ref == 'refs/heads/mirror/0.9.0-web19'
     runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: bash ios/prepare-dsh.sh
       - name: Test session, streaming and DSH navigation contracts
         working-directory: ios/NexusCore
         env:

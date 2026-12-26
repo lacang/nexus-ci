@@ -32,9 +32,11 @@ struct PreviewApp: App {
         WindowGroup {
             if CommandLine.arguments.contains("studio") { StudioPreview() }
             else if CommandLine.arguments.contains("gallery") { GalleryPreview() }
+            else if CommandLine.arguments.contains("lock") { LockPreview() }
             else { MainTabs(model: model)
                 .onAppear {
                     if !CommandLine.arguments.contains("quick") { model.selectedTab = .dot }; model.dotLoaded = true
+                    if CommandLine.arguments.contains("harness") { model.openDSHWebHub() }
                     model.chatSessions["hermes"] = []
                     if CommandLine.arguments.contains("message") {
                         model.dotMessages = [
@@ -48,6 +50,66 @@ struct PreviewApp: App {
     }
 }
 SWIFT
+mkdir -p ControlTests
+cat >ControlTests/TapTests.swift <<'SWIFT'
+import XCTest
+final class TapTests:XCTestCase {
+    @MainActor func testHome() {
+        let app = XCUIApplication()
+        app.launchArguments = ["quick","-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN"]
+        app.launch()
+        func tap(_ id:String) {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout:6),id)
+            XCTAssertTrue(button.isHittable,id)
+            button.tap()
+        }
+        tap("home.history")
+        tap("关闭")
+        tap("home.more")
+        tap("重命名")
+        tap("完成")
+        tap("home.new")
+        tap("取消")
+        tap("home.model")
+        tap("取消")
+        tap("功能中心")
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout:5))
+        tap("首页")
+        tap("智能体")
+        tap("dot.model")
+        tap("取消")
+        tap("DSH")
+        tap("web.server")
+        tap("web.close")
+        tap("web.mac")
+        tap("web.close")
+        tap("功能中心")
+        tap("web.hermes")
+        tap("web.close")
+    }
+}
+SWIFT
+cat >>project.yml <<'YAML'
+  ControlTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ControlTests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus.controltests
+        TEST_TARGET_NAME: Nexus
+    dependencies:
+      - target: Nexus
+schemes:
+  Nexus:
+    build:
+      targets:
+        Nexus: all
+    test:
+      targets: [ControlTests]
+YAML
 xcodegen generate
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; ds=[d for r,l in json.load(sys.stdin)["devices"].items() if "iOS-26" in r for d in l if "iPhone" in d["name"]]; print(next((d for d in ds if "Pro Max" in d["name"]),ds[0])["udid"])')
 xcrun simctl boot "$UDID" || xcrun simctl bootstatus "$UDID"
@@ -56,9 +118,11 @@ xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl install "$UDID" sim/Build/Products/Debug-iphonesimulator/Nexus.app
 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-for scene in quick empty message drawer studio gallery dark; do
+for scene in lock harness quick empty message drawer studio gallery dark; do
     if [ "$scene" = dark ]; then xcrun simctl ui "$UDID" appearance dark; fi
     xcrun simctl launch --terminate-running-process "$UDID" com.tianshu.nexus "$scene" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
     sleep 4
     xcrun simctl io "$UDID" screenshot "$OUT/$scene.png"
 done
+xcrun simctl ui "$UDID" appearance light
+xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test

@@ -62,10 +62,21 @@ struct EnginePickerView: View {
                     }
                 }
                 Section {
+                    #if os(iOS)
+                    ForEach([MobileSite.hermes,.server,.mac]) { site in
+                        Button {
+                            model.pendingMobile = site
+                            dismiss()
+                        } label: {
+                            Label(site == .hermes ? "Hermes 手机版":"DSH · " + site.name, systemImage:"globe")
+                        }
+                    }
+                    #else
                     option("Hermes", "sparkles", .hermes)
-                    option("Codex", "terminal", .codex)
                     option("DSH Server", "server.rack", .dsh)
                     option("DSH Mac", "laptopcomputer", .dshmac)
+                    #endif
+                    option("Codex", "terminal", .codex)
                 }
                 if let err = model.providersError {
                     ErrorBanner(err) { Task { await model.refreshProviders() } }

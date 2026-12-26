@@ -19,7 +19,7 @@ extension AppModel {
             let s: DotStatus = try await client.decode(DotStatus.self, path: "api/dot/status")
             dotStatus = s
             if let e = s.error, !e.isEmpty { errors.append(e) }
-            if let id = s.session_id, !id.isEmpty { dotSessionId = id }
+            if !dotStreaming && !dotPreparing, let id = s.session_id, !id.isEmpty { dotSessionId = id }
             if dotMemory == nil { dotMemory = s.memory }
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
@@ -49,7 +49,7 @@ extension AppModel {
         } catch {
             if dotMemory == nil { dotMemory = dotStatus?.memory }
         }
-        dotError = errors.isEmpty ? nil : errors.joined(separator: "；")
+        if !errors.isEmpty && !dotStreaming { dotError = errors.joined(separator: "；") }
     }
 
     public func refreshDotBriefingOnly() async {
@@ -59,7 +59,7 @@ extension AppModel {
         }
         if let s: DotStatus = try? await client.decode(DotStatus.self, path: "api/dot/status") {
             dotStatus = s
-            if let id = s.session_id, !id.isEmpty { dotSessionId = id }
+            
         }
     }
 
@@ -93,13 +93,15 @@ extension AppModel {
         if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payload["title"] = title }
         do {
             let r: DotSessionResponse = try await decode(DotSessionResponse.self, path: "api/dot/sessions", method: "POST", payload: payload)
+            try Task.checkCancellation()
             guard let s = r.session, let sid = s.id, !sid.isEmpty else { return "服务端未返回 Dot 会话" }
             dotSessionId = sid
             dotMessages = []
             dotError = nil
-            await refreshDot()
+            if !dotPreparing { await refreshDot() }
             return nil
         } catch {
+            if Task.isCancelled { return nil }
             let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             dotError = msg
             return msg
@@ -109,11 +111,28 @@ extension AppModel {
     public func sendDot(_ text: String, photos: [Data] = [], files: [PendingAttachment] = []) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !dotStreaming, !dotPreparing, !trimmed.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
+        let run = UUID()
+        dotRun = run
         dotPreparing = true
-        defer { dotPreparing = false }
+        dotError = nil
+        let route = dotRoute
+        let job = Task { await performDot(trimmed, photos:photos, files:files, run:run, route:route) }
+        dotJob = job
+        await job.value
+    }
+
+    private func performDot(_ trimmed:String, photos:[Data], files:[PendingAttachment], run:UUID, route:RouteChoice) async {
+        defer {
+            if run == dotRun {
+                dotPreparing = false; dotStreaming = false; dotJob = nil
+                dotPendingText = ""; dotPendingStatus = ""
+            }
+        }
+        guard run == dotRun, authenticated else { return }
         if dotSessionId == nil || dotSessionId?.isEmpty == true {
             if let err = await newDotSession() { dotError = err; return }
         }
+        guard run == dotRun else { return }
         guard let sid = dotSessionId, !sid.isEmpty else {
             dotError = "Dot 会话尚未就绪"
             return
@@ -129,11 +148,12 @@ extension AppModel {
                 }
                 uploaded.append(item)
             } catch {
+                guard run == dotRun else { return }
                 dotError = "附件上传失败，请重试。"
                 return
             }
         }
-        guard authenticated, dotSessionId == sid else { return }
+        guard run == dotRun, authenticated, dotSessionId == sid else { return }
         let refs = uploaded.compactMap { $0.ref }
         let content = ([trimmed] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
         let baseline = dotMessages.count
@@ -141,22 +161,27 @@ extension AppModel {
         dotFiles = []
         dotPhotos = []
         dotPreparing = false
-        dotDraft = ""
+        if dotDraft.trimmingCharacters(in:.whitespacesAndNewlines) == trimmed { dotDraft = "" }
         dotStreaming = true
         dotPendingText = ""
-        let run = UUID()
-        dotRun = run
         dotSteps = []
         dotPendingStatus = "正在思考…"
         dotError = nil
         Haptics.impact()
+        var accepted = false
         var finished = false
         var streamError: String?
         let images = photos.map { ["data": $0.base64EncodedString(), "mediaType": "image/jpeg"] }
-        let body = jsonBody(["text": content, "images": images])
+        var data:[String:Any] = ["text":content,"images":images,"request_id":run.uuidString]
+        if !route.model.isEmpty {
+            data["provider"] = route.provider; data["model"] = route.model; data["effort"] = route.effort
+        }
+        let body = jsonBody(data)
+        let endpoint = route.model.isEmpty ? "message":"routed-message"
         do {
-            try await streamSSE(path: "api/agents/hermes/sessions/\(enc(sid))/message", body: body) { ev in
+            try await streamSSE(path: "api/agents/hermes/sessions/\(enc(sid))/\(endpoint)", body: body) { ev in
                 guard authenticated, dotSessionId == sid, run == dotRun, !finished else { return }
+                accepted = true
                 switch ev.type {
                 case "delta":
                     dotPendingStatus = ""; dotPendingText += ev.text ?? ""
@@ -179,14 +204,26 @@ extension AppModel {
                 }
             }
         } catch {
-            streamError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
+            guard dotRun == run, !Task.isCancelled else { return }
+            if let http = (error as? APIError)?.statusCode {
+                if http == 401 { handleUnauthorized(); return }
+                if !route.model.isEmpty && [404,409,504].contains(http) {
+                    streamError = "\(route.label) 未获确认（HTTP \(http)）。可切回「跟随 Hermes」或在首页直接使用该模型。"
+                } else { streamError = "HTTP \(http) · " + error.localizedDescription }
+                if !accepted, dotMessages.count == baseline + 1 {
+                    dotMessages.removeLast()
+                    if dotDraft.isEmpty { dotDraft = trimmed }
+                    dotPhotos = photos; dotFiles = files
+                }
+            } else if let network = error as? URLError {
+                streamError = network.code == .timedOut ? "服务器响应超时，未重复发送。" : network.localizedDescription
+            } else { streamError = error.localizedDescription }
         }
         guard authenticated, dotSessionId == sid, dotRun == run else { return }
-        if !finished && streamError != nil && dotPendingStatus.hasPrefix("错误") {
-            dotError = streamError
+        if !finished && (!accepted || dotPendingStatus.hasPrefix("错误")) {
+            dotError = streamError ?? "服务器没有返回可识别的消息。"
         } else if !finished {
-            dotPendingStatus = "连接中断，正在从服务器恢复回复…"
+            dotPendingStatus = "正在核对本轮回复…"
             if let recovered = await recoverReply(agent: "hermes", sid: sid, sent: content, baseline: baseline,
                                                    stillCurrent: { self.authenticated && self.dotSessionId == sid && self.dotStreaming && self.dotRun == run }) {
                 dotMessages = recovered
@@ -201,22 +238,27 @@ extension AppModel {
         dotPendingText = ""
         dotPendingStatus = ""
         dotStreaming = false
-        if finished { Haptics.success() }
+        if finished { Haptics.success() } else { Haptics.warning() }
         if finished && streamError == nil {
-            if dotSessionId == sid { await refreshDotBriefingOnly() }
+            if dotSessionId == sid { Task { await refreshDotBriefingOnly() } }
         }
     }
 
     public func stopDot() async {
-        guard let sid = dotSessionId, dotStreaming else { return }
-        dotPendingStatus = "正在请求停止…"
-        let run = dotRun
+        guard dotPreparing || dotStreaming else { return }
+        let job = dotJob, run = dotRun, sid = dotSessionId, sent = dotStreaming
+        dotRun = UUID()
+        let stopped = dotRun
+        dotJob = nil
+        if !dotPendingText.isEmpty { dotMessages.append(ChatMessage(role:"assistant",text:dotPendingText,interrupted:true)) }
+        dotPreparing = false; dotStreaming = false; dotPendingStatus = ""; dotPendingText = ""
+        Haptics.impact()
+        defer { job?.cancel() }
+        guard sent, let sid else { return }
         do {
-            _ = try await client.raw("api/agents/hermes/sessions/\(enc(sid))/stop", method: "POST", body: Data("{}".utf8))
-            guard dotRun == run, dotStreaming else { return }
-            dotRun = UUID()
-            dotPendingText = ""; dotPendingStatus = ""; dotStreaming = false
-            await loadDotMessages(sid)
-        } catch { if dotRun == run && dotStreaming { dotError = "停止请求未确认" } }
+            _ = try await client.raw("api/agents/hermes/sessions/\(enc(sid))/stop",method:"POST",body:jsonBody(["request_id":run.uuidString]),timeout:4)
+        } catch {
+            if dotRun == stopped && dotSessionId == sid { dotError = "已停止等待，服务器未确认取消。" }
+        }
     }
 }

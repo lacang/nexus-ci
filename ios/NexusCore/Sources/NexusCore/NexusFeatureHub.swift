@@ -6,7 +6,7 @@ extension View {
     @ViewBuilder func nexusGlass(radius: CGFloat = 24) -> some View {
         #if compiler(>=6.2) && os(iOS)
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            self.background { Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous)).allowsHitTesting(false) }.contentShape(Rectangle())
         } else { classicGlass(radius) }
         #else
         classicGlass(radius)
@@ -14,7 +14,7 @@ extension View {
     }
     private func classicGlass(_ radius: CGFloat) -> some View {
         background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75).allowsHitTesting(false)).contentShape(Rectangle())
     }
 }
 
@@ -35,10 +35,15 @@ struct NexusFeatureHub: View {
                     if matches("插件 技能 GPT 智能体") {
                         NavigationLink { NexusSkillsView(model: model) } label: { tile("技能与连接", "puzzlepiece.extension", "本地技能和模型") }
                     }
-                    if matches("资料空间 文件") {
+                    #if os(iOS)
+                    if matches("Hermes 手机版") {
+                        Button { model.openWeb(.hermes) } label: { tile("Hermes","globe","手机版") }.accessibilityIdentifier("web.hermes")
+                    }
+                    #endif
+                    if matches("工程 GitHub 资料空间 文件") {
                         Button {
                             model.showFeatureHub = false; model.selectedTab = .projects
-                        } label: { tile("工程资料", "folder", "工程与交付物") }
+                        } label: { tile("工程", "folder", "GitHub 与跨端任务") }
                     }
                     if matches("设备") {
                         Button { model.showFeatureHub = false; model.selectedTab = .devices } label: { tile("设备", "desktopcomputer", "设备状态") }
@@ -54,7 +59,7 @@ struct NexusFeatureHub: View {
                     }
                     #if os(iOS)
                     if matches("DSH 站点") {
-                        Button { model.openNode(.dsh) } label: { tile("DSH", "laptopcomputer", "服务器 · 家中 Mac") }
+                        Button { model.openDSHWebHub() } label: { tile("DSH", "laptopcomputer", "服务器 · 家中 Mac") }
                     }
                     #endif
                 }.buttonStyle(.plain).padding(18)
@@ -142,7 +147,14 @@ struct NexusLocalSkill: Identifiable, Codable {
 
 enum NexusSkillStore {
     static func read() -> [NexusLocalSkill] {
-        guard let data = UserDefaults.standard.data(forKey: "nexus.localSkills") else { return [] }
+        guard let data = UserDefaults.standard.data(forKey: "nexus.localSkills") else {
+            let list = [
+                NexusLocalSkill(name:"代码审查",instruction:"按严重程度列出实际缺陷，给出文件位置、复现步骤、最小修复和回归测试。缺少代码时明确告知。"),
+                NexusLocalSkill(name:"工程交接",instruction:"汇总提供的工程资料，区分已验证成果、待核实、阻塞和下一步，保留来源与提交号。"),
+                NexusLocalSkill(name:"直播复盘",instruction:"依据用户提供的数据核算成交、转化和投入产出，列出影响最大的三项问题与下一场可对照的测试。"),
+                NexusLocalSkill(name:"资料核对",instruction:"逐条区分事实、推断、来源和待验证项。无法访问的资料请标记，不编造链接。")]
+            save(list); return list
+        }
         return (try? JSONDecoder().decode([NexusLocalSkill].self, from: data)) ?? []
     }
     static func save(_ skills: [NexusLocalSkill]) {
@@ -165,10 +177,11 @@ struct NexusSkillsView: View {
     var body: some View {
         List {
             Section("连接") {
+                NavigationLink("GitHub · 仓库与最近提交") { RepositoryHub(model:model) }
                 NavigationLink("浏览服务器工具和技能") { ToolDirectory(model:model) }
                 NavigationLink("模型/API 供应商") { ProvidersView(model: model) }
                 #if os(iOS)
-                Button("DSH 工作区") { model.openNode(.dsh) }
+                Button("DSH 工作区") { model.openDSHWebHub() }
                 #endif
                 if let registry {
                     ForEach(registry.connectors,id:\.self) { item in

@@ -4,6 +4,52 @@ import AVFoundation
 
 struct LiveTalk: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var q:QuickStore
+    let mode:String
+    let provider:String
+    init(model:AppModel,mode:String="dot",provider:String="") {
+        self.model=model; self.q=model.quickStore; self.mode=mode; self.provider=provider
+    }
+    private var streaming:Bool {
+        if mode=="quick" { return q.busy }
+        if mode=="provider" { return model.providerStreaming[provider] == true }
+        return model.dotStreaming || model.dotPreparing
+    }
+    private var output:String {
+        if mode=="quick" { return q.pending }
+        if mode=="provider" { return model.providerPendingText[provider] ?? "" }
+        return model.dotPendingText
+    }
+    private var problem:String? {
+        if mode=="quick" { return q.error }
+        if mode=="provider" { return model.providerError }
+        return model.dotError
+    }
+    private var rows:[ChatMessage] {
+        if mode=="quick" { return q.current.rows }
+        if mode=="provider" { return model.providerMessages[provider] ?? [] }
+        return model.dotMessages
+    }
+    @StateObject private var cloud = VoiceQueue()
+    @AppStorage("useDoubaoVoice") var useCloud = false
+    @State private var enqueued = ""
+    @State private var turn:UUID?
+    @State private var dispatching = false
+    private func speak(_ value:String,final:Bool) {
+        guard active, !paused, turn == generation, value.hasPrefix(enqueued) else { return }
+        let rest = value.dropFirst(enqueued.count)
+        var chunk = String(rest)
+        if !final {
+            guard let boundary = rest.lastIndex(where:{"。！？!?；\n".contains($0)}) else { return }
+            chunk = String(rest[...boundary])
+        }
+        guard !chunk.isEmpty else { return }
+        enqueued += chunk
+        if useCloud { cloud.append(chunk,client:model.client); return }
+        let utterance = AVSpeechUtterance(string:chunk)
+        utterance.voice = AVSpeechSynthesisVoice(language:"zh-CN")
+        speaker.speak(utterance)
+    }
     @StateObject private var input = NexusDictation()
     @State private var speaker = AVSpeechSynthesizer()
     @State private var paused = false
@@ -18,18 +64,19 @@ struct LiveTalk: View {
     @Environment(\.scenePhase) private var scene
     var body: some View {
         VStack(spacing:24) {
-            Text("Dot").font(.title2.bold())
+            Text(mode == "dot" ? "Dot":(mode == "quick" ? shortModel(q.model):model.providerName(provider))).font(.title2.bold())
             Spacer()
-            DotFace(active:model.dotStreaming || speaking || !partial.isEmpty).frame(maxHeight:260)
-            Text(paused ? "麦克风已关闭" : (input.problem ?? (model.dotStreaming ? activityLabel(model.dotPendingStatus) : (speaking ? "讲解中 · 可以插话" : (input.active ? "在听" : "准备中"))))).foregroundStyle(.secondary)
+            DotFace(active:streaming || speaking || !partial.isEmpty).frame(maxHeight:260)
+            Text(paused ? "麦克风已关闭" : (input.problem ?? (streaming ? activityLabel(model.dotPendingStatus) : (speaking ? "讲解中 · 可以插话" : (input.active ? "在听" : "准备中"))))).foregroundStyle(.secondary)
             ScrollView {
                 Text(partial.isEmpty ? waiting : partial).foregroundStyle(.secondary)
-                Text(model.dotPendingText.isEmpty ? reply : model.dotPendingText)
-                if let error = model.dotError { Text(error).foregroundStyle(.red) }
+                Text(output.isEmpty ? reply : output)
+                if let notice = cloud.problem { Text(notice).foregroundStyle(.red) }
+                if let error = problem { Text(error).foregroundStyle(.red) }
             }.frame(maxHeight:220)
             Spacer()
             HStack(spacing:28) {
-                Button { paused.toggle(); input.stop(); partial = ""; lastHeard = ""; waiting = "" } label: {
+                Button { Haptics.tick(); paused.toggle(); cloud.stop(); generation = UUID(); speaker.stopSpeaking(at:.immediate); input.stop(); partial = ""; lastHeard = ""; waiting = "" } label: {
                     Image(systemName:paused ? "mic.slash.fill" : "mic.fill").frame(width:62,height:62).nexusGlass(radius:31)
                 }.accessibilityLabel("麦克风")
                 Button { close(); dismiss() } label: {
@@ -44,6 +91,8 @@ struct LiveTalk: View {
             let fresh = value.hasPrefix(lastHeard) ? String(value.dropFirst(lastHeard.count)) : value
             partial = fresh.trimmingCharacters(in:.whitespacesAndNewlines)
             if !partial.isEmpty {
+                if dispatching && streaming && turn == generation { interruptTurn() }
+                cloud.stop()
                 if speaker.isSpeaking { speaker.stopSpeaking(at:.immediate) }
                 generation = UUID()
             }
@@ -63,30 +112,53 @@ struct LiveTalk: View {
                 if !paused && !input.active && input.problem == nil {
                     lastHeard = ""
                     await input.start(duplex:true)
-                    if !active || paused { input.stop(); return }
+                    if !active || paused { input.stop(); continue }
                 }
-                speaking = speaker.isSpeaking
-                if !waiting.isEmpty && !paused && partial.isEmpty && !model.dotStreaming && !model.dotPreparing {
+                speaking = speaker.isSpeaking || cloud.playing
+                if streaming && dispatching { speak(output,final:false) }
+                if !waiting.isEmpty && !paused && partial.isEmpty && !streaming && !dispatching {
                     let phrase = waiting
                     waiting = ""
                     reply = ""
-                    let id = generation
-                    let previous = model.dotMessages.last?.id
+                    turn = generation; enqueued = ""; dispatching = true
+                    let previous = rows.last?.id
+                    let request = generation
                     Task {
-                        await model.sendDot(phrase)
-                        guard active, generation == id, !paused, let row = model.dotMessages.last, row.role == "assistant", row.id != previous, !row.interrupted else { return }
+                        defer { if turn == request { dispatching = false } }
+                        guard active, generation == request else { return }
+                        guard active, !paused else { return }
+                        if mode == "quick" {
+                            let draft = q.current.draft, photos = q.images
+                            q.current.draft = phrase; q.images = []
+                            await q.send(model)
+                            if q.current.draft.isEmpty { q.current.draft = draft; q.images = photos }
+                        } else if mode == "provider" {
+                            await model.sendProvider(provider,text:phrase)
+                        } else { await model.sendDot(phrase) }
+                        guard active, generation == request, let row = rows.last, row.role == "assistant", row.id != previous, !row.interrupted else { return }
                         reply = row.text
-                        let utterance = AVSpeechUtterance(string:row.text)
-                        utterance.voice = AVSpeechSynthesisVoice(language:"zh-CN")
-                        speaker.speak(utterance)
+                        speak(reply,final:true)
                     }
                 }
                 try? await Task.sleep(nanoseconds:200_000_000)
             }
         }
     }
+    private func interruptTurn() {
+        guard dispatching else { return }
+        turn = nil
+        dispatching = false
+        Haptics.tick()
+        Task {
+            if mode == "quick" { await q.cancel(model) }
+            else if mode == "provider" { await model.stopProvider(provider) }
+            else { await model.stopDot() }
+        }
+    }
     private func close() {
-        active = false; generation = UUID()
+        guard active else { return }
+        interruptTurn()
+        active = false; cloud.stop(); generation = UUID()
         speaker.stopSpeaking(at:.immediate)
         input.stop()
     }

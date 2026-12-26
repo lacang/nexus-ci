@@ -10,8 +10,7 @@ let package = Package(
         .executable(name: "NexusSelfTest", targets: ["NexusSelfTest"]),
     ],
     targets: [
-        .target(name: "DSHm", path: "Sources/DSHm", resources: [.copy("LICENSE")]),
-        .target(name: "NexusCore", dependencies: [.target(name:"DSHm", condition:.when(platforms:[.iOS]))], path: "Sources/NexusCore"),
+        .target(name: "NexusCore", path: "Sources/NexusCore"),
         .executableTarget(name: "NexusSelfTest", dependencies: ["NexusCore"], path: "Tests/NexusSelfTest"),
     ],
     swiftLanguageVersions: [.v5]

@@ -26,12 +26,13 @@ func recoveredHistory(_ rows: [MessageRow], sent: String, baseline: Int) -> [Cha
 extension AppModel {
     func recoverReply(agent: String, sid: String, sent: String, baseline: Int, stillCurrent: () -> Bool) async -> [ChatMessage]? {
         let encoded = sid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sid
-        for attempt in 0..<60 {
+        for attempt in 0..<3 {
             guard !Task.isCancelled, stillCurrent() else { return nil }
-            if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt < 10 ? 2 : 5) * 1_000_000_000) }
+            if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_000_000_000) }
             guard !Task.isCancelled, stillCurrent() else { return nil }
             do {
-                let result: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/\(agent)/sessions/\(encoded)/messages")
+                let (bytes,_) = try await client.raw("api/agents/\(agent)/sessions/\(encoded)/messages",timeout:4)
+                let result = try JSONDecoder().decode(MessagesResponse.self,from:bytes)
                 if stillCurrent(), let history = recoveredHistory(result.messages ?? [], sent: sent, baseline: baseline) { return history }
             } catch let e as APIError {
                 if e.statusCode == 401 { handleUnauthorized(); return nil }

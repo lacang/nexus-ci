@@ -7,6 +7,7 @@ public struct RootView: View {
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("accentIndex") private var accentIndex = 0
     @StateObject private var model = AppModel()
+    @ObservedObject private var audioReader = NexusReplyReader.shared
     @Environment(\.scenePhase) private var scenePhase
     public init() {}
 
@@ -27,9 +28,12 @@ public struct RootView: View {
         }
         .preferredColorScheme(appearance == 0 ? nil : (appearance == 1 ? .light : .dark))
         .tint(NexusBackdrop.tint(accentIndex))
+        .alert("朗读",isPresented:Binding(get:{audioReader.voiceProblem != nil},set:{if !$0 {audioReader.voiceProblem = nil}})) { Button("知道了") {} } message: { Text(audioReader.voiceProblem ?? "") }
+        .onAppear { NexusReplyReader.shared.host = model }
         .task { await model.onAppear() }
         .onOpenURL { url in model.handleDeepLink(url) }
         .onChange(of: scenePhase) { phase in
+            if phase == .background && model.authenticated && model.biometricEnabled { model.setBiometric(true) }
             if phase == .active { Task { await model.onForeground() } }
         }
     }
@@ -66,11 +70,20 @@ public struct MainTabs: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.drawerOpen)
+        .onChange(of:model.drawerOpen) { _ in Haptics.tick() }
+        .onChange(of:model.showSettings) { _ in Haptics.tick() }
         #if os(iOS)
+        .fullScreenCover(item:$model.webSite) { site in
+            if let page = model.mobile.pages[site] { MobileWebScreen(model:model,browser:page) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardVisible = false }
         #endif
-        .sheet(isPresented: $model.showEngines) {
+        .sheet(isPresented: $model.showEngines, onDismiss: {
+            #if os(iOS)
+            if let site = model.pendingMobile { model.pendingMobile = nil; model.openWeb(site) }
+            #endif
+        }) {
             EnginePickerView(model: model)
                 .presentationDetents([.medium, .large])
         }
@@ -89,24 +102,24 @@ public struct MainTabs: View {
             dockButton("首页", symbol: "house", active: !model.showFeatureHub && model.quick) {
                 model.showFeatureHub = false; model.selectedTab = .dot; model.quick = true
             }
-            dockButton("智能体", symbol: "person.2", active: !model.showFeatureHub && !model.quick && (model.selectedTab == .chat || model.selectedTab == .dot)) {
+            dockButton("智能体", symbol: "person.2", active: !model.showFeatureHub && !model.quick && ((model.selectedTab == .chat && ![.dsh,.dshmac].contains(model.selectedEngine)) || model.selectedTab == .dot)) {
                 model.showFeatureHub = false; model.selectedTab = .dot
             }
-            dockButton("工程", symbol: "folder", active: !model.showFeatureHub && model.selectedTab == .projects) {
-                model.showFeatureHub = false; model.selectedTab = .projects
+            dockButton("DSH", symbol: "terminal", active: !model.showFeatureHub && model.selectedTab == .chat && [.dsh,.dshmac].contains(model.selectedEngine)) {
+                model.openDSHWebHub()
             }
-            dockButton("功能中心", symbol: "circle.grid.2x2.fill", active: model.showFeatureHub || [.tasks, .devices].contains(model.selectedTab)) {
+            dockButton("功能中心", symbol: "circle.grid.2x2.fill", active: model.showFeatureHub || [.tasks, .devices, .projects].contains(model.selectedTab)) {
                 model.showFeatureHub = true
             }
         }
         .padding(5).nexusGlass(radius: 30).padding(.horizontal, 20).padding(.vertical, 4)
     }
     private func dockButton(_ title: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button { Haptics.tick(); action() } label: {
             Image(systemName: symbol).font(.system(size: 21, weight: active ? .semibold : .regular))
                 .foregroundStyle(active ? Color.primary : Color.secondary)
                 .frame(maxWidth: .infinity).frame(height: 44)
-                .background(active ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 17))
+                .background(active ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 17)).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
     }
     @ViewBuilder private var pages: some View {
@@ -115,7 +128,13 @@ public struct MainTabs: View {
         } else {
             switch model.selectedTab {
             case .dot, .chat:
-                if model.quick { QuickChat(model: model) }
+                if model.selectedTab == .chat && model.showDSHWebHub && model.selectedEngine == .dsh {
+                    #if os(iOS)
+                    MobileWorkspace(model:model)
+                    #else
+                    ChatRootView(model:model)
+                    #endif
+                } else if model.quick { QuickChat(model: model) }
                 else { ChatRootView(model: model) }
             case .tasks: TasksView(model: model)
             case .projects: ProjectsView(model: model)
@@ -216,30 +235,42 @@ struct LoginView: View {
 
 struct LockView: View {
     @ObservedObject var model: AppModel
-    @State private var message: String?
-
-    var body: some View {
-        VStack(spacing: NexusSpace.lg) {
-            Image(systemName: "lock.shield").font(.system(size: 44)).foregroundStyle(Color.nexusAccent)
-            Text("已锁定").font(NexusFont.title).foregroundStyle(Color.nexusTextPrimary)
-            Text("使用 Face ID 或本机密码解锁").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
-            Button {
-                Task {
-                    let ok = await model.unlockWithBiometrics()
-                    if !ok { message = "验证未通过，请重试" }
-                }
-            } label: {
-                Label("解锁", systemImage: "faceid").padding(.horizontal, NexusSpace.xl).padding(.vertical, NexusSpace.sm)
-            }
-            .buttonStyle(.borderedProminent)
-            if let message {
-                Text(message).font(NexusFont.footnote).foregroundStyle(Color.nexusDanger)
-            }
-            Button("退出登录") { Task { await model.logout() } }
-                .font(NexusFont.footnote)
-                .foregroundStyle(Color.nexusTextSecondary)
+    @Environment(\.scenePhase) private var phase
+    @State private var verifying = false
+    @State private var attempted = false
+    @State private var logout = false
+    private func verify() {
+        guard !verifying, phase == .active, model.authenticated, model.locked else { return }
+        attempted = true; verifying = true
+        Task {
+            let ok = await model.unlockWithBiometrics()
+            verifying = false
+            if !ok { Haptics.warning() }
         }
-        .padding(NexusSpace.xl)
+    }
+    var body: some View {
+        ZStack {
+            NexusBackdrop().ignoresSafeArea()
+            VStack(spacing:20) {
+                Spacer()
+                Image(systemName:"faceid").font(.system(size:76,weight:.light))
+                    .symbolRenderingMode(.hierarchical).frame(width:148,height:148).nexusGlass(radius:46)
+                Text("天枢").font(.largeTitle.weight(.semibold))
+                Text(verifying ? "正在验证身份…" : "使用 Face ID 或设备密码继续").foregroundStyle(.secondary)
+                Spacer()
+                Button(action:verify) {
+                    Text(verifying ? "验证中…" : "解锁天枢").font(.headline).frame(maxWidth:320,minHeight:56)
+                        .background(Color.primary,in:Capsule()).foregroundStyle(Color.chatPaper)
+                }.buttonStyle(.plain).disabled(verifying)
+                Button("退出登录") { logout = true }.foregroundStyle(.secondary).frame(height:44)
+                    .confirmationDialog("退出天枢？",isPresented:$logout) { Button("退出登录",role:.destructive) { Task { await model.logout() } } }
+            }.padding(30)
+        }
+        .onAppear { verify() }
+        .onChange(of:phase) { state in
+            if state == .background { attempted = false }
+            if state == .active && !attempted { verify() }
+        }
     }
 }
 
@@ -285,3 +316,6 @@ extension View {
         modifier(GlobalToolbarModifier(model: model))
     }
 }
+
+public struct LockPreview:View { public init() {}
+ public var body:some View { LockView(model:AppModel()) } }

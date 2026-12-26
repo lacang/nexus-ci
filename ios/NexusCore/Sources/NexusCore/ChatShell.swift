@@ -1,6 +1,3 @@
-#if os(iOS)
-import DSHm
-#endif
 import SwiftUI
 import UniformTypeIdentifiers
 #if os(iOS)
@@ -19,7 +16,7 @@ struct DrawerButton: View {
             model.drawerOpen = true
         } label: {
             Image(systemName: "line.3.horizontal").font(.title3)
-                .frame(width: 44, height: 44)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }.accessibilityLabel("打开侧栏")
     }
 }
@@ -62,7 +59,8 @@ struct ChatDrawer: View {
                             model.selectedTab = .dot; model.quick = true
                         }
                         #if os(iOS)
-                        row("DSH", "laptopcomputer") { model.openNode(.dsh) }
+                        row("Hermes 手机版", "globe") { model.openWeb(.hermes) }
+                        row("DSH", "laptopcomputer") { model.openDSHWebHub() }
                         #endif
                         row("任务", "checklist", active: model.selectedTab == .tasks) { model.selectedTab = .tasks }
                         row("工程", "folder", active: model.selectedTab == .projects) { model.selectedTab = .projects }
@@ -79,7 +77,7 @@ struct ChatDrawer: View {
                     model.drawerOpen = false
                     model.presentOps(.attention)
                 } label: {
-                    Image(systemName: model.unread > 0 ? "bell.badge" : "bell").frame(width: 44, height: 44)
+                    Image(systemName: model.unread > 0 ? "bell.badge" : "bell").frame(width: 44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("运维消息")
             }
         }
@@ -131,7 +129,7 @@ struct ChatRootView: View {
     @State private var showBriefing = false
     @State private var calling = false
     @State private var showProviders = false
-    @State private var harness = false
+
     @State private var findChat = false
     @State private var findQuery = ""
     @State private var showFiles = false
@@ -185,10 +183,13 @@ struct ChatRootView: View {
                             .accessibilityLabel("与 Dot 语音通话")
                             .fullScreenCover(isPresented:$calling) { LiveTalk(model:model) }
                     } else if model.selectedEngine == .dshmac || model.selectedEngine == .dsh {
-                        Button("DSH-m") { harness = true }.frame(minHeight:44)
-                            .fullScreenCover(isPresented:$harness) { VStack(spacing:0) { HStack { Button("返回天枢") { harness=false }; Spacer(); Text("DSH-m · 独立桥接").font(.caption) }.padding(.horizontal).frame(height:44); HarnessWorkspace() } }
+                        Button("DSH 手机版") { model.openDSHWebHub() }.frame(minHeight:44)
+                    } else if let id = model.selectedEngine.providerId {
+                        Button { calling = true } label: { Image(systemName:"waveform").frame(width:44,height:44).contentShape(Rectangle()) }
+                            .disabled(busy || !(model.providerDrafts[id] ?? "").isEmpty)
+                            .fullScreenCover(isPresented:$calling) { LiveTalk(model:model,mode:"provider",provider:id) }
                     } else if model.selectedEngine != .dsh && model.selectedEngine != .dshmac {
-                    Button { model.openNode(.dsh) } label: {
+                    Button { model.openDSHWebHub() } label: {
                         Text("DSH").font(.subheadline.weight(.semibold)).padding(.horizontal, 11)
                             .frame(height: 32).background(Capsule().fill(Color.chatFill))
                             .frame(height: 44)
@@ -196,11 +197,11 @@ struct ChatRootView: View {
                     }
                     #endif
                     if dot {
-                        Button { showBriefing = true } label: { DotFace(active: model.dotStreaming).frame(width: 39,height: 39) }.accessibilityLabel("Dot 简报与形象")
+                        Button { showBriefing = true } label: { DotFace(active: model.dotStreaming).frame(width: 63,height: 63).offset(y:-5).allowsHitTesting(false).frame(width:49,height:46).contentShape(Rectangle()) }.accessibilityLabel("Dot 简报与形象")
                     }
                     if dot || model.selectedEngine.isProvider || model.selectedEngine == .hermes {
                         Button { create() } label: {
-                            Image(systemName: "square.and.pencil").font(.title3).frame(width: 44, height: 44)
+                            Image(systemName: "square.and.pencil").font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
                         }.disabled(creating || busy).accessibilityLabel("新对话")
                         options
                     }
@@ -276,6 +277,11 @@ struct ChatRootView: View {
 
     private var options: some View {
         Menu {
+            #if os(iOS)
+            if dot || model.selectedEngine == .hermes {
+                Button { model.openWeb(.hermes) } label: { Label("Hermes 手机版",systemImage:"globe") }
+            }
+            #endif
             Button { create() } label: { Label("新对话", systemImage: "square.and.pencil") }.disabled(busy)
             if currentID != nil {
                 Button { renameValue = ""; rename = true } label: { Label("重命名", systemImage: "pencil") }.disabled(busy)
@@ -304,7 +310,7 @@ struct ChatRootView: View {
             }
             Button { model.showSettings = true } label: { Label("设置", systemImage: "gearshape") }
         } label: {
-            Image(systemName: "ellipsis").frame(width: 44, height: 44)
+            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
         }.accessibilityLabel("更多")
     }
 
@@ -344,7 +350,7 @@ struct DotChat: View {
                 selected = SelectedAttachment(item: item, agent: "hermes", sid: model.dotSessionId ?? "")
             }.id(model.dotSessionId)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                DotInput(model: model).disabled(!model.dotLoaded || model.dotPreparing)
+                DotInput(model: model).disabled(!model.dotLoaded && !model.dotPreparing && !model.dotStreaming)
             }
         }
         .sheet(item: $selected) { AttachmentPreviewSheet(model: model, selection: $0) }
@@ -449,7 +455,7 @@ struct ChatInput: View {
             }
             HStack(alignment: .bottom, spacing: 6) {
                 TextField("发消息", text: $text, axis: .vertical)
-                    .textFieldStyle(.plain).lineLimit(1...7).padding(.leading, 16).padding(.vertical, 13)
+                    .id(streaming).textFieldStyle(.plain).lineLimit(1...7).padding(.leading, 16).padding(.vertical, 13)
                 if !streaming, let microphone, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Button(action: microphone) { Image(systemName: "mic").font(.title3).frame(width: 34, height: 46) }.accessibilityLabel("语音输入")
                 }
@@ -475,13 +481,14 @@ private struct DotInput: View {
     @State private var showFile = false
     @State private var showCamera = false
     @State private var showSkills = false
+    @State private var showModelPanel = false
     @State private var showDictation = false
     @State private var loading = false
     @State private var error: String?
     #endif
 
     private func submit() {
-        if model.dotStreaming { Task { await model.stopDot() }; return }
+        if model.dotStreaming || model.dotPreparing { Task { await model.stopDot() }; return }
         let text = model.dotDraft
         let photos = model.dotPhotos
         let files = model.dotFiles
@@ -513,14 +520,20 @@ private struct DotInput: View {
                     }.padding(.horizontal)
                 }
             }
-            ChatInput(text: $model.dotDraft, streaming: model.dotStreaming,
+            Button { showModelPanel = true } label: {
+                HStack { Text(model.dotRoute.label).font(.subheadline.weight(.semibold)).lineLimit(1); Image(systemName:"chevron.down").font(.caption2) }
+                    .padding(.horizontal,20).frame(minHeight:44).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(model.dotStreaming || model.dotPreparing)
+            .accessibilityIdentifier("dot.model")
+            .sheet(isPresented:$showModelPanel) { ModelPanel(model:model,dot:true,choice:model.dotRoute) }
+            ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing,
                       hasFiles: !model.dotFiles.isEmpty || !model.dotPhotos.isEmpty,
                       image: { error = nil; showPhoto = true }, file: { error = nil; showFile = true },
                       camera: {
                           if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true }
                           else { error = "相机不可用" }
                       }, skills: { showSkills = true }, microphone: { showDictation = true }, submit: submit)
-                .disabled(loading)
+                .disabled(loading && !model.dotStreaming && !model.dotPreparing)
         }
         .sheet(isPresented: $showDictation) {
             NexusDictationSheet { text in model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n") + text }
@@ -572,7 +585,7 @@ private struct DotInput: View {
             model.dotFiles.append(PendingAttachment(name: name, mimeType: nexusMimeType(forFileName: name), data: data))
         }
         #else
-        ChatInput(text: $model.dotDraft, streaming: model.dotStreaming, submit: submit)
+        ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing, submit: submit)
         #endif
     }
     #if os(iOS)
@@ -588,3 +601,4 @@ private struct DotInput: View {
     }
     #endif
 }
+
