@@ -510,17 +510,19 @@ struct QuickChat: View {
         HStack {
             Button { archive = true } label: { Image(systemName:"line.3.horizontal").frame(width:44,height:44).contentShape(Rectangle()).nexusControlGlass() }.accessibilityLabel("短对话记录").accessibilityIdentifier("home.history")
             if currentPermits {
-                Button { Haptics.tick(); picker = true } label: {
-                    HStack(spacing:5) {
-                        if q.current.temporary { Image(systemName:"eye.slash").accessibilityLabel("临时对话") }
-                        Text(q.model.isEmpty ? "选择模型" : (ModelPreferences.load().alias(q.provider,q.model) ?? shortModel(q.model)))
-                            .font(.headline).lineLimit(1).truncationMode(.middle)
-                        Image(systemName:"chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                    }.padding(.horizontal,12).frame(minHeight:44).contentShape(Capsule()).nexusControlGlass()
-                }.disabled(q.busy).accessibilityIdentifier("home.model")
-                 .accessibilityHint("选择模型和推理强度")
+                Text(q.current.temporary ? "临时对话" : (q.provider.isEmpty ? "天枢" : model.providerName(q.provider)))
+                    .font(.headline).lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength:0)
+            if currentPermits {
+            #if os(iOS)
+            Button { if q.model.isEmpty { picker = true } else { Haptics.tick(); model.beginLiveCall(mode:"quick") } } label: {
+                Image(systemName:"waveform").font(.headline).foregroundStyle(Color.chatPaper)
+                    .frame(width:38,height:38).background(Color.primary,in:Circle())
+                    .frame(width:44,height:44).contentShape(Rectangle())
+            }.accessibilityLabel("模型语音通话").accessibilityIdentifier("home.voice").disabled(q.busy)
+            #endif
+            }
             HStack {
                 Button { q.change(QuickThread()); picker = q.model.isEmpty } label: { Image(systemName:"square.and.pencil").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy).accessibilityLabel("新对话").accessibilityIdentifier("home.new")
                 Menu {
@@ -598,28 +600,6 @@ struct QuickChat: View {
                     Label(mention.label, systemImage:mention.kind == "skill" ? "sparkles":"at")
                 }.font(.caption).padding(.horizontal).disabled(q.busy || q.model.isEmpty)
             }
-            HStack(spacing:0) {
-            if let pair=NexusBinaryReasoning(q.caps[q.provider]?[q.model] ?? []) {
-                NexusBinaryReasoningControl(pair:pair,value:q.effort,compact:true,change:setEffort).disabled(q.busy)
-            } else if !(q.caps[q.provider]?[q.model] ?? []).isEmpty {
-                Menu {
-                    ForEach([""] + (q.caps[q.provider]?[q.model] ?? []).filter{!$0.isEmpty},id:\.self) { strength in
-                        Button {setEffort(strength)} label: { Label(effortName(strength),systemImage:q.effort == strength ? "checkmark.circle.fill" : "circle") }
-                    }
-                } label: { Text(label).font(.caption).foregroundStyle(.secondary).frame(minHeight:44) }
-                    .disabled(q.busy).accessibilityLabel("当前推理强度 "+label)
-            }
-            Spacer(minLength:0)
-            Button { openShared() } label: { Image(systemName:"lock.doc").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy || q.model.isEmpty).accessibilityLabel("共享权限").accessibilityIdentifier("home.shared")
-            Button { git = true } label: { Image(systemName:"folder.badge.plus").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("关联 GitHub 项目")
-            #if os(iOS)
-            Button { if q.model.isEmpty { picker = true } else { Haptics.tick(); model.beginLiveCall(mode:"quick") } } label: {
-                Image(systemName:"waveform").font(.headline).foregroundStyle(Color.chatPaper)
-                    .frame(width:38,height:38).background(Color.primary,in:Circle())
-                    .frame(width:44,height:44).contentShape(Rectangle())
-            }.accessibilityLabel("模型语音通话").accessibilityIdentifier("home.voice").disabled(q.busy)
-            #endif
-            }.buttonStyle(.plain).padding(.horizontal,10)
             #if os(iOS)
             ChatInput(text:$q.current.draft,streaming:q.busy,hasFiles:!q.images.isEmpty,image:{photoTicket=ticket();album=photoTicket != nil},file:{fileTicket=ticket();importing=fileTicket != nil},camera:{
                 guard let t = ticket() else { return }
@@ -646,7 +626,35 @@ struct QuickChat: View {
             #else
             ChatInput(text:$q.current.draft,streaming:q.busy,skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},submit:submit)
             #endif
+            composerTools
         }.padding(.top,5).nexusControlGlass(radius:28, interactive:false).padding(.horizontal,12).padding(.bottom,5)
+    }
+    private var composerTools:some View {
+            HStack(spacing:4) {
+            Group {
+                Button { Haptics.tick(); picker = true } label: {
+                    HStack(spacing:5) {
+                        Text(q.model.isEmpty ? "选择模型" : (ModelPreferences.load().alias(q.provider,q.model) ?? shortModel(q.model)))
+                            .font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                        Image(systemName:"chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    }.padding(.horizontal,6).frame(minWidth:60,minHeight:44).contentShape(Capsule())
+                }.disabled(q.busy).accessibilityIdentifier("home.model")
+                 .accessibilityHint("选择模型和推理强度")
+            }
+            if let pair=NexusBinaryReasoning(q.caps[q.provider]?[q.model] ?? []) {
+                NexusBinaryReasoningControl(pair:pair,value:q.effort,compact:true,change:setEffort).disabled(q.busy)
+            } else if !(q.caps[q.provider]?[q.model] ?? []).isEmpty {
+                Menu {
+                    ForEach([""] + (q.caps[q.provider]?[q.model] ?? []).filter{!$0.isEmpty},id:\.self) { strength in
+                        Button {setEffort(strength)} label: { Label(effortName(strength),systemImage:q.effort == strength ? "checkmark.circle.fill" : "circle") }
+                    }
+                } label: { Text(label).font(.caption).foregroundStyle(.secondary).frame(minHeight:44) }
+                    .disabled(q.busy).accessibilityLabel("当前推理强度 "+label)
+            }
+            Spacer(minLength:0)
+            Button { openShared() } label: { Image(systemName:"lock.doc").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy || q.model.isEmpty).accessibilityLabel("共享权限").accessibilityIdentifier("home.shared")
+            Button { git = true } label: { Image(systemName:"folder.badge.plus").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("关联 GitHub 项目")
+            }.buttonStyle(.plain).padding(.horizontal,10)
     }
     #if os(iOS)
     private func appendPhoto(_ data:Data, origin:InputTicket?) {
