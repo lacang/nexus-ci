@@ -1,0 +1,134 @@
+import SwiftUI
+import Foundation
+
+struct SharedConnectorItem: Decodable, Identifiable {
+    let id: String
+    let label: String
+    let preview: String
+    let source: String
+    let revoked: Bool
+    let status: String
+    let checked_at: Int?
+    let latency_ms: Int?
+}
+struct SharedConnectorDirectory: Decodable {
+    let items: [SharedConnectorItem]
+    let discovered: [String]
+    let scope: String
+}
+struct SharedConnectorResult: Decodable {
+    let ok: Bool
+    let status: String?
+    let latency_ms: Int?
+}
+struct ConnectorManagementView: View {
+    @ObservedObject var model: AppModel
+    @State private var directory: SharedConnectorDirectory?
+    @State private var error: String?
+    @State private var busy = false
+    @State private var query = ""
+    @State private var pending: ConnectorAction?
+    @State private var confirmation = false
+    struct ConnectorAction {
+        let item: SharedConnectorItem
+        let test: Bool
+    }
+    func matches(_ name: String) -> Bool { query.isEmpty || name.localizedCaseInsensitiveContains(query) }
+    var body: some View {
+        List { introSection; approvedSection; discoveredSection }
+            .navigationTitle("连接器与权限")
+            .searchable(text:$query,prompt:"搜索连接器")
+            .task { await refresh() }
+            .refreshable { await refresh() }
+            .confirmationDialog("确认操作",isPresented:$confirmation,titleVisibility:.visible) {
+                if let pending {
+                    Button(pending.test ? "测试已批准的实际只读范围" : (pending.item.revoked ? "启用普通模型共享":"停用普通模型共享")) {
+                        Task { await perform(pending) }
+                    }
+                }
+                Button("取消",role:.cancel) {}
+            } message: {
+                if let pending {
+                    Text(pending.test ? "将使用服务器已有授权执行一次只读操作；不将结果发送给模型、不写入第三方数据。":"仅影响天枢普通模型新调用；不会变更第三方账号授权。")
+                }
+            }
+    }
+    private var introSection: some View {
+        Section {
+            Text("只管理天枢普通模型当前允许的只读共享。服务器实际授权先由管理员接线；不会将配置名称当成在线状态。停用不会撤销 Hermes 第三方账号。").font(.footnote).foregroundStyle(.secondary)
+            if busy { ProgressView("正在读取或测试真实服务…") }
+            if let error { Text(error).foregroundStyle(.red).font(.footnote) }
+            Button("刷新真实授权目录") { Task { await refresh() } }.disabled(busy)
+        }
+    }
+    @ViewBuilder private var approvedSection: some View {
+        if let directory {
+            Section("已批准的只读工具") {
+                if directory.items.isEmpty { Text("暂无已批准工具；需要服务器一次性接线。").foregroundStyle(.secondary) }
+                ForEach(directory.items.filter{matches($0.label)}) { item in connectorRow(item) }
+            }
+        }
+    }
+    private func connectorRow(_ item:SharedConnectorItem) -> some View {
+        VStack(alignment:.leading,spacing:8) {
+            Label(item.label,systemImage:item.source=="github" ? "chevron.left.forwardslash.chevron.right":"cable.connector").font(.headline)
+            Text(statusText(item)).font(.subheadline)
+                .foregroundStyle(item.revoked || item.status != "verified_read" ? Color.secondary:Color.green)
+            if let time=item.checked_at {
+                Text(Date(timeIntervalSince1970:TimeInterval(time)),style:.date).font(.caption).foregroundStyle(.secondary)
+                Text(Date(timeIntervalSince1970:TimeInterval(time)),style:.time).font(.caption).foregroundStyle(.secondary)
+            }
+            if let delay=item.latency_ms { Text("测试耗时 \(delay) ms").font(.caption).foregroundStyle(.secondary) }
+            DisclosureGroup("已批准范围") { Text(item.preview).textSelection(.enabled).font(.footnote) }
+            rowActions(item)
+        }.padding(.vertical,5)
+    }
+    private func statusText(_ item:SharedConnectorItem) -> String {
+        if item.revoked { return "已停用共享" }
+        if item.status=="verified_read" { return "上次只读测试通过" }
+        if item.status=="failed" { return "上次只读测试失败" }
+        return "未验证"
+    }
+    private func rowActions(_ item:SharedConnectorItem) -> some View {
+        HStack {
+            Button("执行只读测试") { pending=ConnectorAction(item:item,test:true);confirmation=true }
+                .disabled(item.revoked || busy)
+            Spacer()
+            Button(item.revoked ? "重新启用共享":"停用共享") { pending=ConnectorAction(item:item,test:false);confirmation=true }
+                .disabled(busy)
+        }.buttonStyle(.borderless).font(.subheadline)
+    }
+    @ViewBuilder private var discoveredSection: some View {
+        if let directory {
+            Section("Hermes 已发现的配置（不是已连接证明）") {
+                if directory.discovered.isEmpty { Text("服务器没有返回已发现配置").foregroundStyle(.secondary) }
+                ForEach(directory.discovered.filter{matches($0)},id:\.self) { name in
+                    Label(name,systemImage:"cable.connector").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+    @MainActor private func refresh() async {
+        guard !busy else { return }
+        busy = true; error = nil
+        defer { busy = false }
+        do { directory = try await model.client.decode(SharedConnectorDirectory.self,path:"api/nexus/shared-connectors") }
+        catch { self.error = "无法核实连接器状态，保留上次显示且标为未更新。";directory=nil }
+    }
+    @MainActor private func perform(_ action:ConnectorAction) async {
+        guard !busy else { return }
+        busy=true;error=nil
+        do {
+            let path = action.test ? "api/nexus/shared-connectors/test":"api/nexus/shared-connectors/enable"
+            var payload:[String:Any] = ["id":action.item.id,"confirmed":true]
+            if !action.test { payload["enabled"] = action.item.revoked }
+            let result: SharedConnectorResult = try await model.decode(SharedConnectorResult.self,path:path,method:"POST",payload:payload)
+            if !result.ok { error = "真实连接器测试未通过，未标记为已连接。" }
+            else { Haptics.success() }
+        } catch { self.error = "服务器未确认操作；请检查实际授权状态。" }
+        busy=false
+        let message=error
+        await refresh()
+        if error == nil { error=message }
+    }
+}

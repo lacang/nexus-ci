@@ -125,8 +125,7 @@ public struct MainTabs: View {
     private func dockButton(_ title: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 20, weight: active ? .semibold : .medium))
-                    .accessibilityHidden(true)
+                NexusGlyph(symbol: symbol, size: 20, selected: active)
                 if dockLabels || dynamicTypeSize.isAccessibilitySize {
                     Text(title).font(NexusFont.caption2.weight(active ? .semibold : .medium))
                         .lineLimit(1).minimumScaleFactor(0.80)

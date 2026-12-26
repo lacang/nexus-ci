@@ -13,7 +13,7 @@ struct Sculpture: UIViewRepresentable {
 
     final class Coordinator {
         var key = ""
-        var rig: AvatarRig?
+        fileprivate var rig: AvatarRig?
         var mood: DotMood?
         var still: Bool?
         var feedback = 0
@@ -59,7 +59,7 @@ struct Sculpture: UIViewRepresentable {
     }
 }
 
-private final class AvatarRig {
+fileprivate final class AvatarRig {
     let scene=SCNScene()
     let camera=SCNNode()
     let motionRoot=SCNNode()

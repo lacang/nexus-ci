@@ -657,8 +657,8 @@ struct ChatInput: View {
                     Button(action: microphone) { NexusControlIcon(symbol: "mic") }.accessibilityLabel("语音输入").accessibilityIdentifier("composer.mic")
                 }
                 Button(action: submit) {
-                    Image(systemName: streaming ? "stop.fill" : "arrow.up")
-                        .font(.body.weight(.bold)).foregroundStyle(streaming ? Color.white : Color.chatPaper)
+                    NexusGlyph(symbol: streaming ? "stop.fill" : "arrow.up", size: 20, selected: true)
+                        .foregroundStyle(streaming ? Color.white : Color.chatPaper)
                         .frame(width: 36, height: 36)
                         .background(Circle().fill(streaming ? Color.nexusDanger : Color.nexusAccent.opacity(ready ? 1 : 0.28)))
                         .frame(width: 48, height: 48).contentShape(Rectangle())
@@ -832,15 +832,16 @@ private struct DotInput: View {
             audioAllowedSession = sid
         }
     }
-    private var audioReceiver: ((Data) -> Void)? {
+    private var audioReceiver: ((Data) -> Bool)? {
         guard model.authenticated, let sid = model.dotSessionId, audioAllowedSession == sid else { return nil }
         return { data in
             guard model.authenticated, model.dotSessionId == sid, audioAllowedSession == sid,
                   data.count > 1000, data.count <= 10_000_000 else {
-                error = "当前会话未确认音频附件支持，或录音文件超限。"; return
+                error = "当前会话未确认音频附件支持，或录音文件超限。"; return false
             }
             let name = "语音录音-" + String(Int(Date().timeIntervalSince1970)) + ".m4a"
             model.dotFiles.append(PendingAttachment(name: name, mimeType: "audio/mp4", data: data))
+            return true
         }
     }
     nonisolated private static func jpeg(_ data: Data) -> Data? {

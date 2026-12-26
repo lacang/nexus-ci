@@ -58,7 +58,7 @@ enum NexusImageRequest {
     static func make(generations:String, edits:String, model:String, key:String, prompt:String,
                      options:NexusImageOptions,references:[Data]=[],mask:Data?=nil) throws -> URLRequest {
         let isEdit = !references.isEmpty
-        guard let url=endpoint(isEdit ? edits : generations),!model.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,!key.isEmpty,
+        guard let url=endpoint(isEdit ? edits : generations),!model.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,!key.isEmpty,key.utf8.count<=8192,key.rangeOfCharacter(from:.newlines)==nil,
               !isEdit || sameOrigin(generations,edits) else {
             throw NexusImageRequestError.configuration
         }
@@ -170,9 +170,19 @@ enum NexusImageService {
               let ri=CGImageSourceCreateImageAtIndex(original,0,nil),
               mi.width==ri.width,mi.height==ri.height else { return false }
         switch mi.alphaInfo {
-        case .first,.last,.premultipliedFirst,.premultipliedLast,.alphaOnly:return true
+        case .first,.last,.premultipliedFirst,.premultipliedLast,.alphaOnly:break
         default:return false
         }
+        // The format may declare an alpha channel even if every pixel is opaque.
+        // A small coverage check rejects opaque non-masks before sending them.
+        let side=48
+        var rgba=[UInt8](repeating:0,count:side*side*4)
+        let drawn=rgba.withUnsafeMutableBytes { ptr -> Bool in
+            guard let base=ptr.baseAddress,let context=CGContext(data:base,width:side,height:side,bitsPerComponent:8,bytesPerRow:side*4,
+                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {return false}
+            context.draw(mi,in:CGRect(x:0,y:0,width:CGFloat(side),height:CGFloat(side)));return true
+        }
+        return drawn && stride(from:3,to:rgba.count,by:4).contains{rgba[$0]<250}
     }
     static func png(_ data:Data, thumbnailLimit:Int?=nil) -> Data? {
         guard let src=safeImageSource(data) else { return nil }

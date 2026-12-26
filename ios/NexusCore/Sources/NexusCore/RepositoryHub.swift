@@ -60,7 +60,7 @@ struct WorkEntry:Identifiable {
         for item in macTasks { add("Mac 任务",item.id,item.title,[item.cwd,item.prompt,item.status].compactMap{$0}.joined(separator:" · ")) }
         for item in codexSessions { add("Codex",item.id,item.title,nil) }
         for (key,list) in providerSessions { for item in list { add(key,item.id,item.title,item.model) } }
-        for item in [quickStore.current]+quickStore.history where !item.rows.isEmpty {
+        for item in [quickStore.current]+quickStore.history where !item.temporary && !item.rows.isEmpty {
             add("短对话",item.id.uuidString,item.name,String(item.rows.map{$0.text}.joined(separator:" ").prefix(1800)))
         }
         return all

@@ -350,22 +350,75 @@ struct NexusLocalSkill: Identifiable, Codable {
     var id = UUID()
     var name: String
     var instruction: String
+    // Optional for backward compatibility with already installed v0.9 entries.
+    var source: String?
+    var version: String?
+    var description: String?
+    var enabled: Bool?
+    var isEnabled: Bool { enabled != false }
 }
 
 enum NexusSkillStore {
     static func read() -> [NexusLocalSkill] {
         guard let data = UserDefaults.standard.data(forKey: "nexus.localSkills") else {
             let list = [
-                NexusLocalSkill(name:"代码审查",instruction:"按严重程度列出实际缺陷，给出文件位置、复现步骤、最小修复和回归测试。缺少代码时明确告知。"),
-                NexusLocalSkill(name:"工程交接",instruction:"汇总提供的工程资料，区分已验证成果、待核实、阻塞和下一步，保留来源与提交号。"),
-                NexusLocalSkill(name:"直播复盘",instruction:"依据用户提供的数据核算成交、转化和投入产出，列出影响最大的三项问题与下一场可对照的测试。"),
-                NexusLocalSkill(name:"资料核对",instruction:"逐条区分事实、推断、来源和待验证项。无法访问的资料请标记，不编造链接。")]
+                NexusLocalSkill(name:"代码审查",instruction:"按严重程度列出实际缺陷，给出文件位置、复现步骤、最小修复和回归测试。缺少代码时明确告知。",source:"本机内置"),
+                NexusLocalSkill(name:"工程交接",instruction:"汇总提供的工程资料，区分已验证成果、待核实、阻塞和下一步，保留来源与提交号。",source:"本机内置"),
+                NexusLocalSkill(name:"直播复盘",instruction:"依据用户提供的数据核算成交、转化和投入产出，列出影响最大的三项问题与下一场可对照的测试。",source:"本机内置"),
+                NexusLocalSkill(name:"资料核对",instruction:"逐条区分事实、推断、来源和待验证项。无法访问的资料请标记，不编造链接。",source:"本机内置")]
             save(list); return list
         }
         return (try? JSONDecoder().decode([NexusLocalSkill].self, from: data)) ?? []
     }
     static func save(_ skills: [NexusLocalSkill]) {
         if let data = try? JSONEncoder().encode(skills) { UserDefaults.standard.set(data, forKey: "nexus.localSkills") }
+    }
+    // Parse only plain scalar front matter for display; no code execution or guessed dependencies.
+    static func candidate(_ text: String, fallback:String, source:String, version:String?=nil) -> NexusLocalSkill {
+        let lines=text.components(separatedBy:.newlines)
+        var fields=[String:String]()
+        if lines.first?.trimmingCharacters(in:.whitespacesAndNewlines) == "---" {
+            for line in lines.dropFirst() {
+                if line.trimmingCharacters(in:.whitespacesAndNewlines) == "---" { break }
+                guard let split=line.firstIndex(of:":") else { continue }
+                let key=String(line[..<split]).trimmingCharacters(in:.whitespaces)
+                let value=String(line[line.index(after:split)...]).trimmingCharacters(in:.whitespacesAndNewlines)
+                if ["name","description","version"].contains(key),!value.isEmpty, value != "|" && value != ">" {
+                    fields[key]=String(value.trimmingCharacters(in:CharacterSet(charactersIn:"\"'")).prefix(500))
+                }
+            }
+        }
+        return NexusLocalSkill(name:fields["name"] ?? fallback,instruction:text,source:source,version:version ?? fields["version"],description:fields["description"],enabled:true)
+    }
+    static func importFiles(_ urls:[URL]) throws -> [NexusLocalSkill] {
+        var result=[NexusLocalSkill](), total=0
+        func add(_ file: URL, source:String) throws {
+            let values=try file.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+            guard values.isRegularFile == true,values.isSymbolicLink != true, result.count<50,
+                  let size=values.fileSize,size<=256000,total+size<=5_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
+            let text=try readNexusText(file);total+=size
+            result.append(candidate(text,fallback:file.deletingPathExtension().lastPathComponent,source:source))
+        }
+        for url in urls {
+            let access=url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let value=try url.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+            guard value.isSymbolicLink != true else { continue }
+            if value.isDirectory == true {
+                guard let enumerator=FileManager.default.enumerator(at:url,includingPropertiesForKeys:[.isRegularFileKey,.isSymbolicLinkKey],options:[.skipsHiddenFiles,.skipsPackageDescendants]) else { throw URLError(.cannotOpenFile) }
+                let root=url.resolvingSymlinksInPath().standardizedFileURL.path+"/"
+                for case let file as URL in enumerator {
+                    let attrs=try file.resourceValues(forKeys:[.isSymbolicLinkKey])
+                    if attrs.isSymbolicLink == true { enumerator.skipDescendants();continue }
+                    guard file.lastPathComponent=="SKILL.md" else { continue }
+                    let resolved=file.resolvingSymlinksInPath().standardizedFileURL.path
+                    guard resolved.hasPrefix(root) else { continue }
+                    try add(file,source:"本机文件 · "+url.lastPathComponent+"/"+String(resolved.dropFirst(root.count)))
+                }
+            } else { try add(url,source:"本机文件 · "+url.lastPathComponent) }
+        }
+        guard !result.isEmpty else { throw URLError(.fileDoesNotExist) }
+        return result
     }
 }
 
@@ -375,81 +428,220 @@ struct NexusSkillsView: View {
     @State private var query = ""
     @State private var name = ""
     @State private var instruction = ""
+    @State private var source = ""
+    @State private var version = ""
+    @State private var description = ""
+    @State private var enabled = true
     @State private var editID: UUID?
     @State private var editor = false
     @State private var importing = false
+    @State private var gitImport = false
+    @State private var batchReview = false
+    @State private var candidates = [NexusLocalSkill]()
+    @State private var chosen = Set<UUID>()
     @State private var problem: String?
     @State private var registry: Registry?
     struct Registry:Decodable { var skills:[String]; var connectors:[String] }
+    private func edit(_ skill: NexusLocalSkill, existing: Bool) {
+        name=skill.name;instruction=skill.instruction;source=skill.source ?? "本机手写";version=skill.version ?? ""
+        description=skill.description ?? "";enabled=skill.isEnabled
+        editID=existing ? skill.id : skills.first(where:{$0.source != nil && $0.source != "本机手写" && $0.source != "本机内置" && $0.source == skill.source})?.id
+        editor=true
+    }
+    private func save(_ skill:NexusLocalSkill) {
+        if let index=(skills.firstIndex(where:{$0.id == skill.id}) ?? skills.firstIndex(where:{skill.source != nil && skill.source != "本机手写" && skill.source != "本机内置" && $0.source==skill.source})) {
+            var next=skill;next.id=skills[index].id;skills[index]=next
+        } else { skills.append(skill) }
+        NexusSkillStore.save(skills)
+    }
+    var body: some View { mainList }
+    private var mainList: some View {
+        List { connectionSection; localSkillSection }
+            .searchable(text:$query,prompt:"搜索技能")
+            .navigationTitle("技能与连接")
+            .task { registry = try? await model.client.decode(Registry.self,path:"api/nexus/catalog") }
+            .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.data,.folder],
+                          allowsMultipleSelection:true,onCompletion:handleImport)
+            .sheet(isPresented:$gitImport,onDismiss:finishGitImport) {
+                GitHubSkillImportView(model:model) { skill in candidates=[skill];chosen=[skill.id];gitImport=false }
+            }
+            .sheet(isPresented:$batchReview) { batchSheet }
+            .sheet(isPresented:$editor) { editorSheet }
+    }
+    private var connectionSection: some View {
+        Section("连接") {
+            NavigationLink("真实连接器授权与测试") { ConnectorManagementView(model:model) }
+            NavigationLink("GitHub · 仓库与最近提交") { RepositoryHub(model:model) }
+            NavigationLink("浏览服务器工具和技能") { ToolDirectory(model:model) }
+            NavigationLink("模型/API 供应商") { ProvidersView(model:model) }
+            #if os(iOS)
+            Button("DSH 工作区") { model.openDSHWebHub() }
+            #endif
+            if let registry {
+                ForEach(registry.skills,id:\.self) { item in serverSkillRow(item) }
+                if registry.skills.isEmpty { Text("服务端未发现可读取技能") }
+            } else { Text("服务端目录不可用，仍可导入本机技能").font(.caption) }
+            if let problem { Text(problem).foregroundStyle(.red) }
+        }
+    }
+    private func serverSkillRow(_ item:String) -> some View {
+        Button { Task { await importServer(item) } } label: { Label("导入 "+item,systemImage:"arrow.down.circle") }
+    }
+    @MainActor private func importServer(_ item:String) async {
+        do {
+            let result=try await model.client.decode([String:String].self,path:"api/nexus/catalog/skill?name="+nexusQueryEncode(item))
+            if let value=result["text"] { edit(NexusSkillStore.candidate(value,fallback:item,source:"Hermes 服务器 · "+item),existing:false) }
+        } catch { problem=error.localizedDescription }
+    }
+    private var localSkillSection:some View {
+        Section("本机技能 · 明确选择才加载") {
+            Button { importing=true } label: { Label("导入 SKILL.md、多个文件或文件夹",systemImage:"square.and.arrow.down") }
+            Button { gitImport=true } label: { Label("从已授权 GitHub 仓库导入",systemImage:"arrow.down.doc") }
+            ForEach(skills.filter(matches)) { skill in skillRow(skill) }
+            Button { edit(NexusLocalSkill(name:"",instruction:"",source:"本机手写"),existing:false);editID=nil } label: {
+                Label("新增技能",systemImage:"plus")
+            }
+        }
+    }
+    private func matches(_ skill:NexusLocalSkill) -> Bool {
+        query.isEmpty || (skill.name+" "+(skill.description ?? "")).localizedCaseInsensitiveContains(query)
+    }
+    private func skillRow(_ skill:NexusLocalSkill) -> some View {
+        VStack(alignment:.leading,spacing:4) {
+            HStack {
+                Button(skill.name) {
+                    guard skill.isEnabled else { return }
+                    model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n\n") + skill.instruction
+                    model.showFeatureHub=false;model.selectedTab = .dot
+                }.disabled(!skill.isEnabled)
+                Spacer()
+                Toggle("启用",isOn:enabledBinding(skill)).labelsHidden().accessibilityLabel(skill.name+" 启用状态")
+                skillMenu(skill)
+            }
+            Text((skill.source ?? "来源未记录")+" · "+(skill.version ?? "版本未声明"))
+                .font(.caption).foregroundStyle(.secondary)
+            if let text=skill.description { Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+            Text(skill.isEnabled ? "可选择文本；执行环境与依赖未核验":"已停用").font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+    private func skillMenu(_ skill:NexusLocalSkill) -> some View {
+        Menu {
+            Button("查看与编辑/更新") { edit(skill,existing:true) }
+            Button("删除",role:.destructive) { skills.removeAll{$0.id==skill.id};NexusSkillStore.save(skills) }
+        } label: { Image(systemName:"ellipsis.circle").frame(width:44,height:44) }
+    }
+    private func enabledBinding(_ skill:NexusLocalSkill) -> Binding<Bool> {
+        Binding<Bool>(get:{ skills.first(where:{$0.id==skill.id})?.isEnabled ?? false },set:{ flag in
+            if let idx=skills.firstIndex(where:{$0.id==skill.id}) { skills[idx].enabled=flag;NexusSkillStore.save(skills) }
+        })
+    }
+    private func handleImport(_ result: Result<[URL],Error>) {
+        do {
+            let imported=try NexusSkillStore.importFiles(result.get())
+            if imported.count==1 { edit(imported[0],existing:false) }
+            else { candidates=imported;chosen=Set(imported.map(\.id));batchReview=true }
+        } catch { problem="导入失败（仅文本、最多50项、总量5MB，不执行导入内容）："+error.localizedDescription }
+    }
+    private func finishGitImport() {
+        if candidates.count==1 { let skill=candidates.removeFirst();edit(skill,existing:false) }
+    }
+    private var batchSheet: some View {
+        NavigationStack {
+            List {
+                Section { Text("确认保存选定的文本技能；同一来源会更新现有技能。不会自动执行或安装依赖。").font(.footnote) }
+                ForEach(candidates) { skill in batchRow(skill) }
+            }
+            .navigationTitle("审核 \(chosen.count) 项技能")
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction) { Button("取消") { batchReview=false;candidates=[] } }
+                ToolbarItem(placement:.confirmationAction) { Button("确认导入/更新",action:saveBatch).disabled(chosen.isEmpty) }
+            }
+        }
+    }
+    private func batchRow(_ skill:NexusLocalSkill) -> some View {
+        DisclosureGroup {
+            Text(skill.instruction).font(.caption).textSelection(.enabled)
+        } label: {
+            Button { if chosen.contains(skill.id) { chosen.remove(skill.id) } else { chosen.insert(skill.id) } } label: {
+                Label(skill.name,systemImage:chosen.contains(skill.id) ? "checkmark.circle.fill":"circle")
+            }.buttonStyle(.plain)
+        }
+    }
+    private func saveBatch() {
+        for skill in candidates where chosen.contains(skill.id) { save(skill) }
+        batchReview=false;candidates=[]
+    }
+    private var editorSheet: some View {
+        NavigationStack {
+            Form {
+                TextField("名称",text:$name)
+                TextField("简介",text:$description)
+                TextField("版本（可选）",text:$version)
+                Text(source).font(.caption).foregroundStyle(.secondary)
+                Toggle("启用供显式选择",isOn:$enabled)
+                TextEditor(text:$instruction).frame(minHeight:150)
+                Text("当前仅加载文本，技能运行依赖和权限未核验。导入不会执行内容。").font(.footnote).foregroundStyle(.secondary)
+                Button("保存",action:saveEditor).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || instruction.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            }
+            .navigationTitle(editID==nil ? "技能审核":"更新技能")
+            .toolbar { ToolbarItem(placement:.cancellationAction) { Button("取消") { editor=false } } }
+        }
+    }
+    private func saveEditor() {
+        let candidate=NexusLocalSkill(id:editID ?? UUID(),name:name,instruction:instruction,source:source,
+                         version:version.isEmpty ? nil:version,description:description.isEmpty ? nil:description,enabled:enabled)
+        save(candidate);editor=false
+    }
+
+}
+
+struct GitHubSkillImportView: View {
+    @ObservedObject var model: AppModel
+    let imported: (NexusLocalSkill)->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var repo = ""
+    @State private var path = "SKILL.md"
+    @State private var error: String?
+    @State private var loading = false
+    struct Content: Decodable {
+        let type: String
+        let encoding: String?
+        let content: String?
+        let sha: String
+        let size: Int
+    }
     var body: some View {
-        List {
-            Section("连接") {
-                NavigationLink("GitHub · 仓库与最近提交") { RepositoryHub(model:model) }
-                NavigationLink("浏览服务器工具和技能") { ToolDirectory(model:model) }
-                NavigationLink("模型/API 供应商") { ProvidersView(model: model) }
-                #if os(iOS)
-                Button("DSH 工作区") { model.openDSHWebHub() }
-                #endif
-                if let registry {
-                    ForEach(registry.connectors,id:\.self) { item in
-                        Button { model.dotDraft += "请使用连接器 " + item + "，"; model.showFeatureHub = false; model.selectedTab = .dot } label: { Label(item,systemImage:"cable.connector") }
+        NavigationStack {
+            Form {
+                Section("从已授权仓库读取指定文件") {
+                    Picker("仓库",selection:$repo) {
+                        Text("请选择").tag("")
+                        ForEach(model.repos) { Text($0.full_name).tag($0.full_name) }
                     }
-                    ForEach(registry.skills,id:\.self) { item in
-                        Button {
-                            Task {
-                                do {
-                                    let result = try await model.client.decode([String:String].self,path:"api/nexus/catalog/skill?name="+nexusQueryEncode(item))
-                                    if let value = result["text"] { name = item; instruction = value; editID = nil; editor = true }
-                                } catch { problem = error.localizedDescription }
-                            }
-                        } label: { Label("导入 "+item,systemImage:"arrow.down.circle") }
-                    }
-                    if registry.skills.isEmpty && registry.connectors.isEmpty { Text("服务端未发现可用配置") }
-                } else { Text("服务端目录不可用，仍可导入本机技能").font(.caption) }
-                if let problem { Text(problem).foregroundStyle(.red) }
-            }
-            Section("本机技能 · 可附加指令") {
-                Button { importing = true } label: { Label("从文件导入 SKILL.md 或文本",systemImage:"square.and.arrow.down") }
-                ForEach(skills.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { skill in
-                    HStack {
-                        Button(skill.name) {
-                            model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n\n") + skill.instruction
-                            model.showFeatureHub = false; model.selectedTab = .dot
-                        }
-                        Spacer()
-                        Menu {
-                            Button("编辑") { editID = skill.id; name = skill.name; instruction = skill.instruction; editor = true }
-                            Button("删除", role: .destructive) { skills.removeAll { $0.id == skill.id }; NexusSkillStore.save(skills) }
-                        } label: { Image(systemName: "ellipsis.circle") }
-                    }
+                    TextField("仓库内相对路径",text:$path).autocorrectionDisabled()
+                    if model.repos.isEmpty { NavigationLink("配置/读取 GitHub 仓库") { RepositoryHub(model:model) } }
+                    Text("仅读取你选择的仓库内文本文件；不使用任意 URL，不执行内容。读取后审核再保存。").font(.footnote).foregroundStyle(.secondary)
+                    if let error { Text(error).foregroundStyle(.red) }
+                    Button("读取并审核") { Task { await read() } }.disabled(loading || repo.isEmpty)
                 }
-                Button { editID = nil; name = ""; instruction = ""; editor = true } label: { Label("新增技能", systemImage: "plus") }
-            }
+            }.navigationTitle("GitHub 技能")
+            .toolbar { Button("关闭") { dismiss() } }
         }
-        .searchable(text: $query, prompt: "搜索技能")
-        .navigationTitle("技能与连接")
-        .task { registry = try? await model.client.decode(Registry.self,path:"api/nexus/catalog") }
-        .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.data]) { result in
-            do {
-                let url = try result.get()
-                instruction = try readNexusText(url)
-                name = instruction.components(separatedBy:"\n").first(where:{$0.hasPrefix("name:")}).map { String($0.dropFirst(5)).trimmingCharacters(in:.whitespaces) } ?? url.deletingPathExtension().lastPathComponent
-                editID = nil; editor = true
-            } catch { problem = error.localizedDescription }
-        }
-        .sheet(isPresented: $editor) {
-            NavigationStack {
-                Form {
-                    TextField("名称", text: $name)
-                    TextEditor(text: $instruction).frame(minHeight: 150)
-                    Button("保存") {
-                        if let id = editID, let i = skills.firstIndex(where: { $0.id == id }) {
-                            skills[i].name = name; skills[i].instruction = instruction
-                        } else { skills.append(NexusLocalSkill(name: name, instruction: instruction)) }
-                        NexusSkillStore.save(skills); editor = false
-                    }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }.navigationTitle("技能指令").toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { editor = false } } }
-            }
-        }
+    }
+    @MainActor private func read() async {
+        let parts=path.components(separatedBy:"/")
+        guard model.repos.contains(where:{$0.full_name==repo}),parts.allSatisfy({!$0.isEmpty && $0 != "." && $0 != ".."}),
+              parts.last?.lowercased().hasSuffix(".md") == true else { error="请选择仓库及有效 Markdown 相对路径。";return }
+        let allowed=CharacterSet.alphanumerics.union(CharacterSet(charactersIn:"-_.~"))
+        let encoded=parts.compactMap{$0.addingPercentEncoding(withAllowedCharacters:allowed)}
+        guard encoded.count==parts.count else { error="路径无效";return }
+        loading=true;defer { loading=false }
+        do {
+            let value=try await GitSource.read("repos/"+repo+"/contents/"+encoded.joined(separator:"/"),as:Content.self)
+            guard value.type=="file", value.encoding=="base64", value.size<=256000,
+                  let raw=value.content,let data=Data(base64Encoded:raw,options:.ignoreUnknownCharacters),
+                  data.count<=256000,let text=String(data:data,encoding:.utf8) else { throw URLError(.cannotDecodeContentData) }
+            imported(NexusSkillStore.candidate(text,fallback:parts.last ?? "SKILL.md",source:"GitHub · "+repo+"/"+path,version:value.sha))
+        } catch { self.error="读取未成功："+error.localizedDescription }
     }
 }

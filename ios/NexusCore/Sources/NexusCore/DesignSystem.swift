@@ -212,8 +212,7 @@ struct NexusControlIcon: View {
     let symbol: String
     var size: CGFloat = 20
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size, weight: .medium))
+        NexusGlyph(symbol: symbol, size: size)
             .frame(minWidth: NexusRadius.control, minHeight: NexusRadius.control)
             .contentShape(Rectangle())
             .accessibilityHidden(true)

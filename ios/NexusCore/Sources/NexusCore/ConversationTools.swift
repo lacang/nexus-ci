@@ -307,10 +307,10 @@ struct NexusDictationSheet: View {
     @State private var rawMode = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    let acceptAudio: ((Data) -> Void)?
+    let acceptAudio: ((Data) -> Bool)?
     let accept: (String) -> Void
 
-    init(acceptAudio: ((Data) -> Void)? = nil, accept: @escaping (String) -> Void) {
+    init(acceptAudio: ((Data) -> Bool)? = nil, accept: @escaping (String) -> Void) {
         self.acceptAudio = acceptAudio
         self.accept = accept
     }
@@ -358,6 +358,19 @@ struct NexusDictationSheet: View {
         }
     }
 
+    private func addRecording(_ append: (Data) -> Bool, includeTranscript: Bool) {
+        guard let data = recorder.data() else { return }
+        let transcript = recorder.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !includeTranscript || !transcript.isEmpty else { return }
+        guard append(data) else {
+            recorder.problem = "当前会话已变化或不支持录音附件，原录音仍保留，可转写或导出。"
+            return
+        }
+        if includeTranscript { accept(transcript) }
+        recorder.discard()
+        dismiss()
+    }
+
     private var recordingControls: some View {
         VStack(spacing: 16) {
             Image(systemName: recorder.recording ? "waveform.circle.fill" : "mic.circle").font(.system(size: 56))
@@ -397,12 +410,17 @@ struct NexusDictationSheet: View {
                     ShareLink(item: file) { Label("导出原始录音", systemImage: "square.and.arrow.up") }
                 }
                 if let acceptAudio {
-                    Button("添加原始录音到消息") {
-                        guard let data = recorder.data() else { return }
-                        acceptAudio(data)
-                        recorder.discard()
-                        dismiss()
+                    if !recorder.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !recorder.transcribing {
+                        Button("添加录音及确认后的转写") {
+                            addRecording(acceptAudio, includeTranscript: true)
+                        }.buttonStyle(.borderedProminent)
+                    }
+                    Button("仅添加原始录音附件") {
+                        addRecording(acceptAudio, includeTranscript: false)
                     }.buttonStyle(.bordered)
+                        .disabled(recorder.transcribing)
+                    Text("原文件作为附件归档，不代表模型已理解音频；建议先本机转写并确认文字，再与录音一起加入。")
+                        .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text("当前服务器尚未支持原始语音附件。可转写后确认发送，或者导出原文件。")
                         .font(.caption).foregroundStyle(.secondary)

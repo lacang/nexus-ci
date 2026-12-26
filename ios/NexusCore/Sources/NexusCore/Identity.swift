@@ -288,7 +288,10 @@ struct FaceStudio: View {
         }
         .padding(.horizontal,16).padding(.bottom,8)
         .background(NexusBackdrop(followPersona:true))
-        .navigationTitle("形象").navigationBarBackButtonHidden(true)
+        .navigationTitle("形象")
+        #if os(iOS)
+        .navigationBarBackButtonHidden(true)
+        #endif
         .onAppear { draft=Persona.read(saved); initial=draft; undoStack=[] }
         .toolbar {
             ToolbarItem(placement:.cancellationAction) {
@@ -360,16 +363,17 @@ struct FaceStudio: View {
                         Haptics.success()
                     }
                     ForEach(Array(presets.enumerated()),id:\.offset) { index,preset in
-                        Button {
-                            update { $0=preset }; showOutfits=false; Haptics.tick()
-                        } label: {
-                            HStack { DotFace(preview:preset,thumbnail:true).frame(width:48,height:48); Text(preset.name); Spacer() }
-                        }.swipeActions {
-                            Button("移除",role:.destructive) {
+                        HStack {
+                            Button {
+                                update { $0=preset }; showOutfits=false; Haptics.tick()
+                            } label: {
+                                HStack { DotFace(preview:preset,thumbnail:true).frame(width:48,height:48); Text(preset.name); Spacer() }
+                            }.buttonStyle(.borderless)
+                            Button(role:.destructive) {
                                 var list=presets
-                                guard list.indices.contains(index) else { return }
-                                list.remove(at:index); storedPresets=(try? JSONEncoder().encode(list)) ?? storedPresets
-                            }
+                                guard let current=list.firstIndex(of:preset) else { return }
+                                list.remove(at:current); storedPresets=(try? JSONEncoder().encode(list)) ?? storedPresets
+                            } label:{Image(systemName:"trash")}.buttonStyle(.borderless).accessibilityLabel("移除搭配")
                         }
                     }
                 } footer: { Text("最多保留 12 套本机搭配；切换形象不会修改账号、会话或记忆。") }

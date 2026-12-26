@@ -45,16 +45,20 @@ struct SharedCapabilitiesSheet: View {
     @State private var query = ""
     @State private var loading = true
 
+    private func shareable(_ text:String) -> Bool {
+        let pattern = #"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|access[_ -]?token|secret|password|passphrase|credential|授权码|密码|密钥|令牌)\s*[:=]|\bbearer\s+\S{8,}|\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{8,})"#
+        return text.range(of:pattern,options:.regularExpression)==nil
+    }
     private var local: [SharedItem] {
         var list: [SharedItem] = []
         // Device profile and repo summaries must also be explicitly selected.
-        if !app.personalContext.isEmpty {
+        if !app.personalContext.isEmpty && shareable(app.personalContext) {
             list.append(SharedItem(id:"local.profile",kind:"memory",label:"本机个人简介",preview:String(app.personalContext.prefix(5000))))
         }
-        if !app.repoContext.isEmpty {
+        if !app.repoContext.isEmpty && shareable(app.repoContext) {
             list.append(SharedItem(id:"local.repo",kind:"project",label:"本机附加 GitHub 摘要",preview:String(app.repoContext.prefix(5000))))
         }
-        for skill in NexusSkillStore.read() {
+        for skill in NexusSkillStore.read().filter({$0.isEnabled && shareable($0.instruction)}) {
             list.append(SharedItem(id:"local.skill."+String(describing:skill.id),kind:"skill",label:skill.name,preview:String(skill.instruction.prefix(5000))))
         }
         return list
@@ -107,7 +111,7 @@ struct SharedCapabilitiesSheet: View {
                     Text(baseURL).font(.caption).foregroundStyle(.secondary)
                     if !secureDestination { Text("此供应商未配置安全的 HTTPS 地址，不能共享资料。").foregroundStyle(.red).font(.caption) }
                     Text("仅将选择的资料和实际工具结果发送给此模型。默认不共享个人记忆；只授权下一次请求（15 分钟内），切换模型须重新选择。当前聊天历史仍随上下文发送。").font(.footnote).foregroundStyle(.secondary)
-                    Text("展开条目可核对实际内容。连接器仅限明确批准的只读操作，不执行写入、发送或任意命令。").font(.footnote).foregroundStyle(.secondary)
+                    Text("展开条目可核对实际内容；含明显凭据的文本会排除。连接器仅限明确批准的只读操作，不执行写入、发送或任意命令。").font(.footnote).foregroundStyle(.secondary)
                 }
                 if loading { ProgressView("读取可选共享资料") }
                 if let error { Text(error).foregroundStyle(.red).font(.footnote); Button("重试") { Task { await refresh() } } }

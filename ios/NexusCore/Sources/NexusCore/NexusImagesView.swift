@@ -211,11 +211,15 @@ private final class ImageThumb: NSObject { let value:CGImage;init(_ image:CGImag
 private enum ImageThumbCache { static let cache=NSCache<NSString,ImageThumb>() }
 private struct ImageFilePreview:View {
     let url:URL
+    var fit=false
     @State private var image:Image?
+    init(url:URL,fit:Bool=false){self.url=url;self.fit=fit}
     var body:some View {
         Color.chatFill.overlay {
-            if let image { image.resizable().scaledToFill() }
-            else { Text("图像未加载").font(.caption).foregroundStyle(.secondary) }
+            if let image {
+                if fit {image.resizable().scaledToFit()}
+                else {image.resizable().scaledToFill()}
+            } else { Text("图像未加载").font(.caption).foregroundStyle(.secondary) }
         }.clipped().task(id:url) {
             let stamp=(try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate)?.timeIntervalSince1970 ?? 0
             let key=(url.path+"#"+String(stamp)) as NSString
@@ -253,6 +257,7 @@ struct NexusImageEditor:View {
     @State private var generation:Task<Void,Never>?
     @State private var runID=UUID()
     @State private var loadingReferences=false
+    @State private var loadingMask=false
     @State private var referenceToken=UUID()
     #if os(iOS)
     @State private var photoItems=[PhotosPickerItem]()
@@ -281,7 +286,7 @@ struct NexusImageEditor:View {
                     if !results.isEmpty {
                         ForEach(results) { record in
                             if let url=NexusImageHistory.imageURL(record) {
-                                ImageFilePreview(url:url).frame(height:270).clipped().clipShape(RoundedRectangle(cornerRadius:18))
+                                ImageFilePreview(url:url,fit:true).frame(height:270).clipped().clipShape(RoundedRectangle(cornerRadius:18))
                                 HStack {
                                     ShareLink(item:url) { Label("保存或分享",systemImage:"square.and.arrow.up") }
                                     Spacer()
@@ -299,7 +304,7 @@ struct NexusImageEditor:View {
                         Button { start() } label: {
                             Text(results.isEmpty ? (referenceImages.isEmpty ? "生成图像":"编辑图像"):"再次生成").frame(maxWidth:.infinity)
                         }.buttonStyle(.borderedProminent)
-                            .disabled(loadingReferences || (subject+prompt).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                            .disabled(loadingReferences || loadingMask || (subject+prompt).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     }
                     Text("预计费用：未配置服务商价格。将提交 \(options.normalized.count) 张，实际返回和计费以服务商为准。").font(.caption2).foregroundStyle(.secondary)
                 }.padding(18)
@@ -329,18 +334,21 @@ struct NexusImageEditor:View {
                 if referenceImages.count==1 {
                     PhotosPicker(selection:$maskItem,matching:.images) { Label(mask==nil ? "选择透明 PNG 遮罩（可选）":"更换遮罩",systemImage:"square.dashed") }
                         .onChange(of:maskItem) { _,item in
-                            guard let item else {return}
+                            guard let item else {loadingMask=false;return}
+                            let token=referenceToken
+                            loadingMask=true
                             Task {
-                                guard let bytes=try? await item.loadTransferable(type:Data.self),
+                                let bytes=try? await item.loadTransferable(type:Data.self)
+                                guard referenceToken==token,maskItem==item else {return}
+                                loadingMask=false;mask=nil
+                                guard referenceImages.count==1,!busy,let bytes,
                                       let png=NexusImageService.png(bytes,thumbnailLimit:1536),png.count<=8*1024*1024 else {
                                     error="无法读取这张遮罩。";return
                                 }
-                                if referenceImages.count==1 && !busy {
-                                    guard NexusImageService.maskCompatible(png,reference:referenceImages[0]) else {
-                                        error="遮罩需要与参考图尺寸相同，且具有透明通道。";return
-                                    }
-                                    mask=png
+                                guard NexusImageService.maskCompatible(png,reference:referenceImages[0]) else {
+                                    error="遮罩需要与参考图尺寸相同，且具有透明通道。";return
                                 }
+                                mask=png
                             }
                         }
                     if mask != nil {Button("移除遮罩"){mask=nil;maskItem=nil}}
@@ -348,14 +356,14 @@ struct NexusImageEditor:View {
             }
             #endif
             if editsEndpoint.isEmpty { Text("尚未配置兼容的 images/edits 接口，文生图仍可使用。").font(.caption).foregroundStyle(.secondary) }
-            if loadingReferences { ProgressView("读取所选图片") }
+            if loadingReferences || loadingMask { ProgressView("读取所选图片") }
             if !referenceImages.isEmpty {
                 ScrollView(.horizontal,showsIndicators:false) {
-                    HStack { ForEach(referenceImages.indices,id:\.self) { i in
-                        if let image=nexusImageFromData(referenceImages[i]) { image.resizable().scaledToFill().frame(width:65,height:65).clipped().clipShape(RoundedRectangle(cornerRadius:10)) }
+                    HStack { ForEach(Array(referenceImages.enumerated()),id:\.offset) { _,data in
+                        if let image=nexusImageFromData(data) { image.resizable().scaledToFill().frame(width:65,height:65).clipped().clipShape(RoundedRectangle(cornerRadius:10)) }
                     } }
                 }
-                Button("清除参考图与遮罩") { referenceToken=UUID();loadingReferences=false;referenceImages=[];mask=nil
+                Button("清除参考图与遮罩") { referenceToken=UUID();loadingReferences=false;loadingMask=false;referenceImages=[];mask=nil
                     #if os(iOS)
                     photoItems=[];maskItem=nil
                     #endif
@@ -365,7 +373,7 @@ struct NexusImageEditor:View {
     }
     #if os(iOS)
     private func loadReferences(_ items:[PhotosPickerItem]) {
-        let token=UUID();referenceToken=token;loadingReferences=true
+        let token=UUID();referenceToken=token;loadingReferences=true;loadingMask=false;mask=nil;maskItem=nil
         Task {
             var decoded=[Data]()
             for item in items.prefix(4) {
@@ -374,8 +382,10 @@ struct NexusImageEditor:View {
                 decoded.append(png)
             }
             guard referenceToken==token,!busy else {return}
-            loadingReferences=false;referenceImages=decoded;mask=nil;maskItem=nil
-            if decoded.count != items.count {error="有参考图未能读取，未发送任何图片。"}
+            loadingReferences=false;mask=nil;maskItem=nil
+            if decoded.count != items.count {
+                referenceImages=[];error="有参考图未能读取，已清空本次选择。请重新选择。"
+            } else {referenceImages=decoded}
         }
     }
     #endif
@@ -383,10 +393,14 @@ struct NexusImageEditor:View {
         guard let data=try? Data(contentsOf:url),let png=NexusImageService.png(data,thumbnailLimit:1536),png.count<=8*1024*1024 else {
             error="无法读取上一张作品作为参考图。";return
         }
-        referenceImages=[png];mask=nil;status="已加入参考图，只有再次点击生成才会发送。"
+        referenceToken=UUID();loadingReferences=false;loadingMask=false;referenceImages=[png];mask=nil
+        #if os(iOS)
+        maskItem=nil
+        #endif
+        status="已加入参考图，只有再次点击生成才会发送。"
     }
     @MainActor private func start() {
-        guard !busy,!loadingReferences else {return}
+        guard !busy,!loadingReferences,!loadingMask else {return}
         let token=UUID();runID=token;busy=true;error=nil;status=nil
         let subjectText=subject,promptText=prompt,settings=options.normalized,isEdit = !referenceImages.isEmpty
         let full=[subjectText,promptText].filter{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}.joined(separator:"\n")
