@@ -1,13 +1,13 @@
-name: Offline web retention and controls
+name: Client cross-check on macOS 15
 on:
   push:
-    branches: ["test/ios-092-34"]
+    branches: ["test/ios-092-34-alt"]
 permissions:
   contents: read
 jobs:
   simulator:
-    runs-on: macos-26
-    timeout-minutes: 40
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Select pinned Xcode 26.2 / iOS 26.2 SDK
@@ -19,6 +19,21 @@ jobs:
           xcodebuild -showsdks | tee -a toolchain.txt
           swift --version | tee -a toolchain.txt
           sw_vers | tee -a toolchain.txt
+      - name: Test UI privacy, markdown and endpoint contracts
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+        run: bash ios/run-ui-contracts.sh
+      - name: Test persistent provider draft recovery
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+        run: |
+          swiftc ios/NexusCore/Sources/NexusCore/ProviderDraftRecovery.swift ios/test-provider-draft-recovery.swift -o /tmp/nexus-provider-draft-test
+          /tmp/nexus-provider-draft-test
+      - name: Test session, streaming and DSH navigation contracts
+        working-directory: ios/NexusCore
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+        run: swift run NexusSelfTest
       - name: Install XcodeGen (pinned 2.49.1)
         run: |
           set -euo pipefail
