@@ -5,18 +5,18 @@ on:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.9.0"
+        default: "0.6.1"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
         default: "false"
   push:
-    branches: ["mirror/0.9.0-web19"]
+    branches: ["codex/nexus-060"]
     tags:
       - "v*"
 concurrency:
   group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/mirror/0.9.0-web19' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/codex/nexus-060' }}
 permissions:
   contents: read
   actions: read
@@ -38,7 +38,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.0}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.6.1}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
@@ -146,7 +146,7 @@ jobs:
             if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
           } >> "$GITHUB_STEP_SUMMARY"
   previews:
-    if: github.ref == 'refs/heads/mirror/0.9.0-web19'
+    if: github.ref == 'refs/heads/codex/nexus-060'
     runs-on: macos-26
     timeout-minutes: 10
     steps:
@@ -169,18 +169,18 @@ jobs:
           xcodegen --version | tee xcodegen-version.txt
           test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
       - name: Inspect chat screens with synthetic data
-        if: github.ref == 'refs/heads/mirror/0.9.0-web19'
+        if: github.ref == 'refs/heads/codex/nexus-060'
         working-directory: ios
         timeout-minutes: 8
         run: bash preview-chat.sh
       - name: Upload simulator screenshots
-        if: always() && github.ref == 'refs/heads/mirror/0.9.0-web19'
+        if: always() && github.ref == 'refs/heads/codex/nexus-060'
         uses: actions/upload-artifact@v4
         with:
           name: chat-previews
           path: ios/previews/*.png
   self-test:
-    if: github.ref == 'refs/heads/mirror/0.9.0-web19'
+    if: github.ref == 'refs/heads/codex/nexus-060'
     runs-on: macos-26
     timeout-minutes: 10
     steps:
