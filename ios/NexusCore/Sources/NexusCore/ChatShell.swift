@@ -57,18 +57,7 @@ struct ChatDrawer: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack {
-                NexusGlyph(symbol: "magnifyingglass", size: 18).foregroundStyle(.secondary)
-                TextField("搜索对话", text: $search).textFieldStyle(.plain)
-                    .accessibilityLabel("搜索已加载的原生对话")
-                if !search.isEmpty {
-                    Button { search = "" } label: { NexusControlIcon(symbol: "xmark.circle.fill", size: 15) }
-                        .buttonStyle(NexusPressStyle()).accessibilityLabel("清空对话搜索")
-                }
-                Button { model.drawerOpen = false } label: {
-                    NexusControlIcon(symbol: "xmark", size: 17)
-                }.buttonStyle(NexusPressStyle()).accessibilityLabel("关闭侧栏").accessibilityIdentifier("drawer.close").keyboardShortcut(.cancelAction)
-            }.padding(.leading, 12).padding(.trailing, 4).nexusGlass(radius: 24)
+            drawerSearchControls
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if query.isEmpty {
@@ -101,15 +90,40 @@ struct ChatDrawer: View {
                     model.drawerOpen = false
                     model.presentOps(.attention)
                 } label: {
-                    NexusControlIcon(symbol: model.unread > 0 ? "bell.badge" : "bell")
+                    NexusControlIcon(symbol: model.unread > 0 ? "bell.badge" : "bell").nexusControlGlass(radius: 22)
                 }.buttonStyle(NexusPressStyle()).accessibilityLabel(model.unread > 0 ? "运维消息，未读 \(model.unread) 条" : "运维消息，无未读")
             }
         }
         .padding(.horizontal, 14).padding(.top, 10)
         .foregroundStyle(Color.primary)
         .accessibilityAction(.escape) { model.drawerOpen = false }
-        .task {
-            if model.chatSessions["hermes"] == nil { await model.loadSessions("hermes") }
+        .task(id: model.drawerOpen) {
+            // A canceled partial edge reveal must not load sessions or make
+            // new network calls. Fetch only once the logical drawer opens.
+            if model.drawerOpen, model.chatSessions["hermes"] == nil { await model.loadSessions("hermes") }
+        }
+    }
+
+    private var drawerSearchControls: some View {
+        NexusGlassControlGroup(spacing: 6) {
+            HStack(spacing: 5) {
+                HStack(spacing: 6) {
+                    NexusGlyph(symbol: "magnifyingglass", size: 18).foregroundStyle(Color.nexusTextSecondary)
+                    TextField("搜索对话", text: $search,
+                              prompt: Text("搜索对话").foregroundColor(Color.nexusTextSecondary))
+                        .textFieldStyle(.plain).accessibilityLabel("搜索已加载的原生对话")
+                    if !search.isEmpty {
+                        Button { search = "" } label: { NexusControlIcon(symbol: "xmark.circle.fill", size: 15) }
+                            .buttonStyle(NexusPressStyle()).accessibilityLabel("清空对话搜索")
+                    }
+                }
+                .padding(.leading, 12).padding(.trailing, 4).frame(minHeight: 44)
+                .nexusControlGlass(radius: 24, interactive: false)
+                Button { model.drawerOpen = false } label: {
+                    NexusControlIcon(symbol: "xmark", size: 17).nexusControlGlass(radius: 22)
+                }.buttonStyle(NexusPressStyle()).accessibilityLabel("关闭侧栏")
+                    .accessibilityIdentifier("drawer.close").keyboardShortcut(.cancelAction)
+            }
         }
     }
 
@@ -206,6 +220,7 @@ struct ChatRootView: View {
     @AppStorage("dot.face") private var face = Data()
     @State private var creating = false
     @State private var showBriefing = false
+    @State private var showFaceStudio = false
     @State private var showProviders = false
 
     @State private var findChat = false
@@ -280,62 +295,7 @@ struct ChatRootView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(spacing: 2) {
-                    DrawerButton(model: model)
-                    Button { model.showEngines = true } label: {
-                        HStack(spacing: 4) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(title).font(NexusFont.headline).lineLimit(1).minimumScaleFactor(0.8)
-                                if dot && busy {
-                                    Text(model.dotPreparing ? "准备中" : "处理中").font(NexusFont.caption2)
-                                        .foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
-                                }
-                            }
-                            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Color.nexusTextSecondary)
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("切换模型或智能体，当前为 " + title).accessibilityIdentifier("chat.engine")
-                    Spacer(minLength: 0)
-                    #if os(iOS)
-                    if dot && currentPermits {
-                        Button {
-                            if model.liveCall != nil { model.resumeLiveCall() }
-                            else { model.beginLiveCall() }
-                        } label: { NexusControlIcon(symbol: "waveform") }
-                            .disabled(model.liveCall == nil && (busy || !model.dotDraft.isEmpty || !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty))
-                            .accessibilityLabel(model.liveCall == nil ? "与 Dot 语音通话" : "返回当前通话")
-                    } else if model.selectedEngine == .dshmac || model.selectedEngine == .dsh {
-                        Button("DSH 手机版") { model.openDSHWebHub() }.frame(minHeight:44)
-                    } else if let id = model.selectedEngine.providerId, currentPermits {
-                        Button {
-                            if model.liveCall != nil { model.resumeLiveCall() }
-                            else { model.beginLiveCall(mode: "provider", provider: id) }
-                        } label: { NexusControlIcon(symbol: "waveform") }
-                            .disabled(model.liveCall == nil && (busy || !(model.providerDrafts[id] ?? "").isEmpty))
-                            .accessibilityLabel(model.liveCall == nil ? "与当前模型语音通话" : "返回当前通话")
-                    } else if currentPermits && model.selectedEngine != .dsh && model.selectedEngine != .dshmac {
-                    Button { model.openDSHWebHub() } label: {
-                        Text("DSH").font(.subheadline.weight(.semibold)).padding(.horizontal, 11)
-                            .frame(height: 32).background(Capsule().fill(Color.chatFill))
-                            .frame(height: 44)
-                    }.accessibilityLabel("打开 DSH 工作区")
-                    }
-                    #endif
-                    if dot && currentPermits {
-                        Button { showBriefing = true } label: {
-                            DotFace(active: model.dotStreaming || model.dotPreparing, mood: model.currentDotMood)
-                                .frame(width: 64, height: 64).offset(y: -6).allowsHitTesting(false)
-                                .frame(width: 44, height: 46).contentShape(Rectangle())
-                        }.accessibilityLabel("Dot 简报与形象").accessibilityIdentifier("chat.avatar")
-                    }
-                    if dot || model.selectedEngine.isProvider || model.selectedEngine == .hermes {
-                        Button { create() } label: {
-                            NexusControlIcon(symbol: "square.and.pencil")
-                        }.disabled(creating || busy).accessibilityLabel("新对话").accessibilityIdentifier("chat.new")
-                        options
-                    }
-                }
-                .buttonStyle(NexusPressStyle()).padding(.horizontal, 6).frame(minHeight: 54)
-                .nexusGlass(radius: 27).padding(.horizontal, 10).padding(.vertical, 4)
+                chatTopBar
                 if !dot && (model.selectedEngine == .dsh || model.selectedEngine == .dshmac) {
                     Picker("工作区", selection: Binding(get: { model.selectedEngine }, set: { model.openNode($0) })) {
                         Text("服务器").tag(ChatEngine.dsh)
@@ -344,12 +304,17 @@ struct ChatRootView: View {
                 }
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(NexusBackdrop(followPersona: dot))
+            .background(NexusSharedBackdrop(followPersona: dot))
             .onChange(of: currentPermits) { allowed in
-                if !allowed { findChat = false; showFiles = false; rename = false; renameValue = ""; showBriefing = false; archive = false; model.showChatHistory = false }
+                if !allowed { findChat = false; showFiles = false; rename = false; renameValue = ""; showBriefing = false; showFaceStudio = false; archive = false; model.showChatHistory = false }
             }
-            .navigationDestination(isPresented: $showBriefing) { DotView(model: model) }
-            .navigationDestination(isPresented: $showProviders) { ProvidersView(model: model) }
+            .navigationDestination(isPresented: $showBriefing) { DotView(model: model).nexusVisibleNavigationBar() }
+            .sheet(isPresented: $showFaceStudio) {
+                if dot && currentPermits {
+                    NavigationStack { FaceStudio(model: model) }.interactiveDismissDisabled()
+                }
+            }
+            .navigationDestination(isPresented: $showProviders) { ProvidersView(model: model).nexusVisibleNavigationBar() }
             .sheet(isPresented: $findChat) {
                 NavigationStack {
                     List(currentMessages.filter { findQuery.isEmpty || $0.text.localizedCaseInsensitiveContains(findQuery) }) { message in
@@ -399,12 +364,109 @@ struct ChatRootView: View {
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
             #endif
-            .simultaneousGesture(DragGesture(minimumDistance: 26).onEnded { g in
-                if g.startLocation.x < 24 && g.translation.width > 70 && abs(g.translation.height) < 45 {
-                    model.drawerOpen = true
-                }
-            })
+
         }
+    }
+
+    private var chatTopBar: some View {
+        NexusGlassControlGroup(spacing: 12) {
+            HStack(spacing: 8) {
+                HStack(spacing: 2) {
+                    DrawerButton(model: model)
+                    engineButton
+                }
+                .padding(.trailing, 7).frame(minHeight: 50)
+                .nexusControlGlass(radius: 25)
+                Spacer(minLength: 0)
+                if hasTopActions { chatTopActions }
+            }
+        }
+        .buttonStyle(NexusPressStyle())
+        .padding(.horizontal, 10).padding(.vertical, 4)
+    }
+
+    private var engineButton: some View {
+        Button { model.showEngines = true } label: {
+            HStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(NexusFont.headline).lineLimit(1).minimumScaleFactor(0.8)
+                    if dot && busy {
+                        Text(model.dotPreparing ? "准备中" : "处理中")
+                            .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
+                    }
+                }
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.nexusTextSecondary)
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("切换模型或智能体，当前为 " + title)
+        .accessibilityIdentifier("chat.engine")
+    }
+
+    private var hasTopActions: Bool {
+        if dot || model.selectedEngine.isProvider || model.selectedEngine == .hermes { return true }
+        #if os(iOS)
+        return model.selectedEngine == .dsh || model.selectedEngine == .dshmac || currentPermits
+        #else
+        return false
+        #endif
+    }
+
+    private var chatTopActions: some View {
+        HStack(spacing: 2) {
+            chatVoiceOrDSH
+            if dot && currentPermits { avatarControl }
+            if dot || model.selectedEngine.isProvider || model.selectedEngine == .hermes {
+                Button { create() } label: { NexusControlIcon(symbol: "square.and.pencil") }
+                    .disabled(creating || busy).accessibilityLabel("新对话").accessibilityIdentifier("chat.new")
+                options
+            }
+        }
+        .padding(.horizontal, 4).frame(minHeight: 50)
+        .nexusControlGlass(radius: 25)
+    }
+
+    @ViewBuilder private var chatVoiceOrDSH: some View {
+        #if os(iOS)
+        if dot && currentPermits {
+            Button {
+                if model.liveCall != nil { model.resumeLiveCall() }
+                else { model.beginLiveCall() }
+            } label: { NexusControlIcon(symbol: "waveform") }
+                .disabled(model.liveCall == nil && (busy || !model.dotDraft.isEmpty || !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty))
+                .accessibilityLabel(model.liveCall == nil ? "与 Dot 语音通话" : "返回当前通话")
+        } else if model.selectedEngine == .dshmac || model.selectedEngine == .dsh {
+            Button("DSH 手机版") { model.openDSHWebHub() }.frame(minHeight:44)
+        } else if let id = model.selectedEngine.providerId, currentPermits {
+            Button {
+                if model.liveCall != nil { model.resumeLiveCall() }
+                else { model.beginLiveCall(mode: "provider", provider: id) }
+            } label: { NexusControlIcon(symbol: "waveform") }
+                .disabled(model.liveCall == nil && (busy || !(model.providerDrafts[id] ?? "").isEmpty))
+                .accessibilityLabel(model.liveCall == nil ? "与当前模型语音通话" : "返回当前通话")
+        } else if currentPermits && model.selectedEngine != .dsh && model.selectedEngine != .dshmac {
+            Button { model.openDSHWebHub() } label: {
+                Text("DSH").font(.subheadline.weight(.semibold)).padding(.horizontal, 11)
+                    .frame(height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("打开 DSH 工作区")
+        }
+        #endif
+    }
+
+    private var avatarControl: some View {
+        Button {
+            guard dot, currentPermits else { return }
+            showFaceStudio = true
+        } label: {
+            DotFace(active: model.dotStreaming || model.dotPreparing,
+                    mood: model.currentDotMood,
+                    toolPose: DotToolPose.resolve(status: model.dotPendingStatus),
+                    connectionOnline: model.dotStatus?.online)
+                .frame(width: 46, height: 46).allowsHitTesting(false)
+                .frame(width: 44, height: 46).contentShape(Rectangle())
+        }
+        .accessibilityLabel("编辑 Dot 形象")
+        .accessibilityIdentifier("chat.avatar")
     }
 
     @ViewBuilder private var content: some View {
@@ -797,56 +859,81 @@ struct ChatInput: View {
     }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 9) {
-            if let image, let file {
-                Menu {
-                    if let camera { Button(action: camera) { Label("相机", systemImage: "camera") } }
-                    Button(action: image) { Label("照片", systemImage: "photo") }
-                    Button(action: file) { Label("文件", systemImage: "paperclip") }
-                    if let skills { Button(action: skills) { Label("技能", systemImage: "puzzlepiece.extension") } }
-                    if let connectors { Button(action: connectors) { Label("连接器", systemImage: "point.3.connected.trianglepath.dotted") } }
-                    if let pasteImage { Button(action: pasteImage) { Label("粘贴图片", systemImage: "doc.on.clipboard") } }
-                    Button { expandedEditor = true } label: { Label("展开编辑器", systemImage: "arrow.up.left.and.arrow.down.right") }
-                } label: {
-                    NexusControlIcon(symbol: "plus", size: 22)
-                        .frame(width: 48, height: 48).nexusGlass(radius: 20)
-                }.accessibilityLabel("附件").accessibilityIdentifier("composer.attach")
-            } else {
-                Button { expandedEditor = true } label: { NexusControlIcon(symbol: "arrow.up.left.and.arrow.down.right", size: 17) }
-                    .buttonStyle(NexusPressStyle()).accessibilityLabel("展开消息编辑器")
-                    .accessibilityIdentifier("composer.expand")
-            }
+        NexusGlassControlGroup(spacing: 10) {
             HStack(alignment: .bottom, spacing: 6) {
-                TextField("发消息", text: $text, prompt: Text("发消息").foregroundColor(Color.nexusTextSecondary), axis: .vertical)
-                    .textFieldStyle(.plain).font(draftFont).lineLimit(1...7)
-                    .padding(.leading, 16).padding(.vertical, 13)
-                    .accessibilityIdentifier("composer.text")
-                if !streaming, let microphone, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button(action: microphone) { NexusControlIcon(symbol: "mic") }.accessibilityLabel("语音输入").accessibilityIdentifier("composer.mic")
-                }
-                Button(action: submit) {
-                    NexusGlyph(symbol: streaming ? "stop.fill" : "arrow.up", size: 20, selected: true)
-                        .foregroundStyle(streaming ? Color.white : (ready ? Color.chatPaper : Color.nexusTextPrimary))
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(streaming ? Color.nexusDanger : (ready ? Color.nexusAccent : Color.nexusSeparator)))
-                        .frame(width: 48, height: 48).contentShape(Rectangle())
-                }.disabled(!ready).accessibilityLabel(streaming ? "停止生成" : "发送")
-                    .accessibilityIdentifier(streaming ? "composer.stop" : "composer.send")
+                attachmentControl
+                messageField
+                sendControl
             }
-            .nexusGlass(radius: 25)
         }
         .buttonStyle(NexusPressStyle()).padding(.horizontal, density.composerInset).padding(.vertical, 8)
         .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.15), value: lineBucket)
         .sheet(isPresented: $expandedEditor) {
             NavigationStack {
                 TextEditor(text: $text).font(draftFont).padding(NexusSpace.md)
-                    .scrollContentBackground(.hidden).background(Color.nexusSurface)
+                    .nexusNavigationSurface()
                     .accessibilityIdentifier("composer.expandedText")
                     .navigationTitle("编辑消息")
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { expandedEditor = false } } }
             }
         }
     }
+    @ViewBuilder private var attachmentControl: some View {
+        if let image, let file {
+            Menu {
+                if let camera { Button(action: camera) { Label("相机", systemImage: "camera") } }
+                Button(action: image) { Label("照片", systemImage: "photo") }
+                Button(action: file) { Label("文件", systemImage: "paperclip") }
+                if let skills { Button(action: skills) { Label("技能", systemImage: "puzzlepiece.extension") } }
+                if let connectors { Button(action: connectors) { Label("连接器", systemImage: "point.3.connected.trianglepath.dotted") } }
+                if let pasteImage { Button(action: pasteImage) { Label("粘贴图片", systemImage: "doc.on.clipboard") } }
+                Button { expandedEditor = true } label: { Label("展开编辑器", systemImage: "arrow.up.left.and.arrow.down.right") }
+            } label: {
+                NexusControlIcon(symbol: "plus", size: 22)
+                    .frame(width: 48, height: 48).nexusControlGlass(radius: 24)
+            }.accessibilityLabel("附件").accessibilityIdentifier("composer.attach")
+        } else {
+            Button { expandedEditor = true } label: {
+                NexusControlIcon(symbol: "arrow.up.left.and.arrow.down.right", size: 17)
+                    .frame(width: 48, height: 48).nexusControlGlass(radius: 24)
+            }
+            .buttonStyle(NexusPressStyle()).accessibilityLabel("展开消息编辑器")
+            .accessibilityIdentifier("composer.expand")
+        }
+    }
+
+    private var messageField: some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            TextField("发消息", text: $text, prompt: Text("发消息").foregroundColor(Color.nexusTextSecondary), axis: .vertical)
+                .textFieldStyle(.plain).font(draftFont).lineLimit(1...7)
+                .padding(.leading, 16).padding(.vertical, 13)
+                .accessibilityIdentifier("composer.text")
+            if !streaming, let microphone, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button(action: microphone) { NexusControlIcon(symbol: "mic") }
+                    .accessibilityLabel("语音输入").accessibilityIdentifier("composer.mic")
+            }
+        }
+        .padding(.trailing, 4)
+        .frame(minHeight: 48)
+        .nexusControlGlass(radius: 25, interactive: false)
+    }
+
+    private var sendTint: Color? {
+        if streaming { return Color.nexusDanger }
+        return ready ? Color.nexusAccent : nil
+    }
+
+    private var sendControl: some View {
+        Button(action: submit) {
+            NexusGlyph(symbol: streaming ? "stop.fill" : "arrow.up", size: 20, selected: true)
+                .foregroundStyle(ready ? Color.nexusTextPrimary : Color.nexusTextSecondary)
+                .frame(width: 48, height: 48).contentShape(Rectangle())
+                .nexusControlGlass(radius: 24, tint: sendTint, interactive: ready)
+        }
+        .disabled(!ready).accessibilityLabel(streaming ? "停止生成" : "发送")
+        .accessibilityIdentifier(streaming ? "composer.stop" : "composer.send")
+    }
+
 }
 
 private struct DotInput: View {
@@ -905,6 +992,7 @@ private struct DotInput: View {
             Button { showModelPanel = true } label: {
                 HStack { Text(model.dotRoute.label).font(.subheadline.weight(.semibold)).lineLimit(1); Image(systemName:"chevron.down").font(.caption2) }
                     .padding(.horizontal,20).frame(minHeight:44).contentShape(Rectangle())
+                    .nexusControlGlass(radius: 22)
             }.buttonStyle(NexusPressStyle()).disabled(model.dotStreaming || model.dotPreparing)
             .accessibilityIdentifier("dot.model")
             .sheet(isPresented:$showModelPanel) { ModelPanel(model:model,dot:true,choice:model.dotRoute) }

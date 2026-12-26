@@ -15,3 +15,9 @@ swiftc "$SRC/NexusProjectImageContract.swift" "$SRC/NexusDSHNode.swift" "$TEST/i
 
 swiftc "$SRC/NexusStartupDestination.swift" "$SRC/NexusDisplayDensity.swift" "$TEST/navigation/main.swift" -o "$TMP/navigation"
 "$TMP/navigation"
+
+swiftc "$SRC/NexusDockPolicy.swift" "$TEST/dock/main.swift" -o "$TMP/dock"
+"$TMP/dock"
+
+swiftc "$SRC/NexusDrawerMotion.swift" "$TEST/drawer/main.swift" -o "$TMP/drawer"
+"$TMP/drawer"

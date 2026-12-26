@@ -69,6 +69,12 @@ public struct RootView: View {
 public struct MainTabs: View {
     @ObservedObject var model: AppModel
     @State private var keyboardVisible = false
+    @State private var drawerMounted = false
+    @State private var drawerOpeningDistance: CGFloat = 0
+    @State private var drawerClosingDistance: CGFloat = 0
+    @State private var drawerUnmountTask: Task<Void, Never>?
+    @GestureState private var openingGestureActive = false
+    @GestureState private var closingGestureActive = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
@@ -79,6 +85,7 @@ public struct MainTabs: View {
         ZStack(alignment: .leading) {
             VStack(spacing:0) {
                 pages.frame(maxWidth: .infinity,maxHeight:.infinity)
+                    .simultaneousGesture(drawerOpenGesture)
                 #if os(iOS)
                 if model.authenticated && !model.locked && !model.showLiveCall, let call = model.liveCall {
                     LiveCallPill(model: model, call: call)
@@ -86,30 +93,38 @@ public struct MainTabs: View {
                 }
                 #endif
                 if !keyboardVisible { dock }
-            }.background(NexusBackdrop())
+            }.background(NexusSharedBackdrop())
             .animation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.18), value: keyboardVisible)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityHidden(model.drawerOpen)
             .allowsHitTesting(!model.drawerOpen)
-            if model.drawerOpen {
-                Color.black.opacity(0.32).ignoresSafeArea()
-                    .onTapGesture { model.drawerOpen = false }
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-                GeometryReader { geo in
-                    ChatDrawer(model: model)
-                        .frame(width: min(dynamicTypeSize.isAccessibilitySize ? 420 : 354, geo.size.width * (dynamicTypeSize.isAccessibilitySize ? 0.92 : 0.86)))
-                        .frame(maxHeight: .infinity)
-                        .nexusGlass(radius: 0)
-                        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
-                            if value.translation.width < -60 { model.drawerOpen = false }
-                        })
-                }
-                .transition(.move(edge: .leading))
-                .zIndex(2)
+            if model.drawerOpen || drawerMounted {
+                drawerLayer
+                    .transition(.move(edge: .leading))
+                    .zIndex(2)
+                    // A partial edge preview/closing animation must not
+                    // intercept touches or accessibility behind it.
+                    .allowsHitTesting(model.drawerOpen)
+                    .accessibilityHidden(!model.drawerOpen)
             }
         }
-        .animation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.2), value: model.drawerOpen)
+        .animation(drawerAnimation, value: model.drawerOpen)
+        .onChange(of: model.drawerOpen) { open in
+            drawerUnmountTask?.cancel()
+            if open {
+                drawerMounted = true
+            } else {
+                scheduleDrawerUnmount()
+            }
+        }
+        .onChange(of: openingGestureActive) { active in
+            if !active && drawerMounted && !model.drawerOpen { finishDrawerOpening(commit: false) }
+        }
+        .onChange(of: closingGestureActive) { active in
+            if !active && drawerClosingDistance != 0 { finishDrawerClosing(commit: false) }
+        }
+        .onAppear { if model.drawerOpen { drawerMounted = true } }
+        .onDisappear { drawerUnmountTask?.cancel() }
         #if os(iOS)
         .fullScreenCover(item:$model.webSite) { site in
             if let page = model.mobile.pages[site] { MobileWebScreen(model:model,browser:page) }
@@ -135,43 +150,140 @@ public struct MainTabs: View {
             TargetResolverView(model: model, target: target)
         }
     }
+    private var drawerMotionEnabled: Bool { !reduceMotion && !reduceAppMotion }
+    private var drawerAnimation: Animation? { drawerMotionEnabled ? .easeOut(duration: 0.22) : nil }
+
+    // Match the original ChatRootView edge gesture: only native agent/chat
+    // pages, not QuickChat, feature hub, or the independent DSH web workspace.
+    private var permitsEdgeOpen: Bool {
+        guard !model.drawerOpen, !model.showFeatureHub, !model.quick,
+              model.selectedTab == .dot || model.selectedTab == .chat else { return false }
+        #if os(iOS)
+        if model.selectedTab == .chat && model.showDSHWebHub && model.selectedEngine == .dsh { return false }
+        #endif
+        return true
+    }
+
+    private var drawerOpenGesture: some Gesture {
+        DragGesture(minimumDistance: 26, coordinateSpace: .global)
+            .updating($openingGestureActive) { value, active, _ in
+                active = permitsEdgeOpen && value.startLocation.x < 24
+            }
+            .onChanged { value in
+                guard drawerMotionEnabled, permitsEdgeOpen else { return }
+                let distance = NexusDrawerMotion.openingDistance(startX: Double(value.startLocation.x),
+                    dx: Double(value.translation.width), dy: Double(value.translation.height))
+                if distance > 0 || drawerOpeningDistance != 0 {
+                    drawerUnmountTask?.cancel()
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        drawerMounted = true
+                        drawerOpeningDistance = CGFloat(distance)
+                    }
+                }
+            }
+            .onEnded { value in
+                let commit = permitsEdgeOpen && NexusDrawerMotion.commitsOpening(startX: Double(value.startLocation.x),
+                    dx: Double(value.translation.width), dy: Double(value.translation.height))
+                finishDrawerOpening(commit: commit)
+            }
+    }
+
+    private var drawerCloseGesture: some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .global)
+            .updating($closingGestureActive) { _, active, _ in active = model.drawerOpen }
+            .onChanged { value in
+                guard drawerMotionEnabled, model.drawerOpen else { return }
+                let distance = NexusDrawerMotion.closingDistance(dx: Double(value.translation.width), dy: Double(value.translation.height))
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { drawerClosingDistance = CGFloat(distance) }
+            }
+            .onEnded { value in
+                finishDrawerClosing(commit: model.drawerOpen && NexusDrawerMotion.commitsClosing(dx: Double(value.translation.width),
+                    dy: Double(value.translation.height)))
+            }
+    }
+
+    private func finishDrawerOpening(commit: Bool) {
+        guard commit || drawerOpeningDistance != 0 || drawerMounted && !model.drawerOpen else { return }
+        withAnimation(drawerAnimation) {
+            if commit { model.drawerOpen = true }
+            drawerOpeningDistance = 0
+        }
+        if !model.drawerOpen { scheduleDrawerUnmount() }
+    }
+
+    private func finishDrawerClosing(commit: Bool) {
+        withAnimation(drawerAnimation) {
+            if commit { model.drawerOpen = false }
+            drawerClosingDistance = 0
+        }
+    }
+
+    private func scheduleDrawerUnmount() {
+        drawerUnmountTask?.cancel()
+        guard !model.drawerOpen else { return }
+        if !drawerMotionEnabled { drawerMounted = false; return }
+        // Keep only the moving glass mounted while settling. The layer is
+        // noninteractive as soon as the logical drawer state closes.
+        drawerUnmountTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 280_000_000)
+            guard !Task.isCancelled, !model.drawerOpen, drawerOpeningDistance == 0 else { return }
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { drawerMounted = false }
+        }
+    }
+
+    private var drawerLayer: some View {
+        GeometryReader { geo in
+            let width = min(dynamicTypeSize.isAccessibilitySize ? 420 : 354,
+                            geo.size.width * (dynamicTypeSize.isAccessibilitySize ? 0.92 : 0.86))
+            let progress = CGFloat(NexusDrawerMotion.progress(open: model.drawerOpen, width: Double(width),
+                opening: Double(drawerOpeningDistance), closing: Double(drawerClosingDistance)))
+            let exposedWidth = progress * width
+            ZStack(alignment: .leading) {
+                // Shade only the area OUTSIDE the drawer. The native glass
+                // samples the undimmed live page beneath the moving panel.
+                Color.black.opacity(0.32 * Double(progress))
+                    .frame(width: max(0, geo.size.width - exposedWidth))
+                    .ignoresSafeArea(edges: .vertical)
+                    .onTapGesture { if model.drawerOpen { model.drawerOpen = false } }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .accessibilityHidden(true)
+                ChatDrawer(model: model)
+                    .frame(width: width).frame(maxHeight: .infinity)
+                    .nexusControlGlass(radius: 0, interactive: false)
+                    .offset(x: exposedWidth - width)
+                    .simultaneousGesture(drawerCloseGesture)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+
+    private var dockSelection: NexusDockDestination {
+        NexusDockDestination.resolve(
+            featureHub: model.showFeatureHub,
+            auxiliaryTab: [.tasks, .devices, .projects].contains(model.selectedTab),
+            quick: model.quick,
+            dshChat: model.selectedTab == .chat && [.dsh, .dshmac].contains(model.selectedEngine)
+        )
+    }
     private var dock: some View {
-        HStack(spacing: 5) {
-            dockButton("首页", symbol: "house", active: !model.showFeatureHub && model.quick) {
+        NexusGlassDock(selection: dockSelection, showsLabels: dockLabels || dynamicTypeSize.isAccessibilitySize) { item in
+            switch item {
+            case .home:
                 model.showFeatureHub = false; model.selectedTab = .dot; model.quick = true
-            }
-            dockButton("智能体", symbol: "person.2", active: !model.showFeatureHub && !model.quick && ((model.selectedTab == .chat && ![.dsh,.dshmac].contains(model.selectedEngine)) || model.selectedTab == .dot)) {
+            case .agent:
                 model.showFeatureHub = false; model.selectedTab = .dot
-            }
-            dockButton("DSH", symbol: "terminal", active: !model.showFeatureHub && model.selectedTab == .chat && [.dsh,.dshmac].contains(model.selectedEngine)) {
+            case .dsh:
                 model.openDSHWebHub()
-            }
-            dockButton("功能中心", symbol: "circle.grid.2x2.fill", active: model.showFeatureHub || [.tasks, .devices, .projects].contains(model.selectedTab)) {
+            case .features:
                 model.showFeatureHub = true
             }
         }
-        .padding(5).nexusGlass(radius: 30).padding(.horizontal, 20).padding(.vertical, 4)
-    }
-    private func dockButton(_ title: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                NexusGlyph(symbol: symbol, size: 20, selected: active)
-                if dockLabels || dynamicTypeSize.isAccessibilitySize {
-                    Text(title).font(NexusFont.caption2.weight(active ? .semibold : .medium))
-                        .lineLimit(1).minimumScaleFactor(0.80)
-                }
-            }
-            .foregroundStyle(active ? Color.nexusTextPrimary : Color.nexusTextSecondary)
-            .frame(maxWidth: .infinity, minHeight: (dockLabels || dynamicTypeSize.isAccessibilitySize) ? 50 : 44)
-            .padding(.vertical, 1)
-            .background(active ? Color.primary.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(NexusPressStyle())
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("dock." + symbol)
-        .accessibilityAddTraits(active ? .isSelected : [])
-        .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.18), value: active)
     }
     @ViewBuilder private var pages: some View {
         if model.showFeatureHub {
@@ -269,7 +381,7 @@ struct LoginView: View {
             }
             .padding(.horizontal, NexusSpace.xl)
         }
-        .background(NexusBackdrop())
+        .background(NexusSharedBackdrop())
         .onAppear { if server.isEmpty { server = model.serverURL } }
     }
 
@@ -301,7 +413,7 @@ struct LockView: View {
     }
     var body: some View {
         ZStack {
-            NexusBackdrop().ignoresSafeArea()
+            NexusSharedBackdrop().ignoresSafeArea()
             VStack(spacing: NexusSpace.xl) {
                 Spacer(minLength: NexusSpace.xl)
                 VStack(spacing: NexusSpace.md) {
@@ -355,7 +467,7 @@ struct GlobalToolbarModifier: ViewModifier {
             ToolbarItem(placement: .cancellationAction) {
                 DrawerButton(model: model)
             }
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     model.presentOps(.attention)
                 } label: {
@@ -375,8 +487,6 @@ struct GlobalToolbarModifier: ViewModifier {
                 }
                 .buttonStyle(NexusPressStyle())
                 .accessibilityLabel("运维消息")
-            }
-            ToolbarItem(placement: .primaryAction) {
                 Button { model.showSettings = true } label: {
                     NexusControlIcon(symbol: "gearshape")
                 }

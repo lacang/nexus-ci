@@ -336,6 +336,16 @@ check(Persona.read(Data()).name == "Dot","形象默认值")
 runVoiceDuplexChecks(check)
 NexusAvatarMoodCheck.run()
 do { try NexusAvatarProfileCheck.run(); check(true, "avatar profile roundtrip") } catch { check(false, "avatar profile roundtrip") }
+
+check(NexusReleaseComparison.compare(installedVersion: "0.9.1", installedBuild: "28", offeredVersion: "0.9.1", offeredBuild: "29") == .newer, "同版本较新构建")
+check(NexusReleaseComparison.compare(installedVersion: "0.9.1", installedBuild: "29", offeredVersion: "0.9.1", offeredBuild: "28") == .older, "分发源旧构建")
+check(NexusReleaseComparison.compare(installedVersion: "0.9.1", installedBuild: "29", offeredVersion: "0.9.1", offeredBuild: nil) == .unknown, "缺构建不能称最新")
+check(NexusReleaseComparison.compare(installedVersion: "0.9.1", installedBuild: "29", offeredVersion: "0.9.1", offeredBuild: "029") == .same, "数字构建一致")
+check(NexusReleaseComparison.compare(installedVersion: "0.9.1", installedBuild: "29", offeredVersion: "1.0.0", offeredBuild: nil) == .newer, "跨语义版本更新")
+let releaseFixture = try JSONDecoder().decode(VersionInfo.self, from: Data("{\"latest\":\"0.9.1\",\"build\":29,\"available\":true}".utf8))
+check(releaseFixture.build == "29", "兼容数字构建回执")
+let legacyReleaseFixture = try JSONDecoder().decode(VersionInfo.self, from: Data("{\"latest\":\"0.9.1\"}".utf8))
+check(legacyReleaseFixture.build == nil, "旧版本源没有build时保持未知")
 print("NexusSelfTest: \(checks - failures)/\(checks) checks passed, failures=\(failures)")
 
 // Verify the catalog has unique, actionable templates and no fabricated preview URLs.

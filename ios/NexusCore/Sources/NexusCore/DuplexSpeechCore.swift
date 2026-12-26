@@ -280,3 +280,72 @@ enum VoiceRecoveryDraft {
         [existing, recovered].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n")
     }
 }
+
+
+/// Unsent speech and uncertain delivery remain distinct. No automatic retry,
+/// no raw audio, and no assistant response is captured by recovery.
+struct VoiceRecoverySnapshot: Equatable {
+    var typed = ""
+    var queued = ""
+    var uncertain = ""
+    var empty: Bool { [typed, queued, uncertain].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+    var editable: String { VoiceRecoveryDraft.merge(typed, queued) }
+    var allText: String { VoiceRecoveryDraft.merge(editable, uncertain) }
+    mutating func append(_ other: VoiceRecoverySnapshot) {
+        typed = VoiceRecoveryDraft.merge(typed, other.typed)
+        queued = VoiceRecoveryDraft.merge(queued, other.queued)
+        uncertain = VoiceRecoveryDraft.merge(uncertain, other.uncertain)
+    }
+}
+
+/// A login generation is random and process-local, not a retained credential.
+struct VoiceRecoveryBinding: Hashable {
+    let generation: UUID
+    let server: String
+    let scope: String
+    let session: String
+}
+
+struct VoiceRecoveryBuffer {
+    private var saved: [VoiceRecoveryBinding: VoiceRecoverySnapshot] = [:]
+    mutating func retain(_ snapshot: VoiceRecoverySnapshot, binding: VoiceRecoveryBinding) {
+        guard !snapshot.empty, !binding.session.isEmpty else { return }
+        var merged = saved[binding] ?? VoiceRecoverySnapshot()
+        merged.append(snapshot)
+        saved[binding] = merged
+    }
+    func has(_ binding: VoiceRecoveryBinding) -> Bool { saved[binding]?.empty == false }
+    mutating func take(_ binding: VoiceRecoveryBinding) -> VoiceRecoverySnapshot? { saved.removeValue(forKey: binding) }
+    mutating func remove(where denied: (VoiceRecoveryBinding) -> Bool) {
+        saved = saved.filter { !denied($0.key) }
+    }
+    mutating func clear() { saved.removeAll() }
+}
+
+/// Screen geometry only: the avatar gets most of the available space in
+/// portrait and yields to captions / accessible text and keyboard. Controls
+/// always retain a minimum 44-point touch target.
+struct VoiceCallLayout: Equatable {
+    let avatarHeight: Double
+    let controlSize: Double
+    let controlColumns: Int
+
+    static func resolve(width: Double, height: Double, expanded: Bool, accessibility: Bool) -> VoiceCallLayout {
+        let w = width.isFinite ? max(0, width) : 0
+        let h = height.isFinite ? max(0, height) : 0
+        let fraction = accessibility ? 0.32 : (expanded ? 0.40 : 0.60)
+        let avatar = max(56, min(h * fraction, min(max(56, w * 1.25), max(56, h * 0.72))))
+        let columns = w >= 220 ? 4 : 2
+        let available = (w - Double(columns - 1) * 12) / Double(columns)
+        return VoiceCallLayout(avatarHeight: avatar, controlSize: min(62, max(44, available)), controlColumns: columns)
+    }
+}
+
+enum VoiceRecoveryAccess {
+    static func permits(binding: VoiceRecoveryBinding, generation: UUID, server: String,
+                        authenticated: Bool, hasCredential: Bool, privacyAllowed: Bool,
+                        locked: Bool, requireUnlocked: Bool) -> Bool {
+        binding.generation == generation && binding.server == server && authenticated && hasCredential &&
+            !binding.session.isEmpty && privacyAllowed && (!requireUnlocked || !locked)
+    }
+}

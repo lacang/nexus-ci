@@ -64,8 +64,7 @@ struct ModelPanel: View {
             NavigationLink("管理供应商与密钥") { ProvidersView(model:model) }
         }
         .nexusGroupedList()
-        .scrollContentBackground(.hidden)
-        .background(NexusBackdrop())
+        .nexusNavigationSurface()
         .searchable(text:$search,prompt:"搜索全部模型")
         .navigationTitle(dot ? "Dot 使用的模型":"选择模型")
         .alert("自定义显示名称",isPresented:$naming) {
@@ -112,8 +111,10 @@ struct ModelPanel: View {
     private var providerSection: some View {
         Section("供应商") {
             ScrollView(.horizontal,showsIndicators:false) {
-                HStack {
-                    ForEach(providers) { provider in providerChip(provider) }
+                NexusGlassControlGroup(spacing: 8) {
+                    HStack(spacing: 6) {
+                        ForEach(providers) { provider in providerChip(provider) }
+                    }
                 }
             }
         }
@@ -130,7 +131,7 @@ struct ModelPanel: View {
                 Text(provider.name).font(NexusFont.callout.weight(.medium)).lineLimit(1)
             }
             .padding(.horizontal,14).frame(minHeight:44)
-            .nexusGlass(radius:22)
+            .nexusControlGlass(radius: 22, tint: selected ? Color.nexusAccent.opacity(0.18) : nil)
             .foregroundStyle(selected ? Color.nexusAccent:Color.nexusTextPrimary)
             .contentShape(Rectangle())
         }.buttonStyle(NexusPressStyle())
@@ -156,8 +157,10 @@ struct ModelPanel: View {
     }
 
     private var strengthGrid: some View {
-        LazyVGrid(columns:[GridItem(.adaptive(minimum:82),spacing:8)],spacing:8) {
-            ForEach(strengths,id:\.self) { level in strengthChip(level) }
+        NexusGlassControlGroup(spacing: 8) {
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:82),spacing:8)],spacing:8) {
+                ForEach(strengths,id:\.self) { level in strengthChip(level) }
+            }
         }
     }
 
@@ -170,7 +173,7 @@ struct ModelPanel: View {
             }
             .frame(maxWidth:.infinity,minHeight:44)
             .foregroundStyle(selected ? Color.nexusAccent:Color.nexusTextPrimary)
-            .nexusGlass(radius:16).contentShape(Rectangle())
+            .nexusControlGlass(radius: 16, tint: selected ? Color.nexusAccent.opacity(0.18) : nil).contentShape(Rectangle())
         }
         .buttonStyle(NexusPressStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])

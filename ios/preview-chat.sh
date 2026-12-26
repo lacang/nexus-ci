@@ -8,16 +8,36 @@ command -v xcodebuild >/dev/null
 command -v xcrun >/dev/null
 command -v python3 >/dev/null
 MODE="${NEXUS_PREVIEW_MODE:-full}"
-case "$MODE" in smoke|full) ;; *) echo "NEXUS_PREVIEW_MODE must be smoke or full" >&2; exit 2;; esac
-APPEARANCES="${NEXUS_PREVIEW_APPEARANCES:-$(if [ "$MODE" = smoke ]; then echo light; else echo light dark; fi)}"
+case "$MODE" in smoke|dock-accessibility|full) ;; *) echo "NEXUS_PREVIEW_MODE must be smoke, dock-accessibility or full" >&2; exit 2;; esac
+RECORD_DOCK="${NEXUS_PREVIEW_RECORD_DOCK:-0}"
+case "$RECORD_DOCK" in 0|1) ;; *) echo "NEXUS_PREVIEW_RECORD_DOCK must be 0 or 1" >&2; exit 2;; esac
+if [ "$MODE" = full ] && [ "$RECORD_DOCK" = 1 ]; then echo "Record dock only in smoke/dock-accessibility mode" >&2; exit 2; fi
+APPEARANCES="${NEXUS_PREVIEW_APPEARANCES:-$(if [ "$MODE" = full ]; then echo light dark; else echo light; fi)}"
 case "$APPEARANCES" in light|dark|"light dark"|"dark light") ;; *) echo "Invalid preview appearances" >&2; exit 2;; esac
-OUT="${NEXUS_PREVIEW_OUT:-$PWD/previews/$(date +%Y%m%d-%H%M%S)-$}"
+OUT="${NEXUS_PREVIEW_OUT:-$PWD/previews/$(date +%Y%m%d-%H%M%S)-$$}"
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 SOURCE_SHA=$(git rev-parse HEAD 2>/dev/null || echo unavailable)
 WORK=$(mktemp -d)
 UDID=""
+RECORDER_PID=""
+stop_recording() {
+    if [ -n "$RECORDER_PID" ]; then
+        kill -INT "$RECORDER_PID" >/dev/null 2>&1 || true
+        # simctl should finalize on SIGINT. Bound shutdown if the runner hangs.
+        for _ in $(seq 1 15); do
+            kill -0 "$RECORDER_PID" >/dev/null 2>&1 || break
+            sleep 1
+        done
+        if kill -0 "$RECORDER_PID" >/dev/null 2>&1; then
+            kill -TERM "$RECORDER_PID" >/dev/null 2>&1 || true
+        fi
+        wait "$RECORDER_PID" >/dev/null 2>&1 || true
+        RECORDER_PID=""
+    fi
+}
 cleanup() {
+    stop_recording
     if [ -n "$UDID" ]; then
         xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
         xcrun simctl delete "$UDID" >/dev/null 2>&1 || true
@@ -101,6 +121,12 @@ struct PreviewApp: App {
         prefs.set("合成资料：仅供界面验证，未读真实用户信息。", forKey: "personal.bio")
         prefs.set(false, forKey: "nexus.biometric")
         prefs.set(0, forKey: "appearance")
+        // These are explicit app-level accessibility preferences, not claims
+        // that the simulator system-wide accessibility setting was changed.
+        let fallback = CommandLine.arguments.contains("preview-dock-accessibility")
+        prefs.set(fallback ? 0 : 1, forKey: "nexus.glassIntensity")
+        prefs.set(fallback, forKey: "nexus.reduceMotion")
+        prefs.set(fallback, forKey: "nexus.dockLabels")
         for site in ["mac", "server", "hermes"] {
             prefs.set("https://127.0.0.1:9/", forKey: "nexus.mobile.site." + site)
         }
@@ -139,9 +165,10 @@ final class TapTests:XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
-    @MainActor private func openScene(_ scene: String) -> XCUIApplication {
+    @MainActor private func openScene(_ scene: String, dockAccessibility: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [scene, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        if dockAccessibility { app.launchArguments += ["preview-dock-accessibility"] }
         app.launch()
         let ready = app.staticTexts["preview.synthetic"].waitForExistence(timeout: 20)
         if !ready { shot(app, "failed-launch-" + scene) }
@@ -161,28 +188,178 @@ final class TapTests:XCTestCase {
         if !ready { shot(app, "failed-route-" + label) }
         XCTAssertTrue(ready, "Missing or non-interactive route: " + label + " / " + marker)
     }
+    @MainActor private func dockFailure(_ app: XCUIApplication, _ identifier: String, _ reason: String) {
+        shot(app, "failed-dock-" + identifier)
+        let button = app.buttons.matching(identifier: "dock." + identifier).firstMatch
+        let exists = button.exists
+        let detail = [
+            "Reason: " + reason,
+            "Button exists: " + String(exists),
+            "Button frame: " + (exists ? String(describing: button.frame) : "missing"),
+            "Button enabled: " + (exists ? String(button.isEnabled) : "missing"),
+            "Button hittable: " + (exists ? String(button.isHittable) : "missing"),
+            "Keyboard visible: " + String(app.keyboards.firstMatch.exists),
+            "Synthetic accessibility hierarchy:", app.debugDescription
+        ].joined(separator: "\n")
+        let attachment = XCTAttachment(string: detail)
+        attachment.name = "SYNTHETIC-dock-diagnostic-" + identifier
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor private func dockButton(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        let query = app.buttons.matching(identifier: "dock." + id)
+        let button = query.firstMatch
+        let exists = button.waitForExistence(timeout: 20)
+        if !exists { dockFailure(app, id, "Button not found") }
+        XCTAssertTrue(exists, "Missing dock Button: " + id)
+        if query.count != 1 { dockFailure(app, id, "Identifier not unique: " + String(query.count)) }
+        XCTAssertEqual(query.count, 1, "Ambiguous dock Button: " + id)
+        let hittable = NSPredicate { _, _ in button.exists && button.isEnabled && button.isHittable }
+        let waited = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: nil)], timeout: 12)
+        if waited != .completed { dockFailure(app, id, "Button remained non-interactive") }
+        XCTAssertEqual(waited, .completed, "Dock Button never became interactive: " + id)
+        XCTAssertTrue(button.isEnabled && button.isHittable, "Dock Button not tappable: " + id)
+        return button
+    }
+
+    @MainActor private func tapDock(_ app: XCUIApplication, _ id: String) {
+        // Do not scroll, coordinate-tap, programmatically set the route or
+        // try alternate elements. The user must be able to tap this Button.
+        let button = dockButton(app, id)
+        button.tap()
+    }
+
+    @MainActor private func assertDockSelection(_ app: XCUIApplication, _ expected: String) {
+        let ids = ["house", "person.2", "terminal", "circle.grid.2x2.fill"]
+        var selected = [String]()
+        for id in ids {
+            let button = dockButton(app, id)
+            if button.isSelected { selected.append(id) }
+        }
+        if selected != [expected] { dockFailure(app, expected, "Incorrect selected traits: " + selected.joined(separator: ",")) }
+        XCTAssertEqual(selected, [expected], "One and only one selected dock item")
+    }
     @MainActor func testCriticalRoutes() {
         let app = openScene("quick")
         assertRoute(app, "home.history", "quick-cold")
+        assertDockSelection(app, "house")
         shot(app, "01-quick-cold")
-        tapVisible(app, "dock.terminal")
+        tapDock(app, "terminal")
         assertRoute(app, "web.server", "harness-from-quick")
         assertRoute(app, "web.mac", "harness-mac")
+        assertDockSelection(app, "terminal")
         shot(app, "01-harness-from-quick")
-        tapVisible(app, "dock.house")
+        tapDock(app, "house")
         assertRoute(app, "home.history", "quick-return")
+        assertDockSelection(app, "house")
         shot(app, "01-quick-return")
+        // Jump from the first to the last item: a non-adjacent movement is
+        // recorded by simctl when NEXUS_PREVIEW_RECORD_DOCK=1.
+        tapDock(app, "circle.grid.2x2.fill")
+        assertRoute(app, "hub.arrange", "hub-from-quick")
+        assertDockSelection(app, "circle.grid.2x2.fill")
+        tapDock(app, "house")
+        assertRoute(app, "home.history", "quick-from-hub")
+        assertDockSelection(app, "house")
         app.terminate()
         let harness = openScene("harness")
         assertRoute(harness, "web.server", "harness-cold")
         assertRoute(harness, "web.mac", "harness-cold-mac")
+        assertDockSelection(harness, "terminal")
         shot(harness, "01-harness-cold")
-        tapVisible(harness, "dock.person.2")
+        tapDock(harness, "person.2")
         assertRoute(harness, "chat.drawer", "dot-from-harness")
+        assertDockSelection(harness, "person.2")
         shot(harness, "01-dot-from-harness")
-        tapVisible(harness, "dock.circle.grid.2x2.fill")
+        tapDock(harness, "circle.grid.2x2.fill")
         assertRoute(harness, "hub.arrange", "hub-from-dot")
+        assertDockSelection(harness, "circle.grid.2x2.fill")
         shot(harness, "01-hub-from-dot")
+    }
+    @MainActor func testDockAccessibilityFallback() {
+        let app = openScene("quick", dockAccessibility: true)
+        assertRoute(app, "home.history", "opaque-home")
+        assertDockSelection(app, "house")
+        shot(app, "01-dock-opaque-home")
+        tapDock(app, "circle.grid.2x2.fill")
+        assertRoute(app, "hub.arrange", "opaque-hub")
+        assertDockSelection(app, "circle.grid.2x2.fill")
+        shot(app, "01-dock-opaque-hub")
+        tapDock(app, "terminal")
+        assertRoute(app, "web.server", "opaque-dsh")
+        assertDockSelection(app, "terminal")
+        tapDock(app, "person.2")
+        assertRoute(app, "chat.drawer", "opaque-agent")
+        assertDockSelection(app, "person.2")
+        shot(app, "01-dock-opaque-agent")
+    }
+    @MainActor private func assertDrawerOpen(_ app: XCUIApplication, _ label: String) {
+        assertRoute(app, "drawer.close", label)
+        let menu = app.buttons["自由对话"].firstMatch
+        let reachable = menu.waitForExistence(timeout: 8) && menu.isHittable
+        if !reachable { shot(app, "failed-drawer-menu-" + label) }
+        XCTAssertTrue(reachable, "Drawer menu must be genuinely hittable: " + label)
+    }
+
+    @MainActor private func assertDrawerClosed(_ app: XCUIApplication, _ label: String) {
+        let close = app.buttons["drawer.close"].firstMatch
+        let gone = NSPredicate { _, _ in !close.exists || !close.isHittable }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: gone, object: nil)], timeout: 8)
+        if result != .completed { shot(app, "failed-drawer-close-" + label) }
+        XCTAssertEqual(result, .completed, "Drawer must close: " + label)
+        // Verify there is no invisible drawer scrim blocking the dock.
+        assertDockSelection(app, "person.2")
+    }
+
+    @MainActor private func drawerButton(_ app: XCUIApplication, _ id: String) {
+        let button = app.buttons[id].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 8), id)
+        XCTAssertTrue(button.isHittable && button.isEnabled, id)
+        button.tap()
+    }
+
+    @MainActor private func edgeDrag(_ app: XCUIApplication, to fraction: CGFloat) {
+        // Coordinate gesture is the real leading-edge drag itself; never
+        // used to bypass a Button or a failing dock hit-test.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.035, dy: 0.46))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.46))
+        start.press(forDuration: 0.10, thenDragTo: end)
+    }
+
+    @MainActor func testDrawerMotion() {
+        let app = openScene("empty")
+        assertRoute(app, "chat.drawer", "drawer-start")
+        drawerButton(app, "chat.drawer")
+        assertDrawerOpen(app, "drawer-button-open")
+        shot(app, "02-drawer-button-open")
+        drawerButton(app, "drawer.close")
+        assertDrawerClosed(app, "button-close")
+        edgeDrag(app, to: 0.13)
+        assertDrawerClosed(app, "short-edge-cancel")
+        edgeDrag(app, to: 0.65)
+        assertDrawerOpen(app, "edge-open")
+        shot(app, "02-drawer-edge-open")
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.46))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0.46))
+        start.press(forDuration: 0.10, thenDragTo: end)
+        assertDrawerClosed(app, "left-swipe-close")
+        shot(app, "02-drawer-left-swipe-closed")
+        drawerButton(app, "chat.drawer")
+        assertDrawerOpen(app, "reopen")
+        drawerButton(app, "自由对话")
+        assertRoute(app, "home.history", "drawer-menu-quick")
+        assertDockSelection(app, "house")
+        shot(app, "02-drawer-menu-routed")
+    }
+
+    @MainActor func testDrawerAccessibilityFallback() {
+        let app = openScene("empty", dockAccessibility: true)
+        edgeDrag(app, to: 0.65)
+        assertDrawerOpen(app, "opaque-edge-open")
+        shot(app, "02-drawer-opaque-open")
+        drawerButton(app, "drawer.close")
+        assertDrawerClosed(app, "opaque-close")
     }
     @MainActor func testFirstLevelScreens() {
         for (scene, id) in [
@@ -263,13 +440,16 @@ final class TapTests:XCTestCase {
         tap("home.model")
         shot(app, "02-quick-model")
         tap("取消")
-        tap("dock.circle.grid.2x2.fill")
+        tapDock(app, "circle.grid.2x2.fill")
         XCTAssertTrue(app.buttons["hub.arrange"].waitForExistence(timeout:5))
-        tap("dock.house")
-        tap("dock.person.2")
+        tapDock(app, "house")
+        tapDock(app, "person.2")
         tap("dot.model")
+        XCTAssertTrue(app.navigationBars["Dot 使用的模型"].waitForExistence(timeout:8))
+        tap("跟随 Hermes 会话")
+        shot(app, "02-dot-model-glass")
         tap("取消")
-        tap("dock.terminal")
+        tapDock(app, "terminal")
         tap("web.server")
         XCTAssertTrue(app.buttons["web.close"].waitForExistence(timeout:6))
         shot(app, "02-dsh-server-web-offline")
@@ -278,7 +458,7 @@ final class TapTests:XCTestCase {
         XCTAssertTrue(app.buttons["web.close"].waitForExistence(timeout:6))
         shot(app, "02-dsh-mac-web-offline")
         tap("web.close")
-        tap("dock.circle.grid.2x2.fill")
+        tapDock(app, "circle.grid.2x2.fill")
         tap("web.hermes")
         XCTAssertTrue(app.buttons["web.close"].waitForExistence(timeout:6))
         shot(app, "02-hermes-web-offline")
@@ -294,8 +474,8 @@ final class TapTests:XCTestCase {
         let candidates = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "FixtureAnchor ")).allElementsBoundByIndex.filter { $0.isHittable }.map(\.label)
         XCTAssertFalse(candidates.isEmpty)
         shot(app, "02-long-scroll-before")
-        app.buttons["dock.circle.grid.2x2.fill"].tap()
-        app.buttons["dock.person.2"].tap()
+        tapDock(app, "circle.grid.2x2.fill")
+        tapDock(app, "person.2")
         let expectation = NSPredicate { _, _ in candidates.contains { app.staticTexts[$0].firstMatch.isHittable } }
         let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: expectation, object: nil)], timeout: 6)
         XCTAssertEqual(result, .completed, "Tab switch should restore a previously visible anchor rather than jump to bottom")
@@ -313,10 +493,18 @@ final class TapTests:XCTestCase {
         XCTAssertTrue(app.buttons["Hermes 原版网页，不受本机隐私锁保护"].waitForExistence(timeout:8), "The independent web privacy warning must be available")
         shot(app, "02-dot-drawer")
         tap("drawer.close")
+        tap("chat.avatar")
+        XCTAssertTrue(app.navigationBars["形象"].waitForExistence(timeout:8), "Top avatar must open FaceStudio directly")
+        XCTAssertTrue(app.buttons["avatar.save"].waitForExistence(timeout:8))
+        shot(app, "02-dot-avatar-direct")
+        let cancelAvatar = app.navigationBars["形象"].buttons.firstMatch
+        XCTAssertTrue(cancelAvatar.isHittable && cancelAvatar.identifier != "avatar.save", "Avatar has independent cancel")
+        cancelAvatar.tap()
         tap("chat.engine")
         shot(app, "02-engine-picker")
         tap("关闭")
         tap("chat.more")
+        XCTAssertTrue(app.buttons["简报与记忆"].waitForExistence(timeout:8), "Briefing remains a separate menu entry")
         shot(app, "02-dot-more")
         tap("设置")
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout:6))
@@ -339,8 +527,8 @@ final class TapTests:XCTestCase {
         if app.keyboards.firstMatch.exists { app.buttons["chat.engine"].tap(); tap("关闭") }
         XCTAssertTrue(app.buttons["dock.circle.grid.2x2.fill"].isHittable, "Dock must be accessible when keyboard is dismissed")
         do {
-            tap("dock.circle.grid.2x2.fill")
-            tap("dock.person.2")
+            tapDock(app, "circle.grid.2x2.fill")
+            tapDock(app, "person.2")
             XCTAssertTrue((composer.value as? String ?? "").contains("unsent draft"))
         }
     }
@@ -401,23 +589,56 @@ for appearance in $APPEARANCES; do
     mkdir -p "$OUT/$appearance"
     # Artifacts even when assertions fail. An image alone is not a test pass.
     run_tests() {
-        xcodebuild -quiet -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
+        xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath sim \
             -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -resultBundlePath "$result" \
             "$@" test-without-building
     }
-    if [ "$MODE" = smoke ]; then
-        filter="-only-testing:ControlTests/TapTests/testCriticalRoutes"
-    else
-        filter=""
+    if [ "$RECORD_DOCK" = 1 ]; then
+        xcrun simctl io "$UDID" recordVideo --codec=h264 "$OUT/dock-$appearance.mov" &
+        RECORDER_PID=$!
+        sleep 2
     fi
-    run_selected() { if [ -n "$filter" ]; then run_tests "$filter"; else run_tests; fi; }
-    if run_selected; then
+    run_selected() {
+        case "$MODE" in
+            smoke) run_tests -only-testing:ControlTests/TapTests/testCriticalRoutes -only-testing:ControlTests/TapTests/testDrawerMotion;;
+            dock-accessibility) run_tests -only-testing:ControlTests/TapTests/testDockAccessibilityFallback -only-testing:ControlTests/TapTests/testDrawerAccessibilityFallback;;
+            *) run_tests;;
+        esac
+    }
+    if run_selected 2>&1 | tee "$OUT/$appearance-test.log"; then
         echo "$appearance: passed" >> "$OUT/results.txt"
     else
         echo "$appearance: failed" >> "$OUT/results.txt"
         failed=1
     fi
+    if [ "$RECORD_DOCK" = 1 ]; then
+        stop_recording
+        if [ ! -s "$OUT/dock-$appearance.mov" ]; then
+            echo "$appearance: dock motion recording missing" >> "$OUT/results.txt"
+            failed=1
+        fi
+    fi
+    # Xcode 16+ structured result commands; preserve each separately even
+    # when XCTest failed. These include exact failed test IDs and issues.
+    for kind in summary tests; do
+        if ! xcrun xcresulttool get test-results "$kind" --path "$result" > "$OUT/$appearance-test-$kind.json" 2> "$OUT/$appearance-test-$kind.stderr"; then
+            echo "$appearance: xcresult $kind export failed" >> "$OUT/results.txt"
+            failed=1
+        fi
+    done
+    # Optional detailed activity report for the one selected smoke run;
+    # summary/tests remain mandatory and retain the original test status.
+    case "$MODE" in
+        smoke) test_names="testCriticalRoutes testDrawerMotion";;
+        dock-accessibility) test_names="testDockAccessibilityFallback testDrawerAccessibilityFallback";;
+        *) test_names="";;
+    esac
+    for name in $test_names; do
+        if ! xcrun xcresulttool get test-results activities --path "$result" --test-id "TapTests/$name()" > "$OUT/$appearance-$name-activities.json" 2> "$OUT/$appearance-$name-activities.stderr"; then
+            echo "$appearance: optional activities export unavailable for $name" >> "$OUT/results.txt"
+        fi
+    done
     if ! xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/$appearance"; then
         echo "$appearance: screenshot export failed" >> "$OUT/results.txt"
         failed=1

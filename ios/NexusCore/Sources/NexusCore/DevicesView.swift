@@ -53,8 +53,7 @@ struct DevicesView: View {
                 }
             }
             .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(NexusBackdrop())
+            .nexusNavigationSurface()
             .navigationTitle("设备")
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshDevicesLegacy() }
@@ -125,8 +124,7 @@ struct ServerPanelView: View {
             }
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(NexusBackdrop())
+        .nexusNavigationSurface()
         .navigationTitle("云服务器")
         .refreshable { await load() }
         .task { await load() }
@@ -566,8 +564,7 @@ struct MacPanelView: View {
             }
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(NexusBackdrop())
+        .nexusNavigationSurface()
         .navigationTitle("Mac")
         .refreshable { await load() }
         .task { await load() }
@@ -910,8 +907,7 @@ struct GenericDevicePanelView: View {
             }
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(NexusBackdrop())
+        .nexusNavigationSurface()
         .navigationTitle(title)
         .refreshable { await load() }
         .task { await load() }

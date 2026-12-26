@@ -64,8 +64,7 @@ struct ProvidersView: View {
             }
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(NexusBackdrop())
+        .nexusNavigationSurface()
         .navigationTitle("模型供应商")
         .refreshable { await model.refreshProviders() }
         .task { if model.providers.isEmpty { await model.refreshProviders() } }
@@ -227,6 +226,7 @@ struct ProviderEditView: View {
                 }
             }
         }
+        .nexusNavigationSurface()
         .navigationTitle(isCreate ? "新增供应商" : (provider?.name ?? "供应商"))
         .task {
             if !loaded {

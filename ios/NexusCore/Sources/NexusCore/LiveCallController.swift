@@ -29,6 +29,9 @@ final class LiveCallController: ObservableObject, Identifiable {
     private var authorizationTask: Task<Void, Never>?
     private var started = false
     private var startedAt = Date()
+    private var recoveryGeneration: UUID?
+    private var activePhrase: String?
+    @Published private(set) var canRestorePreviousDraft = false
     var onEnded: ((UUID) -> Void)?
 
     @Published private(set) var lifecycle = VoiceCallLifecycle()
@@ -119,6 +122,8 @@ final class LiveCallController: ObservableObject, Identifiable {
         }
         guard lifecycle.begin() else { NexusAudioLease.release(id); return }
         Self.audioOwner = id
+        recoveryGeneration = VoiceRecoveryVault.shared.bind(model)
+        refreshRecoveryAvailability()
         started = true
         startedAt = Date()
         input.$event.sink { [weak self] event in
@@ -152,6 +157,7 @@ final class LiveCallController: ObservableObject, Identifiable {
             guard let self, self.active else { return }
             if !self.privacyPermits { self.end(reason: "会话已锁定") }
             else if self.privacyProtected { self.enforceProtectedPolicy() }
+            self.refreshRecoveryAvailability()
         }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
             .receive(on: RunLoop.main).sink { [weak self] notification in
@@ -210,6 +216,7 @@ final class LiveCallController: ObservableObject, Identifiable {
         } else if boundSession == nil, let sid { boundSession = sid }
         if !privacyPermits { end(reason: "会话已锁定") }
         else if privacyProtected { enforceProtectedPolicy() }
+        refreshRecoveryAvailability()
     }
 
     var backgroundTasksAvailable: Bool {
@@ -255,6 +262,7 @@ final class LiveCallController: ObservableObject, Identifiable {
             else if !input.active && !paused { end(reason: "后台麦克风尚未启动") }
         } else if phase == .active {
             lifecycle.enterForeground()
+            refreshRecoveryAvailability()
         }
     }
 
@@ -336,6 +344,7 @@ final class LiveCallController: ObservableObject, Identifiable {
                 end(reason: "会话已锁定")
                 return
             }
+            refreshRecoveryAvailability()
             if privacyProtected {
                 if inBackground { end(reason: "受保护会话不在前台"); return }
                 enforceProtectedPolicy()
@@ -416,6 +425,74 @@ final class LiveCallController: ObservableObject, Identifiable {
         }
     }
 
+    private var recoveryBinding: VoiceRecoveryBinding? {
+        guard let generation = recoveryGeneration,
+              let sid = privacySession, !sid.isEmpty else { return nil }
+        return VoiceRecoveryBinding(generation: generation, server: serverAtStart, scope: privacyScope, session: sid)
+    }
+
+    private var currentConversationMatches: Bool {
+        guard let sid = privacySession, !sid.isEmpty else { return false }
+        if mode == "quick" { return q.current.id.uuidString == sid }
+        if mode == "provider" { return model.providerCurrentSession[provider] == sid }
+        return model.dotSessionId == sid
+    }
+
+    private var recoveryAccess: Bool {
+        active && model.authenticated && !model.locked && model.serverURL == serverAtStart &&
+            model.cookie == credentialAtStart && privacyPermits && currentConversationMatches
+    }
+
+    private func refreshRecoveryAvailability() {
+        let available: Bool
+        if recoveryAccess, let key = recoveryBinding { available = VoiceRecoveryVault.shared.has(key, model: model) }
+        else { available = false }
+        if canRestorePreviousDraft != available { canRestorePreviousDraft = available }
+    }
+
+    private func retainRecoveryBeforeHangup() {
+        guard model.authenticated, model.serverURL == serverAtStart,
+              model.cookie == credentialAtStart, privacyPermits, let key = recoveryBinding else { return }
+        let uncertain = dispatching ? VoiceRecoveryDraft.merge(failedPhrase, activePhrase ?? "") : failedPhrase
+        // Never save an unfinished microphone hypothesis, assistant answer,
+        // audio, or private transcript. The vault is memory-only for this login.
+        let snapshot = VoiceRecoverySnapshot(typed: typedDraft, queued: queuedPhrase, uncertain: uncertain)
+        VoiceRecoveryVault.shared.retain(snapshot, binding: key, model: model)
+    }
+
+    func restorePreviousDraft() {
+        guard recoveryAccess, let key = recoveryBinding,
+              let snapshot = VoiceRecoveryVault.shared.take(key, model: model) else { refreshRecoveryAvailability(); return }
+        typedDraft = VoiceRecoveryDraft.merge(typedDraft, snapshot.editable)
+        failedPhrase = VoiceRecoveryDraft.merge(failedPhrase, snapshot.uncertain)
+        refreshRecoveryAvailability()
+        notice = snapshot.uncertain.isEmpty ? "已恢复上次未发文字，未自动发送。" : "已恢复上次未发文字与未确认语音；原请求可能已执行，请先核对会话。"
+    }
+
+    private var unsentDraft: String { VoiceRecoveryDraft.merge(typedDraft, queuedPhrase) }
+
+    var canSaveConversationDraft: Bool {
+        recoveryAccess && !dispatching && !streaming && !cancelPending && capture.phrase.isEmpty && !unsentDraft.isEmpty
+    }
+
+    func saveToConversationDraft() {
+        guard canSaveConversationDraft else { notice = "会话或运行状态已变化，原文字仍保留，未加入草稿。"; return }
+        let draft = unsentDraft
+        // Explicit move only, never attach to a different session or overwrite
+        // existing text/attachments. Uncertain delivery is excluded until the
+        // user explicitly restores it into the editable draft.
+        if mode == "quick" { q.current.draft = VoiceRecoveryDraft.merge(q.current.draft, draft) }
+        else if mode == "provider" {
+            model.setProviderDraft(VoiceRecoveryDraft.merge(model.providerDraft(for: provider), draft), for: provider)
+        } else {
+            model.dotDraft = VoiceRecoveryDraft.merge(model.dotDraft, draft)
+        }
+        typedDraft = ""
+        queuedPhrase = ""
+        queuedManually = false
+        notice = "已加入原会话的聊天草稿，保留已有文字和附件；没有发送消息。"
+    }
+
     /// Unconfirmed does not mean undelivered. Restore as editable text only;
     /// never silently retry, overwrite a typed draft, or switch conversation.
     func restoreFailedPhrase() {
@@ -449,12 +526,14 @@ final class LiveCallController: ObservableObject, Identifiable {
         let previous = rows.last?.id
         bargedThisCapture = false
         dispatching = true
+        activePhrase = phrase
         remember("user", phrase)
         requestTask = Task {
             defer {
                 if turn == request {
                     requestTask = nil
                     dispatching = false
+                    activePhrase = nil
                 }
             }
             guard active, privacyPermits, !audioSuspended, (!paused || manual), turn == request, !Task.isCancelled else { return }
@@ -535,6 +614,8 @@ final class LiveCallController: ObservableObject, Identifiable {
         guard !cancelPending, dispatching || requestTask != nil else { return }
         let oldTask = requestTask
         let oldRequest = turn
+        let interruptedPhrase = activePhrase
+        activePhrase = nil
         let hadOwnedRequest = ownsModelRequest(oldRequest)
         let stoppedDot = mode == "dot" && hadOwnedRequest && model.dotStreaming
             ? model.dotSessionId.map { (sid: $0, request: oldRequest) } : nil
@@ -566,11 +647,13 @@ final class LiveCallController: ObservableObject, Identifiable {
                 notice = "上一轮状态已变化；不会停止新的请求，请先核对会话。"
                 heldForStop = true
                 pendingDotStop = nil
+                if let interruptedPhrase { failedPhrase = VoiceRecoveryDraft.merge(failedPhrase, interruptedPhrase) }
                 return
             }
             if active, let error = problem,
                error.contains("未确认取消") || error.contains("未确认停止") || error.contains("取消尚未确认") {
                 heldForStop = true
+                if let interruptedPhrase { failedPhrase = VoiceRecoveryDraft.merge(failedPhrase, interruptedPhrase) }
                 pendingDotStop = stoppedDot
                 notice = "上一轮服务器未确认停止；新话语已保留，不会自动重发旧消息。"
                 if pendingDotStop != nil { verifyStop() }
@@ -658,6 +741,7 @@ final class LiveCallController: ObservableObject, Identifiable {
 
     func end(reason: String = "用户挂断", stopRemote: Bool = true) {
         guard active else { return }
+        retainRecoveryBeforeHangup()
         lifecycle.end()
         // Hanging up only closes the local receipt lane, never claims a
         // remote task is cancelled. Explicit task cancellation is separate.
@@ -698,6 +782,10 @@ final class LiveCallController: ObservableObject, Identifiable {
             LocalVoiceCallHistory.save(record, server: serverAtStart)
         }
         transcript.removeAll()
+        activePhrase = nil
+        failedPhrase = ""
+        typedDraft = ""
+        canRestorePreviousDraft = false
         onEnded?(id)
         onEnded = nil
     }

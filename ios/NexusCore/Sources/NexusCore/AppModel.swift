@@ -13,7 +13,9 @@ public struct ActionResult {
 @MainActor
 public final class AppModel: ObservableObject {
     // MARK: 连接与认证
-    @Published public var serverURL: String
+    @Published public var serverURL: String { didSet {
+        if oldValue != serverURL { versionInfo = nil; backendReceipt = nil }
+    } }
     @Published public var cookie: String?
     @Published public var csrf: String?
     @Published public var authenticated = false
@@ -152,6 +154,7 @@ public final class AppModel: ObservableObject {
     @Published public var opsQuiet = true
     @Published public var opsError: String?
     @Published public var versionInfo: VersionInfo?
+    @Published public var backendReceipt: BackendReceipt?
     @Published public var events: [TaskEvent] = []
     @Published public var lastEventSeq: Int
     @Published public var eventConnected = false
@@ -259,7 +262,9 @@ public final class AppModel: ObservableObject {
     @Published public var biometricAvailable = false
     @Published public var elevatedRemaining = 0
 
-    public nonisolated static let appVersion = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.9.0"
+    public nonisolated static let observedAppVersion = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String
+    public nonisolated static let appVersion = observedAppVersion ?? "0.9.0"
+    public nonisolated static let appBuild = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String
     private var eventTask: Task<Void, Never>?
     private var lastEventRefresh: Date = .distantPast
     private var eventRefreshScheduled = false
@@ -431,7 +436,7 @@ public final class AppModel: ObservableObject {
         cookie = nil; csrf = nil; authenticated = false; locked = false
         KeychainStore.delete(key: "session_cookie")
         KeychainStore.delete(key: "csrf")
-        agents = []; devices = []; notifications = []; unread = 0
+        agents = []; devices = []; notifications = []; unread = 0; versionInfo = nil; backendReceipt = nil
         attention = []; attentionQuiet = true; incidents = []; opsQuiet = true; opsError = nil
         tasksV2 = nil; tasksV2Error = nil; projectsV2 = []; projectsV2Error = nil; projectDetails = [:]
         dotPhotos = []; dotFiles = []; dotPreparing = false
@@ -504,6 +509,7 @@ public final class AppModel: ObservableObject {
 
     // MARK: 全局刷新
     public func refreshAll() async {
+        let versionServer = serverURL, versionCookie = cookie
         async let a = fetchAgents()
         async let d = fetchDevicesLegacy()
         async let n = fetchNotifications()
@@ -525,7 +531,7 @@ public final class AppModel: ObservableObject {
                 unread = items.filter { $0.unread == true }.count
             }
         }
-        if let vv { versionInfo = vv }
+        if serverURL == versionServer && cookie == versionCookie { versionInfo = vv }
         tasksV2 = tt.value
         tasksV2Error = tt.error
         projectsV2 = pp.value
@@ -569,7 +575,18 @@ public final class AppModel: ObservableObject {
 
     public func refreshAgents() async { agents = await fetchAgents() }
     public func refreshDevicesLegacy() async { devices = await fetchDevicesLegacy() }
-    public func refreshVersion() async { if let v = await fetchVersion() { versionInfo = v } }
+    private func fetchBackendReceipt() async -> BackendReceipt? {
+        do { return try await client.decode(BackendReceipt.self, path: "api/nexus/backend-receipt") } catch { return nil }
+    }
+    public func refreshVersion() async {
+        let versionServer = serverURL, versionCookie = cookie
+        async let info = fetchVersion()
+        async let receipt = fetchBackendReceipt()
+        let (observed, running) = await (info, receipt)
+        guard serverURL == versionServer && cookie == versionCookie else { return }
+        versionInfo = observed
+        backendReceipt = running
+    }
 
     public func refreshNotifications() async {
         if let n = await fetchNotifications() {
@@ -843,8 +860,11 @@ public final class AppModel: ObservableObject {
         } catch { return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
     }
 
-    public var updateAvailable: Bool {
-        guard let v = versionInfo, v.available == true, let latest = v.latest else { return false }
-        return latest.compare(AppModel.appVersion, options: .numeric) == .orderedDescending
+    public var releaseComparison: NexusReleaseComparison {
+        guard let v = versionInfo, v.available == true else { return .unknown }
+        return NexusReleaseComparison.compare(installedVersion: AppModel.observedAppVersion, installedBuild: AppModel.appBuild,
+                                               offeredVersion: v.latest, offeredBuild: v.build)
     }
+
+    public var updateAvailable: Bool { releaseComparison == .newer }
 }

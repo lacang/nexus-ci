@@ -45,9 +45,8 @@ struct OpsCenterView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .background(Color.nexusBackground)
             }
-            .background(Color.nexusBackground)
+            .background(NexusSharedBackdrop())
             .navigationTitle("运维消息")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }

@@ -89,8 +89,7 @@ struct ProjectsView: View {
                 }
             }
             .nexusGroupedList()
-            .scrollContentBackground(.hidden)
-            .background(NexusBackdrop())
+            .nexusNavigationSurface()
             .navigationTitle("工程")
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshProjectsV2() }
@@ -212,8 +211,7 @@ struct ProjectDetailV2View: View {
             }
         }
         .nexusGroupedList()
-        .scrollContentBackground(.hidden)
-        .background(NexusBackdrop())
+        .nexusNavigationSurface()
         .navigationTitle("工程详情")
         .refreshable { await load(force: true) }
         .task { await load(force: false) }

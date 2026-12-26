@@ -95,9 +95,15 @@ struct SettingsView: View {
                 }
                 Section("连接与版本") {
                     KeyValueRow("服务器", model.serverURL, missingIfEmpty: false)
-                    KeyValueRow("当前版本", AppModel.appVersion, missingIfEmpty: false)
+                    KeyValueRow("当前版本", AppModel.observedAppVersion)
+                    KeyValueRow("当前构建", AppModel.appBuild)
+                    if let running = model.backendReceipt {
+                        KeyValueRow("后端协议", running.protocolName)
+                        KeyValueRow("运行中源码", (running.loaded_sha256?["server.py"]).map { String($0.prefix(12)) })
+                    } else { KeyValueRow("运行中源码", nil) }
                     if let v = model.versionInfo {
-                        KeyValueRow("最新版本", v.latest)
+                        KeyValueRow("分发源版本", v.latest)
+                        KeyValueRow("分发源构建", v.build)
                         if model.updateAvailable {
                             HStack(spacing: NexusSpace.sm) {
                                 StatusPill("有新版本", tone: .warning)
@@ -113,15 +119,20 @@ struct SettingsView: View {
                                 Text("· \(n)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                             }
                         } else if v.available != true {
-                            Text("暂无新的 IPA 发布记录。").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                            Text("分发源未提供新的可安装更新。").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                        } else if model.releaseComparison == .same {
+                            Text("当前版本与分发源构建一致。").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                        } else if model.releaseComparison == .older {
+                            Text("分发源比本机旧，不会自动降级。").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                         } else {
-                            Text("当前已是最新版本。").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                            Text("构建号或版本未核实，无法判断是否最新。").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                         }
+                    } else {
+                        Text("未获取到分发源版本。").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                     }
                     Button {
                         Task {
                             await model.refreshVersion()
-                            await model.refreshAll()
                         }
                     } label: {
                         Label("检查更新", systemImage: "arrow.clockwise")

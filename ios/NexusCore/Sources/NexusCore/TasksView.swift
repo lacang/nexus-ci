@@ -67,8 +67,7 @@ struct TasksView: View {
                 taskSection("历史", tasks: history, emptyText: "暂无历史任务")
             }
             .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(NexusBackdrop())
+            .nexusNavigationSurface()
             .navigationTitle("任务")
             .nexusGlobalToolbar(model)
             .refreshable { await model.refreshTasksV2() }
@@ -183,8 +182,7 @@ struct TaskDetailV2View: View {
             }
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(NexusBackdrop())
+        .nexusNavigationSurface()
         .navigationTitle(task?.title ?? "任务详情")
         .refreshable { await load() }
         .task { await load() }

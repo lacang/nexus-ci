@@ -351,6 +351,7 @@ public struct EventHistoryResponse: Codable {
 public struct VersionInfo: Codable {
     public var latest: String?
     public var current: String?
+    public var build: String?
     public var available: Bool?
     public var min_ios: String?
     public var notes: [String]?
@@ -359,6 +360,45 @@ public struct VersionInfo: Codable {
     public var published_at: String?
     public var source: String?
     public var checked_at: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case latest,current,build,available,min_ios,notes,ipa_url,sha256,published_at,source,checked_at
+    }
+
+    public init(latest: String? = nil, current: String? = nil, build: String? = nil, available: Bool? = nil,
+                min_ios: String? = nil, notes: [String]? = nil, ipa_url: String? = nil, sha256: String? = nil,
+                published_at: String? = nil, source: String? = nil, checked_at: Int? = nil) {
+        self.latest = latest; self.current = current; self.build = build; self.available = available
+        self.min_ios = min_ios; self.notes = notes; self.ipa_url = ipa_url; self.sha256 = sha256
+        self.published_at = published_at; self.source = source; self.checked_at = checked_at
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        latest = try c.decodeIfPresent(String.self, forKey: .latest)
+        current = try c.decodeIfPresent(String.self, forKey: .current)
+        if let value = try? c.decode(String.self, forKey: .build) { build = value }
+        else if let value = try? c.decode(Int.self, forKey: .build) { build = String(value) }
+        else { build = nil }
+        available = try c.decodeIfPresent(Bool.self, forKey: .available)
+        min_ios = try c.decodeIfPresent(String.self, forKey: .min_ios)
+        notes = try c.decodeIfPresent([String].self, forKey: .notes)
+        ipa_url = try c.decodeIfPresent(String.self, forKey: .ipa_url)
+        sha256 = try c.decodeIfPresent(String.self, forKey: .sha256)
+        published_at = try c.decodeIfPresent(String.self, forKey: .published_at)
+        source = try c.decodeIfPresent(String.self, forKey: .source)
+        checked_at = try c.decodeIfPresent(Int.self, forKey: .checked_at)
+    }
+}
+
+public struct BackendReceipt: Codable {
+    public var protocolName: String?
+    public var loaded_sha256: [String:String]?
+    public var runtime_loader: Bool?
+    private enum CodingKeys: String, CodingKey {
+        case protocolName = "protocol"
+        case loaded_sha256,runtime_loader
+    }
 }
 public struct LoginResponse: Codable {
     public var ok: Bool?

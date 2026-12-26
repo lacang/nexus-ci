@@ -178,18 +178,27 @@ extension AppModel {
 
     // MARK: 模型对话发送
     public func sendProvider(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = [], sharedScope: SharedScope? = nil, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil) async {
+        _ = await sendProviderWithReceipt(providerId,text:text,images:images,files:files,sharedScope:sharedScope,onToolDispatch:onToolDispatch,requestID:requestID)
+    }
+
+    @discardableResult
+    public func sendProviderWithReceipt(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = [], sharedScope: SharedScope? = nil, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil, expectedSession:String? = nil) async -> ProviderSendOutcome {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
-        guard !Task.isCancelled,authenticated,providerStreaming[providerId] != true else { return }
+        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return .notDispatched }
+        guard !Task.isCancelled,authenticated,providerStreaming[providerId] != true else { return .notDispatched }
         let targetServer=serverURL
+        if let expectedSession,providerCurrentSession[providerId] != expectedSession {return .notDispatched}
         if providerCurrentSession[providerId] == nil || providerCurrentSession[providerId]?.isEmpty == true {
-            guard let created=await newProviderSession(providerId),providerCurrentSession[providerId]==created else { return }
+            guard let created=await newProviderSession(providerId),providerCurrentSession[providerId]==created else { return .notDispatched }
         }
         guard !Task.isCancelled,authenticated,serverURL==targetServer,providerStreaming[providerId] != true,
-              let sid = providerCurrentSession[providerId], !sid.isEmpty else { return }
-        guard chatPrivacyPermits("provider:" + providerId, sid) else { return }
-        let selectedModel = providerCurrentSessionInfo(providerId)?.model ?? provider(providerId)?.selected_model ?? ""
-        if let sharedScope, !sharedScope.matches(providerId,selectedModel,provider(providerId)?.base_url ?? "") { providerError = "共享授权已失效，请重新选择"; return }
+              let sid = providerCurrentSession[providerId], !sid.isEmpty else { return .notDispatched }
+        guard chatPrivacyPermits("provider:" + providerId, sid) else { return .notDispatched }
+        let selectedModel = providerCurrentSessionInfo(providerId)?.model ?? provider(providerId)?.selected_model ?? provider(providerId)?.models?.first ?? ""
+        if let sharedScope, !sharedScope.matches(providerId,selectedModel,provider(providerId)?.base_url ?? "") { providerError = "共享授权已失效，请重新选择"; return .notDispatched }
+        guard files.allSatisfy({providerCanInlineFile($0)}) else {
+            providerError="当前接口只支持可内联的 UTF-8 文本附件，不支持原生二进制文件。附件未发送。";return .notDispatched
+        }
         providerError = nil
         var sendText = trimmed
         for f in files {
@@ -204,7 +213,7 @@ extension AppModel {
         providerPendingText[providerId] = ""
         providerPendingStatus[providerId] = "正在思考…"
         Haptics.impact()
-        var payload: [String: Any] = ["text": sendText, "auto_title_text":trimmed]
+        var payload: [String: Any] = ["text": sendText, "auto_title_text":trimmed, "expected_route":["provider":providerId,"model":selectedModel,"base_url":provider(providerId)?.base_url ?? ""]]
         if let sharedScope {
             payload["shared_scope"] = sharedScope.payload
             if !sharedScope.instructions.isEmpty { payload["system"] = sharedScope.instructions }
@@ -216,6 +225,8 @@ extension AppModel {
         payload["request_id"] = turn.uuidString
         let body = jsonBody(payload)
         var finished = false
+        var hasCompleteReply=false
+        var preflightRejected=false
         var streamError: String?
         do {
             try await streamSSE(path: "api/chat/sessions/\(enc(sid))/messages", body: body) { ev in
@@ -233,6 +244,7 @@ extension AppModel {
                     finished = true
                     let final = providerPendingText[providerId] ?? ""
                     let answer = final.isEmpty ? (ev.messageText ?? ev.text ?? "") : final
+                    hasCompleteReply = !answer.isEmpty
                     providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: answer.isEmpty ? "（本轮未产生文本）" : answer, model: ev.messageModel))
                     if let u = ev.usage { providerUsage[providerId] = u }
                     providerPendingText[providerId] = ""
@@ -245,7 +257,7 @@ extension AppModel {
                     break
                 }
             }
-            guard providerTurns[providerId] == turn else { return }
+            guard providerTurns[providerId] == turn,serverURL==targetServer,providerCurrentSession[providerId]==sid else { return .needsReview }
             if !finished && providerStreaming[providerId] == true {
                 let partial = providerPendingText[providerId] ?? ""
                 if let err = streamError {
@@ -257,7 +269,7 @@ extension AppModel {
                 }
             }
         } catch {
-            guard providerTurns[providerId] == turn else { return }
+            guard providerTurns[providerId] == turn,serverURL==targetServer,providerCurrentSession[providerId]==sid else { return .needsReview }
             if providerStreaming[providerId] == true {
                 let partial = providerPendingText[providerId] ?? ""
                 let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -266,14 +278,26 @@ extension AppModel {
                 }
                 providerError = msg
             }
-            if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
+            if let e = error as? APIError {
+                if e.statusCode == 401 {handleUnauthorized()}
+                if e.statusCode == 400, let message=e.errorDescription, message.contains("供应商明确声明此模型不支持") {preflightRejected=true}
+            }
         }
         providerPendingText[providerId] = ""
         providerPendingStatus[providerId] = ""
         providerStreaming[providerId] = false
         if finished && streamError == nil { Haptics.success() }
         await loadProviderSessions(providerId)
+        if preflightRejected {return .notDispatched}
+        return finished && hasCompleteReply && streamError == nil ? .completed : .needsReview
     }
+
+    private func providerCanInlineFile(_ file:PendingAttachment)->Bool {
+        let ext=(file.name as NSString).pathExtension.lowercased()
+        let types:Set<String>=["txt","md","markdown","json","csv","yml","yaml","xml","html","htm","log","swift","py","js","ts","tsx","jsx","sh","sql","toml","ini","conf","css"]
+        return (types.contains(ext) || file.mimeType.hasPrefix("text/") || file.mimeType=="application/json") && String(data:file.data,encoding:.utf8) != nil
+    }
+
 
     public func stopProvider(_ providerId: String) async {
         guard let sid = providerCurrentSession[providerId], providerStreaming[providerId] == true else { return }

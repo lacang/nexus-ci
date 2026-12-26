@@ -2,10 +2,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct PendingImage: Identifiable, Equatable {
-    let id = UUID()
+    let id: UUID
     let name: String
     let mime: String
     let data: Data
+    init(id:UUID=UUID(),name:String,mime:String,data:Data){self.id=id;self.name=name;self.mime=mime;self.data=data}
 }
 
 struct EnginePickerView: View {
@@ -114,6 +115,16 @@ struct ModelChatView: View {
     @State private var sharedMention: SharedMention?
     @State private var sharedSession: String?
     @State private var pickerSid: String?
+    @State private var pickerKey:String?
+    @State private var pickerOrigin:String?
+    @State private var draftText=""
+    @State private var recoveryAttempt:ProviderDraftAttempt?
+    @State private var preparingSend=false
+    @State private var confirmRestore=false
+    @State private var confirmDiscard=false
+    @State private var unboundAvailable=false
+    @State private var confirmUnbound=false
+    @State private var draftStorageReady=false
     @State private var savedReply:NexusSavedDocument?
     @State private var savedReplySession:String?
     @State private var savedReplyServer=""
@@ -124,7 +135,7 @@ struct ModelChatView: View {
     private var messages: [ChatMessage] { model.providerMessages[providerId] ?? [] }
     private var streaming: Bool { model.providerStreaming[providerId] == true }
     private var draft: Binding<String> {
-        Binding(get: { model.providerDraft(for: providerId) }, set: { model.setProviderDraft($0, for: providerId) })
+        $draftText
     }
     private var alternateQuestion:ReanswerSelection? {
         guard let sid=session?.id,let key=model.chatPrivacyKey("provider:"+providerId,sid),!privacy.isProtected(key),
@@ -199,7 +210,27 @@ struct ModelChatView: View {
         }
         .onAppear { movePicker(to: model.providerCurrentSession[providerId]) }
         .onChange(of: model.providerCurrentSession[providerId]) { sid in movePicker(to: sid); sharedScope = nil;savedReply=nil }
-        .onDisappear { movePicker(to: nil) }
+        .onDisappear { closeComposer() }
+        .onChange(of:model.serverURL){_ in movePicker(to:model.providerCurrentSession[providerId])}
+        .onChange(of:draftText){_ in persistDraft()}
+        .onChange(of:pendingImages){_ in persistDraft()}
+        .onChange(of:pendingFiles){_ in persistDraft()}
+        .onChange(of:privacy.policy.epoch){_ in
+            if let sid=model.providerCurrentSession[providerId],!model.chatPrivacyPermits("provider:"+providerId,sid) {closeComposer()}
+            else{movePicker(to:model.providerCurrentSession[providerId])}
+        }
+        .confirmationDialog("恢复原输入为新草稿？",isPresented:$confirmRestore,titleVisibility:.visible){
+            Button("已核对原会话，恢复草稿（不会发送）"){restoreAttempt()}
+            Button("取消",role:.cancel){}
+        }message:{Text("原请求可能已提交或计费。恢复仅编辑草稿，不会自动重试；再次发送需要你亲自确认。")}
+        .confirmationDialog("恢复未建会话时保存的输入？",isPresented:$confirmUnbound,titleVisibility:.visible){
+            Button("恢复到当前会话草稿（不发送）"){restoreUnbound()}
+            Button("取消",role:.cancel){}
+        }message:{Text("仅在当前草稿为空时恢复本机输入，不会自动提交模型。")}
+        .confirmationDialog("删除本机待核对的原输入？",isPresented:$confirmDiscard,titleVisibility:.visible){
+            Button("删除保存的副本",role:.destructive){discardAttempt()}
+            Button("取消",role:.cancel){}
+        }
         .onChange(of:actualModel) { _ in sharedScope = nil }
         .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
             handleImagePick(result)
@@ -257,6 +288,10 @@ struct ModelChatView: View {
                     .padding(.horizontal, NexusSpace.md)
                 }
             }
+            recoveryNotice
+            if unboundAvailable,!streaming,!preparingSend {
+                Button("恢复未建会话时保存的草稿"){confirmUnbound=true}.font(.caption).disabled(!snapshot().empty)
+            }
             if let err = pickerError {
                 Text(err).font(NexusFont.caption).foregroundStyle(Color.nexusDanger)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -268,43 +303,156 @@ struct ModelChatView: View {
                 }.font(.caption).padding(.horizontal,NexusSpace.md).disabled(streaming || actualModel.isEmpty)
             }
             ChatInput(text: draft, streaming: streaming, hasFiles: !pendingImages.isEmpty || !pendingFiles.isEmpty,
-                      image: { showImagePicker = true }, file: { showFilePicker = true }, skills: { openShared(kind:"skill") }, connectors: { openShared(kind:"connector") }) {
+                      image: { pickerOrigin=pickerKey; showImagePicker = true }, file: { pickerOrigin=pickerKey; showFilePicker = true }, skills: { openShared(kind:"skill") }, connectors: { openShared(kind:"connector") }) {
                 if streaming {
                     Task { await model.stopProvider(providerId) }
                 } else {
-                    let text = model.providerDraft(for: providerId)
-                    let imgs = pendingImages.map { ChatImagePayload(media_type: $0.mime, data: $0.data.base64EncodedString()) }
-                    let files = pendingFiles
-                    let scope = sharedScope
-                    sharedScope = nil
-                    Task {
-                        await model.sendProvider(providerId, text: text, images: imgs, files: files, sharedScope: scope)
-                        pendingImages = []
-                        pendingFiles = []
-                    }
+                    Task { await submitProviderDraft() }
                 }
             }
         }
     }
-
-    private func movePicker(to sid: String?) {
-        if pickerSid == sid { return }
-        if let key = model.chatPrivacyKey("provider:" + providerId, pickerSid) {
-            privacy.stashPicker(.init(images: pendingImages, files: pendingFiles), key: key)
-        }
-        pendingImages = []; pendingFiles = []; pickerSid = sid
-        if let key = model.chatPrivacyKey("provider:" + providerId, sid), let saved = privacy.takePicker(key) {
-            pendingImages = saved.images; pendingFiles = saved.files
+    @ViewBuilder private var recoveryNotice:some View {
+        if let attempt=recoveryAttempt,!streaming,!preparingSend {
+            VStack(alignment:.leading,spacing:6){
+                Text(attempt.outcome=="not_dispatched" ? "原输入未发送，附件与文字已保留。" : "原请求尚需核实；不会自动重试或重复计费。").font(.caption)
+                HStack {
+                    Button("核对后恢复原草稿"){confirmRestore=true}
+                        .disabled(!draftText.isEmpty || !pendingImages.isEmpty || !pendingFiles.isEmpty)
+                    Button("删除原输入副本",role:.destructive){confirmDiscard=true}
+                }.font(.caption)
+            }.padding(.horizontal,NexusSpace.md).foregroundStyle(.secondary)
         }
     }
+    private func snapshot()->ProviderDraftRecord {
+        ProviderDraftRecord(text:draftText,images:pendingImages.map{ProviderDraftAttachment(id:$0.id,name:$0.name,mime:$0.mime,data:$0.data)},
+                            files:pendingFiles.map{ProviderDraftAttachment(id:$0.id,name:$0.name,mime:$0.mimeType,data:$0.data)},attempt:recoveryAttempt)
+    }
+    private func apply(_ record:ProviderDraftRecord) {
+        draftText=record.text
+        pendingImages=record.images.map{PendingImage(id:$0.id,name:$0.name,mime:$0.mime,data:$0.data)}
+        pendingFiles=record.files.map{PendingAttachment(id:$0.id,name:$0.name,mimeType:$0.mime,data:$0.data)}
+        recoveryAttempt=record.attempt
+    }
+    private func persistDraft() {
+        guard let key=pickerKey,draftStorageReady else{return}
+        let value=snapshot()
+        do{try ProviderDraftArchive.write(value,key:key);ProviderDraftArchive.clearMemory(key)}
+        catch{ProviderDraftArchive.keepInMemory(value,key:key);pickerError="草稿/附件尚未安全保存，暂保留在内存（退出应用可能丢失）；旧记录未覆盖："+error.localizedDescription}
+    }
+    private func closeComposer() {
+        persistDraft()
+        pickerKey=nil;pickerSid=nil;draftStorageReady=false;unboundAvailable=false
+        apply(ProviderDraftRecord())
+    }
+    private func movePicker(to sid:String?) {
+        let next=ProviderDraftArchive.key(server:model.serverURL,provider:providerId,session:sid)
+        if pickerKey==next{return}
+        persistDraft()
+        pickerKey=nil;draftStorageReady=false
+        apply(ProviderDraftRecord())
+        pickerSid=sid
+        if let sid,!model.chatPrivacyPermits("provider:"+providerId,sid){return}
+        pickerKey=next
+        do{
+            if let retained=ProviderDraftArchive.memory(next){apply(retained)}
+            else{apply(try ProviderDraftArchive.read(next))}
+            draftStorageReady=true
+            refreshUnbound()
+        }
+        catch{pickerError="原会话草稿读取失败，旧记录未覆盖："+error.localizedDescription}
+    }
+    @MainActor private func submitProviderDraft() async {
+        guard !preparingSend,!streaming,draftStorageReady else{return}
+        if recoveryAttempt != nil {pickerError="先核对原请求，恢复或删除原输入副本；不会自动重新发送。";return}
+        let original=snapshot()
+        guard !original.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !original.images.isEmpty || !original.files.isEmpty else{return}
+        let server=model.serverURL
+        guard let origin=pickerKey else{return}
+        preparingSend=true;defer{preparingSend=false}
+        var sid=model.providerCurrentSession[providerId]
+        if sid==nil || sid?.isEmpty==true {
+            guard let created=await model.newProviderSession(providerId),model.serverURL==server,
+                  model.providerCurrentSession[providerId]==created else{return}
+            sid=created
+            movePicker(to:created)
+            guard draftStorageReady,snapshot().empty else{pickerError="新会话已有草稿，原输入仍在未建会话的本机档案；未发送。";return}
+            // Move the unsent draft only after the new session was confirmed and persistence succeeds.
+            guard let newKey=pickerKey else{return}
+            do{
+                try ProviderDraftArchive.write(original,key:newKey)
+                apply(original)
+                if (try ProviderDraftArchive.read(origin))==original{try ProviderDraftArchive.write(ProviderDraftRecord(),key:origin);ProviderDraftArchive.clearMemory(origin)}
+                refreshUnbound()
+            }catch{pickerError="无法安全转移原输入，未发送："+error.localizedDescription;return}
+        }
+        guard let sid,let key=pickerKey,model.providerCurrentSession[providerId]==sid,model.serverURL==server,
+              model.chatPrivacyPermits("provider:"+providerId,sid) else{return}
+        let value=snapshot()
+        guard value.attempt==nil else{return}
+        let turn=UUID()
+        let attempt=ProviderDraftAttempt(id:turn,text:value.text,images:value.images,files:value.files,outcome:"review")
+        var pending=ProviderDraftRecord()
+        pending.attempt=attempt
+        do{try ProviderDraftArchive.write(pending,key:key);ProviderDraftArchive.clearMemory(key)}
+        catch{pickerError="发送前无法保存可恢复副本，未发送："+error.localizedDescription;return}
+        let scope=sharedScope
+        sharedScope=nil
+        apply(pending)
+        let images=attempt.images.map{ChatImagePayload(media_type:$0.mime,data:$0.data.base64EncodedString())}
+        let files=attempt.files.map{PendingAttachment(id:$0.id,name:$0.name,mimeType:$0.mime,data:$0.data)}
+        let outcome=await model.sendProviderWithReceipt(providerId,text:attempt.text,images:images,files:files,sharedScope:scope,requestID:turn,expectedSession:sid)
+        do{
+            // Complete exactly the original record; a newer draft or another session is never cleared.
+            let current:ProviderDraftRecord
+            if pickerKey==key {current=snapshot()}
+            else if let retained=ProviderDraftArchive.memory(key){current=retained}
+            else{current=try ProviderDraftArchive.read(key)}
+            let next=ProviderDraftArchive.reconcile(current,id:turn,outcome:outcome)
+            try ProviderDraftArchive.write(next,key:key);ProviderDraftArchive.clearMemory(key)
+            if pickerKey==key {apply(next)}
+        }catch{if pickerKey==key{pickerError="无法更新本机回执，保留原副本，勿直接重发："+error.localizedDescription}}
+    }
+    private func refreshUnbound(){
+        guard pickerSid != nil else{unboundAvailable=false;return}
+        let key=ProviderDraftArchive.key(server:model.serverURL,provider:providerId,session:nil)
+        let saved=ProviderDraftArchive.memory(key) ?? (try? ProviderDraftArchive.read(key))
+        unboundAvailable=saved.map{!$0.empty && $0.attempt==nil} ?? false
+    }
+    private func restoreUnbound(){
+        guard snapshot().empty,let current=pickerKey,let sid=pickerSid,model.providerCurrentSession[providerId]==sid,
+              model.chatPrivacyPermits("provider:"+providerId,sid) else{return}
+        let key=ProviderDraftArchive.key(server:model.serverURL,provider:providerId,session:nil)
+        do{
+            let saved:ProviderDraftRecord
+            if let retained=ProviderDraftArchive.memory(key){saved=retained}else{saved=try ProviderDraftArchive.read(key)}
+            guard saved.attempt==nil,!saved.empty else{return}
+            try ProviderDraftArchive.write(saved,key:current);apply(saved)
+            try ProviderDraftArchive.write(ProviderDraftRecord(),key:key);ProviderDraftArchive.clearMemory(key)
+            refreshUnbound()
+        }catch{pickerError="原输入未安全恢复："+error.localizedDescription}
+    }
+    private func restoreAttempt() {
+        guard let key=pickerKey,let restored=ProviderDraftArchive.restore(snapshot()) else{return}
+        do{try ProviderDraftArchive.write(restored,key:key);ProviderDraftArchive.clearMemory(key);apply(restored);pickerError=nil}
+        catch{pickerError="恢复失败："+error.localizedDescription}
+    }
+    private func discardAttempt() {
+        guard let key=pickerKey else{return}
+        var record=snapshot();record.attempt=nil
+        do{try ProviderDraftArchive.write(record,key:key);ProviderDraftArchive.clearMemory(key);apply(record);pickerError=nil}
+        catch{pickerError="删除未完成："+error.localizedDescription}
+    }
     private func handleImagePick(_ result: Result<URL, Error>) {
-        guard model.chatPrivacyPermits("provider:" + providerId, model.providerCurrentSession[providerId]) else { return }
+        defer{pickerOrigin=nil}
+        guard let origin=pickerOrigin,origin==pickerKey else{pickerError="原会话已切换，未将图片加入其它草稿。";return}
+        guard model.providerCurrentSession[providerId]==nil || model.chatPrivacyPermits("provider:" + providerId, model.providerCurrentSession[providerId]) else { return }
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url) else { pickerError = "图片读取失败"; return }
-            guard data.count <= 8_000_000 else { pickerError = "单张图片不能超过 8MB"; return }
+            guard data.count <= 5*1024*1024,pendingImages.count<4 else { pickerError = "当前模型接口最多4张图片，每张不超过5MiB；原有图片保留。"; return }
             pendingImages.append(PendingImage(name: url.lastPathComponent, mime: nexusImageMimeType(forFileName: url.lastPathComponent), data: data))
             pickerError = nil
         case .failure(let err):
@@ -313,7 +461,9 @@ struct ModelChatView: View {
     }
 
     private func handleFilePick(_ result: Result<URL, Error>) {
-        guard model.chatPrivacyPermits("provider:" + providerId, model.providerCurrentSession[providerId]) else { return }
+        defer{pickerOrigin=nil}
+        guard let origin=pickerOrigin,origin==pickerKey else{pickerError="原会话已切换，未将文件加入其它草稿。";return}
+        guard model.providerCurrentSession[providerId]==nil || model.chatPrivacyPermits("provider:" + providerId, model.providerCurrentSession[providerId]) else { return }
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()
