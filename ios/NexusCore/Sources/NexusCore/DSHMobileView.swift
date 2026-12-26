@@ -48,7 +48,7 @@ enum MobileSite:String,CaseIterable,Identifiable {
               url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
               (1...65535).contains(url.port ?? 443),
-              !url.path.lowercased().contains("/m/api"), !url.path.contains("mobile-access/pair") else { return nil }
+              !url.path.lowercased().contains("/m/api"), !url.path.lowercased().contains("mobile-access/pair") else { return nil }
         return url
     }
     static func permits(_ url:URL, home:URL) -> Bool {
@@ -541,9 +541,8 @@ private struct ActiveMobilePage:View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }.background(Color.chatPaper)
         .sheet(isPresented:$editing) { WebAddress(browser:browser) }
-        .onAppear { browser.appear() }
         .task(id:model.locked) {
-            guard model.authenticated, !model.locked else { browser.leave(); return }
+            guard !Task.isCancelled, model.authenticated, !model.locked else { browser.leave(); return }
             browser.appear()
             let server = model.serverURL, cookie = model.cookie
             if browser.home == nil && model.authenticated {

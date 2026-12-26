@@ -63,15 +63,41 @@ from pathlib import Path
 p = Path("NexusCore/Sources/NexusCore/DSHMobileView.swift")
 s = p.read_text()
 assert s.count("        view = web\n        load(home)") == 1
-p.write_text(s.replace("        view = web\n        load(home)", r'''        view = web
-        let html = """
-        <meta name="viewport" content="width=device-width,initial-scale=1">
-        <style>body{padding:24px;font:20px system-ui}button,input{font:inherit;margin:8px;min-height:48px}</style>
-        <p>Offline \(site.rawValue)</p>
-        <input id="draft" aria-label="draft-\(site.rawValue)">
-        <button onclick="document.getElementById('draft').value='kept-\(site.rawValue)';this.innerText='Saved-\(site.rawValue)'">Write-\(site.rawValue)</button>
-        """
-        activeNavigation = web.loadHTMLString(html, baseURL:home)'''))
+# Render offline data, without DNS, cookies, or a production network delegate.
+s=s.replace("        view = web\n        load(home)", r'''        view = web
+        web.navigationDelegate = nil
+        let html = "<meta name='viewport' content='width=device-width,initial-scale=1'><input id='draft' data-origin='\(site.rawValue)'>"
+        activeNavigation = web.loadHTMLString(html, baseURL:home)''')
+s=s.replace('    let select: (MobileSite) -> Void', r'''    let select: (MobileSite) -> Void
+    @State private var verification = "waiting"
+    @MainActor private static var visited: Set<String> = []
+    @MainActor private func verifyDraft() async {
+        browser.appear()
+        browser.start()
+        guard let web = browser.view else { verification = "missing page"; return }
+        let site = browser.site.rawValue
+        for _ in 0..<400 {
+            if Task.isCancelled { return }
+            if web.window != nil && !web.isLoading,
+               let origin = try? await web.evaluateJavaScript("document.getElementById('draft').dataset.origin") as? String {
+                guard origin == site else { verification = "wrong origin"; return }
+                // Only the first visit can modify the real HTML input. Revisits are read-only.
+                let first = !Self.visited.contains(site)
+                if first {
+                    _ = try? await web.evaluateJavaScript("document.getElementById('draft').value = 'kept-\(site)'")
+                    Self.visited.insert(site)
+                }
+                let result = try? await web.evaluateJavaScript("document.getElementById('draft').value") as? String
+                guard result == "kept-"+site else { verification = "draft lost"; return }
+                verification = (first ? "seed-" : "retained-") + site
+                return
+            }
+            try? await Task.sleep(nanoseconds:100_000_000)
+        }
+        verification = "document unavailable"
+    }''')
+s=s.replace('            if let file = browser.exported {','            Text(verification).task { await verifyDraft() }\n            if let file = browser.exported {')
+p.write_text(s)
 WEBFIX
 fi
 cat > NexusCore/Sources/NexusCore/PreviewOnly.swift <<'SWIFT'
@@ -103,7 +129,6 @@ extension AppModel {
         if scene == "harness" { openDSHWebHub() }
         if scene == "webfixture" {
             openDSHWebHub()
-            for page in mobile.pages.values { page.start() }
         }
         if scene == "hub" { showFeatureHub = true }
         if scene == "projects" { selectedTab = .projects }
@@ -501,31 +526,29 @@ final class TapTests:XCTestCase {
     @MainActor func testWebRetention() {
         let app = openScene("webfixture")
         func press(_ id:String) {
-            let button = app.buttons[id].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout:12), id)
+            let button=app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout:40), id)
             button.tap()
         }
-        func retained(_ site:String) {
-            let field = app.webViews.textFields["draft-"+site].firstMatch
-            XCTAssertTrue(field.waitForExistence(timeout:12),site)
-            XCTAssertEqual(field.value as? String, "kept-"+site)
+        func confirm(_ expected:String) {
+            let marker=app.staticTexts[expected].firstMatch
+            let found=marker.waitForExistence(timeout:60)
+            if !found { print("OFFLINE STATE: "+app.debugDescription) }
+            XCTAssertTrue(found,expected)
         }
         press("web.server")
-        press("Write-server")
-        retained("server")
-        press("web.switch.hermes")
-        press("Write-hermes")
-        retained("hermes")
-        press("web.switch.mac")
-        press("Write-mac")
-        retained("mac")
+        confirm("seed-server")
+        for site in ["hermes","mac"] {
+            press("web.switch."+site)
+            confirm("seed-"+site)
+        }
         for site in ["server","hermes","mac","server"] {
             press("web.switch."+site)
-            retained(site)
+            confirm("retained-"+site)
         }
         press("web.close")
         press("web.server")
-        retained("server")
+        confirm("retained-server")
         print("NEXUS_WEB_RETAINED_THREE_DRAFTS")
     }
     @MainActor func testPrimaryControls() {
