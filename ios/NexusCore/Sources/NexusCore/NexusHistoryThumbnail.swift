@@ -41,7 +41,7 @@ extension AppModel {
               bound.cookie?.isEmpty == false else {return nil}
         return { [weak self] file in
             guard let self else{return nil}
-            func permitted() -> Bool {
+            @MainActor func permitted() -> Bool {
                 self.authenticated && !self.locked && self.client.baseURL==bound.baseURL &&
                 self.client.cookie==bound.cookie && self.chatPrivacyPermits(agent,sid) &&
                 (dot ? self.dotSessionId : self.currentSessionId[agent]) == sid

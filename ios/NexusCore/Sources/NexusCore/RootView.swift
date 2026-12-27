@@ -542,7 +542,7 @@ struct LockView: View {
                        alignment: .center)
                 .padding(.vertical, 24)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .modifier(NexusUnlockScrollBounce())
         }
         .background { NexusSharedBackdrop() }
         .onAppear { verify() }
@@ -599,3 +599,15 @@ extension View {
 
 public struct LockPreview:View { public init() {}
  public var body:some View { LockView(model:AppModel()) } }
+
+// Preserve native bounce tuning where the SDK supports it. Older macOS hosts
+// keep their standard ScrollView behavior and all unlock controls.
+private struct NexusUnlockScrollBounce: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16.4, macOS 13.3, *) {
+            content.scrollBounceBehavior(.basedOnSize)
+        } else {
+            content
+        }
+    }
+}
