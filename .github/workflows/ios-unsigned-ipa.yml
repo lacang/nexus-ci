@@ -5,13 +5,13 @@ on:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.9.11"
+        default: "0.9.12"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
         default: "false"
   push:
-    branches: ["build/ios-0911-44"]
+    branches: ["build/ios-0912-45"]
 concurrency:
   group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
   cancel-in-progress: true
@@ -36,7 +36,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.11}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.12}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
@@ -88,7 +88,7 @@ jobs:
         working-directory: ios/NexusCore
         run: |
           set -o pipefail
-          swift test --filter '(NexusWorkbenchTests|NexusWorkbenchPresentationTests|NexusTaskScheduleDecodingTests)' 2>&1 | tee ../workbench-contract.txt
+          swift test --filter '(NexusWorkbenchTests|NexusWorkbenchPresentationTests|NexusWorkbenchReconciliationTests|NexusTaskScheduleDecodingTests)' 2>&1 | tee ../workbench-contract.txt
           grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' ../workbench-contract.txt
       - name: Run native dictation state contract
         working-directory: ios
@@ -127,7 +127,7 @@ jobs:
           BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
           BVER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
-          test "$BUILD" = "44"
+          test "$BUILD" = "45"
           test "$BID" = "com.tianshu.nexus"
           test "$BVER" = "$VER"
           /usr/libexec/PlistBuddy -c "Print :NSHealthShareUsageDescription" "$APP/Info.plist" >/dev/null

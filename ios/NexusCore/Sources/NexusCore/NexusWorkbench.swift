@@ -65,8 +65,9 @@ struct NexusWorkbenchSessionsResponse: Decodable {let sessions:[NexusWorkbenchSe
 struct NexusWorkbenchState: Decodable {let session:NexusWorkbenchSession?;let events:[NexusWorkbenchEvent];let complete:Bool?;let reason:String?;let next_after:Int?;let has_more:Bool?;let available_from:Int?;let cursor_reset:JSONValue?}
 struct NexusWorkbenchMessage:Decodable {
     let id:JSONValue?,role:String?,text:String?,content:JSONValue?,created_at:JSONValue?,ts:JSONValue?
-    let request_id:String?, duration_ms:Int?, scoped_id:String?
+    let request_id:String?, duration_ms:Int?, scoped_id:String?, source_turn_id:String?
     var identity:String? { scoped_id ?? id?.stringValue }
+    var stableKey:String? {identity.map{(role ?? "")+":"+$0}}
     var date:Date? { NexusWorkbenchDate.parse(ts ?? created_at) }
     var body:String? {
         if let text,!text.isEmpty{return text}
@@ -127,6 +128,121 @@ enum NexusWorkbenchPresentation {
         guard let ms,ms>=0 else{return nil}
         let seconds=ms/1000
         return seconds>=60 ? "用时 \(seconds/60) 分 \(seconds%60) 秒" : "用时 \(seconds) 秒"
+    }
+}
+/// An SSE reply can disappear only when a durable source row representing
+/// THIS submission appears. No whole-conversation text deduplication.
+struct NexusWorkbenchTurnFence {
+    let requestID:String
+    let submittedText:String
+    let baseline:Set<String>
+    let anchor:String?
+    let baselineKnown:Bool
+    var observedAssistantID:String?
+    var observedAssistantScopedID:String?
+    var terminal:Bool=false
+    var streamClosed:Bool=false
+    var terminalText:String?
+    var reconciled:Bool=false
+    init(requestID:String,submittedText:String,history:[NexusWorkbenchMessage],baselineKnown:Bool) {
+        self.requestID=requestID;self.submittedText=submittedText
+        baseline=Set(history.compactMap(\.stableKey))
+        anchor=history.last?.stableKey
+        self.baselineKnown=baselineKnown && history.allSatisfy{$0.stableKey != nil}
+    }
+    private func equal(_ a:String?,_ b:String)->Bool {
+        a?.trimmingCharacters(in:.whitespacesAndNewlines)==b.trimmingCharacters(in:.whitespacesAndNewlines)
+    }
+    private func represents(_ row:NexusWorkbenchMessage,stream:String)->Bool {
+        guard let text=row.body,!text.isEmpty else{return false}
+        if terminal,let terminalText,!terminalText.isEmpty{return equal(text,terminalText)}
+        return !stream.isEmpty && text.hasPrefix(stream)
+    }
+    private func boundUserAndFollowing(_ history:[NexusWorkbenchMessage])->(NexusWorkbenchMessage,[NexusWorkbenchMessage])? {
+        let realUsers=history.filter{$0.role=="user" && $0.request_id?.lowercased()==requestID.lowercased()}
+        if realUsers.count==1,let user=realUsers.first,let key=user.stableKey,let idx=history.lastIndex(where:{$0.stableKey==key}) {
+            return (user,Array(history.dropFirst(idx+1).prefix(while:{$0.role != "user"})))
+        }
+        guard baselineKnown else{return nil}
+        let suffix:[NexusWorkbenchMessage]
+        if let anchor {
+            guard let i=history.lastIndex(where:{$0.stableKey==anchor}) else{return nil}
+            suffix=Array(history.dropFirst(i+1))
+        }else {
+            guard baseline.isEmpty else{return nil}
+            suffix=history
+        }
+        guard suffix.allSatisfy({$0.stableKey != nil && !baseline.contains($0.stableKey ?? "")}) else{return nil}
+        let users=suffix.indices.filter{suffix[$0].role=="user"}
+        let exactUsers=users.filter{suffix[$0].request_id?.lowercased()==requestID.lowercased()}
+        let matched=users.filter{equal(suffix[$0].body,submittedText)}
+        let position:Int
+        if exactUsers.count==1 {position=exactUsers[0]}
+        else if matched.count==1,let one=matched.first,
+                (users.count==1 || suffix[one].source_turn_id != nil){position=one}
+        else{return nil}
+        let user=suffix[position],following=suffix.dropFirst(position+1)
+        if let turn=user.source_turn_id {
+            return (user,following.filter{$0.role=="assistant" && $0.source_turn_id==turn})
+        }
+        guard users.count==1 else{return nil}
+        return (user,Array(following))
+    }
+    func hasDurableUser(_ history:[NexusWorkbenchMessage])->Bool {boundUserAndFollowing(history) != nil}
+    private func boundedCandidates(in history:[NexusWorkbenchMessage])->[NexusWorkbenchMessage] {
+        (boundUserAndFollowing(history)?.1 ?? []).filter{$0.role=="assistant"}
+    }
+    func unrenderedStream(in history:[NexusWorkbenchMessage],stream:String)->String {
+        if reconciled || canonical(in:history,stream:stream) != nil{return ""}
+        if terminal || streamClosed {
+            // If concurrent source turns make ownership ambiguous, don't paint
+            // a second copy of a newly surfaced candidate. This is only a
+            // presentation suppression: the unassociated receipt remains in
+            // memory/diagnostics and neither durable message is deleted.
+            if baselineKnown,let anchor,let i=history.lastIndex(where:{$0.stableKey==anchor}),
+               history.dropFirst(i+1).contains(where:{$0.role=="assistant" && $0.stableKey != nil && !baseline.contains($0.stableKey ?? "") && represents($0,stream:stream)}) {return ""}
+            if baselineKnown,anchor==nil,baseline.isEmpty,history.contains(where:{$0.role=="assistant" && $0.stableKey != nil && represents($0,stream:stream)}) {return ""}
+            return stream
+        }
+        let exact=history.filter{$0.role=="assistant" && $0.request_id?.lowercased()==requestID.lowercased()}
+        let rows=exact.isEmpty ? boundedCandidates(in:history):exact
+        var result=stream
+        for row in rows {
+            if let body=row.body,!body.isEmpty,result.hasPrefix(body){result=String(result.dropFirst(body.count))}
+        }
+        return result
+    }
+    mutating func reconcile(_ history:[NexusWorkbenchMessage],stream:String)->Bool {
+        if reconciled{return true}
+        // While running, a durable commentary row must never retire the next
+        // final answer just because it represents the currently received prefix.
+        guard terminal || streamClosed else{return false}
+        if canonical(in:history,stream:stream) != nil{reconciled=true}
+        return reconciled
+    }
+}
+struct NexusWorkbenchPendingReply:Identifiable {
+    var fence:NexusWorkbenchTurnFence
+    let text:String
+    let receivedAt:Date
+    var id:String {fence.requestID}
+}
+extension NexusWorkbenchPresentation {
+    /// Poll responses may arrive out of order. Only stable row IDs deduplicate.
+    /// Distinct identical text stays distinct; unidentified rows belong to the
+    /// latest snapshot and are never duplicated into a synthetic history.
+    static func mergeHistory(_ previous:[NexusWorkbenchMessage],_ incoming:[NexusWorkbenchMessage])->[NexusWorkbenchMessage] {
+        guard !incoming.isEmpty else{return previous}
+        var seen=Set<String>()
+        var fresh=incoming.filter{row in row.stableKey.map{seen.insert($0).inserted} ?? true}
+        let missing=previous.filter{row in row.stableKey.map{seen.insert($0).inserted} ?? false}
+        for row in missing {
+            guard let key=row.stableKey,let old=previous.firstIndex(where:{$0.stableKey==key}) else{continue}
+            let following=previous.dropFirst(old+1).compactMap(\.stableKey).first{candidate in fresh.contains{$0.stableKey==candidate}}
+            if let following,let i=fresh.firstIndex(where:{$0.stableKey==following}){fresh.insert(row,at:i)}
+            else{fresh.append(row)}
+        }
+        return chronological(fresh)
     }
 }
 enum NexusWorkbenchContract {
@@ -215,6 +331,40 @@ enum NexusWorkbenchContract {
     @Published private(set) var writing=false
     @Published private(set) var stopping=false
     @Published private(set) var streamedText=""
+    @Published private(set) var pendingReplies=[NexusWorkbenchPendingReply]()
+    @Published private(set) var turnIssue:String?
+    private var turnFence:NexusWorkbenchTurnFence?
+    @Published private(set) var composerEpoch=UUID()
+    var visibleStreamText:String {turnFence?.unrenderedStream(in:messages,stream:streamedText) ?? streamedText}
+    var visiblePendingReplies:[NexusWorkbenchPendingReply] {pendingReplies.filter{!$0.fence.unrenderedStream(in:messages,stream:$0.text).isEmpty}}
+    var pendingQuestion:String? {
+        guard let f=turnFence,!f.hasDurableUser(messages),writing || !streamedText.isEmpty else{return nil}
+        return f.submittedText
+    }
+    private func retireTranscript() {
+        turnFence=nil;pendingReplies=[];turnIssue=nil;composerEpoch=UUID()
+    }
+    private func reconcileTranscript() {
+        if var current=turnFence,!streamedText.isEmpty {
+            if current.reconcile(messages,stream:streamedText){streamedText=""}
+            turnFence=current
+        }
+        pendingReplies=pendingReplies.compactMap{old in
+            var next=old
+            return next.fence.reconcile(messages,stream:next.text) ? nil:next
+        }
+    }
+    private func acceptHistory(_ rows:[NexusWorkbenchMessage]) {
+        messages=NexusWorkbenchPresentation.mergeHistory(messages,rows)
+        reconcileTranscript()
+    }
+    private func beginTurn(_ request:String,text:String,baseline:[NexusWorkbenchMessage]?,known:Bool) {
+        if let old=turnFence,!old.reconciled,!streamedText.isEmpty {
+            pendingReplies.append(NexusWorkbenchPendingReply(fence:old,text:streamedText,receivedAt:Date()))
+        }
+        streamedText="";streamStage="";turnIssue=nil;composerEpoch=UUID()
+        turnFence=NexusWorkbenchTurnFence(requestID:request,submittedText:text,history:baseline ?? messages,baselineKnown:known)
+    }
     @Published private(set) var streamStage=""
     @Published private(set) var taskID:String?
     @Published private(set) var requestID:String?
@@ -226,18 +376,18 @@ enum NexusWorkbenchContract {
     private var stateEpoch:UUID?
     var agent:NexusWorkbenchAgent?{agents.first{$0.id==activeAgent}}
     func reset() {
-        epoch=UUID();busyEpoch=nil;stateEpoch=nil;loading=false;writing=false;stopping=false;streamedText="";streamStage="";taskID=nil;requestID=nil
+        retireTranscript();epoch=UUID();busyEpoch=nil;stateEpoch=nil;loading=false;writing=false;stopping=false;streamedText="";streamStage="";taskID=nil;requestID=nil
         inventoryEpoch=UUID();fetchingInventory=false;sessionInventory=[:];listErrors=[:];pinOwner=nil;pinIDs=[]
         agents=[];sessions=[];state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[];notice=nil;activeAgent=nil;activeSession=nil;draft="";listNote=nil;approvalNote=nil
     }
     func selectAgent(_ id:String?) {
         guard activeAgent != id else{return}
-        epoch=UUID();busyEpoch=nil;stateEpoch=nil;loading=false;writing=false;stopping=false;streamedText="";streamStage="";taskID=nil;requestID=nil
+        retireTranscript();epoch=UUID();busyEpoch=nil;stateEpoch=nil;loading=false;writing=false;stopping=false;streamedText="";streamStage="";taskID=nil;requestID=nil
         activeAgent=id;activeSession=nil;sessions=id.flatMap{sessionInventory[$0]} ?? [];approvals=[];state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;draft="";notice=nil;listNote=nil;approvalNote=nil
     }
     func selectSession(_ id:String?) {
         guard activeSession != id else{return}
-        epoch=UUID();busyEpoch=nil;stateEpoch=nil;loading=false;writing=false;stopping=false;streamedText="";streamStage="";taskID=nil;requestID=nil
+        retireTranscript();epoch=UUID();busyEpoch=nil;stateEpoch=nil;loading=false;writing=false;stopping=false;streamedText="";streamStage="";taskID=nil;requestID=nil
         activeSession=id;state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[];notice=nil;draft="";approvalNote=nil
     }
     private func scope(_ root:AppModel)->String? {
@@ -258,11 +408,11 @@ enum NexusWorkbenchContract {
             var seen=Set<String>()
             agents=r.agents.filter{seen.insert($0.id).inserted}
             loadPins(saved)
-            if let selected=activeAgent,!agents.contains(where:{$0.id==selected}) {activeAgent=nil;sessions=[];activeSession=nil;state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[]}
+            if let selected=activeAgent,!agents.contains(where:{$0.id==selected}) {retireTranscript();activeAgent=nil;sessions=[];activeSession=nil;state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[]}
             notice=nil
         }catch {
             guard valid(root,saved,token) else{return}
-            agents=[];sessions=[];activeSession=nil;activeAgent=nil;state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[];notice="暂时无法读取工作台，请刷新。"
+            retireTranscript();agents=[];sessions=[];activeSession=nil;activeAgent=nil;state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[];notice="暂时无法读取工作台，请刷新。"
         }
     }
     func refreshSessions(_ root:AppModel) async {
@@ -312,7 +462,7 @@ enum NexusWorkbenchContract {
                 do {
                     let h=try await root.client.decode(NexusWorkbenchMessagesResponse.self,path:path+"/messages")
                     guard valid(root,saved,token),visible(root,agent:a.id,session:sid) else{return}
-                    messages=NexusWorkbenchPresentation.chronological(h.messages);historyNote=h.complete==true ? nil : h.reason ?? "只显示上游提供的历史范围。"
+                    acceptHistory(h.messages);historyNote=h.complete==true ? nil : h.reason ?? "只显示上游提供的历史范围。"
                 }catch{if valid(root,saved,token){historyNote="历史暂不可读取；保留本会话上次记录。"}}
             }else{messages=[];historyNote="此连接器未开放原生消息历史。"}
             if a.permits("approval_request") {
@@ -358,6 +508,17 @@ enum NexusWorkbenchContract {
                 path=try NexusWorkbenchContract.path(agent:a.id,session:sid)+"/continue"
                 let request=UUID().uuidString;requestID=request
                 payload=["text":text,"request_id":request];submittedText=draft
+                var baseline:[NexusWorkbenchMessage]?;var baselineKnown=false
+                if a.permits("read_messages") {
+                    do {
+                        let path=try NexusWorkbenchContract.path(agent:a.id,session:sid)+"/messages"
+                        let current=try await client.decode(NexusWorkbenchMessagesResponse.self,path:path)
+                        guard valid(root,saved,token),visible(root,agent:a.id,session:sid) else{return}
+                        baseline=NexusWorkbenchPresentation.chronological(current.messages)
+                        baselineKnown=true;acceptHistory(current.messages)
+                    }catch{if !valid(root,saved,token){return}}
+                }
+                beginTurn(request,text:text,baseline:baseline,known:baselineKnown)
             case "stop_session":
                 guard let sid else{return};path=try NexusWorkbenchContract.path(agent:a.id,session:sid)+"/stop"
                 if a.id=="dsh-mac" {guard let taskID else{notice="未核到本会话对应的 Mac 任务编号，无法停止。";return};payload=["task_id":taskID]}else{payload=[:]}
@@ -370,30 +531,39 @@ enum NexusWorkbenchContract {
             }
             let body=try JSONEncoder().encode(payload)
             if operation=="continue_session",["hermes","dsh","codex"].contains(a.id) {
-                streamedText="";streamStage="等待上游"
+                streamStage="等待回复"
                 var terminal=false,received=false,reportedError=false
                 try await root.streamSSE(path:path,body:body,boundClient:client){event in
                     guard self.valid(root,saved,token),sid.map({self.visible(root,agent:a.id,session:$0)}) ?? false else{return}
                     received=true
+                    if ["meta","delta","done"].contains(event.type),let text=submittedText,self.draft==text {self.draft=""}
                     switch event.type {
                     case "delta":
-                        if self.streamedText.count<100000 {self.streamedText += event.text ?? ""}
+                        if event.reasoning != true,self.turnFence?.reconciled != true,self.streamedText.count<100000 {self.streamedText += event.text ?? ""}
                     case "tool","tool_call","tool_result":
-                        self.streamStage=(event.phase=="started" ? "调用工具：" : "工具回执：")+(event.name ?? "未提供名称")
-                    case "status": self.streamStage=event.stage ?? "状态更新"
+                        self.streamStage=event.phase=="started" ? "正在执行工具":"正在整理工具结果"
+                    case "status": self.streamStage="正在处理"
                     case "done":
                         terminal=true
-                        if self.streamedText.isEmpty {self.streamedText=event.text ?? event.messageText ?? ""}
-                        self.streamStage="上游本轮结束，正在核对会话记录"
+                        let final=event.text ?? event.messageText
+                        self.turnFence?.terminal=true
+                        self.turnFence?.streamClosed=true
+                        self.turnFence?.terminalText=final
+                        self.turnFence?.observedAssistantScopedID=event.data?["assistant_scoped_id"]?.stringValue
+                        self.turnFence?.observedAssistantID=event.data?["assistant_message_id"]?.stringValue
+                        if self.turnFence?.reconciled != true,let final,!final.isEmpty {self.streamedText=final}
+                        self.streamStage=""
+                        self.reconcileTranscript()
                     case "error":
                         reportedError=true
-                        self.streamStage=event.messageText ?? event.text ?? "上游报告错误"
+                        self.streamStage="";self.turnIssue="回复失败，可查看会话记录。"
                     default:break
                     }
                 }
                 guard valid(root,saved,token) else{return}
                 if received,let text=submittedText,draft==text{draft=""}
-                notice = reportedError ? "上游报告错误，请核对记录" : terminal ? "收到本轮结束事件" : "流已断开或未提供终态；请刷新，不自动重试。"
+                notice=nil;streamStage="";turnFence?.streamClosed=true;reconcileTranscript()
+                if !terminal && !reportedError {turnIssue="回复中断，可刷新记录，请勿直接重复发送。"}
                 writing=false;await refreshState(root);return
             }
             let request=client.makeRequest(path,method:"POST",body:body,timeout:60)
@@ -417,7 +587,7 @@ enum NexusWorkbenchContract {
             if operation != "stop_session"{writing=false}
             if operation=="create_session" {await refreshSessions(root)}
             await refreshState(root)
-        }catch{if valid(root,saved,token){notice="未能确认操作结果："+error.localizedDescription+"。请先刷新，不自动重复提交。"}}
+        }catch{if valid(root,saved,token){if operation=="continue_session" {streamStage="";turnFence?.streamClosed=true;reconcileTranscript();turnIssue="回复未确认，可刷新记录，请勿直接重复发送。"}else{notice="未能确认操作结果。请先刷新，不自动重复提交。"}}}
     }
 }
 

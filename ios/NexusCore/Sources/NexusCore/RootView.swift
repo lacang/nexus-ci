@@ -104,7 +104,7 @@ public struct MainTabs: View {
                         .padding(.horizontal, NexusSpace.md).padding(.vertical, NexusSpace.xs)
                 }
                 #endif
-                if !keyboardVisible { dock }
+                if !keyboardVisible && !model.showNativeWorkbench { dock }
             }.background(NexusSharedBackdrop())
             .animation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.18), value: keyboardVisible)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -146,6 +146,7 @@ public struct MainTabs: View {
                 if drawerClosingDistance != 0 { finishDrawerClosing(commit: false) }
             }
         }
+        .task(id:model.showDSHWebHub) { model.openPendingStartupWebIfReady() }
         .onAppear {
             drawerMounted = model.drawerOpen
             drawerOpeningDistance = 0; drawerClosingDistance = 0
@@ -330,7 +331,10 @@ public struct MainTabs: View {
     }
 
     private var dockSelection: NexusDockDestination {
-        NexusDockDestination.resolve(
+        #if os(iOS)
+        if model.webSite != nil {return .dsh}
+        #endif
+        return NexusDockDestination.resolve(
             featureHub: model.showFeatureHub,
             auxiliaryTab: [.tasks, .devices, .projects].contains(model.selectedTab),
             quick: model.quick,
@@ -352,9 +356,9 @@ public struct MainTabs: View {
                 }
                 model.showFeatureHub = false; model.showDSHWebHub = false; model.selectedTab = .dot
             case .dsh:
-                model.openNativeWorkbench()
+                model.openDSHWebHub()
             case .features:
-                model.showFeatureHub = true
+                model.openFeatureHub()
             }
         }
     }
@@ -365,13 +369,7 @@ public struct MainTabs: View {
             switch model.selectedTab {
             case .dot, .chat:
                 if model.showNativeWorkbench { NexusWorkbenchView(model:model) }
-                else if model.selectedTab == .chat && model.showDSHWebHub && model.selectedEngine == .dsh {
-                    #if os(iOS)
-                    MobileWorkspace(model:model)
-                    #else
-                    ChatRootView(model:model).id(nativeChatRootID)
-                    #endif
-                } else if model.quick { QuickChat(model: model) }
+                else if model.quick { QuickChat(model: model) }
                 else { ChatRootView(model: model).id(nativeChatRootID) }
             case .tasks: TasksView(model: model)
             case .projects: ProjectsView(model: model)

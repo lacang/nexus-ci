@@ -77,12 +77,41 @@ public final class AppModel: ObservableObject {
     @Published var repoContext = ""
     @Published var quick = false
     @Published var showNativeWorkbench = false
+    // Sidebar workbench is an independent native destination. Preserve the
+    // preceding root route, including the actual short conversation store.
+    private struct NativeWorkbenchReturn {
+        let tab:NexusTab
+        let engine:ChatEngine
+        let quick:Bool
+        let featureHub:Bool
+    }
+    private var nativeWorkbenchReturn:NativeWorkbenchReturn?
     func openShortConversation() {
+        nativeWorkbenchReturn=nil
         drawerOpen = false; showFeatureHub = false; showDSHWebHub = false
         selectedTab = .dot; quick = true
     }
+    func openFeatureHub() {
+        nativeWorkbenchReturn=nil
+        drawerOpen=false;showNativeWorkbench=false;showDSHWebHub=false;showFeatureHub=true
+    }
     func openNativeWorkbench() {
+        if !showNativeWorkbench {
+            nativeWorkbenchReturn=NativeWorkbenchReturn(tab:selectedTab,engine:selectedEngine,quick:quick,featureHub:showFeatureHub)
+        }
         drawerOpen=false; showFeatureHub=false; showDSHWebHub=false; selectedTab = .dot; showNativeWorkbench=true
+    }
+    func closeNativeWorkbench() {
+        guard showNativeWorkbench else{return}
+        let previous=nativeWorkbenchReturn
+        nativeWorkbenchReturn=nil
+        drawerOpen=false;showDSHWebHub=false;showFeatureHub=false
+        selectedTab=previous?.tab ?? .dot
+        if let previous {
+            selectedEngine=previous.engine
+            quick=previous.quick
+            showFeatureHub=previous.featureHub
+        }
     }
     @Published var dotRoute = RouteChoice()
     var dotJob: Task<Void,Never>?
@@ -170,13 +199,22 @@ public final class AppModel: ObservableObject {
     @Published var dotSteps = [String]()
     @Published public var selectedTab: NexusTab = .dot { didSet { quick = false; showNativeWorkbench = false } }
     public func openDSHWebHub() {
-        drawerOpen = false; showFeatureHub = false
+        guard authenticated,!locked else{return}
+        drawerOpen=false;showDSHWebHub=false
         #if os(iOS)
-        showDSHWebHub=false
+        guard webSite==nil else{return}
+        // Keep the underlying Dot/short/feature route intact while the existing
+        // three-site browser is presented. Its close button returns to that route.
         openWeb(MobileWorkspaceLastSite.last)
         #else
-        selectedTab = .chat; selectedEngine = .dsh; showDSHWebHub = false
+        showFeatureHub=false;selectedTab = .chat;selectedEngine = .dsh
         #endif
+    }
+    /// Explicit DSH startup preference, once the authenticated root is mounted.
+    /// Any deferred deep link takes precedence over this optional preference.
+    func openPendingStartupWebIfReady() {
+        guard showDSHWebHub,authenticated,!locked,!booting,deferredLaunchLink==nil else{return}
+        openDSHWebHub()
     }
     func openNode(_ node: ChatEngine) {
         showDSHWebHub = false
@@ -395,7 +433,12 @@ public final class AppModel: ObservableObject {
         case .home: quick = true
         case .dot: break
         case .hermes: selectedTab = .chat; selectedEngine = .hermes
-        case .dsh: selectedTab = .chat; selectedEngine = .dsh; showNativeWorkbench = true
+        case .dsh:
+            #if os(iOS)
+            showDSHWebHub=true
+            #else
+            selectedTab = .chat;selectedEngine = .dsh
+            #endif
         case .dshMac: selectedTab = .chat; selectedEngine = .dshmac
         case .codex: selectedTab = .chat; selectedEngine = .codex
         case .provider(let id): selectedTab = .chat; selectedEngine = .provider(id)
@@ -417,6 +460,7 @@ public final class AppModel: ObservableObject {
         guard authenticated, !locked, !booting, let saved = deferredLaunchLink else { return false }
         deferredLaunchLink = nil
         guard saved.ready(authenticated: authenticated, locked: locked, booting: booting, currentServer: serverURL) else { return false }
+        showDSHWebHub=false // a valid explicit launch route wins over startup web preference
         handleDeepLink(saved.url)
         return true
     }
@@ -511,6 +555,7 @@ public final class AppModel: ObservableObject {
         showEngines = false
         showChatHistory = false
         selectedTab = .dot
+        nativeWorkbenchReturn=nil
         #if os(iOS)
         #endif
         #if os(iOS)

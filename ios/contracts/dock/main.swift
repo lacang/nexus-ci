@@ -11,11 +11,11 @@ func require(_ condition: @autoclosure () -> Bool, _ name: String) {
 
 require(NexusDockDestination.allCases.count == 4, "four fixed routes")
 require(Set(NexusDockDestination.allCases.map(\.rawValue)).count == 4, "unique stable IDs")
-require(NexusDockDestination.allCases == [.agent,.home,.dsh,.features],"Dot, short chat, Agent, More order")
+require(NexusDockDestination.allCases == [.agent,.home,.dsh,.features],"Dot, short chat, web workspace, More order")
 for bits in 0..<32 {
     let feature = bits & 1 != 0, aux = bits & 2 != 0, quick = bits & 4 != 0, dsh = bits & 8 != 0, workbench = bits & 16 != 0
     let route = NexusDockDestination.resolve(featureHub: feature, auxiliaryTab: aux, quick: quick, dshChat: dsh, workbench:workbench)
-    let expected: NexusDockDestination = feature || aux ? .features : (dsh || workbench ? .dsh : (quick ? .home : .agent))
+    let expected: NexusDockDestination = feature || aux ? .features : (workbench ? .agent : (dsh ? .dsh : (quick ? .home : .agent)))
     require(route == expected, "authoritative selection \(bits)")
     require(NexusDockDestination.allCases.filter { $0 == route }.count == 1, "one glass shape \(bits)")
 }

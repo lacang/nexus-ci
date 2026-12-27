@@ -42,6 +42,7 @@ struct NexusTraceSummaryResponse: Decodable {
     let agent:String
     let session_id:String
     let request_id:String?
+    var turn_id:String?=nil
     let complete:Bool
     let reason:String?
     let unidentified:Int?
@@ -52,6 +53,7 @@ struct NexusTraceDetailResponse: Decodable {
     let agent:String
     let session_id:String
     let request_id:String?
+    var turn_id:String?=nil
     let operation:NexusTraceOperation
 }
 
@@ -65,6 +67,7 @@ struct NexusTraceDetailResponse: Decodable {
     var requestID:String?=nil
     var active:Bool=false
     var compact:Bool=false
+    var turnID:String?=nil
     @State private var snapshot:NexusTraceSummaryResponse?
     @State private var snapshotOwner:String?
     @State private var state="等待读取真实工具记录"
@@ -78,22 +81,25 @@ struct NexusTraceDetailResponse: Decodable {
     }
     private var key:String {
         let owner=NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie) ?? ""
-        let fields:[String]=[owner,scope,session,requestID ?? "",String(privacy.policy.epoch),String(permitted),String(active),String(reload)]
+        let fields:[String]=[owner,scope,session,requestID ?? "",turnID ?? "",String(privacy.policy.epoch),String(permitted),String(active),String(reload)]
         return fields.joined(separator:"|")
     }
     private var base:String { "api/trace/v1/agents/"+pathSegment(scope)+"/sessions/"+pathSegment(session) }
-    private var query:String {requestID.map{"?request_id="+pathSegment($0)} ?? ""}
-    private var scopeIdentity:String {[keyOwner(),scope,session,requestID ?? ""].joined(separator:"|")}
+    private var query:String {if let turnID{return "?turn_id="+pathSegment(turnID)};return requestID.map{"?request_id="+pathSegment($0)} ?? ""}
+    private var scopeIdentity:String {[keyOwner(),scope,session,requestID ?? "",turnID ?? ""].joined(separator:"|")}
     private var visibleSnapshot:NexusTraceSummaryResponse? {snapshotOwner==scopeIdentity && permitted ? snapshot:nil}
     private func category(_ name:String)->String {
         let key=name.lowercased().replacingOccurrences(of:"-",with:"_")
         if ["shell","terminal","bash","exec","execute","exec_command","run_command","command","run_shell","shell_command"].contains(key){return "command"}
-        if ["search","web_search","search_web","search_query","grep","rg","find","browser_search","file_search"].contains(key){return "search"}
+        if ["search","web_search","search_web","search_query","grep","rg","find","browser_search","file_search","search_files"].contains(key){return "search"}
+        if ["list_files","list_directory","ls"].contains(key){return "list"}
         return "tool"
     }
     private var visibleOperations:[NexusTraceOperation] {
         guard permitted else{return []}
         var rows=visibleSnapshot?.operations ?? []
+        // A source turn is not a client request ID; never mix live whole-session events.
+        if turnID != nil{return rows}
         var indices=[String:Int]()
         for (i,op) in rows.enumerated(){indices[op.id]=i}
         let events=model.events.filter{$0.agent==scope && $0.task_id==session && $0.type=="task.tool"}.sorted{$0.seq<$1.seq}
@@ -132,34 +138,43 @@ struct NexusTraceDetailResponse: Decodable {
         if rows.isEmpty {return "当前可见范围未返回已标识的工具记录"}
         let commands=rows.filter{$0.kind=="command"}.count
         let searches=rows.filter{$0.kind=="search"}.count
-        let other=rows.count-commands-searches
-        let parts=[searches>0 ? "已搜索 \(searches) 次":nil,commands>0 ? "执行 \(commands) 条命令":nil,other>0 ? "其他工具 \(other) 次":nil].compactMap{$0}
+        let lists=rows.filter{$0.kind=="list"}.count
+        let other=rows.count-commands-searches-lists
+        let parts=[searches>0 ? "已执行 \(searches) 次搜索":nil,commands>0 ? "执行了 \(commands) 条命令":nil,lists>0 ? "执行了 \(lists) 次列表命令":nil,other>0 ? "调用 \(other) 次工具":nil].compactMap{$0}
         return parts.joined(separator:" · ")
     }
     var body:some View {
-        if permitted {
-            DisclosureGroup(isExpanded:$expanded) {
-                details
-            } label: {
-                VStack(alignment:.leading,spacing:4) {
-                    Label(compact ? summary:(requestID==nil ? "本会话工具记录":"本轮工具记录"),systemImage:"list.bullet.rectangle")
-                        .font(compact ? .caption:.subheadline.weight(.semibold))
-                        .foregroundStyle(compact ? Color.secondary:Color.primary)
-                    if !compact {Text(summary).font(.caption).foregroundStyle(.secondary)}
-                    if !compact || expanded,let reason=visibleSnapshot?.reason {Text(reason).font(.caption2).foregroundStyle(.secondary).lineLimit(expanded ? nil : 2)}
-                }.frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
-            }
-            .padding(compact ? 6:12).background(compact ? Color.clear:Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:20))
-            .task(id:key) {await load()}
-            .onChange(of:key) { _ in if !permitted {clear()} }
-            .onChange(of:scopeIdentity) { _ in clear() }
-            .accessibilityIdentifier("chat.toolTrace")
-        } else {
-            EmptyView().onAppear{clear()}
+        Group {
+            if permitted {
+                if compact && visibleOperations.isEmpty {
+                    // Silence zero/unknown tools on a normal chat. Keep the
+                    // asynchronous lookup alive without rendering diagnostics.
+                    Color.clear.frame(height:0).accessibilityHidden(true)
+                }else{disclosure}
+            }else{Color.clear.frame(height:0).accessibilityHidden(true)}
         }
+        .task(id:key){await load()}
+        .onChange(of:key){_ in if !permitted{clear()}}
+        .onChange(of:scopeIdentity){_ in clear()}
+    }
+    private var disclosure:some View {
+        DisclosureGroup(isExpanded:$expanded) {
+            details
+        }label:{
+            VStack(alignment:.leading,spacing:4) {
+                Label(compact ? summary:((requestID==nil && turnID==nil) ? "本会话工具记录":"本轮工具记录"),systemImage:"list.bullet.rectangle")
+                    .font(compact ? .caption:.subheadline.weight(.semibold))
+                    .foregroundStyle(compact ? Color.secondary:Color.primary)
+                if !compact {Text(summary).font(.caption).foregroundStyle(.secondary)}
+                if !compact && expanded,let reason=visibleSnapshot?.reason{Text(reason).font(.caption2).foregroundStyle(.secondary)}
+            }.frame(maxWidth:.infinity,minHeight:compact ? 30:44,alignment:.leading)
+        }
+        .padding(compact ? 4:12)
+        .background(compact ? Color.clear:Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:20))
+        .accessibilityIdentifier("chat.toolTrace")
     }
     @ViewBuilder private var details:some View {
-        if let snapshot=visibleSnapshot {
+        if !compact,let snapshot=visibleSnapshot {
             if let missing=snapshot.unidentified,missing>0 {
                 Text("另有 \(missing) 条无调用身份的事件；未计入独立工具次数。").font(.caption2)
             }
@@ -168,12 +183,13 @@ struct NexusTraceDetailResponse: Decodable {
             }
         }
         ForEach(visibleOperations) { op in
-            NexusTraceOperationView(model:model,scope:scope,session:session,requestID:requestID,summary:op)
+            NexusTraceOperationView(model:model,scope:scope,session:session,requestID:requestID,turnID:turnID,summary:op,compact:compact)
                 .id(op.id+":"+keyOwner())
         }
-        if !state.isEmpty { Text(state).font(.caption).foregroundStyle(.secondary) }
-        Button {reload += 1} label:{Label("重新读取记录",systemImage:"arrow.clockwise").font(.caption)}
-            .buttonStyle(.bordered)
+        if !compact {
+            if !state.isEmpty {Text(state).font(.caption).foregroundStyle(.secondary)}
+            Button {reload += 1} label:{Label("重新读取记录",systemImage:"arrow.clockwise").font(.caption)}.buttonStyle(.bordered)
+        }
     }
     private func keyOwner()->String {
         NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie) ?? ""
@@ -190,7 +206,7 @@ struct NexusTraceDetailResponse: Decodable {
             do {
                 let (data,_)=try await bound.raw(base+"/summary"+query,timeout:5)
                 let response=try JSONDecoder().decode(NexusTraceSummaryResponse.self,from:data)
-                guard stillAllowed(),response.agent==scope,response.session_id==session,response.request_id==requestID else{return}
+                guard stillAllowed(),response.agent==scope,response.session_id==session,response.request_id==requestID,response.turn_id==turnID else{return}
                 snapshot=response;snapshotOwner=scopeIdentity;state=""
             } catch let error as APIError {
                 guard stillAllowed() else{return}
@@ -211,7 +227,9 @@ struct NexusTraceDetailResponse: Decodable {
     let scope:String
     let session:String
     let requestID:String?
+    let turnID:String?
     let summary:NexusTraceOperation
+    let compact:Bool
     @State private var expanded=false
     @State private var rawShown=false
     @State private var raw:NexusTraceOperation?
@@ -222,7 +240,7 @@ struct NexusTraceDetailResponse: Decodable {
     private var allowed:Bool {scene == .active && model.authenticated && !model.locked && model.chatPrivacyPermits(scope,session)}
     private var rawIdentity:String {
         let owner=NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie) ?? ""
-        return [owner,scope,session,summary.id].joined(separator:"|")
+        return [owner,scope,session,requestID ?? "",turnID ?? "",summary.id].joined(separator:"|")
     }
     private var key:String {
         [rawIdentity,String(privacy.policy.epoch),String(allowed),String(rawShown),summary.id].joined(separator:"|")
@@ -242,11 +260,11 @@ struct NexusTraceDetailResponse: Decodable {
                 }
             } label:{
                 VStack(alignment:.leading,spacing:3) {
-                    Text(summary.displayName).font(.subheadline.weight(.medium))
+                    Label(summary.displayName,systemImage:summary.kind=="command" ? "terminal":summary.kind=="search" ? "magnifyingglass":summary.kind=="list" ? "list.bullet":"wrench.and.screwdriver").font(compact ? .caption:.subheadline.weight(.medium))
                     Text(summary.statusName+(summary.durationLabel.map{" · "+$0} ?? "")).font(.caption).foregroundStyle(.secondary)
-                }.frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                }.frame(maxWidth:.infinity,minHeight:compact ? 30:44,alignment:.leading)
             }
-            .padding(9).nexusGlass(radius:15)
+            .padding(compact ? 3:9).background(compact ? Color.clear:Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:15))
             .task(id:key){await fetchRaw()}
             .onChange(of:expanded) { value in if !value {rawShown=false;raw=nil;rawOwner=nil} }
             .onChange(of:rawIdentity) { _ in raw=nil;rawOwner=nil;rawShown=false;expanded=false }
@@ -282,12 +300,13 @@ struct NexusTraceDetailResponse: Decodable {
         let bound=model.client,server=model.serverURL,owner=model.cookie
         state="正在读取当前授权的原始记录…"
         let base="api/trace/v1/agents/"+pathSegment(scope)+"/sessions/"+pathSegment(session)
-        let path=base+"/operations/"+pathSegment(summary.id)+(requestID.map{"?request_id="+pathSegment($0)} ?? "")
+        let query=turnID.map{"?turn_id="+pathSegment($0)} ?? requestID.map{"?request_id="+pathSegment($0)} ?? ""
+        let path=base+"/operations/"+pathSegment(summary.id)+query
         do{
             let (bytes,_)=try await bound.raw(path,timeout:8)
             let response=try JSONDecoder().decode(NexusTraceDetailResponse.self,from:bytes)
             guard !Task.isCancelled,allowed,rawShown,expanded,model.cookie==owner,model.serverURL==server,
-                  response.agent==scope,response.session_id==session,response.request_id==requestID,response.operation.id==summary.id else{return}
+                  response.agent==scope,response.session_id==session,response.request_id==requestID,response.turn_id==turnID,response.operation.id==summary.id else{return}
             raw=response.operation;rawOwner=rawIdentity;state=""
         }catch{
             guard !Task.isCancelled,allowed,rawShown,model.cookie==owner,model.serverURL==server else{return}

@@ -15,14 +15,16 @@ enum NexusDockDestination: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "短会话"
         case .agent: return "Dot"
-        case .dsh: return "Agent"
+        case .dsh: return "网页工作区"
         case .features: return "功能中心"
         }
     }
 
     static func resolve(featureHub: Bool, auxiliaryTab: Bool, quick: Bool, dshChat: Bool, workbench: Bool = false) -> Self {
         if featureHub || auxiliaryTab { return .features }
-        if dshChat || workbench { return .dsh }
+        // Workbench is no longer the third dock item; the dock is hidden there.
+        if workbench { return .agent }
+        if dshChat { return .dsh }
         if quick { return .home }
         return .agent
     }

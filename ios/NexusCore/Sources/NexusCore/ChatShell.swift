@@ -74,8 +74,8 @@ struct ChatDrawer: View {
                     row("Dot","sparkles",active:model.selectedTab == .dot && !model.quick && !model.showNativeWorkbench && !model.showFeatureHub){
                         model.showFeatureHub=false;model.showDSHWebHub=false;model.selectedTab = .dot
                     }
-                    row("Agent","terminal",active:model.showNativeWorkbench){model.openNativeWorkbench()}
-                    row("更多","circle.grid.2x2.fill",active:model.showFeatureHub){model.showFeatureHub=true}
+                    row("工作台","terminal",active:model.showNativeWorkbench){model.openNativeWorkbench()}
+                    row("更多","circle.grid.2x2.fill",active:model.showFeatureHub){model.openFeatureHub()}
                     HStack {
                         Text("聊天").font(.headline).padding(.leading,12)
                         Spacer()

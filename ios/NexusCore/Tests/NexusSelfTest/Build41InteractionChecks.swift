@@ -63,8 +63,8 @@ func runBuild41InteractionChecks(_ check:(Bool,String)->Void) {
     var changed=NexusDockDragPolicy.begin(selection:.agent,start:start,current:move,size:rail)
     check(changed?.release(center(2),railSize:rail,selection:.home)==nil,"Dock changed selected route cancels")
 
-    check(NexusDockDestination.allCases == [.agent,.home,.dsh,.features],"Dot, short chat, Agent, More fixed order")
-    check(NexusDockDestination.resolve(featureHub:false,auxiliaryTab:false,quick:false,dshChat:false,workbench:true) == .dsh,"Agent workbench selects third")
+    check(NexusDockDestination.allCases == [.agent,.home,.dsh,.features],"Dot, short chat, web workspace, More fixed order")
+    check(NexusDockDestination.resolve(featureHub:false,auxiliaryTab:false,quick:false,dshChat:false,workbench:true) == .agent,"Sidebar workbench never selects the web workspace")
     check(NexusDockMotionPose.resolve(selection:.agent,pressed:nil,animated:true,dragSlot:0.5,dragStretch:0.2).scaleX > NexusDockMotionPose.resolve(selection:.agent,pressed:nil,animated:true,dragSlot:0.5,dragStretch:0).scaleX,"Fast drag stretches glass")
     check(NexusDictationTranscript.join(["第一段","第二段","你懂吧"])=="第一段第二段你懂吧","Dictation retains earlier completed phrases")
     check(NexusDictationTranscript.join(["speech","recognition"])=="speech recognition","Dictation preserves English word boundaries")

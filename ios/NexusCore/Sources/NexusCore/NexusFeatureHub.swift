@@ -68,7 +68,7 @@ struct NexusFeatureHub: View {
     // One authoritative registry for discovery, search, favourites and ordering.
     // IDs remain stable when labels change; new tools append automatically.
     enum Tool: String, CaseIterable, Identifiable {
-        case images, health, schedules, skills, hermes, projects, documents, search, devices, ops, providers, settings
+        case images, health, schedules, skills, projects, documents, search, devices, ops, providers, settings
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -76,7 +76,6 @@ struct NexusFeatureHub: View {
             case .health: return "健康"
             case .schedules: return "定时任务"
             case .skills: return "技能与连接"
-            case .hermes: return "Hermes 手机版"
             case .projects: return "工程"
             case .documents: return "资料空间"
             case .search: return "联网搜索"
@@ -92,7 +91,6 @@ struct NexusFeatureHub: View {
             case .health: return "heart.text.square"
             case .schedules: return "clock.badge.checkmark"
             case .skills: return "puzzlepiece.extension"
-            case .hermes: return "globe"
             case .projects: return "folder"
             case .documents: return "doc.text"
             case .search: return "magnifyingglass"
@@ -108,7 +106,6 @@ struct NexusFeatureHub: View {
             case .health: return "睡眠、心脏、活动与健康趋势"
             case .schedules: return "自动运行与计划"
             case .skills: return "本地技能与连接器"
-            case .hermes: return "原版网页入口"
             case .projects: return "GitHub 与跨端任务"
             case .documents: return "本机私有资料与回复收藏"
             case .search: return "仅批准搜索词与真实来源"
@@ -124,7 +121,6 @@ struct NexusFeatureHub: View {
             case .health: return "Apple 健康 HealthKit 睡眠 心率 HRV 血氧 步数 体重 腕温 呼吸 运动"
             case .schedules: return "日程 自动化"
             case .skills: return "插件 GPT 智能体 工具"
-            case .hermes: return "网页 智能体"
             case .projects: return "文件 仓库"
             case .documents: return "资料 收藏 回复 文档 搜索"
             case .search: return "搜索 网络 来源 引用"
@@ -136,13 +132,7 @@ struct NexusFeatureHub: View {
         }
     }
 
-    private var available: [Tool] {
-        #if os(iOS)
-        Tool.allCases
-        #else
-        Tool.allCases.filter { $0 != .hermes }
-        #endif
-    }
+    private var available: [Tool] { Tool.allCases }
     private var favorites: Set<Tool> {
         Set(favoritesRaw.split(separator: ",").compactMap { Tool(rawValue: String($0)) })
     }
@@ -259,12 +249,6 @@ struct NexusFeatureHub: View {
             NavigationLink { NexusSchedulesView(model: model) } label: { tile(tool) }
         case .skills:
             NavigationLink { NexusSkillsView(model: model) } label: { tile(tool) }
-        case .hermes:
-            #if os(iOS)
-            Button { model.openWeb(.hermes) } label: { tile(tool) }.accessibilityIdentifier("web.hermes")
-            #else
-            EmptyView()
-            #endif
         case .projects:
             Button { model.showFeatureHub = false; model.selectedTab = .projects } label: { tile(tool) }.accessibilityIdentifier("hub.projects")
         case .documents:
