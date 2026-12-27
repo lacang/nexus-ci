@@ -45,65 +45,96 @@ struct NexusHealthChartView:View {
     }
     private func tint(_ s:String)->Color {colors[(series.firstIndex(of:s) ?? 0)%colors.count]}
     var body:some View {
-        VStack(alignment:.leading,spacing:8){
-            if values.isEmpty{
-                VStack(alignment:.leading,spacing:7){
-                    Text("没有可绘制的记录").font(.subheadline.weight(.medium))
-                    Text("本机未返回数据。空缺不是零值。").font(.caption).foregroundStyle(.secondary)
-                }.frame(maxWidth:.infinity,minHeight:height,alignment:.leading)
-            }else{
+        VStack(alignment:.leading,spacing:8) {
+            if values.isEmpty {
+                emptyChart
+            } else {
                 chart
-                if series.count>1 {
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:99),alignment:.leading)],alignment:.leading,spacing:6){
-                        ForEach(series,id:\.self){item in
-                            HStack(spacing:5){Circle().fill(tint(item)).frame(width:8,height:8);Text(item).font(.caption).lineLimit(2)}
-                        }
-                    }
-                }
-                if showSelection,!selected.isEmpty{
-                    HStack{
-                        VStack(alignment:.leading,spacing:5){
-                            Text(selected[0].date.formatted(date:.abbreviated,time:.shortened)).font(.caption.weight(.medium))
-                            ForEach(selected){point in
-                                Text(point.series+" · "+point.value.formatted(.number.precision(.fractionLength(0...2)))+(unit.isEmpty ? "":" "+unit))
-                                    .font(.subheadline.monospacedDigit())
-                            }
-                        }
-                        Spacer()
-                        Button("清除选中"){selectedDate=nil}.font(.caption).buttonStyle(.bordered)
-                    }
+                if series.count > 1 { legend }
+                if showSelection, !selected.isEmpty { selectionDetails }
+            }
+        }
+        .onChange(of:points) { _ in selectedDate=nil }
+    }
+    private var emptyChart: some View {
+        VStack(alignment:.leading,spacing:7){
+            Text("没有可绘制的记录").font(.subheadline.weight(.medium))
+            Text("本机未返回数据。空缺不是零值。").font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth:.infinity,minHeight:height,alignment:.leading)
+    }
+    private var legend: some View {
+        let columns: [GridItem] = [GridItem(.adaptive(minimum:99),alignment:.leading)]
+        return LazyVGrid(columns:columns,alignment:.leading,spacing:6) {
+            ForEach(series,id:\.self) { item in
+                HStack(spacing:5) {
+                    Circle().fill(tint(item)).frame(width:8,height:8)
+                    Text(item).font(.caption).lineLimit(2)
                 }
             }
-        }.onChange(of:points){_ in selectedDate=nil}
+        }
+    }
+    private func selectionLabel(_ point: NexusHealthChartPoint) -> String {
+        let value: String = point.value.formatted(.number.precision(.fractionLength(0...2)))
+        let suffix: String = unit.isEmpty ? "" : " " + unit
+        return "\(point.series) · \(value)\(suffix)"
+    }
+    @ViewBuilder private var selectionDetails: some View {
+        if let first = selected.first {
+            HStack {
+                VStack(alignment:.leading,spacing:5) {
+                    Text(first.date.formatted(date:.abbreviated,time:.shortened)).font(.caption.weight(.medium))
+                    ForEach(selected) { point in
+                        Text(selectionLabel(point)).font(.subheadline.monospacedDigit())
+                    }
+                }
+                Spacer()
+                Button("清除选中"){selectedDate=nil}.font(.caption).buttonStyle(.bordered)
+            }
+        }
+    }
+    private var valueAxisLabel: String { unit.isEmpty ? "数值" : unit }
+    private func accessibilityDate(_ point: NexusHealthChartPoint, dayOnly: Bool) -> String {
+        let date: String = point.date.formatted(date:.abbreviated,time:dayOnly ? .omitted : .shortened)
+        return point.series + " " + date
+    }
+    private func accessibilityAmount(_ point: NexusHealthChartPoint) -> String {
+        point.value.formatted() + " " + unit
+    }
+    @ChartContentBuilder private func barMark(_ point: NexusHealthChartPoint, stacked: Bool) -> some ChartContent {
+        if stacked {
+            BarMark(x:.value("日期",point.date,unit:.day),y:.value(valueAxisLabel,point.value),stacking:.standard)
+                .foregroundStyle(tint(point.series))
+                .accessibilityLabel(accessibilityDate(point,dayOnly:true))
+                .accessibilityValue(accessibilityAmount(point))
+        } else {
+            BarMark(x:.value("日期",point.date,unit:.day),y:.value(valueAxisLabel,point.value))
+                .foregroundStyle(tint(point.series))
+                .accessibilityLabel(accessibilityDate(point,dayOnly:true))
+                .accessibilityValue(accessibilityAmount(point))
+        }
+    }
+    private func lineMark(_ point: NexusHealthChartPoint) -> some ChartContent {
+        LineMark(x:.value("时间",point.date),y:.value(valueAxisLabel,point.value),
+                 series:.value("有效区间",point.series+":"+point.segment))
+            .foregroundStyle(tint(point.series)).interpolationMethod(.linear)
+    }
+    private func pointMark(_ point: NexusHealthChartPoint, size: CGFloat) -> some ChartContent {
+        PointMark(x:.value("时间",point.date),y:.value(valueAxisLabel,point.value))
+            .foregroundStyle(tint(point.series)).symbolSize(size)
+            .accessibilityLabel(accessibilityDate(point,dayOnly:false))
+            .accessibilityValue(accessibilityAmount(point))
+    }
+    @ChartContentBuilder private func marks(_ point: NexusHealthChartPoint) -> some ChartContent {
+        switch style {
+        case .bar: barMark(point,stacked:false)
+        case .stacked: barMark(point,stacked:true)
+        case .line: lineMark(point); pointMark(point,size:14)
+        case .points: pointMark(point,size:23)
+        }
     }
     private var chart:some View {
         Chart {
-            ForEach(values){point in
-                switch style {
-                case .bar:
-                    BarMark(x:.value("日期",point.date,unit:.day),y:.value(unit.isEmpty ? "数值":unit,point.value))
-                        .foregroundStyle(tint(point.series))
-                        .accessibilityLabel(point.series+" "+point.date.formatted(date:.abbreviated,time:.omitted))
-                        .accessibilityValue(point.value.formatted()+" "+unit)
-                case .stacked:
-                    BarMark(x:.value("日期",point.date,unit:.day),y:.value(unit.isEmpty ? "数值":unit,point.value),stacking:.standard)
-                        .foregroundStyle(tint(point.series))
-                        .accessibilityLabel(point.series+" "+point.date.formatted(date:.abbreviated,time:.omitted))
-                        .accessibilityValue(point.value.formatted()+" "+unit)
-                case .line:
-                    LineMark(x:.value("时间",point.date),y:.value(unit.isEmpty ? "数值":unit,point.value),series:.value("有效区间",point.series+":"+point.segment))
-                        .foregroundStyle(tint(point.series)).interpolationMethod(.linear)
-                    PointMark(x:.value("时间",point.date),y:.value(unit.isEmpty ? "数值":unit,point.value))
-                        .foregroundStyle(tint(point.series)).symbolSize(14)
-                        .accessibilityLabel(point.series+" "+point.date.formatted(date:.abbreviated,time:.shortened))
-                        .accessibilityValue(point.value.formatted()+" "+unit)
-                case .points:
-                    PointMark(x:.value("时间",point.date),y:.value(unit.isEmpty ? "数值":unit,point.value))
-                        .foregroundStyle(tint(point.series)).symbolSize(23)
-                        .accessibilityLabel(point.series+" "+point.date.formatted(date:.abbreviated,time:.shortened))
-                        .accessibilityValue(point.value.formatted()+" "+unit)
-                }
-            }
+            ForEach(values){point in marks(point)}
             if let picked=selected.first {
                 RuleMark(x:.value("选中日期",picked.date)).foregroundStyle(Color.secondary.opacity(0.62))
                     .lineStyle(StrokeStyle(lineWidth:1,dash:[4,3]))

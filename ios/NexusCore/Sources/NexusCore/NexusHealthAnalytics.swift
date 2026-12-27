@@ -25,16 +25,30 @@ public enum NexusHealthAnalytics {
             group.append(row);tail=max(tail,row.end)
         }
         if !group.isEmpty {groups.append(group)}
-        return groups.compactMap { rows in
-            // Prefer a source with staged sleep to an overlapping coarse/manual interval; never add providers.
-            let sources=Dictionary(grouping:rows,by:\.sourceID)
-            let ranked=sources.map { key,list -> (String,Bool,Double,Date) in
-                let stage=list.contains {["core","deep","REM"].contains($0.label ?? "")}
-                return (key,stage,minutes(list.map{DateInterval(start:$0.start,end:$0.end)}),list.map(\.end).max()!)
-            }.sorted { a,b in a.1 != b.1 ? a.1 : a.2 != b.2 ? a.2>b.2 : a.0<b.0 }
-            guard let best=ranked.first else{return nil}
-            return (calendar.startOfDay(for:best.3),best.2,best.3)
+        var result: [(day: Date, minutes: Double, end: Date)] = []
+        for rows in groups {
+            // Prefer staged sleep; never add competing providers.
+            let sources: [String: [NexusHealthRecord]] = Dictionary(grouping: rows, by: \.sourceID)
+            let stageNames: Set<String> = ["core", "deep", "REM"]
+            var ranked: [(source: String, staged: Bool, minutes: Double, end: Date)] = []
+            for (source, list) in sources {
+                let staged = list.contains { row in stageNames.contains(row.label ?? "") }
+                let intervals: [DateInterval] = list.map { row in DateInterval(start: row.start, end: row.end) }
+                guard let end = list.map(\.end).max() else { continue }
+                let duration = minutes(intervals)
+                ranked.append((source: source, staged: staged, minutes: duration, end: end))
+            }
+            ranked.sort { a, b in
+                if a.staged != b.staged { return a.staged }
+                if a.minutes != b.minutes { return a.minutes > b.minutes }
+                return a.source < b.source
+            }
+            if let best = ranked.first {
+                let day = calendar.startOfDay(for: best.end)
+                result.append((day: day, minutes: best.minutes, end: best.end))
+            }
         }
+        return result
     }
     public static func durationDays(_ metric:NexusHealthMetric,records:[NexusHealthRecord],calendar:Calendar,from:Date,to:Date)->[NexusHealthDay]{
         guard from<to else{return []};var days=[Date:Double]()

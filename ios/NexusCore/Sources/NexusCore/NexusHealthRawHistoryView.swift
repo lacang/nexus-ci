@@ -110,7 +110,7 @@ struct NexusHealthRawHistoryView:View {
             hasMore=page.hasMore && page.next != nil;started=true;loading=false
         }catch {
             guard generation==token else{return}
-            loading=false;error="当前健康历史页面未能读取；本机已显示的记录保留，可重试。"
+            loading=false;self.error="当前健康历史页面未能读取；本机已显示的记录保留，可重试。"
         }
     }
 }

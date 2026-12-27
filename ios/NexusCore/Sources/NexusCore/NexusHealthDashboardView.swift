@@ -192,38 +192,57 @@ struct NexusHealthDashboardView:View {
         return data.categories.filter{category in q.isEmpty || (category+" "+data.metrics(category).map(\.title).joined(separator:" ")).localizedCaseInsensitiveContains(q)}
     }
     var body:some View {
-        ScrollView{
-            VStack(alignment:.leading,spacing:16){
+        navigationContent
+            .nexusHealthPrivacy(data)
+            .sheet(isPresented:$showPrivacy){privacySheet}
+            .confirmationDialog("停止本应用读取健康记录？",isPresented:$confirmStop,titleVisibility:.visible){
+                Button("停止本应用读取",role:.destructive){data.stopDisplaying()}
+            }message:{Text("清空当前内存视图及本机读取开关，不删除 Apple 健康原有记录，也不声称撤销了系统授权。")}
+    }
+    private var navigationContent: some View {
+        dashboardScroll
+            .healthBackground()
+            .navigationTitle("健康")
+            .searchable(text:$query,prompt:"搜索睡眠、心率、步数等")
+            .toolbar {
+                ToolbarItem(placement:.primaryAction) {
+                    Button {showPrivacy=true} label:{Image(systemName:"lock.shield")}
+                        .accessibilityLabel("健康与隐私")
+                }
+            }
+            .refreshable{await data.refresh()}
+            .task(id:data.queryKey){if data.requested && !data.requesting {await data.ensureLoaded()}}
+    }
+    private var dashboardScroll: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:16) {
                 header
                 NexusHealthDateControl(data:data)
                 permissionCard
                 summaryCard
-                if data.loading{
-                    ProgressView(value:Double(data.readouts.count+data.failures.count),total:Double(max(1,data.scope.count))) {
-                        Text("读取本机健康记录 · \(data.readouts.count+data.failures.count)/\(data.scope.count)")
-                    }.font(.footnote)
-                }
-                Text("分类").font(.title2.bold())
-                if displayedCategories.isEmpty {Text("没有符合条件的健康分类。").font(.caption).foregroundStyle(.secondary)}
-                ForEach(displayedCategories,id:\.self){category in
-                    NavigationLink{NexusHealthCategoryView(category:category,data:data)}label:{categoryCard(category)}
-                        .buttonStyle(.plain).accessibilityIdentifier("health.category."+category)
-                }
-                Text("健康看板是对已有记录的描述与趋势比较，不用于诊断、治疗或风险分级。").font(.caption).foregroundStyle(.secondary)
+                if data.loading { readProgress }
+                categoryLinks
+                Text("健康看板是对已有记录的描述与趋势比较，不用于诊断、治疗或风险分级。")
+                    .font(.caption).foregroundStyle(.secondary)
             }.padding(16)
-        }.healthBackground()
-         .navigationTitle("健康")
-         .searchable(text:$query,prompt:"搜索睡眠、心率、步数等")
-         .toolbar{
-             ToolbarItem(placement:.primaryAction){Button{showPrivacy=true}label:{Image(systemName:"lock.shield")}.accessibilityLabel("健康与隐私")}
-         }
-         .refreshable{await data.refresh()}
-         .task(id:data.queryKey){if data.requested && !data.requesting {await data.ensureLoaded()}}
-         .nexusHealthPrivacy(data)
-         .sheet(isPresented:$showPrivacy){privacySheet}
-         .confirmationDialog("停止本应用读取健康记录？",isPresented:$confirmStop,titleVisibility:.visible){
-             Button("停止本应用读取",role:.destructive){data.stopDisplaying()}
-         }message:{Text("清空当前内存视图及本机读取开关，不删除 Apple 健康原有记录，也不声称撤销了系统授权。")}
+        }
+    }
+    private var readProgress: some View {
+        let received: Int = data.readouts.count + data.failures.count
+        let total: Int = data.scope.count
+        return ProgressView(value:Double(received),total:Double(max(1,total))) {
+            Text("读取本机健康记录 · \(received)/\(total)")
+        }.font(.footnote)
+    }
+    @ViewBuilder private var categoryLinks: some View {
+        Text("分类").font(.title2.bold())
+        if displayedCategories.isEmpty {
+            Text("没有符合条件的健康分类。").font(.caption).foregroundStyle(.secondary)
+        }
+        ForEach(displayedCategories,id:\.self) { category in
+            NavigationLink { NexusHealthCategoryView(category:category,data:data) } label: {categoryCard(category)}
+                .buttonStyle(.plain).accessibilityIdentifier("health.category."+category)
+        }
     }
     private var header:some View {
         VStack(alignment:.leading,spacing:6){

@@ -94,7 +94,7 @@ struct NexusHealthECGDetail:View {
             attempted=true;loading=false
         }catch{
             guard generation==token else{return}
-            loading=false;attempted=true;error="此记录波形未能读取，未生成或补造任何采样。"
+            loading=false;attempted=true;self.error="此记录波形未能读取，未生成或补造任何采样。"
         }
     }
 }
