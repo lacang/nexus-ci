@@ -25,6 +25,9 @@ extension MessageRow {
         } ?? UUID()
         var m = ChatMessage(id:id,role:role,text:text ?? "",ts:ts ?? 0,attachments:attachments ?? [])
         m.unavailableImage = unavailable_image == true
+        if let requestID = request_id, !requestID.isEmpty {
+            m.delivery = NexusDeliveryEvidence(requestID:requestID, initiated:role == "user", accepted:role == "user", consumed:role == "assistant")
+        }
         return m
     }
 }

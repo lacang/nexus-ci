@@ -5,13 +5,13 @@ on:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.9.9"
+        default: "0.9.10"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
         default: "false"
   push:
-    branches: ["build/ios-099-41"]
+    branches: ["build/ios-0910-42"]
 concurrency:
   group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
   cancel-in-progress: true
@@ -36,7 +36,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.9}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.10}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
@@ -84,6 +84,18 @@ jobs:
         run: |
           set -o pipefail
           swift test --filter 'NexusHealth(Analytics|Presentation)Tests' 2>&1 | tee ../health-contract.txt
+      - name: Run native workbench contracts
+        working-directory: ios/NexusCore
+        run: |
+          set -o pipefail
+          swift test --filter 'NexusWorkbenchTests' 2>&1 | tee ../workbench-contract.txt
+          grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' ../workbench-contract.txt
+      - name: Run native dictation state contract
+        working-directory: ios
+        run: |
+          set -o pipefail
+          swiftc NexusCore/Sources/NexusCore/NexusInlineDictationFence.swift contracts/dictation/main.swift -o /tmp/nexus-dictation-selftest
+          /tmp/nexus-dictation-selftest | tee dictation-contract.txt
       - name: Run native dock geometry contract
         working-directory: ios
         run: |
@@ -115,7 +127,7 @@ jobs:
           BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
           BVER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
-          test "$BUILD" = "41"
+          test "$BUILD" = "42"
           test "$BID" = "com.tianshu.nexus"
           test "$BVER" = "$VER"
           /usr/libexec/PlistBuddy -c "Print :NSHealthShareUsageDescription" "$APP/Info.plist" >/dev/null
@@ -154,6 +166,8 @@ jobs:
             ios/swift-selftest.txt
             ios/dock-contract.txt
             ios/health-contract.txt
+            ios/workbench-contract.txt
+            ios/dictation-contract.txt
           retention-days: 90
       - name: Job summary
         if: always()

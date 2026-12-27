@@ -75,7 +75,11 @@ public final class AppModel: ObservableObject {
     var quickStore = QuickStore()
     @Published var repos = [SourceRepo]()
     @Published var repoContext = ""
-    @Published var quick = !UserDefaults.standard.bool(forKey:"startDot")
+    @Published var quick = false
+    @Published var showNativeWorkbench = !UserDefaults.standard.bool(forKey:"startDot")
+    func openNativeWorkbench() {
+        drawerOpen=false; showFeatureHub=false; showDSHWebHub=false; selectedTab = .dot; showNativeWorkbench=true
+    }
     @Published var dotRoute = RouteChoice()
     var dotJob: Task<Void,Never>?
     var providerTurns = [String: UUID]()
@@ -160,7 +164,7 @@ public final class AppModel: ObservableObject {
     @Published var dotCompletionStamp: Date?
     private var deferredLaunchLink: NexusDeferredLaunchLink?
     @Published var dotSteps = [String]()
-    @Published public var selectedTab: NexusTab = .dot { didSet { quick = false } }
+    @Published public var selectedTab: NexusTab = .dot { didSet { quick = false; showNativeWorkbench = false } }
     public func openDSHWebHub() {
         drawerOpen = false; showFeatureHub = false
         selectedTab = .chat; selectedEngine = .dsh; showDSHWebHub = true
@@ -217,7 +221,8 @@ public final class AppModel: ObservableObject {
     @Published public var dotStatus: DotStatus?
     @Published public var dotBriefing: DotBriefing?
     @Published public var dotMemory: DotMemory?
-    @Published var dotPhotos: [Data] = []
+    var dotPhotoSlotIDs:[UUID]=[]
+    @Published var dotPhotos: [Data] = [] {didSet {dotPhotoSlotIDs=NexusDraftImageSlot.keys(old:oldValue,oldKeys:dotPhotoSlotIDs,new:dotPhotos)}}
     @Published var dotFiles: [PendingAttachment] = []
     @Published var dotPreparing = false
     @Published public var dotLoaded = false
@@ -227,7 +232,14 @@ public final class AppModel: ObservableObject {
     @Published public var dotStreaming = false
     @Published public var dotPendingText = ""
     @Published public var dotPendingStatus = ""
-    @Published public var dotDraft = ""
+    var dotDraftEpoch=UUID()
+    @Published public var dotDraft = "" {didSet {if oldValue != dotDraft {dotDraftEpoch=UUID()}}}
+    var dotDraftScope:String?
+    var legacyDraftScopes:[String:String]=[:]
+    @Published var legacyUnconfirmedDrafts:[String:String]=[:]
+    var legacyDraftEpochs:[String:UUID]=[:]
+    var legacySendTurns:[String:UUID]=[:]
+    @Published var legacyPreparing:Set<String> = []
     @Published public var dotRefreshing = false
 
     // MARK: 供应商 / 模型对话
@@ -251,7 +263,9 @@ public final class AppModel: ObservableObject {
     @Published public var streaming: [String: Bool] = ["hermes": false, "dsh": false]
     @Published public var pendingText: [String: String] = [:]
     @Published public var pendingStatus: [String: String] = [:]
-    @Published public var drafts: [String: String] = [:]
+    @Published public var drafts: [String: String] = [:] {didSet {
+        for key in Set(oldValue.keys).union(drafts.keys) where oldValue[key] != drafts[key] {legacyDraftEpochs[key]=UUID()}
+    }}
     @Published public var chatError: String?
     @Published public var attachments: [String: [AttachmentItem]] = [:]
     @Published public var sessionOverlay: [String: SessionOverlayItem] = [:]
@@ -337,7 +351,7 @@ public final class AppModel: ObservableObject {
             self.selectedEngine = .provider("deepseek")
         }
         for a in ["hermes", "dsh"] {
-            if let d = UserDefaults.standard.string(forKey: "nexus.draft.\(a)") { drafts[a] = d }
+            if let d=UserDefaults.standard.string(forKey:"nexus.draft.\(a)"),!d.isEmpty {legacyUnconfirmedDrafts[a]=d}
         }
         applyStartupDestination()
     }
@@ -503,6 +517,7 @@ public final class AppModel: ObservableObject {
         dotStatus = nil; dotBriefing = nil; dotMemory = nil; dotLoaded = false; dotError = nil
         dotJob?.cancel(); dotJob = nil; dotRun = UUID(); dotCompletionStamp = nil; providerTurns.removeAll(); showDSHWebHub = false
         dotSessionId = nil; dotMessages = []; dotStreaming = false; dotPendingText = ""; dotPendingStatus = ""; dotDraft = ""
+        dotDraftEpoch=UUID();dotDraftScope=nil;drafts=[:];legacyDraftScopes=[:];legacyDraftEpochs=[:];legacySendTurns=[:];legacyPreparing=[];legacyUnconfirmedDrafts=[:]
         providers = []; providerPresets = []; providersError = nil
         quickStore.run = UUID(); quickStore = QuickStore(); quick = !UserDefaults.standard.bool(forKey:"startDot")
         repos = []; repoContext = ""; dotRoute = RouteChoice()

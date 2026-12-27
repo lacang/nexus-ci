@@ -29,5 +29,10 @@ func runDotSettingsChecks(_ check:(Bool,String)->Void) {
     check(remote.proposal([.init(key:"notification.start",value:"99:00")])==nil,"拒绝非法免打扰时间")
     let raw=NexusDotSettings.schema(defaults:d)
     check(raw.contains("appearance") && !raw.contains("nexus.biometric") && !raw.contains("password"),"发现注册项但不暴露安全字段")
+    let theme=NexusDotSettings.plan([.init(key:"accentIndex",value:"可可")],defaults:d)
+    check(theme?.contains(where:{$0.id=="nexus.theme.followDot" && $0.after=="false"})==true,"手动主题提案同时关闭跟随Dot")
+    check(theme.flatMap{NexusDotSettings.apply($0,defaults:d)} != nil && d.integer(forKey:"accentIndex")==26 && !d.bool(forKey:"nexus.theme.followDot"),"主题真实写回与主题模式一致")
+    check(NexusDotSettings.plan([.init(key:"accentIndex",value:"靛蓝"),.init(key:"nexus.theme.followDot",value:"开启")],defaults:d)==nil,"拒绝手动色与跟随Dot冲突提案")
+    check(NexusDotSettings.direct("打开主题色跟随Dot",defaults:d) != nil && d.bool(forKey:"nexus.theme.followDot"),"明确开启跟随Dot真实保存")
     check(NexusDotSettings.proposalIntent("/设置 调成深色并增加聊天轮数") != nil,"自由文本提案通道")
 }

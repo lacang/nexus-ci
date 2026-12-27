@@ -117,6 +117,7 @@ private final class RealtimePhone: ObservableObject {
     @Published private(set) var captionsSupported = false
     @Published private(set) var routeSpeaker=true
     private var greetingSupported=false
+    private var flowV2=false
     struct VoiceChoice:Decodable,Identifiable {let id:String;let name:String}
     private struct VoiceList:Decodable {let configured:Bool;let voices:[VoiceChoice]}
     @Published private(set) var voiceChoices=[VoiceChoice]()
@@ -218,6 +219,7 @@ private final class RealtimePhone: ObservableObject {
             request.setValue(cookie,forHTTPHeaderField:"Cookie")
             request.setValue(csrf,forHTTPHeaderField:"X-Nexus-CSRF")
             request.setValue("1",forHTTPHeaderField:"X-Nexus-Captions")
+            request.setValue("2",forHTTPHeaderField:"X-Nexus-Voice-Flow")
             request.setValue("1",forHTTPHeaderField:"X-Nexus-Greeting")
             if let voice=self.actualRequestedVoice {request.setValue(voice,forHTTPHeaderField:"X-Nexus-Voice")}
             let session = URLSession(configuration:configuration,delegate:NoVoiceRedirect(),delegateQueue:nil)
@@ -240,6 +242,7 @@ private final class RealtimePhone: ObservableObject {
                     guard self.token == id else { return }
                     self.lastPacket = .now
                     switch event {
+                    case .string("flow-v2") where !self.ready: self.flowV2=true
                     case .string("greeting-v1") where !self.ready: self.greetingSupported=true
                     case .string("ready") where !self.ready:
                         do { try self.capture(id,task) }
@@ -249,13 +252,14 @@ private final class RealtimePhone: ObservableObject {
                     case .string("busy"): self.stop("已有通话，请稍后再试"); return
                     case .string("limit"): self.stop("已到单次通话时限"); return
                     case .string("failure"): self.stop("豆包连接失败，请检查服务授权或网络"); return
-                    case .string("cut"): self.captions.interrupt(); self.flush()
+                    case .string("cut"): self.captions.interrupt(); self.flush(); if self.flowV2 {self.blocked=true}
+                    case .string("audio-start") where self.flowV2 && self.ready: self.blocked=false
                     case .string("captions-v1") where self.ready: self.captionsSupported = true
                     case .string(let payload) where self.ready && payload.hasPrefix("{"):
                         var next = self.captions
                         next.apply(payload,blocked:self.blocked)
                         if self.captions != next { self.captions = next }
-                    case .string("ack"): self.blocked = false
+                    case .string("ack"): if !self.flowV2 {self.blocked = false}
                     case .string("ping"): break
                     case .data(let pcm) where self.ready:
                         if !self.blocked { try self.play(pcm) }
@@ -271,6 +275,9 @@ private final class RealtimePhone: ObservableObject {
     private func capture(_ id: UUID, _ task: URLSessionWebSocketTask) throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord,mode:.voiceChat,options:[.allowBluetooth,.defaultToSpeaker])
+        // A preference rather than a hard requirement: actual route may
+        // negotiate another duration (Bluetooth especially).
+        try? session.setPreferredIOBufferDuration(0.02)
         try session.setActive(true)
         let engine = AVAudioEngine()
         self.engine = engine
@@ -281,7 +288,7 @@ private final class RealtimePhone: ObservableObject {
         engine.attach(player)
         guard let fmt = AVAudioFormat(standardFormatWithSampleRate:24000,channels:1) else { throw URLError(.cannotDecodeContentData) }
         engine.connect(player,to:engine.mainMixerNode,format:fmt)
-        let (stream, sink) = AsyncStream<Data>.makeStream(bufferingPolicy:.bufferingNewest(10))
+        let (stream, sink) = AsyncStream<Data>.makeStream(bufferingPolicy:.bufferingNewest(4))
         packets = sink
         let format = input.outputFormat(forBus:0)
         guard let processor = VoicePacketizer(format,sink) else { throw URLError(.cannotDecodeContentData) }
@@ -307,7 +314,8 @@ private final class RealtimePhone: ObservableObject {
                 if !engine.isRunning || !NexusAudioLease.owns(id) { self.stop("音频已中断"); return }
                 let data = self.muted || self.mutedThrough > .now ? silence : frame
                 if self.visualMeterEnabled && !self.muted {self.meterInput(data)}
-                next = max(next.advanced(by:.milliseconds(20)), ContinuousClock.now.advanced(by:.milliseconds(10)))
+                // Never burst stale audio to catch up. At most 80 ms queued; newest wins.
+                next = ContinuousClock.now.advanced(by:.milliseconds(20))
                 do { try await task.send(.data(data)) }
                 catch { if self.token == id { self.stop("上传中断，已停止录音") }; return }
             }
@@ -378,7 +386,7 @@ private final class RealtimePhone: ObservableObject {
         session?.invalidateAndCancel(); session = nil
         NexusAudioLease.release(id)
         connectedAt = nil; captions = DuplexDisplay(); captionsSupported = false
-        visualMeterEnabled=false;greetingSupported=false;inputBin=nil;busy = false;callVoice=nil;actualRequestedVoice=nil; ready = false; muted = false; blocked = false; message = reason
+        visualMeterEnabled=false;greetingSupported=false;inputBin=nil;flowV2=false;busy = false;callVoice=nil;actualRequestedVoice=nil; ready = false; muted = false; blocked = false; message = reason
     }
 }
 
@@ -386,8 +394,19 @@ struct NexusRealtimeVoice: View {
     @ObservedObject var model: AppModel
     @StateObject private var phone = RealtimePhone()
     @StateObject private var agentHandoff:VoiceAgentHandoff
+    @ObservedObject private var privacy=NexusChatPrivacy.shared
     @State private var showAgentHandoff=false
-    init(model:AppModel) {self.model=model;_agentHandoff=StateObject(wrappedValue:VoiceAgentHandoff(model:model,target:model.dotSessionId))}
+    @AppStorage("nexus.duplex.voice.choice") private var preferredVoice=""
+    let classicCall:(()->Void)?
+    let origin:String?
+    init(model:AppModel,classicCall:(()->Void)?=nil) {
+        self.model=model;self.classicCall=classicCall;origin=model.dotSessionId
+        _agentHandoff=StateObject(wrappedValue:VoiceAgentHandoff(model:model,target:model.dotSessionId))
+    }
+    private var permitted:Bool {
+        model.authenticated && !model.locked &&
+        (classicCall == nil || (model.dotSessionId==origin && model.chatPrivacyPermits("hermes",origin)))
+    }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var showCaptions = false
@@ -429,16 +448,16 @@ struct NexusRealtimeVoice: View {
     var body: some View {
         VStack(spacing:14) {
             HStack {
-                Text("豆包全双工").font(.headline)
+                Text("实时语音").font(.headline)
                 Spacer()
                 Menu {
                     if phone.ready {
                         Button("校对文字并交给后台") {showAgentHandoff=true}
                     }
                     if phone.ready {Text("本次音色："+(phone.callVoice.map{id in phone.voiceChoices.first(where:{$0.id==id})?.name ?? id} ?? "服务器默认"))}
-                    Text("所选音色在下一次通话生效；不会自动重连。")
+                    Text("所选音色将在下一次实时连接生效，不会自动重连。")
                     ForEach(phone.voiceChoices) {voice in
-                        Button {phone.nextVoice=voice.id} label: {Label(voice.name,systemImage:phone.nextVoice==voice.id ? "checkmark":"waveform")}
+                        Button {phone.nextVoice=voice.id;preferredVoice=voice.id} label: {Label(voice.name,systemImage:(phone.nextVoice ?? phone.callVoice ?? phone.voiceChoices.first?.id)==voice.id ? "checkmark":"waveform")}
                     }
                     if phone.voiceChoices.isEmpty {Text("服务器未提供其他已授权音色")}
                 } label: {
@@ -455,7 +474,7 @@ struct NexusRealtimeVoice: View {
             Spacer()
             NexusPhoneFlowOrb(tint:Persona.palette[fluidHue],level:phone.speaking ? Double(phone.outputBin ?? 0)/16:(phone.muted ? 0:Double(phone.inputBin ?? 0)/16),active:phone.ready)
                 .frame(width:190,height:190)
-            Text(phone.ready ? (phone.muted ? "麦克风已静音" : phone.speaking ? "正在回答，随时插话" : "正在听") : "独立语音通话")
+            Text(phone.ready ? (phone.muted ? "麦克风已静音" : phone.speaking ? "正在回答，随时插话" : "正在听") : "Dot · 端到端双向音频")
                 .font(.subheadline).foregroundStyle(.secondary)
             if let start = phone.connectedAt {
                 Text(start,style:.timer).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
@@ -490,12 +509,20 @@ struct NexusRealtimeVoice: View {
                 Text("开始后，麦克风音频将经你的服务器发送给豆包，可能按量计费。不会附带当前聊天、记忆或工具。字幕仅在通话期间显示，退到后台即挂断。每次最长 10 分钟。")
                     .foregroundStyle(.secondary).font(.subheadline).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 Button {
-                    if phase == .active && model.authenticated && !model.locked { phone.start(model.client,visualMeter:true) }
+                    if phase == .active && permitted && model.liveCall == nil { phone.start(model.client,visualMeter:true) }
                 } label: {
-                    Label("同意并开始通话",systemImage:"phone.fill").font(.headline).frame(maxWidth:340).padding(.vertical,9)
+                    Label("同意并开始实时通话",systemImage:"phone.fill").font(.headline).frame(maxWidth:340).padding(.vertical,9)
                 }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                    .disabled(phone.probe != .available)
+                    .disabled(phone.probe != .available || !permitted || model.liveCall != nil)
                     .accessibilityIdentifier("duplex.start")
+                if let classicCall {
+                    Button {
+                        guard permitted,model.liveCall==nil else {return}
+                        phone.cancelCheck();agentHandoff.closeDraft();classicCall()
+                    } label: {
+                        Text("使用传统语音（识别 → 模型 → 合成）").font(.footnote).frame(minHeight:44)
+                    }.accessibilityIdentifier("duplex.classic")
+                }
             }
         }
         .onChange(of:face,initial:true){_,data in fluidHue=Persona.read(data).hue}
@@ -503,11 +530,17 @@ struct NexusRealtimeVoice: View {
         .background { Color.chatPaper.ignoresSafeArea() }
         .tint(Color.nexusTextPrimary)
         .task(id:checkID) {
-            if model.authenticated && !model.locked { await phone.check(model.client) }
+            if permitted { await phone.check(model.client);if phone.voiceChoices.contains(where:{$0.id==preferredVoice}) {phone.nextVoice=preferredVoice} }
         }
         .sheet(isPresented:$showAgentHandoff){
             VoiceAgentHandoffPanel(handoff:agentHandoff,offerLast:phone.captions.user.isEmpty ? nil:{_ = agentHandoff.propose(phone.captions.user)})
         }
+        .onChange(of:phone.captions.finalUserTurn){_,turn in
+            // A provider-final transcript may suggest a draft, never execute it.
+            guard turn>=0,phone.ready,agentHandoff.permitted else {return}
+            if let text=VoiceTaskIntent.draft(phone.captions.finalUserText) {_=agentHandoff.propose(text)}
+        }
+        .onChange(of:permitted){_,allowed in if !allowed {close()}}
         .onChange(of:phone.ready){_,ready in if ready {agentHandoff.reopenDraft()} else {agentHandoff.closeDraft();showAgentHandoff=false}}
         .onDisappear { agentHandoff.closeDraft();phone.cancelCheck(); phone.stop() }
         .onChange(of:phase) { _,value in if value == .background { close() } }

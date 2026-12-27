@@ -37,6 +37,7 @@ enum NexusDotSettings {
             return nil
         }
         func current(_ defaults:UserDefaults)->String {
+            if id=="nexus.theme.followDot"{return NexusThemePalette.followsDot(defaults) ? "true":"false"}
             if kind=="avatarMode" || kind=="avatarHue" || kind=="avatarPreset" {
                 let avatar=Persona.read(defaults.data(forKey:"dot.face") ?? Data())
                 if kind=="avatarMode"{return String(avatar.mode)}
@@ -94,8 +95,11 @@ enum NexusDotSettings {
         var result:[Field]=[]
         result.append(.init("appearance","外观","0",choices:["系统":"0","浅色":"1","深色":"2"]))
         result.append(.init("quietTaps","触感反馈","false",choices:["开启":"false","关闭":"true"],kind:"bool"))
-        result.append(.init("accentIndex","主题色","0",choices:Dictionary(uniqueKeysWithValues:(0..<7).map{(NexusAppearanceValues.presetName($0),String($0))})))
+        let legacyThemeNames=["粉红":"0","蓝色":"2","橙色":"4"]
+        let themeChoices=Dictionary(uniqueKeysWithValues:NexusThemePalette.presets.map{($0.title,String($0.id))}).merging(legacyThemeNames){first,_ in first}
+        result.append(.init("accentIndex","主题色","0",choices:themeChoices))
         result.append(.init("nexus.customAccentHex","自定义主题色","",kind:"hex"))
+        result.append(.init("nexus.theme.followDot","主题色跟随Dot","true",choices:toggle,kind:"bool"))
         result.append(.init("nexus.glassIntensity","玻璃材质","1",choices:["不透明":"0","标准":"1","通透":"2"]))
         result.append(.init("nexus.navigationMotion","导航动效强度","1",choices:["轻柔":"0","标准":"1","明显":"2"]))
         result.append(.init("nexus.reduceMotion","减少动态效果","false",choices:toggle,kind:"bool"))
@@ -157,6 +161,11 @@ enum NexusDotSettings {
         if changes.contains(where:{$0.id=="accentIndex"}) {
             guard !changes.contains(where:{$0.id=="nexus.customAccentHex"}),let f=field("nexus.customAccentHex") else{return nil}
             changes.append(Change(field:f,before:f.current(defaults),after:""))
+        }
+        if changes.contains(where:{$0.id=="accentIndex" || $0.id=="nexus.customAccentHex"}) {
+            if let existing=changes.first(where:{$0.id=="nexus.theme.followDot"}){guard existing.after=="false" else{return nil}}
+            else if let f=field("nexus.theme.followDot"){changes.append(Change(field:f,before:f.current(defaults),after:"false"))}
+            else{return nil}
         }
         return changes
     }

@@ -76,7 +76,7 @@ extension AppModel {
             chatSessions[agent] = list
             if currentSessionId[agent] == nil || !list.contains(where: { $0.id == currentSessionId[agent] }) {
                 let pick = list.first(where: { !sessionArchived(agent, $0) }) ?? list.first
-                stashHermesDraft(agent, currentSessionId[agent])
+                stashHermesDraft(agent, currentSessionId[agent],switching:true)
                 currentSessionId[agent] = pick?.id
             }
             if let sid = currentSessionId[agent] {
@@ -212,7 +212,7 @@ extension AppModel {
 
     public func selectSession(_ agent: String, _ sid: String) async {
         guard streaming[agent] != true else { return }
-        if currentSessionId[agent] != sid { stashHermesDraft(agent, currentSessionId[agent]); messages[agent] = [] }
+        if currentSessionId[agent] != sid { stashHermesDraft(agent, currentSessionId[agent],switching:true); messages[agent] = [] }
         currentSessionId[agent] = sid
         await loadMessages(agent, sid: sid)
         if agent == "dsh" { await refreshDshSessionExtras(sid) }
@@ -227,15 +227,17 @@ extension AppModel {
     }
 
     private func createAgentSession(agent: String, title: String, cwd: String?) async -> String? {
+        let initial=currentSessionId[agent],bound=client
         var payload: [String: Any] = ["title": title]
         if let cwd, !cwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payload["cwd"] = cwd }
         do {
             let r: CreateSessionResponse = try await decode(CreateSessionResponse.self, path: "api/agents/\(agent)/sessions", method: "POST", payload: payload)
+            guard !Task.isCancelled,historyLoginMatches(bound),currentSessionId[agent]==initial else{return nil}
             if let s = r.session {
                 var list = chatSessions[agent] ?? []
                 list.insert(s, at: 0)
                 chatSessions[agent] = list
-                stashHermesDraft(agent, currentSessionId[agent])
+                stashHermesDraft(agent, currentSessionId[agent],switching:true)
                 currentSessionId[agent] = s.id
                 messages[agent] = []
                 chatError = nil
@@ -244,7 +246,7 @@ extension AppModel {
             chatError = "服务端未返回会话"
             return nil
         } catch {
-            chatError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            if historyLoginMatches(bound),currentSessionId[agent]==initial {chatError=(error as? LocalizedError)?.errorDescription ?? error.localizedDescription}
             return nil
         }
     }
@@ -252,43 +254,50 @@ extension AppModel {
     public func draft(for agent: String) -> String { drafts[agent] ?? "" }
     public func setDraft(_ text: String, for agent: String) {
         drafts[agent] = text
-        if chatPrivacyProtected(agent, currentSessionId[agent]) { UserDefaults.standard.removeObject(forKey: "nexus.draft.\(agent)") }
-        else { UserDefaults.standard.set(text, forKey: "nexus.draft.\(agent)") }
+        persistLegacyDraft(agent,text)
     }
 
-    public func send(_ agent: String, text: String, images: [Data] = [], files: [PendingAttachment] = []) async {
+    @discardableResult public func send(_ agent: String, text: String, images: [Data] = [], files: [PendingAttachment] = []) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return }
-        guard streaming[agent] != true else { return }
+        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return false }
+        guard authenticated,!locked,streaming[agent] != true,!legacyPreparing.contains(agent) else{return false}
+        let turn=UUID(),bound=client,epoch=legacyDraftEpochs[agent]
+        legacySendTurns[agent]=turn;legacyPreparing.insert(agent)
+        defer {if legacySendTurns[agent]==turn {legacyPreparing.remove(agent);streaming[agent]=false;pendingText[agent]="";pendingStatus[agent]=""}}
         if currentSessionId[agent] == nil || currentSessionId[agent]?.isEmpty == true {
-            _ = await newSession(agent)
+            guard await newSession(agent) != nil else{return false}
         }
-        guard let sid = currentSessionId[agent], !sid.isEmpty else { return }
-        guard chatPrivacyPermits(agent, sid) else { return }
+        guard let sid = currentSessionId[agent], !sid.isEmpty else { return false }
+        @MainActor func currentTurn()->Bool {
+            historyLoginMatches(bound) && legacySendTurns[agent]==turn && currentSessionId[agent]==sid && chatPrivacyPermits(agent,sid)
+        }
+        guard currentTurn() else{return false}
         chatError = nil
         var uploaded: [AttachmentItem] = []
         for f in files {
             do {
-                let item = try await client.uploadAttachment(agent: agent, sid: sid, name: f.name, mimeType: f.mimeType, data: f.data)
+                let item = try await bound.uploadAttachment(agent: agent, sid: sid, name: f.name, mimeType: f.mimeType, data: f.data)
+                guard currentTurn() else{return false}
                 uploaded.append(item)
             } catch {
                 chatError = "附件上传失败：\((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
-                return
+                return false
             }
         }
+        guard currentTurn() else{return false}
         let refs = uploaded.compactMap { $0.ref }.joined(separator: "\n")
         var sendText = trimmed
         if !refs.isEmpty { sendText = trimmed.isEmpty ? refs : trimmed + "\n\n" + refs }
         let localText = trimmed.isEmpty ? (files.isEmpty ? "［图片］" : "［附件］") : trimmed
+        let requestID=turn.uuidString
         let baseline = messages[agent]?.count ?? 0
-        messages[agent, default: []].append(ChatMessage(role: "user", text: localText, attachments: uploaded, localImages: images))
-        setDraft("", for: agent)
+        messages[agent, default: []].append(ChatMessage(role: "user", text: localText, attachments: uploaded, localImages: images, delivery:.init(requestID:requestID)))
+        if legacyDraftEpochs[agent]==epoch && draft(for:agent).trimmingCharacters(in:.whitespacesAndNewlines)==trimmed {setDraft("",for:agent)}
+        discardStoredHermesDraft(agent,sid)
         streaming[agent] = true
         pendingText[agent] = ""
         pendingStatus[agent] = "正在思考…"
         Haptics.impact()
-        await loadAttachments(agent, sid)
-        let requestID=UUID().uuidString
         var payload: [String: Any] = ["text": sendText,"request_id":requestID,"retain_history_images":!chatPrivacyProtected(agent,sid)]
         if !images.isEmpty {
             payload["images"] = images.enumerated().map { idx, data in
@@ -299,14 +308,28 @@ extension AppModel {
         var finished = false
         var streamError: String?
         do {
-            try await streamSSE(path: "api/agents/\(agent)/sessions/\(enc(sid))/message", body: body) { ev in
+            try await streamSSE(path: "api/agents/\(agent)/sessions/\(enc(sid))/message", body: body,boundClient:bound) { ev in
+                guard currentTurn(),messages[agent]?.last(where:{$0.role=="user"})?.delivery?.sameRequest(requestID)==true else{return}
+                let exact = agent == "hermes" || ev.data?["request_id"]?.stringValue == requestID
                 switch ev.type {
                 case "delta":
-                    pendingText[agent, default: ""] += ev.text ?? ""
+                    if ev.reasoning != true, let text=ev.text,!text.isEmpty {
+                        if exact {messages[agent, default:[]].noteConsumed(requestID)}
+                        pendingText[agent, default: ""] += text
+                    }
                 case "status":
                     pendingStatus[agent] = activityLabel(ev.stage)
                 case "tool":
-                    let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
+                    if exact && ev.phase=="started" {messages[agent,default:[]].noteConsumed(requestID)}
+                    let tool=ev.name ?? "工具"
+                    let label:String
+                    switch ev.phase {
+                    case "started":label="正在调用 "+tool
+                    case "completed":label="工具完成 · "+tool
+                    case "failed":label="工具失败 · "+tool
+                    case "interrupted":label="本机已中断 · "+tool
+                    default:label="工具状态未确认 · "+tool
+                    }
                     pendingStatus[agent] = label
                 case "deliverable":
                     if let d = nexusDeliverableFrom(ev.deliverable) {
@@ -317,7 +340,8 @@ extension AppModel {
                     if completedText.isEmpty { completedText = ev.text ?? ev.messageText ?? "" }
                     if !completedText.isEmpty {
                         finished = true
-                        messages[agent, default: []].append(ChatMessage(role: "assistant", text: completedText, model: ev.messageModel))
+                        if exact {messages[agent,default:[]].noteConsumed(requestID)}
+                        messages[agent, default: []].append(ChatMessage(role: "assistant", text: completedText, model: ev.messageModel, delivery:exact ? .init(requestID:requestID,initiated:false,consumed:true):nil))
                     }
                 case "error":
                     streamError = ev.messageText ?? ev.text ?? "运行失败"
@@ -328,26 +352,27 @@ extension AppModel {
             }
         } catch {
             streamError = nexusStreamTransportError(error)
-            if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
+            if currentTurn(),let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
         }
-        guard authenticated, currentSessionId[agent] == sid else { return }
+        guard currentTurn() else { return true }
         if !finished {
             pendingStatus[agent] = "正在核对本轮回复…"
             if let recovered = await recoverReply(agent: agent, sid: sid, sent: sendText, baseline: baseline, requestID:requestID,
-                                                   stillCurrent: { self.authenticated && self.currentSessionId[agent] == sid && self.streaming[agent] == true }) {
+                                                   stillCurrent: { currentTurn() && self.streaming[agent] == true }) {
                 messages[agent] = recovered
                 finished = true
-            } else {
+            } else if currentTurn() {
                 if let partial = pendingText[agent], !partial.isEmpty {
                     messages[agent, default: []].append(ChatMessage(role: "assistant", text: partial, interrupted: true))
                 }
                 chatError = streamError ?? "尚未确认回复，请刷新会话。未重复发送。"
             }
         }
-        guard authenticated, currentSessionId[agent] == sid else { return }
+        guard currentTurn() else {return true}
         pendingText[agent] = ""; pendingStatus[agent] = ""
         streaming[agent] = false
         if finished { Haptics.success() }
+        return true
     }
 
     public func stop(_ agent: String) async {

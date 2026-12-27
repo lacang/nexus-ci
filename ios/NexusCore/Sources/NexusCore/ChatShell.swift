@@ -71,10 +71,8 @@ struct ChatDrawer: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if query.isEmpty {
-                        row("Dot", "sparkles", active: model.selectedTab == .dot && !model.quick) { model.selectedTab = .dot }
-                        row("自由对话", "bubble.left", active: model.quick) {
-                            model.selectedTab = .dot; model.quick = true
-                        }
+                        row("Dot", "sparkles", active: model.selectedTab == .dot && !model.quick && !model.showNativeWorkbench) { model.selectedTab = .dot }
+                        row("工作台", "rectangle.stack", active: model.showNativeWorkbench) { model.openNativeWorkbench() }
                         #if os(iOS)
                         row("Hermes 原版网页", "globe", subtitle: "不受本机隐私锁保护") { model.openWeb(.hermes) }
                         row("DSH", "laptopcomputer") { model.openDSHWebHub() }
@@ -306,11 +304,16 @@ struct ChatRootView: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     @AppStorage("dot.face") private var face = Data()
+    @Environment(\.dynamicTypeSize) private var chatDynamicType
     @State private var creating = false
     @State private var showBriefing = false
     @State private var showFaceStudio = false
     @State private var showActivity = false
     @State private var showProviders = false
+    #if os(iOS)
+    @State private var showDotVoiceEntry = false
+    @State private var classicVoiceContext:[String]?
+    #endif
 
     @State private var showConversationExport = false
     @State private var exportOrigin: [String]?
@@ -397,15 +400,29 @@ struct ChatRootView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                chatTopBar
-                if !dot && (model.selectedEngine == .dsh || model.selectedEngine == .dshmac) {
-                    Picker("工作区", selection: Binding(get: { model.selectedEngine }, set: { model.openNode($0) })) {
-                        Text("服务器").tag(ChatEngine.dsh)
-                        Text("家中 Mac").tag(ChatEngine.dshmac)
-                    }.pickerStyle(.segmented).padding(.horizontal)
+            Group {
+                if dot {
+                    GeometryReader { geo in
+                        let metrics=NexusChatGeometry(width:geo.size.width,accessibility:chatDynamicType.isAccessibilitySize)
+                        ZStack(alignment:.top) {
+                            content.frame(maxWidth:.infinity,maxHeight:.infinity)
+                                .padding(.top,currentPermits ? 0:metrics.headerClearance)
+                                .environment(\.nexusChatGeometry,metrics)
+                            floatingDotHeader(metrics)
+                        }
+                    }
+                }else{
+                    VStack(spacing:0) {
+                        chatTopBar
+                        if model.selectedEngine == .dsh || model.selectedEngine == .dshmac {
+                            Picker("工作区", selection: Binding(get: { model.selectedEngine }, set: { model.openNode($0) })) {
+                                Text("服务器").tag(ChatEngine.dsh)
+                                Text("家中 Mac").tag(ChatEngine.dshmac)
+                            }.pickerStyle(.segmented).padding(.horizontal)
+                        }
+                        content.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    }
                 }
-                content.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(NexusSharedBackdrop(followPersona: dot))
             .onChange(of: currentPermits) { allowed in
@@ -420,6 +437,23 @@ struct ChatRootView: View {
                     NavigationStack { FaceStudio(model: model) }.interactiveDismissDisabled()
                 }
             }
+            #if os(iOS)
+            .fullScreenCover(isPresented:$showDotVoiceEntry,onDismiss:{
+                let requested=classicVoiceContext
+                classicVoiceContext=nil
+                if requested != nil && requested == [model.serverURL,model.cookie ?? "",model.dotSessionId ?? ""] &&
+                    dot && currentPermits && model.authenticated && !model.locked {
+                    model.beginLiveCall()
+                }
+            }) {
+                if dot && currentPermits {
+                    NexusRealtimeVoice(model:model,classicCall:{
+                        classicVoiceContext=[model.serverURL,model.cookie ?? "",model.dotSessionId ?? ""]
+                        showDotVoiceEntry=false
+                    })
+                }
+            }
+            #endif
             .navigationDestination(isPresented: $showProviders) { ProvidersView(model: model).nexusVisibleNavigationBar() }
             .sheet(isPresented:$showConversationExport) {
                 let allowed = canExportChat && exportOrigin != nil && exportOrigin == findContext
@@ -488,6 +522,49 @@ struct ChatRootView: View {
         .preference(key:NexusNativeChatDepthKey.self, value:showBriefing || showActivity || showProviders)
     }
 
+    private func floatingDotHeader(_ geometry:NexusChatGeometry)->some View {
+        NexusDotFloatingHeader(geometry:geometry){
+            Button {
+                #if os(iOS)
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to:nil,from:nil,for:nil)
+                #endif
+                model.drawerOpen=true
+            } label:{
+                ZStack(alignment:.topTrailing){
+                    NexusGlyph(symbol:"line.3.horizontal",size:21)
+                    if busy {
+                        Circle().fill(Color.nexusThemePigment).frame(width:9,height:9)
+                            .offset(x:6,y:-3).accessibilityHidden(true)
+                    }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity).contentShape(Rectangle())
+            }.accessibilityLabel("打开侧栏").accessibilityValue(busy ? "当前处理中":"").accessibilityIdentifier("chat.drawer")
+        } avatar:{
+            if currentPermits {
+                Button {showFaceStudio=true} label:{
+                    DotFace(active:model.dotStreaming || model.dotPreparing,mood:model.currentDotMood,
+                            toolPose:DotToolPose.resolve(status:model.dotPendingStatus),connectionOnline:model.dotStatus?.online)
+                        .frame(maxWidth:.infinity,maxHeight:.infinity).allowsHitTesting(false)
+                }.accessibilityLabel("编辑 Dot 形象").accessibilityIdentifier("chat.avatar")
+            } else {Image(systemName:"lock.shield").font(.title2).foregroundStyle(Color.nexusTextSecondary).accessibilityHidden(true)}
+        } name:{
+            options(dotHeader:true)
+        } trailing:{
+            #if os(iOS)
+            Button {
+                if model.liveCall != nil {model.resumeLiveCall()}else{model.beginLiveCall()}
+            }label:{
+                NexusGlyph(symbol:"phone",size:22)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity).contentShape(Rectangle())
+            }.disabled(!currentPermits).accessibilityLabel(model.liveCall==nil ? "与 Dot 语音通话":"返回当前通话").accessibilityIdentifier("chat.dot.phone")
+            #else
+            Button {model.showEngines=true}label:{
+                NexusGlyph(symbol:"slider.horizontal.3",size:20)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity).contentShape(Rectangle())
+            }.accessibilityLabel("切换智能体")
+            #endif
+        }
+    }
+
     private var chatTopBar: some View {
         NexusGlassControlGroup(spacing: 12) {
             HStack(spacing: 8) {
@@ -539,7 +616,7 @@ struct ChatRootView: View {
             if dot || model.selectedEngine.isProvider || model.selectedEngine == .hermes {
                 Button { create() } label: { NexusControlIcon(symbol: "square.and.pencil") }
                     .disabled(creating || busy).accessibilityLabel("新对话").accessibilityIdentifier("chat.new")
-                options
+                options()
             }
         }
         .padding(.horizontal, 4).frame(minHeight: 50)
@@ -551,7 +628,7 @@ struct ChatRootView: View {
         if dot && currentPermits {
             Button {
                 if model.liveCall != nil { model.resumeLiveCall() }
-                else { model.beginLiveCall() }
+                else { classicVoiceContext=nil;showDotVoiceEntry=true }
             } label: { NexusControlIcon(symbol: "waveform") }
                 // This voice conversation has an isolated direct-model route. The
                 // original agent may continue an explicitly handed-off task.
@@ -609,8 +686,11 @@ struct ChatRootView: View {
         }
     }
 
-    private var options: some View {
+    private func options(dotHeader:Bool=false)->some View {
         Menu {
+            if dotHeader {
+                Button {model.showEngines=true} label:{Label("切换模型或智能体",systemImage:"slider.horizontal.3")}
+            }
             #if os(iOS)
             if (dot || model.selectedEngine == .hermes) && currentPermits {
                 Button { model.openWeb(.hermes) } label: { Label("Hermes 原版网页（不受隐私锁保护）",systemImage:"globe") }
@@ -658,8 +738,11 @@ struct ChatRootView: View {
             }
             Button { model.showSettings = true } label: { Label("设置", systemImage: "gearshape") }
         } label: {
-            NexusControlIcon(symbol: "ellipsis")
-        }.accessibilityLabel("更多").accessibilityIdentifier("chat.more")
+            if dotHeader {
+                Text(String(title.prefix(14))).font(.system(.headline,design:.default).weight(.semibold))
+                    .foregroundStyle(Color.nexusTextPrimary).lineLimit(1).fixedSize(horizontal:true,vertical:false)
+            }else{NexusControlIcon(symbol:"ellipsis")}
+        }.accessibilityLabel(dotHeader ? title+"，更多操作":"更多").accessibilityIdentifier("chat.more")
     }
 
     private func create() {
@@ -722,11 +805,12 @@ struct DotChat: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            if let err = model.dotError { ErrorBanner(err,retryLabel:"刷新会话") { Task { await model.refreshVisibleDotHistory() } } }
             ConversationFeed(messages: model.dotMessages, pending: model.dotPendingText,
                              status: model.dotPendingStatus, streaming: model.dotStreaming || model.dotPreparing,
                              conversationKey: model.dotSessionId.map { "dot:" + $0 },
                              liveToolRecords:model.dotStreaming ? model.dotSteps : [],
+                             receiptModel:model, receiptContext:model.dotSessionId.map{NexusReceiptContext(scope:"hermes",session:$0,provider:false)},
+                             bannerText:model.dotError,bannerRetry:{Task{await model.refreshVisibleDotHistory()}},
                              scrollTarget: findTarget, onEditUserMessage:draftEditAction, onSaveReply: saveReply) { item in
                 guard let sid=model.dotSessionId,item.agent=="hermes",item.session_id==sid,model.chatPrivacyPermits("hermes",sid) else{return}
                 selected = SelectedAttachment(item:item,agent:"hermes",sid:sid,loginScope:NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie))
@@ -830,10 +914,15 @@ struct ConversationFeed: View {
     let streaming: Bool
     var conversationKey: String? = nil
     var liveToolRecords: [String] = []
+    var receiptModel: AppModel? = nil
+    var receiptContext: NexusReceiptContext? = nil
+    var bannerText: String? = nil
+    var bannerRetry: (() -> Void)? = nil
     var scrollTarget: UUID? = nil
     var onEditUserMessage: ((String) -> Void)? = nil
     var onSaveReply: ((String) -> Void)? = nil
     var attachment: ((AttachmentItem) -> Void)? = nil
+    @Environment(\.nexusChatGeometry) private var dotGeometry
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
     @AppStorage("nexus.displayDensity") private var densityValue = 1
@@ -853,8 +942,28 @@ struct ConversationFeed: View {
         return String(messages.count) + ":" + String(tail.ts) + ":" + tail.role
     }
     private func visualID(_ index: Int) -> String {
+        // The waiting/streaming slot and its completed assistant row use the
+        // same list position and scroll identity, rather than separate tails.
+        if !messages.indices.contains(index) || messages[index].role=="assistant" {
+            return "reply-slot:"+String(index)
+        }
         let row = messages[index]
         return "row:" + String(index) + ":" + String(row.ts) + ":" + row.role
+    }
+    private var latestUserIndex:Int? {messages.lastIndex(where:{$0.role=="user"})}
+    private var showLive:Bool {
+        guard streaming || !pending.isEmpty || !status.isEmpty else{return false}
+        if let last=messages.last,last.role=="assistant",let a=last.delivery,
+           let index=latestUserIndex,let u=messages[index].delivery,a.sameRequest(u.requestID){return false}
+        return true
+    }
+    private var displayCount:Int {messages.count+(showLive ? 1:0)}
+    private func confirmedReply(_ index:Int)->Bool {
+        guard let evidence=messages[index].delivery else{return false}
+        return messages.dropFirst(index+1).contains { row in
+            row.role=="assistant" && !row.interrupted && !row.text.isEmpty &&
+            row.delivery?.consumed==true && row.delivery?.sameRequest(evidence.requestID)==true
+        }
     }
     private func restore(_ proxy: ScrollViewProxy) {
         guard !messages.isEmpty else { return }
@@ -886,13 +995,46 @@ struct ConversationFeed: View {
         let row = messages[top.index]
         ConversationScrollMemory.set(.init(index: top.index, timestamp: row.ts, role: row.role), for: key)
     }
+    private func rememberReceipt(_ evidence:NexusDeliveryEvidence) {
+        guard let model=receiptModel,let context=receiptContext,model.authenticated,!model.locked,
+              model.chatPrivacyPermits(context.scope,context.privacySession ?? context.session) else{return}
+        if context.scope=="quick",model.quickStore.current.id.uuidString==context.privacySession {
+            model.quickStore.current.rows.noteAccepted(evidence)
+        } else if context.provider,context.scope.hasPrefix("provider:") {
+            let provider=String(context.scope.dropFirst("provider:".count))
+            guard model.providerCurrentSession[provider]==context.session else{return}
+            model.providerMessages[provider,default:[]].noteAccepted(evidence)
+        } else if conversationKey?.hasPrefix("dot:")==true,model.dotSessionId==context.session {
+            model.dotMessages.noteAccepted(evidence)
+        } else if model.currentSessionId[context.scope]==context.session {
+            model.messages[context.scope,default:[]].noteAccepted(evidence)
+        }
+    }
+    @ViewBuilder private func feedRow(_ index:Int)->some View {
+        if messages.indices.contains(index) {
+            let message=messages[index]
+            VStack(alignment:message.role=="user" ? .trailing:.leading,spacing:4) {
+                ChatMessageBubble(message:message,onAttachment:attachment,onEditUserMessage:onEditUserMessage,
+                                  ratingKey:NexusLocalRatings.key(session:conversationKey,index:index,message:message),onSaveReply:onSaveReply)
+                if message.role=="user" {
+                    NexusDeliveryReceiptRow(evidence:message.delivery,model:receiptModel,context:receiptContext,
+                                            live:index==latestUserIndex,confirmedReply:confirmedReply(index),onReceipt:rememberReceipt)
+                }
+            }.frame(maxWidth:.infinity,alignment:message.role=="user" ? .trailing:.leading)
+        } else {
+            VStack(alignment:.leading,spacing:8) {
+                if streaming && !liveToolRecords.isEmpty {NexusLiveToolTrace(records:liveToolRecords,currentStatus:status)}
+                NexusGrowingReply(text:pending,status:status,active:streaming)
+            }
+        }
+    }
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: density.conversationSpacing) {
-                    ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
-                        ChatMessageBubble(message: message, onAttachment: attachment, onEditUserMessage: onEditUserMessage,
-                                          ratingKey: NexusLocalRatings.key(session: conversationKey, index: index, message: message), onSaveReply: onSaveReply)
+                LazyVStack(alignment: .leading, spacing: dotGeometry?.messageGap ?? density.conversationSpacing) {
+                    if let bannerText,let bannerRetry {ErrorBanner(bannerText,retryLabel:"刷新会话",retry:bannerRetry)}
+                    ForEach(0..<displayCount,id:\.self) { index in
+                        feedRow(index)
                             .id(visualID(index))
                             .background {
                                 GeometryReader { geo in
@@ -902,11 +1044,9 @@ struct ConversationFeed: View {
                                 }.allowsHitTesting(false)
                             }
                     }
-                    if streaming && !liveToolRecords.isEmpty {
-                        NexusLiveToolTrace(records:liveToolRecords,currentStatus:status)
-                    }
-                    if streaming || !pending.isEmpty || !status.isEmpty {
-                        StreamingBubble(text: pending, status: status, active:streaming)
+                    if let model=receiptModel,let context=receiptContext,!context.provider,
+                       ["hermes","dsh"].contains(context.scope),!messages.isEmpty {
+                        NexusTracePanel(model:model,scope:context.scope,session:context.session,active:streaming)
                     }
                     Color.clear.frame(height: 2).id("bottom")
                         .background {
@@ -916,7 +1056,8 @@ struct ConversationFeed: View {
                             }.allowsHitTesting(false)
                         }
                 }
-                .padding(.horizontal, density.conversationInset).padding(.top, max(8, density.rowPadding * 2))
+                .padding(.horizontal, dotGeometry?.contentInset ?? density.conversationInset)
+                .padding(.top, dotGeometry.map{$0.headerClearance+6} ?? max(8,density.rowPadding*2))
             }
             .coordinateSpace(name: viewportID)
             .background {
@@ -959,11 +1100,17 @@ struct ConversationFeed: View {
                 // A server refresh that merely replaces transient UUIDs does not
                 // count as a new outbound message or reset a reading position.
                 if marker != previousTail && messages.count > previousCount && messages.last?.role == "user" {
-                    following = true
-                    if let key = conversationKey { ConversationScrollMemory.remove(key) }
+                    // A local outbound request follows naturally; a history-only refresh
+                    // never steals the user's reading position.
+                    if messages.last?.delivery?.initiated==true && messages.last?.delivery?.accepted==false {
+                        following = true
+                        if let key = conversationKey { ConversationScrollMemory.remove(key) }
+                    }
                 }
                 previousTail = marker; previousCount = messages.count
-                if following { proxy.scrollTo("bottom", anchor: .bottom) }
+                if following {
+                    withAnimation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration:0.23)) {proxy.scrollTo("bottom",anchor:.bottom)}
+                }
             }
             .onChange(of: scrollTarget) { target in
                 guard let target, let index = messages.firstIndex(where: { $0.id == target }) else { return }
@@ -981,7 +1128,7 @@ struct ConversationFeed: View {
     }
 }
 
-struct ChatInput: View {
+@MainActor struct ChatInput: View {
     @Binding var text: String
     let streaming: Bool
     var hasFiles = false
@@ -990,7 +1137,14 @@ struct ChatInput: View {
     var camera: (() -> Void)? = nil
     var skills: (() -> Void)? = nil
     var connectors: (() -> Void)? = nil
-    var microphone: (() -> Void)? = nil
+    var microphone: (() -> Void)? = nil // explicit raw recording only
+    var dictationScope: (() -> NexusComposerScope?)? = nil
+    #if os(iOS)
+    @StateObject private var inlineDictation=NexusInlineDictation()
+    @State private var rawRecording=false
+    @State private var rawOrigin:NexusComposerScope?
+    @Environment(\.scenePhase) private var dictationScene
+    #endif
     var pasteImage: (() -> Void)? = nil
     @State private var expandedEditor = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1005,20 +1159,71 @@ struct ChatInput: View {
         let sample = text.prefix(400)
         return min(7, max(sample.filter { $0 == "\n" }.count + 1, (sample.count + 35) / 36))
     }
+    private var voiceInputActive:Bool {
+        #if os(iOS)
+        return inlineDictation.engaged
+        #else
+        return false
+        #endif
+    }
+    private var composerExpanded:Bool {lineBucket>1 || dynamicTypeSize.isAccessibilitySize || voiceInputActive}
+    private var showInlineMicrophone:Bool {
+        #if os(iOS)
+        return !inlineDictation.engaged && !streaming && dictationScope?() != nil
+        #else
+        return false
+        #endif
+    }
     private var ready: Bool {
-        streaming || hasFiles || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        #if os(iOS)
+        if inlineDictation.engaged {return true}
+        #endif
+        return streaming || hasFiles || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    #if os(iOS)
+    private func openInline() {
+        guard !streaming, let scope=dictationScope?() else{return}
+        let binding=$text
+        inlineDictation.start(scope:scope,base:binding.wrappedValue,current:{dictationScope?()},read:{binding.wrappedValue},commit:{binding.wrappedValue=$0},send:submit)
+    }
+    #endif
+    private func sendOrFinish() {
+        #if os(iOS)
+        if inlineDictation.engaged {inlineDictation.finish(send:true);return}
+        #endif
+        submit()
     }
 
     var body: some View {
-        NexusGlassControlGroup(spacing: 10) {
-            HStack(alignment: .bottom, spacing: 6) {
-                attachmentControl
-                messageField
-                sendControl
+        NexusComposerOneGlass(expanded:composerExpanded,fallbackInset:density.composerInset) {
+            VStack(spacing:3) {
+                NexusComposerLayout(expanded:composerExpanded) {
+                    attachmentControl.disabled(voiceInputActive)
+                    messageField
+                    trailingControls
+                }
+                #if os(iOS)
+                if inlineDictation.engaged {NexusInlineDictationControls(state:inlineDictation).padding(.horizontal,8)}
+                else if let notice=inlineDictation.problem {Text(notice).font(.caption).foregroundStyle(.secondary)}
+                #endif
             }
         }
-        .buttonStyle(NexusPressStyle()).padding(.horizontal, density.composerInset).padding(.vertical, 8)
+        .buttonStyle(NexusPressStyle())
         .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.15), value: lineBucket)
+        #if os(iOS)
+        .onChange(of:dictationScope?()) { _ in if inlineDictation.engaged {inlineDictation.invalidate()} }
+        .onChange(of:streaming) { value in if value {inlineDictation.invalidate()} }
+        .onChange(of:dictationScene) { value in if value == .background {inlineDictation.invalidate()} }
+        .onReceive(NexusAudioDisruption.events) { _ in inlineDictation.invalidate() }
+        .onDisappear {inlineDictation.invalidate();rawOrigin=nil;rawRecording=false}
+        .sheet(isPresented:$rawRecording,onDismiss:{rawOrigin=nil}) {
+            let origin=rawOrigin
+            NexusDictationSheet(startInRawMode:true){words in
+                guard let origin,origin==rawOrigin,origin==dictationScope?() else{return}
+                rawOrigin=nil;text += (text.isEmpty ? "" : "\n")+words
+            }
+        }
+        #endif
         .sheet(isPresented: $expandedEditor) {
             NavigationStack {
                 TextEditor(text: $text).font(draftFont).padding(NexusSpace.md)
@@ -1032,7 +1237,7 @@ struct ChatInput: View {
     // A text-only provider can still expose real skills/connectors. Do not
     // require both media pickers just to make these actions reachable.
     private var hasAttachmentActions: Bool {
-        camera != nil || image != nil || file != nil || skills != nil || connectors != nil || pasteImage != nil
+        camera != nil || image != nil || file != nil || skills != nil || connectors != nil || pasteImage != nil || microphone != nil || dictationScope != nil
     }
 
     @ViewBuilder private var attachmentControl: some View {
@@ -1044,15 +1249,19 @@ struct ChatInput: View {
                 if let skills { Button(action: skills) { Label("技能", systemImage: "puzzlepiece.extension") } }
                 if let connectors { Button(action: connectors) { Label("连接器", systemImage: "point.3.connected.trianglepath.dotted") } }
                 if let pasteImage { Button(action: pasteImage) { Label("粘贴图片", systemImage: "doc.on.clipboard") } }
+                if let microphone {Button(action:microphone){Label("原始录音",systemImage:"waveform")}}
+                #if os(iOS)
+                if microphone == nil,dictationScope?() != nil {Button {rawOrigin=dictationScope?();rawRecording=rawOrigin != nil} label:{Label("原始录音",systemImage:"waveform")}}
+                #endif
                 Button { expandedEditor = true } label: { Label("展开编辑器", systemImage: "arrow.up.left.and.arrow.down.right") }
             } label: {
                 NexusControlIcon(symbol: "plus", size: 22)
-                    .frame(width: 48, height: 48).nexusControlGlass(radius: 24)
+                    .frame(width: 48, height: 48).contentShape(Rectangle())
             }.accessibilityLabel("附件和工具").accessibilityIdentifier("composer.attach")
         } else {
             Button { expandedEditor = true } label: {
                 NexusControlIcon(symbol: "arrow.up.left.and.arrow.down.right", size: 17)
-                    .frame(width: 48, height: 48).nexusControlGlass(radius: 24)
+                    .frame(width: 48, height: 48).contentShape(Rectangle())
             }
             .buttonStyle(NexusPressStyle()).accessibilityLabel("展开消息编辑器")
             .accessibilityIdentifier("composer.expand")
@@ -1060,32 +1269,46 @@ struct ChatInput: View {
     }
 
     private var messageField: some View {
-        HStack(alignment: .bottom, spacing: 4) {
-            TextField("发消息", text: $text, prompt: Text("发消息").foregroundColor(Color.nexusTextSecondary), axis: .vertical)
-                .textFieldStyle(.plain).font(draftFont).lineLimit(1...7)
-                .padding(.leading, 16).padding(.vertical, 13)
-                .accessibilityIdentifier("composer.text")
-            if !streaming, let microphone, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button(action: microphone) { NexusControlIcon(symbol: "mic") }
-                    .accessibilityLabel("语音输入").accessibilityIdentifier("composer.mic")
+        Group {
+            #if os(iOS)
+            if inlineDictation.engaged {
+                NexusInlineDictationPreview(state:inlineDictation,font:draftFont)
+                    .padding(.horizontal,8).padding(.vertical,10)
+            } else {
+                editableField
             }
-        }
-        .padding(.trailing, 4)
-        .frame(minHeight: 48)
-        .nexusControlGlass(radius: 25, interactive: false)
+            #else
+            editableField
+            #endif
+        }.frame(minHeight:48)
     }
 
-    private var sendTint: Color? {
-        if streaming { return Color.nexusDanger }
-        return ready ? Color.nexusAccent : nil
+    private var trailingControls:some View {
+        HStack(spacing:0){
+            #if os(iOS)
+            if showInlineMicrophone {
+                Button(action:openInline){NexusControlIcon(symbol:"mic")
+                    .frame(minWidth:44,minHeight:44).contentShape(Rectangle())}
+                    .accessibilityLabel("开始内联听写").accessibilityIdentifier("composer.mic")
+            }
+            #endif
+            if ready || !showInlineMicrophone {sendControl}
+        }
+    }
+
+    private var editableField:some View {
+        TextField("发消息", text: $text, prompt: Text("发消息").foregroundColor(Color.nexusTextSecondary), axis:.vertical)
+            .textFieldStyle(.plain).font(draftFont).lineLimit(1...7)
+            .padding(.horizontal,composerExpanded ? 12:2).padding(.vertical,10).accessibilityIdentifier("composer.text")
     }
 
     private var sendControl: some View {
-        Button(action: submit) {
+        Button(action: sendOrFinish) {
             NexusGlyph(symbol: streaming ? "stop.fill" : "arrow.up", size: 20, selected: true)
-                .foregroundStyle(ready ? Color.nexusTextPrimary : Color.nexusTextSecondary)
-                .frame(width: 48, height: 48).contentShape(Rectangle())
-                .nexusControlGlass(radius: 24, tint: sendTint, interactive: ready)
+                .foregroundStyle(streaming ? Color.white : (ready ? Color.nexusOnAccent:Color.nexusTextSecondary))
+                .frame(width:34,height:34)
+                .background(streaming ? Color.nexusDanger : (ready ? Color.nexusUserBubble:Color.clear),in:Circle())
+                .frame(width:48,height:48).contentShape(Rectangle())
         }
         .disabled(!ready).accessibilityLabel(streaming ? "停止生成" : "发送")
         .accessibilityIdentifier(streaming ? "composer.stop" : "composer.send")
@@ -1107,16 +1330,33 @@ private struct DotInput: View {
     @State private var showDictation = false
     @State private var audioAllowedSession: String?
     @State private var dictationCheck = UUID()
+    @State private var rawScope: NexusComposerScope?
+    @State private var dotMediaScope:NexusComposerScope?
     @State private var loading = false
     @State private var error: String?
     #endif
 
+    private func composerScope()->NexusComposerScope? {
+        guard model.authenticated,!model.locked,!model.dotStreaming,!model.dotPreparing,model.chatPrivacyPermits("hermes",model.dotSessionId) else{return nil}
+        return NexusComposerScope(server:model.serverURL,login:model.cookie,session:model.dotSessionId ?? "new:dot",turn:model.dotRun.uuidString+":"+model.dotDraftEpoch.uuidString,privacyEpoch:NexusChatPrivacy.shared.policy.epoch)
+    }
+    private func mediaScope()->NexusComposerScope? {
+        guard let scope=composerScope() else{return nil}
+        return NexusComposerScope(server:scope.server,login:scope.login,session:scope.session,turn:model.dotRun.uuidString,privacyEpoch:scope.privacyEpoch)
+    }
     private func submit() {
+        #if os(iOS)
+        rawScope=nil;dotMediaScope=nil;dictationCheck=UUID();showDictation=false;loading=false;photo=nil
+        #endif
         if model.dotStreaming || model.dotPreparing { Task { await model.stopDot() }; return }
         let text = model.dotDraft
         let photos = model.dotPhotos
         let files = model.dotFiles
-        Task { await model.sendDot(text, photos: photos, files: files) }
+        let epoch=model.dotDraftEpoch,origin=composerScope()
+        Task { @MainActor in
+            guard let origin,origin==composerScope(),model.dotDraftEpoch==epoch else{return}
+            await model.sendDot(text,photos:photos,files:files)
+        }
     }
     var body: some View {
         #if os(iOS)
@@ -1155,11 +1395,11 @@ private struct DotInput: View {
             .sheet(isPresented:$showModelPanel) { ModelPanel(model:model,dot:true,choice:model.dotRoute) }
             ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing,
                       hasFiles: !model.dotFiles.isEmpty || !model.dotPhotos.isEmpty,
-                      image: { error = nil; showPhoto = true }, file: { error = nil; showFile = true },
+                      image: { guard let scope=mediaScope() else{return};dotMediaScope=scope;error=nil;showPhoto=true }, file: {guard let scope=mediaScope() else{return};dotMediaScope=scope;error=nil;showFile=true },
                       camera: {
-                          if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true }
+                          if UIImagePickerController.isSourceTypeAvailable(.camera),let scope=mediaScope() {dotMediaScope=scope; showCamera=true}
                           else { error = "相机不可用" }
-                      }, skills: { showSkills = true }, microphone: openDictation,
+                      }, skills: { showSkills = true }, microphone: openDictation, dictationScope:composerScope,
                       pasteImage: {
                           guard model.dotPhotos.count < 4 else { error = "每次最多选择四张图片。"; return }
                           if let pasted = UIPasteboard.general.image, let data = pasted.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) {
@@ -1170,18 +1410,24 @@ private struct DotInput: View {
         }
         .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.16), value: model.dotPhotos.count)
         .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.16), value: model.dotFiles.count)
-        .sheet(isPresented: $showDictation, onDismiss: { dictationCheck = UUID(); audioAllowedSession = nil }) {
+        .onChange(of:mediaScope()) { scope in
+            if dotMediaScope != scope {dotMediaScope=nil;loading=false;photo=nil;showPhoto=false;showFile=false;showCamera=false}
+        }
+        .sheet(isPresented: $showDictation, onDismiss: { dictationCheck = UUID(); audioAllowedSession = nil;rawScope=nil }) {
             // Raw M4A is an optional archived attachment, not model audio understanding.
             // Without a confirmed server capability the sheet still records locally,
             // previews/exports and inserts confirmed text only.
-            NexusDictationSheet(acceptAudio: audioReceiver) { text in
-                guard model.chatPrivacyPermits("hermes", model.dotSessionId) else { return }
+            let origin=rawScope
+            NexusDictationSheet(acceptAudio: audioReceiver,startInRawMode:true) { text in
+                guard let origin,origin==rawScope,origin==composerScope() else{return}
+                rawScope=nil
                 model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n") + text
             }
         }
-        .sheet(isPresented: $showCamera) {
+        .sheet(isPresented: $showCamera) { [origin=dotMediaScope] in
             NexusCameraPicker { image in
-                guard model.chatPrivacyPermits("hermes", model.dotSessionId) else { return }
+                guard let origin,origin==dotMediaScope,origin==mediaScope() else{return}
+                dotMediaScope=nil
                 if model.dotPhotos.count < 4, let data = image.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) { model.dotPhotos.append(jpeg) }
                 else { error = "图片超限或无法读取" }
             }
@@ -1200,22 +1446,23 @@ private struct DotInput: View {
         }
         .photosPicker(isPresented: $showPhoto, selection: $photo, matching: .images)
         .onChange(of: photo) { item in
-            guard let item else { return }
+            guard let item,let origin=dotMediaScope,origin==composerScope() else{return}
             guard model.dotPhotos.count < 4 else { error = "每次最多选择四张图片。"; photo = nil; return }
             loading = true
             let sid = model.dotSessionId
             Task {
-                defer { photo = nil; loading = false }
+                defer {if dotMediaScope==origin {photo=nil;loading=false;dotMediaScope=nil}}
                 guard let data = try? await item.loadTransferable(type: Data.self),
                       let jpeg = await Task.detached(priority: .userInitiated, operation: { Self.jpeg(data) }).value else {
-                    error = "无法读取图片，请换一张重试。"
+                    if origin==dotMediaScope,origin==mediaScope(){error = "无法读取图片，请换一张重试。"}
                     return
                 }
-                if model.authenticated && model.dotSessionId == sid && model.chatPrivacyPermits("hermes", sid) { model.dotPhotos.append(jpeg) }
+                if origin==dotMediaScope && origin==mediaScope() && model.authenticated && model.dotSessionId == sid && model.chatPrivacyPermits("hermes", sid) { model.dotPhotos.append(jpeg) }
             }
         }
-        .fileImporter(isPresented: $showFile, allowedContentTypes: [.item]) { result in
-            guard model.chatPrivacyPermits("hermes", model.dotSessionId), case let .success(url) = result else { return }
+        .fileImporter(isPresented: $showFile, allowedContentTypes: [.item]) { [origin=dotMediaScope] result in
+            guard let origin,origin==dotMediaScope,origin==mediaScope(),case let .success(url)=result else{return}
+            dotMediaScope=nil
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
@@ -1235,6 +1482,8 @@ private struct DotInput: View {
     // after its attachment endpoint acknowledges the extension. A missing list,
     // network error, logout, or session switch leaves text dictation available.
     private func openDictation() {
+        guard let scope=composerScope() else{return}
+        rawScope=scope
         audioAllowedSession = nil
         let check = UUID()
         dictationCheck = check
@@ -1244,14 +1493,14 @@ private struct DotInput: View {
         Task {
             guard let result = try? await model.client.decode(AttachmentListResponse.self, path: "api/agents/hermes/sessions/\(encoded)/attachments"),
                   result.allowed_extensions?.contains(where: { $0.lowercased() == ".m4a" }) == true,
-                  showDictation, model.authenticated, model.dotSessionId == sid, dictationCheck == check else { return }
+                  showDictation, rawScope==scope,composerScope()==scope, model.authenticated, model.dotSessionId == sid, dictationCheck == check else { return }
             audioAllowedSession = sid
         }
     }
     private var audioReceiver: ((Data) -> Bool)? {
-        guard model.authenticated, let sid = model.dotSessionId, audioAllowedSession == sid else { return nil }
+        guard model.authenticated, let scope=rawScope,scope==composerScope(),let sid = model.dotSessionId, audioAllowedSession == sid else { return nil }
         return { data in
-            guard model.authenticated, model.dotSessionId == sid, audioAllowedSession == sid,
+            guard rawScope==scope,composerScope()==scope,model.authenticated, model.dotSessionId == sid, audioAllowedSession == sid,
                   data.count > 1000, data.count <= 10_000_000 else {
                 error = "当前会话未确认音频附件支持，或录音文件超限。"; return false
             }

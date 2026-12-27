@@ -8,6 +8,8 @@ struct DuplexDisplay: Equatable {
     private(set) var turn = -1
     private(set) var retired = -1
     private(set) var userTurn = -1
+    private(set) var finalUserTurn = -1
+    private(set) var finalUserText = ""
     mutating func interrupt() {
         retired = max(turn,retired)
         assistant = ""
@@ -16,6 +18,7 @@ struct DuplexDisplay: Equatable {
         let speaker: String
         let turn: Int
         let text: String
+        let final: Bool?
     }
     mutating func apply(_ packet: String, blocked: Bool = false) {
         guard packet.utf8.count <= 8192,
@@ -23,8 +26,11 @@ struct DuplexDisplay: Equatable {
               value.turn >= 0, value.turn < 1_000_000 else { return }
         let line = String(value.text.trimmingCharacters(in:.whitespacesAndNewlines).suffix(360))
         switch value.speaker {
-        case "user" where value.turn >= userTurn:
+        case "user" where value.turn >= userTurn && value.turn > finalUserTurn:
             userTurn = value.turn; user = line
+            if value.final == true, value.turn > finalUserTurn, !line.isEmpty {
+                finalUserTurn=value.turn;finalUserText=line
+            }
         case "assistant" where !blocked && value.turn >= turn && value.turn > retired:
             turn = value.turn; assistant = line
         default: break

@@ -251,6 +251,7 @@ final class NexusDictation: ObservableObject {
     private var segment = UUID()
     private var retry: Task<Void, Never>?
     private var consecutiveFailures = 0
+    private var composerFinalizing = false
     var level: Double { router.level }
     /// The published flag records ownership; it is not evidence that the
     /// system engine still runs after an asynchronous route reconfiguration.
@@ -301,6 +302,9 @@ final class NexusDictation: ObservableObject {
         let token = lifecycle
         defer { if lifecycle == token { starting = false } }
         problem = nil
+        event = nil
+        text = ""
+        composerFinalizing = false
         permissionDenied = false
         let authorization = await withCheckedContinuation { (continuation: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
             SFSpeechRecognizer.requestAuthorization { status in continuation.resume(returning: status) }
@@ -462,12 +466,30 @@ final class NexusDictation: ObservableObject {
                         self.retry = nil
                         self.beginSegment()
                     }
-                } else if terminal {
-                    self.stop()
-                    if error != nil { self.problem = "本机听写中断，已有文字请先核对。" }
+                } else {
+                    if result != nil || terminal {
+                        self.event = DuplexRecognitionEvent(segment:id,text:self.text,final:final,failed:error != nil)
+                    }
+                    if terminal {
+                        self.stop()
+                        if error != nil { self.problem = "本机听写中断，已有文字请先核对。" }
+                    }
                 }
             }
         }
+    }
+
+    /// Stop capturing new audio, but preserve the exact recognizer/request
+    /// generation until Apple reports an actual final result. Cancellation
+    /// still calls stop(), which invalidates both old tap and callbacks.
+    func finishComposerAudio() -> Bool {
+        guard !duplex,active,!composerFinalizing,let current=request else{return false}
+        composerFinalizing=true
+        router.endCapture()
+        if let audio {audio.stop();audio.inputNode.removeTap(onBus:0)}
+        audio=nil;active=false
+        current.endAudio()
+        return true
     }
 
     private func retireSegment(retainingGap: Bool = false) {
@@ -484,6 +506,7 @@ final class NexusDictation: ObservableObject {
         router.endCapture() // retire old taps before releasing anything or changing generation
         lifecycle = UUID()
         starting = false
+        composerFinalizing = false
         retry?.cancel()
         retry = nil
         retireSegment()
@@ -513,7 +536,8 @@ struct NexusDictationSheet: View {
     let acceptAudio: ((Data) -> Bool)?
     let accept: (String) -> Void
 
-    init(acceptAudio: ((Data) -> Bool)? = nil, accept: @escaping (String) -> Void) {
+    init(acceptAudio: ((Data) -> Bool)? = nil,startInRawMode:Bool=false, accept: @escaping (String) -> Void) {
+        _rawMode=State(initialValue:startInRawMode)
         self.acceptAudio = acceptAudio
         self.accept = accept
     }

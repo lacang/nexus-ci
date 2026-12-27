@@ -10,12 +10,13 @@ private struct QuickSavedMessage: Codable {
     var attachments: [AttachmentItem]
     var images: [Data]
     var model: String?
+    var delivery: NexusDeliveryEvidence?
     init(_ message: ChatMessage) {
         id=message.id; role=message.role; text=message.text; ts=message.ts
-        interrupted=message.interrupted; attachments=message.attachments; images=message.localImages; model=message.model
+        interrupted=message.interrupted; attachments=message.attachments; images=message.localImages; model=message.model; delivery=message.delivery
     }
     var message: ChatMessage {
-        ChatMessage(id:id,role:role,text:text,ts:ts,interrupted:interrupted,attachments:attachments,localImages:images,model:model)
+        ChatMessage(id:id,role:role,text:text,ts:ts,interrupted:interrupted,attachments:attachments,localImages:images,model:model,delivery:delivery)
     }
 }
 private struct QuickSavedThread: Codable {

@@ -135,6 +135,10 @@ struct ModelChatView: View {
     private var actualModel: String { session?.model ?? provider?.selected_model ?? provider?.models?.first ?? "" }
     private var messages: [ChatMessage] { model.providerMessages[providerId] ?? [] }
     private var streaming: Bool { model.providerStreaming[providerId] == true }
+    private func inlineProviderScope()->NexusComposerScope? {
+        guard model.authenticated,!model.locked,!streaming,!preparingSend,draftStorageReady,model.chatPrivacyPermits("provider:"+providerId,session?.id) else{return nil}
+        return NexusComposerScope(server:model.serverURL,login:model.cookie,session:"provider:"+providerId+":"+(session?.id ?? "new"),turn:model.providerTurns[providerId]?.uuidString ?? "idle",privacyEpoch:privacy.policy.epoch)
+    }
     private var draft: Binding<String> {
         $draftText
     }
@@ -204,7 +208,7 @@ struct ModelChatView: View {
             }
             ConversationFeed(messages: messages, pending: model.providerPendingText[providerId] ?? "",
                              status: model.providerPendingStatus[providerId] ?? "", streaming: streaming,
-                             conversationKey:session.map { "provider:"+providerId+":"+$0.id },scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction)
+                             conversationKey:session.map { "provider:"+providerId+":"+$0.id },receiptModel:model,receiptContext:session.map{NexusReceiptContext(scope:"provider:"+providerId,session:$0.id,provider:true)},scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction)
                 .id(model.providerCurrentSession[providerId])
             composer
         }
@@ -294,7 +298,7 @@ struct ModelChatView: View {
                 }.font(.caption).padding(.horizontal,NexusSpace.md).disabled(streaming || actualModel.isEmpty)
             }
             ChatInput(text: draft, streaming: streaming, hasFiles: !pendingImages.isEmpty || !pendingFiles.isEmpty,
-                      image: { pickerOrigin=pickerKey; showImagePicker = true }, file: { pickerOrigin=pickerKey; showFilePicker = true }, skills: { openShared(kind:"skill") }, connectors: { openShared(kind:"connector") }) {
+                      image: { pickerOrigin=pickerKey; showImagePicker = true }, file: { pickerOrigin=pickerKey; showFilePicker = true }, skills: { openShared(kind:"skill") }, connectors: { openShared(kind:"connector") },dictationScope:inlineProviderScope) {
                 if streaming {
                     Task { await model.stopProvider(providerId) }
                 } else {
@@ -611,6 +615,18 @@ struct HermesChatView: View {
     private var session: SessionItem? {
         (model.chatSessions[agent] ?? []).first { $0.id == model.currentSessionId[agent] }
     }
+    @State private var composerCommit=UUID()
+    @State private var mediaOrigin:NexusComposerScope?
+    @State private var confirmOldDraft=false
+    @State private var sendingComposer=false
+    private func mediaHermesScope()->NexusComposerScope? {
+        guard let s=inlineHermesScope() else{return nil}
+        return NexusComposerScope(server:s.server,login:s.login,session:s.session,turn:composerCommit.uuidString,privacyEpoch:s.privacyEpoch)
+    }
+    private func inlineHermesScope()->NexusComposerScope? {
+        guard model.authenticated,!model.locked,!streaming,!sendingComposer,!model.legacyPreparing.contains(agent),model.chatPrivacyPermits(agent,model.currentSessionId[agent]) else{return nil}
+        return NexusComposerScope(server:model.serverURL,login:model.cookie,session:model.currentSessionId[agent] ?? "new:hermes",turn:composerCommit.uuidString+":"+(model.legacySendTurns[agent]?.uuidString ?? "idle")+":"+(model.legacyDraftEpochs[agent]?.uuidString ?? "none"),privacyEpoch:privacy.policy.epoch)
+    }
     private var draft: Binding<String> {
         Binding(get: { model.draft(for: agent) }, set: { model.setDraft($0, for: agent) })
     }
@@ -648,7 +664,7 @@ struct HermesChatView: View {
                     .padding(.bottom, NexusSpace.sm)
             }
             ConversationFeed(messages: messages, pending: model.pendingText[agent] ?? "",
-                             status: model.pendingStatus[agent] ?? "", streaming: streaming, conversationKey:model.currentSessionId[agent].map { "hermes:"+$0 },scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction) { item in
+                             status: model.pendingStatus[agent] ?? "", streaming: streaming, conversationKey:model.currentSessionId[agent].map { agent+":"+$0 },receiptModel:model,receiptContext:model.currentSessionId[agent].map{NexusReceiptContext(scope:agent,session:$0,provider:false)},scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction) { item in
                 guard let sid=model.currentSessionId[agent],item.session_id==sid,item.agent==agent else{return}
                 selectedAttachment = SelectedAttachment(item:item,agent:agent,sid:sid,loginScope:NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie))
             }.environment(\.historyImageLoader,model.historyImageLoader(agent:agent,sid:model.currentSessionId[agent],dot:false))
@@ -658,6 +674,10 @@ struct HermesChatView: View {
         .onAppear { movePicker(to: model.currentSessionId[agent]) }
         .onChange(of: model.currentSessionId[agent]) { movePicker(to: $0);savedReply=nil }
         .onDisappear { movePicker(to: nil) }
+        .confirmationDialog("旧版草稿没有会话回执，确认后仅恢复到编辑框，不会自动发送。",isPresented:$confirmOldDraft) {
+            Button("恢复到当前输入框"){model.recoverLegacyUnconfirmedDraft(agent)}
+            Button("取消",role:.cancel){}
+        }
         .sheet(isPresented: $model.showChatHistory) { sessionsSheet }
         .sheet(item:$savedReply){reply in NexusDocumentEditor(draft:reply,model:model,onSave:saveReply)}
         .sheet(item: $selectedAttachment) { sel in
@@ -689,18 +709,28 @@ struct HermesChatView: View {
                 Text(err).font(NexusFont.caption).foregroundStyle(Color.nexusDanger)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, NexusSpace.md)
             }
+            if model.legacyUnconfirmedDrafts[agent] != nil,draft.wrappedValue.isEmpty,!streaming,!sendingComposer {
+                Button("核对旧版未绑定草稿") {confirmOldDraft=true}.font(.caption).foregroundStyle(.secondary)
+            }
             ChatInput(text: draft, streaming: streaming, hasFiles: !pickerImages.isEmpty || !pickerFiles.isEmpty,
-                      image: { showImagePicker = true }, file: { showFilePicker = true }) {
+                      image: {mediaOrigin=mediaHermesScope();showImagePicker=mediaOrigin != nil}, file: {mediaOrigin=mediaHermesScope();showFilePicker=mediaOrigin != nil},dictationScope:inlineHermesScope) {
                 if streaming {
                     Task { await model.stop(agent) }
                 } else {
+                    guard !sendingComposer,let scope=inlineHermesScope() else{return}
+                    composerCommit=UUID();sendingComposer=true;mediaOrigin=nil
                     let text = model.draft(for: agent)
                     let imgs = pickerImages
                     let files = pickerFiles
-                    Task {
-                        await model.send(agent, text: text, images: imgs, files: files)
-                        pickerImages = []
-                        pickerFiles = []
+                    let token=composerCommit,epoch=model.legacyDraftEpochs[agent]
+                    Task { @MainActor in
+                        defer {if composerCommit==token {sendingComposer=false}}
+                        guard model.legacyDraftEpochs[agent]==epoch else{return}
+                        let submitted=await model.send(agent, text: text, images: imgs, files: files)
+                        guard submitted,composerCommit==token,model.authenticated,model.serverURL==scope.server,model.cookie==scope.login,
+                              (model.currentSessionId[agent]==scope.session || scope.session=="new:hermes") else{return}
+                        if pickerImages.starts(with:imgs) {pickerImages.removeFirst(imgs.count)}
+                        let sentIDs=Set(files.map(\.id));pickerFiles.removeAll{sentIDs.contains($0.id)}
                     }
                 }
             }
@@ -817,6 +847,8 @@ struct HermesChatView: View {
 
     private func movePicker(to sid: String?) {
         if pickerSid == sid { return }
+        if pickerSid==nil,sid != nil,sendingComposer {pickerSid=sid;return}
+        mediaOrigin=nil
         if let key = model.chatPrivacyKey(agent, pickerSid) {
             privacy.stashPicker(.init(photos: pickerImages, files: pickerFiles), key: key)
         }
@@ -826,7 +858,8 @@ struct HermesChatView: View {
         }
     }
     private func handlePick(_ result: Result<URL, Error>, imageOnly: Bool) {
-        guard model.chatPrivacyPermits(agent, model.currentSessionId[agent]) else { return }
+        guard let origin=mediaOrigin,origin==mediaHermesScope(),model.chatPrivacyPermits(agent, model.currentSessionId[agent]) else{return}
+        mediaOrigin=nil
         switch result {
         case .success(let url):
             let scoped = url.startAccessingSecurityScopedResource()

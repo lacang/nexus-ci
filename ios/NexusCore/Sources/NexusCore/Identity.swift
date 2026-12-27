@@ -16,8 +16,8 @@ struct NexusBackdrop: View {
     @Environment(\.accessibilityReduceMotion) var reduced
     @State private var drift = false
     init(followPersona:Bool=false) { self.followPersona=followPersona }
-    static let colors: [Color] = [.pink,.indigo,.blue,.teal,.orange,.purple,.primary]
-    static func tint(_ i: Int) -> Color { colors.indices.contains(i) ? colors[i] : .pink }
+    static let colors:[Color]=NexusThemePalette.presets.map(\.color)
+    static func tint(_ i:Int)->Color{NexusThemePalette.preset(i).color}
     var body: some View {
         ZStack {
             Color.chatPaper

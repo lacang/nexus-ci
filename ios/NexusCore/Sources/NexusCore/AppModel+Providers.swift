@@ -68,7 +68,8 @@ extension AppModel {
             guard providerCurrentSession[providerId] == sid, providerStreaming[providerId] != true, chatPrivacyPermits("provider:" + providerId, sid) else { return }
             providerMessages[providerId] = (r.messages ?? []).compactMap { m in
                 guard let role = m.role, let content = m.content, !content.isEmpty else { return nil }
-                return ChatMessage(role: role, text: content, ts: m.ts ?? 0, model: m.model)
+                let evidence=m.request_id.map {NexusDeliveryEvidence(requestID:$0,initiated:role=="user",accepted:role=="user",consumed:role=="assistant")}
+                return ChatMessage(role: role, text: content, ts: m.ts ?? 0, model: m.model,delivery:evidence)
             }
             if let u = r.usage { providerUsage[providerId] = u }
             if let s = r.session, var list = providerSessions[providerId], let idx = list.firstIndex(where: { $0.id == s.id }) {
@@ -187,11 +188,12 @@ extension AppModel {
         guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return .notDispatched }
         guard !Task.isCancelled,authenticated,providerStreaming[providerId] != true else { return .notDispatched }
         let targetServer=serverURL
+        let targetCookie=cookie
         if let expectedSession,providerCurrentSession[providerId] != expectedSession {return .notDispatched}
         if providerCurrentSession[providerId] == nil || providerCurrentSession[providerId]?.isEmpty == true {
             guard let created=await newProviderSession(providerId),providerCurrentSession[providerId]==created else { return .notDispatched }
         }
-        guard !Task.isCancelled,authenticated,serverURL==targetServer,providerStreaming[providerId] != true,
+        guard !Task.isCancelled,authenticated,serverURL==targetServer,cookie==targetCookie,providerStreaming[providerId] != true,
               let sid = providerCurrentSession[providerId], !sid.isEmpty else { return .notDispatched }
         guard chatPrivacyPermits("provider:" + providerId, sid) else { return .notDispatched }
         let selectedModel = providerCurrentSessionInfo(providerId)?.model ?? provider(providerId)?.selected_model ?? provider(providerId)?.models?.first ?? ""
@@ -207,7 +209,8 @@ extension AppModel {
         }
         let localText = trimmed.isEmpty ? (files.isEmpty ? "［图片］" : "［附件］") : trimmed
         let localImages = images.compactMap { Data(base64Encoded: $0.data) }
-        providerMessages[providerId, default: []].append(ChatMessage(role: "user", text: localText, localImages: localImages))
+        let turn = requestID ?? UUID()
+        providerMessages[providerId, default: []].append(ChatMessage(role: "user", text: localText, localImages: localImages, delivery:.init(requestID:turn.uuidString)))
         if consumeComposer { setProviderDraft("", for: providerId) }
         providerStreaming[providerId] = true
         providerPendingText[providerId] = ""
@@ -221,7 +224,7 @@ extension AppModel {
         if !images.isEmpty {
             payload["images"] = images.map { ["media_type": $0.media_type, "data": $0.data] }
         }
-        let turn = requestID ?? UUID(); providerTurns[providerId] = turn
+        providerTurns[providerId] = turn
         payload["request_id"] = turn.uuidString
         let body = jsonBody(payload)
         var finished = false
@@ -230,12 +233,12 @@ extension AppModel {
         var streamError: String?
         do {
             try await streamSSE(path: "api/chat/sessions/\(enc(sid))/messages", body: body) { ev in
-                guard providerTurns[providerId] == turn, !finished else { return }
+                guard providerTurns[providerId] == turn, !finished, authenticated, !locked, serverURL==targetServer,cookie==targetCookie,providerCurrentSession[providerId]==sid,chatPrivacyPermits("provider:"+providerId,sid) else { return }
                 switch ev.type {
                 case "status":
                     providerPendingStatus[providerId] = activityLabel(ev.stage)
                 case "delta":
-                    if ev.reasoning != true { providerPendingText[providerId, default: ""] += ev.text ?? ""; providerPendingStatus[providerId] = "" }
+                    if ev.reasoning != true,let text=ev.text,!text.isEmpty { providerMessages[providerId,default:[]].noteConsumed(turn.uuidString);providerPendingText[providerId, default: ""] += text; providerPendingStatus[providerId] = "" }
                 case "tool":
                     if ev.phase == "started" { onToolDispatch?(ev.name ?? "工具") }
                     let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : ev.phase == "failed" ? "工具失败 · \(ev.name ?? "工具")" : ev.phase == "interrupted" ? "本机调用已中断" : ev.phase == "completed" ? "工具完成 · \(ev.name ?? "工具")" : "工具状态未确认"
@@ -244,7 +247,8 @@ extension AppModel {
                     finished = true
                     let answer = NexusFinalReplyText.resolve(structured:ev.messageText,plain:ev.text,streamed:providerPendingText[providerId] ?? "")
                     hasCompleteReply = !answer.isEmpty
-                    providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: answer.isEmpty ? "（本轮未产生文本）" : answer, model: ev.messageModel,publicReceipt:ev.public_receipt))
+                    if hasCompleteReply {providerMessages[providerId,default:[]].noteConsumed(turn.uuidString)}
+                    providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: answer.isEmpty ? "（本轮未产生文本）" : answer, model: ev.messageModel,publicReceipt:ev.public_receipt,delivery:.init(requestID:turn.uuidString,initiated:false,consumed:hasCompleteReply)))
                     if let u = ev.usage { providerUsage[providerId] = u }
                     providerPendingText[providerId] = ""
                     providerPendingStatus[providerId] = ""
@@ -256,7 +260,7 @@ extension AppModel {
                     break
                 }
             }
-            guard providerTurns[providerId] == turn,serverURL==targetServer,providerCurrentSession[providerId]==sid else { return .needsReview }
+            guard providerTurns[providerId] == turn,serverURL==targetServer,cookie==targetCookie,providerCurrentSession[providerId]==sid else { return .needsReview }
             if !finished && providerStreaming[providerId] == true {
                 let partial = providerPendingText[providerId] ?? ""
                 if let err = streamError {
@@ -268,7 +272,7 @@ extension AppModel {
                 }
             }
         } catch {
-            guard providerTurns[providerId] == turn,serverURL==targetServer,providerCurrentSession[providerId]==sid else { return .needsReview }
+            guard providerTurns[providerId] == turn,serverURL==targetServer,cookie==targetCookie,providerCurrentSession[providerId]==sid else { return .needsReview }
             if providerStreaming[providerId] == true {
                 let partial = providerPendingText[providerId] ?? ""
                 let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

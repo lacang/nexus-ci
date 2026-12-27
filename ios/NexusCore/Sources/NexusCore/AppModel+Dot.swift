@@ -20,7 +20,7 @@ extension AppModel {
             dotStatus = s
             if let e = s.error, !e.isEmpty { errors.append(e) }
             if !dotStreaming && !dotPreparing, let id = s.session_id, !id.isEmpty {
-                if dotSessionId != id { stashDotDraft(dotSessionId); dotCompletionStamp = nil }
+                if dotSessionId != id { stashDotDraft(dotSessionId,switching:true); dotCompletionStamp = nil }
                 dotSessionId = id
             }
             if dotMemory == nil { dotMemory = s.memory }
@@ -99,13 +99,15 @@ extension AppModel {
 
     @discardableResult
     public func newDotSession(title: String? = nil) async -> String? {
+        let initial=dotSessionId,bound=client,run=dotRun
         var payload: [String: Any] = [:]
         if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payload["title"] = title }
         do {
             let r: DotSessionResponse = try await decode(DotSessionResponse.self, path: "api/dot/sessions", method: "POST", payload: payload)
             try Task.checkCancellation()
+            guard historyLoginMatches(bound),dotSessionId==initial,dotRun==run else{return "会话或登录已变化，本轮未发送"}
             guard let s = r.session, let sid = s.id, !sid.isEmpty else { return "服务端未返回 Dot 会话" }
-            stashDotDraft(dotSessionId)
+            stashDotDraft(dotSessionId,switching:true)
             dotCompletionStamp = nil
             dotSessionId = sid
             dotMessages = []
@@ -113,7 +115,7 @@ extension AppModel {
             if !dotPreparing { await refreshDot() }
             return nil
         } catch {
-            if Task.isCancelled { return nil }
+            if Task.isCancelled || !historyLoginMatches(bound) || dotSessionId != initial || dotRun != run { return "会话或登录已变化，本轮未发送" }
             let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             dotError = msg
             return msg
@@ -122,13 +124,15 @@ extension AppModel {
 
     public func sendDot(_ text: String, photos: [Data] = [], files: [PendingAttachment] = [], requestID: UUID? = nil, consumeComposer: Bool = true, onToolDispatch: ((String) -> Void)? = nil) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let draftEpoch=dotDraftEpoch
+        let sentPhotoSlots=consumeComposer && dotPhotos==photos ? Set(dotPhotoSlotIDs):Set<UUID>()
         guard chatPrivacyPermits("hermes", dotSessionId) else { return }
         guard !Task.isCancelled, !dotStreaming, !dotPreparing, !trimmed.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
         if authenticated,!locked,consumeComposer,requestID==nil,photos.isEmpty,files.isEmpty {
             if ["查看模型供应商","查看供应商设置","查看已配置供应商"].contains(trimmed) {
                 let rows=providers.map{p in p.name+"："+(p.isConfigured && p.isEnabled ? "已配置并启用（连接状态未在此验证）":"未启用或未配置")}
                 NexusDotSettingsInbox.shared.notice=rows.isEmpty ? "当前服务器没有返回可确认的供应商目录。":rows.joined(separator:"\n")
-                if dotDraft.trimmingCharacters(in:.whitespacesAndNewlines)==trimmed{dotDraft=""}
+                if dotDraftEpoch==draftEpoch && dotDraft.trimmingCharacters(in:.whitespacesAndNewlines)==trimmed{dotDraft=""}
                 return
             }
             if ["确认设置","应用设置","确认应用设置","取消设置","拒绝设置"].contains(trimmed) {
@@ -136,7 +140,7 @@ extension AppModel {
                 if ["取消设置","拒绝设置"].contains(trimmed) {inbox.discard();inbox.notice="本次设置提案已取消，没有更改。"}
                 else if !inbox.hasPending {inbox.notice="没有等待确认的设置提案。"}
                 else {await inbox.approve(self)}
-                if dotDraft.trimmingCharacters(in:.whitespacesAndNewlines)==trimmed {dotDraft=""}
+                if dotDraftEpoch==draftEpoch && dotDraft.trimmingCharacters(in:.whitespacesAndNewlines)==trimmed {dotDraft=""}
                 return
             }
         }
@@ -146,7 +150,7 @@ extension AppModel {
            let receipt=NexusDotSettings.direct(trimmed) {
             NexusDotSettingsInbox.shared.discard()
             NexusDotSettingsInbox.shared.notice=receipt
-            if dotDraft.trimmingCharacters(in:.whitespacesAndNewlines)==trimmed{dotDraft=""}
+            if dotDraftEpoch==draftEpoch && dotDraft.trimmingCharacters(in:.whitespacesAndNewlines)==trimmed{dotDraft=""}
             return
         }
         if !consumeComposer && requestID != nil && NexusDotSettings.proposalIntent(trimmed) != nil {
@@ -161,23 +165,24 @@ extension AppModel {
         dotPreparing = true
         dotError = nil
         let route = dotRoute
-        let job = Task { await performDot(trimmed, photos:photos, files:files, run:run, route:route, consumeComposer:consumeComposer, allowSettingsProposal:requestID==nil, onToolDispatch:onToolDispatch) }
+        let job = Task { await performDot(trimmed, photos:photos, files:files, run:run, route:route, consumeComposer:consumeComposer, draftEpoch:draftEpoch,sentPhotoSlots:sentPhotoSlots, allowSettingsProposal:requestID==nil, onToolDispatch:onToolDispatch) }
         dotJob = job
         await job.value
     }
 
-    private func performDot(_ trimmed:String, photos:[Data], files:[PendingAttachment], run:UUID, route:RouteChoice, consumeComposer:Bool, allowSettingsProposal:Bool, onToolDispatch:((String) -> Void)?) async {
+    private func performDot(_ trimmed:String, photos:[Data], files:[PendingAttachment], run:UUID, route:RouteChoice, consumeComposer:Bool, draftEpoch:UUID,sentPhotoSlots:Set<UUID>, allowSettingsProposal:Bool, onToolDispatch:((String) -> Void)?) async {
         defer {
             if run == dotRun {
                 dotPreparing = false; dotStreaming = false; dotJob = nil
                 dotPendingText = ""; dotPendingStatus = ""
             }
         }
-        guard run == dotRun, authenticated else { return }
+        let originClient=client
+        guard run == dotRun, historyLoginMatches(originClient) else { return }
         if dotSessionId == nil || dotSessionId?.isEmpty == true {
             if let err = await newDotSession() { dotError = err; return }
         }
-        guard run == dotRun else { return }
+        guard run == dotRun,historyLoginMatches(originClient) else { return }
         guard let sid = dotSessionId, !sid.isEmpty else {
             dotError = "Dot 会话尚未就绪"
             return
@@ -186,12 +191,13 @@ extension AppModel {
         var uploaded: [AttachmentItem] = []
         for file in files {
             do {
-                let item = try await client.uploadAttachment(agent: "hermes", sid: sid, name: file.name,
+                let item = try await originClient.uploadAttachment(agent: "hermes", sid: sid, name: file.name,
                                                              mimeType: file.mimeType, data: file.data)
                 guard let ref = item.ref, !ref.isEmpty else {
                     dotError = "附件未返回引用，请重新选择。"
                     return
                 }
+                guard run==dotRun,historyLoginMatches(originClient),dotSessionId==sid,chatPrivacyPermits("hermes",sid) else{return}
                 uploaded.append(item)
             } catch {
                 guard run == dotRun else { return }
@@ -199,7 +205,7 @@ extension AppModel {
                 return
             }
         }
-        guard run == dotRun, authenticated, dotSessionId == sid else { return }
+        guard run == dotRun,historyLoginMatches(originClient),dotSessionId==sid,chatPrivacyPermits("hermes",sid) else{return}
         let refs = uploaded.compactMap { $0.ref }
         let settingIntent=allowSettingsProposal ? NexusDotSettings.proposalIntent(trimmed):nil
         let settingFence=settingIntent != nil ? NexusDotSettingsInbox.shared.bind(self):nil
@@ -226,12 +232,14 @@ extension AppModel {
         } else {instruction=trimmed}
         let content = ([instruction] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
         let baseline = dotMessages.count
-        dotMessages.append(ChatMessage(role: "user", text: trimmed, attachments: uploaded, localImages: photos))
+        dotMessages.append(ChatMessage(role: "user", text: trimmed, attachments: uploaded, localImages: photos, delivery:.init(requestID:run.uuidString)))
         if consumeComposer {
-            dotFiles = []
-            dotPhotos = []
-            if dotDraft.trimmingCharacters(in:.whitespacesAndNewlines) == trimmed { dotDraft = "" }
+            let sentIDs=Set(files.map(\.id));dotFiles.removeAll{sentIDs.contains($0.id)}
+            dotPhotos=zip(dotPhotoSlotIDs,dotPhotos).filter{!sentPhotoSlots.contains($0.0)}.map{$0.1}
+            if dotDraftEpoch==draftEpoch && dotDraft.trimmingCharacters(in:.whitespacesAndNewlines) == trimmed {dotDraft=""}
+            discardStoredDotDraft(sid)
         }
+        let consumedEpoch=dotDraftEpoch
         dotPreparing = false
         dotStreaming = true
         dotPendingText = ""
@@ -255,18 +263,22 @@ extension AppModel {
         let body = jsonBody(data)
         let endpoint = route.model.isEmpty ? "message":"routed-message"
         do {
-            try await streamSSE(path: "api/agents/hermes/sessions/\(enc(sid))/\(endpoint)", body: body) { ev in
-                guard authenticated, dotSessionId == sid, run == dotRun, !finished else { return }
+            try await streamSSE(path: "api/agents/hermes/sessions/\(enc(sid))/\(endpoint)", body: body,boundClient:originClient) { ev in
+                guard historyLoginMatches(originClient),chatPrivacyPermits("hermes",sid),dotSessionId==sid,run==dotRun,!finished else{return}
                 accepted = true
                 switch ev.type {
                 case "delta":
-                    dotPendingStatus = ""; dotPendingText += ev.text ?? ""
+                    if ev.reasoning != true, let text=ev.text,!text.isEmpty {
+                        dotMessages.noteConsumed(run.uuidString)
+                        dotPendingStatus = ""; dotPendingText += text
+                    }
                 case "status":
                     dotPendingStatus = activityLabel(ev.stage)
                 case "tool":
                     let tool = ev.name ?? "工具"
                     switch ev.phase ?? "" {
                     case "started":
+                        dotMessages.noteConsumed(run.uuidString)
                         dotPendingStatus = "正在调用 " + tool
                         if chatPrivacyPermits("hermes", sid), !Task.isCancelled { onToolDispatch?(tool) }
                     case "completed": dotPendingStatus = "工具完成 · " + tool
@@ -279,7 +291,8 @@ extension AppModel {
                     let final = [ev.text, ev.messageText, dotPendingText].compactMap { $0 }.first(where: { !$0.isEmpty }) ?? ""
                     if !final.isEmpty {
                         finished = true
-                        dotMessages.append(ChatMessage(role: "assistant", text: final, model: ev.messageModel))
+                        dotMessages.noteConsumed(run.uuidString)
+                        dotMessages.append(ChatMessage(role: "assistant", text: final, model: ev.messageModel, delivery:.init(requestID:run.uuidString,initiated:false,consumed:true)))
                     }
                 case "error":
                     streamError = ev.messageText ?? ev.text ?? "运行失败"
@@ -289,7 +302,7 @@ extension AppModel {
                 }
             }
         } catch {
-            guard dotRun == run, !Task.isCancelled else { return }
+            guard dotRun==run,historyLoginMatches(originClient),dotSessionId==sid,chatPrivacyPermits("hermes",sid),!Task.isCancelled else{return}
             if let http = (error as? APIError)?.statusCode {
                 if http == 401 { handleUnauthorized(); return }
                 if !route.model.isEmpty && [404,409,504].contains(http) {
@@ -299,33 +312,40 @@ extension AppModel {
                 // Only definitive client rejection restores the draft; 409 may be a duplicate.
                 definitelyRejected = !accepted && [400,403,404,413,422].contains(http)
                 if definitelyRejected, dotMessages.count == baseline + 1 {
-                    dotMessages.removeLast()
+                    // Never resurrect a sent string into a newer draft. Retain the
+                    // rejected prompt in the visible history if a new draft exists.
+                    if consumeComposer,dotDraftEpoch==consumedEpoch,dotDraft.isEmpty {
+                        dotMessages.removeLast();dotDraft=trimmed
+                    } else if dotMessages.indices.contains(baseline) {
+                        dotMessages[baseline].interrupted=true
+                    }
                     if consumeComposer {
-                        if dotDraft.isEmpty { dotDraft = trimmed }
-                        dotPhotos = photos; dotFiles = files
+                        let existing=Set(dotFiles.map(\.id))
+                        dotFiles += files.filter{!existing.contains($0.id)}
+                        dotPhotos += photos.filter{!dotPhotos.contains($0)}
                     }
                 }
             } else if let network = error as? URLError {
                 streamError = nexusStreamTransportError(network)
             } else { streamError = nexusStreamTransportError(error) }
         }
-        guard authenticated, dotSessionId == sid, dotRun == run else { return }
+        guard historyLoginMatches(originClient),chatPrivacyPermits("hermes",sid),dotSessionId==sid,dotRun==run else{return}
         if !finished && definitelyRejected {
             dotError = streamError ?? "服务器拒绝了请求。"
         } else if !finished {
             // Reconcile even when a timeout occurs before the first SSE event.
             dotPendingStatus = "正在核对本轮回复…"
             if let recovered = await recoverReply(agent: "hermes", sid: sid, sent: content, baseline: baseline, requestID:run.uuidString,
-                                                   stillCurrent: { self.authenticated && self.dotSessionId == sid && self.dotStreaming && self.dotRun == run }) {
+                                                   stillCurrent: { self.historyLoginMatches(originClient) && self.chatPrivacyPermits("hermes",sid) && self.dotSessionId == sid && self.dotStreaming && self.dotRun == run }) {
                 dotMessages = recovered
                 finished = true
                 streamError = nil
-            } else if authenticated && dotSessionId == sid && dotRun == run {
-                if !dotPendingText.isEmpty { dotMessages.append(ChatMessage(role: "assistant", text: dotPendingText, interrupted: true)) }
+            } else if historyLoginMatches(originClient) && chatPrivacyPermits("hermes",sid) && dotSessionId == sid && dotRun == run {
+                if !dotPendingText.isEmpty { dotMessages.append(ChatMessage(role: "assistant", text: dotPendingText, interrupted: true, delivery:.init(requestID:run.uuidString,initiated:false))) }
                 dotError = streamError ?? "尚未确认服务器回复。请刷新会话；不会自动重复发送。"
             }
         }
-        guard authenticated, dotSessionId == sid, dotRun == run else { return }
+        guard historyLoginMatches(originClient),chatPrivacyPermits("hermes",sid),dotSessionId==sid,dotRun==run else{return}
         dotPendingText = ""
         dotPendingStatus = ""
         dotStreaming = false

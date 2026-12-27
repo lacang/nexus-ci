@@ -23,6 +23,9 @@ struct LiveTalk: View {
     @State private var showVoiceChoices=false
     @State private var capturePathMessage = ""
     @AppStorage("dot.face") private var storedPersona = Data()
+    @AppStorage("accentIndex") private var voiceThemeIndex=0
+    @AppStorage("nexus.customAccentHex") private var voiceThemeHex=""
+    @AppStorage("nexus.theme.followDot") private var voiceThemeFollowsDot=NexusThemePalette.initialFollowDot
     // Meter updates redraw the call several times per second; decoding the
     // complete persona (including assets/voice preferences) is not audio work.
     @State private var backgroundHue: Int?
@@ -100,7 +103,11 @@ struct LiveTalk: View {
     }
 
     private var avatarRegion: some View {
-        let tint = backgroundHue.flatMap { Persona.palette.indices.contains($0) ? Persona.palette[$0]:nil } ?? Color.nexusAccent
+        let tint:Color
+        if voiceThemeFollowsDot,let hue=backgroundHue,NexusThemePalette.dotPigments.indices.contains(hue){
+            tint=NexusThemePalette.color(NexusThemePalette.dotPigments[hue])
+        }else if voiceThemeFollowsDot{tint=Color.nexusThemePigment}
+        else{tint=NexusThemePalette.orbTint(preset:voiceThemeIndex,customHex:voiceThemeHex,followDot:false,persona:Persona())}
         return NexusPhoneFlowOrb(tint:tint, level:call.speaking ? call.playbackMeter:(input.active && !call.paused ? call.microphoneMeter:0),active:call.connectedAt != nil)
             .frame(maxWidth:230).aspectRatio(1,contentMode:.fit)
     }

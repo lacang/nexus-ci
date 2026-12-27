@@ -38,11 +38,11 @@ struct CodexView: View {
             HStack(spacing: NexusSpace.sm) {
                 Circle().fill(model.codexStatus?.online == true ? Color.nexusSuccess : Color.nexusTextTertiary).frame(width: 8, height: 8)
                 Text("Codex").font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
-                StatusPill(model.codexStatus?.online == true ? "在线" : "离线", tone: model.codexStatus?.online == true ? .success : .neutral)
+                StatusPill(model.codexStatus?.online == true ? "在线" : (model.codexStatus?.online == false ? "离线" : "状态未知"), tone: model.codexStatus?.online == true ? .success : .neutral)
                 if let v = model.codexStatus?.version, !v.isEmpty {
                     Text("v\(v)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                 }
-                if model.codexStatus?.auth == true { StatusPill("已认证", tone: .success) }
+                if let status = model.codexStatus { StatusPill(status.authDisplay, tone: status.auth == true ? .success : .neutral) }
                 Spacer()
                 Button { Task { await model.refreshCodex() } } label: {
                     Image(systemName: "arrow.clockwise").font(.caption)

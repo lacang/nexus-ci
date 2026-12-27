@@ -13,7 +13,7 @@ enum NexusDockDestination: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .home: return "首页"
+        case .home: return "工作台"
         case .agent: return "智能体"
         case .dsh: return "DSH"
         case .features: return "功能中心"

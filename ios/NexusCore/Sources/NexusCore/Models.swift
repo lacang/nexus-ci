@@ -41,21 +41,24 @@ public enum JSONValue: Codable, Equatable {
     public var stringValue: String? {
         switch self {
         case .string(let s): return s
-        case .number(let n): return n == n.rounded() ? String(Int(n)) : String(format: "%.2f", n)
+        case .number(let n):
+            guard n.isFinite else {return nil}
+            if n == n.rounded(),let i=Int(exactly:n){return String(i)}
+            return String(format:"%.2f",n)
         case .bool(let b): return b ? "是" : "否"
         default: return nil
         }
     }
     public var doubleValue: Double? {
         switch self {
-        case .number(let n): return n
-        case .string(let s): return Double(s)
+        case .number(let n): return n.isFinite ? n:nil
+        case .string(let s): guard let n=Double(s),n.isFinite else{return nil};return n
         default: return nil
         }
     }
     public var intValue: Int? {
         switch self {
-        case .number(let n): return Int(n)
+        case .number(let n): return Int(exactly:n.rounded(.towardZero))
         case .string(let s): return Int(s)
         default: return nil
         }
@@ -214,11 +217,12 @@ public struct ChatMessage: Identifiable, Equatable {
     public var localImages: [Data]
     public var unavailableImage = false
     public var model: String?
+    public var delivery: NexusDeliveryEvidence? = nil
     public var publicReceipt:ProviderPublicReceipt? = nil
-    public init(id: UUID = UUID(), role: String, text: String, ts: Int = Int(Date().timeIntervalSince1970 * 1000), interrupted: Bool = false, attachments: [AttachmentItem] = [], localImages: [Data] = [], model: String? = nil, publicReceipt:ProviderPublicReceipt? = nil) {
+    public init(id: UUID = UUID(), role: String, text: String, ts: Int = Int(Date().timeIntervalSince1970 * 1000), interrupted: Bool = false, attachments: [AttachmentItem] = [], localImages: [Data] = [], model: String? = nil, publicReceipt:ProviderPublicReceipt? = nil, delivery:NexusDeliveryEvidence? = nil) {
         self.id = id; self.role = role; self.text = text; self.ts = ts
         self.interrupted = interrupted; self.attachments = attachments
-        self.localImages = localImages; self.model = model; self.publicReceipt=publicReceipt
+        self.localImages = localImages; self.model = model; self.publicReceipt=publicReceipt; self.delivery=delivery
     }
 }
 
@@ -523,6 +527,7 @@ public struct ChatSessionsResponse: Codable { public var sessions: [ChatSessionI
 public struct ChatSessionResponse: Codable { public var session: ChatSessionInfo? }
 public struct ChatHistoryMessage: Codable, Equatable {
     public var id: String?
+    public var request_id: String?
     public var role: String?
     public var content: String?
     public var ts: Int?
@@ -896,6 +901,81 @@ public struct DshSchedulesResponse: Codable { public var items: [DshScheduleItem
 public struct DshUsageResponse: Codable { public var usage: JSONValue? }
 
 // MARK: - 设备 / 文件
+// Device panels may contain heterogeneous data from native tools and older bridges.
+/// Device API schema compatibility is conservative: unknown does not become false/zero.
+public func nexusDeviceWarningLabel(_ path:String)->String {
+    let root=path.split(whereSeparator:{$0=="." || $0=="["}).first.map(String.init) ?? path
+    let names=["online":"在线状态","hostname":"主机名","os":"操作系统","kernel":"内核","uptime_sec":"运行时长","metrics":"指标","containers":"容器","images":"镜像","services":"服务","cron":"定时任务","agents":"智能体","api_health":"接口状态","storage":"存储","backups":"备份","actions_allowed":"可执行操作","fetched_at":"采集时间","source":"来源","error":"错误信息","dsh":"DSH","codex":"Codex","processes":"进程","files_roots":"文件范围","capabilities":"设备能力","model":"设备型号","projects":"工程"]
+    let base=names[root] ?? "部分字段"
+    if path.hasSuffix(".size"){return base+"体积"}
+    if path.hasPrefix("metrics.") {
+        let child=["cpu":"CPU","memory":"内存","disk":"磁盘","network":"网络"][String(path.dropFirst("metrics.".count))]
+        return child ?? base
+    }
+    return base
+}
+private func devicePlainText(_ raw: String, limit: Int) -> String? {
+    guard raw.count <= limit,
+          !raw.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
+    let text=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+    return text.isEmpty ? nil:text
+}
+private func deviceSize(_ raw: JSONValue?) -> (Double?, String?) {
+    switch raw {
+    case .number(let n): return (n.isFinite && n >= 0 ? n : nil, nil)
+    case .string(let s):
+        guard let text=devicePlainText(s,limit:80) else{return (nil,nil)}
+        if let n = Double(text) {return n.isFinite && n >= 0 ? (n,text):(nil,nil)}
+        // Docker provides a human-readable number + unit. Never convert ambiguous decimal units to bytes.
+        guard text.range(of:#"^\d+(?:\.\d+)?\s*(?:B|kB|KB|MB|GB|TB|PB|EB|KiB|MiB|GiB|TiB|PiB|EiB)$"#,options:[.regularExpression,.caseInsensitive]) != nil else {return (nil,nil)}
+        return (nil,text)
+    default: return (nil,nil)
+    }
+}
+private func deviceAuth(_ raw: JSONValue?) -> Bool? {
+    switch raw {
+    case .bool(let b): return b
+    case .string(let s):
+        guard let value=devicePlainText(s,limit:120)?.lowercased() else{return nil}
+        // Mac adapter emits logged_in:<CLI method>. Codex's native adapter uses chatgpt/api_key.
+        if ["true","logged_in","chatgpt","api_key"].contains(value) { return true }
+        if value.hasPrefix("logged_in:"),
+           String(value.dropFirst("logged_in:".count)).range(of:#"^\s*(chatgpt|chatgpt account|api key|api_key)\s*$"#,options:.regularExpression) != nil {return true}
+        if ["false","not_logged_in"].contains(value) {return false}
+        return nil
+    default: return nil
+    }
+}
+private func deviceAuthText(_ raw: JSONValue?) -> String? {
+    guard case .string(let s)? = raw,let t=devicePlainText(s,limit:120) else{return nil}
+    // Only retain normalized status vocabulary; arbitrary CLI error text may include account/token material.
+    let value=t.lowercased()
+    if ["true","false","logged_in","not_logged_in","chatgpt","api_key","unknown","unavailable"].contains(value) {return t}
+    if value.hasPrefix("logged_in:"),value.dropFirst("logged_in:".count).range(of:#"^\s*(chatgpt|chatgpt account|api key|api_key)\s*$"#,options:.regularExpression) != nil {return t}
+    return nil
+}
+private extension KeyedDecodingContainer {
+    func deviceField<T: Decodable>(_ type: T.Type, _ key: Key, warnings: inout [String]) -> T? {
+        do { return try decodeIfPresent(type, forKey: key) }
+        catch { warnings.append(key.stringValue); return nil }
+    }
+    func deviceRows<T:Decodable>(_ type:T.Type,_ key:Key,warnings:inout [String])->[T]? {
+        guard contains(key) else{return nil}
+        do {
+            if try decodeNil(forKey:key) {return nil}
+            var rows=try nestedUnkeyedContainer(forKey:key)
+            var result=[T]()
+            while !rows.isAtEnd {
+                let index=rows.currentIndex
+                let row=try rows.superDecoder()
+                do {result.append(try T(from:row))}
+                catch {warnings.append("\(key.stringValue)[\(index)]")}
+            }
+            return result
+        }catch{warnings.append(key.stringValue);return nil}
+    }
+}
+
 public struct CpuMetrics: Codable, Equatable {
     public var cores: Int?
     public var usage_pct: Double?
@@ -924,6 +1004,18 @@ public struct ServerMetrics: Codable, Equatable {
     public var memory: MemMetrics?
     public var disk: DiskMetrics?
     public var network: NetMetrics?
+    public var decodeWarnings:[String]=[]
+    private enum CodingKeys:String,CodingKey{case cpu,memory,disk,network}
+}
+extension ServerMetrics {
+    public init(from decoder:Decoder)throws{
+        let c=try decoder.container(keyedBy:CodingKeys.self);var w=[String]()
+        cpu=c.deviceField(CpuMetrics.self,.cpu,warnings:&w)
+        memory=c.deviceField(MemMetrics.self,.memory,warnings:&w)
+        disk=c.deviceField(DiskMetrics.self,.disk,warnings:&w)
+        network=c.deviceField(NetMetrics.self,.network,warnings:&w)
+        decodeWarnings=w
+    }
 }
 public struct ServerContainer: Codable, Equatable {
     public var name: String?
@@ -935,8 +1027,33 @@ public struct ServerContainer: Codable, Equatable {
 public struct ServerImage: Codable, Equatable {
     public var repo: String?
     public var tag: String?
-    public var size: Double?
     public var id: String?
+    public var size: Double?
+    public var sizeText: String? = nil
+    public var sizeUnavailable:Bool=false
+    private enum CodingKeys: String, CodingKey { case repo, tag, id, size }
+}
+extension ServerImage {
+    public init(repo: String? = nil, tag: String? = nil, size: Double? = nil, id: String? = nil) {
+        self.repo = repo; self.tag = tag; self.size = size; self.id = id
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        repo = try? c.decodeIfPresent(String.self, forKey: .repo)
+        tag = try? c.decodeIfPresent(String.self, forKey: .tag)
+        id = try? c.decodeIfPresent(String.self, forKey: .id)
+        let raw = try? c.decodeIfPresent(JSONValue.self, forKey: .size)
+        (size, sizeText) = deviceSize(raw)
+        if let raw,raw != .null,size == nil && sizeText == nil{sizeUnavailable=true}
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(repo, forKey: .repo)
+        try c.encodeIfPresent(tag, forKey: .tag)
+        try c.encodeIfPresent(id, forKey: .id)
+        if let text = sizeText { try c.encode(text, forKey: .size) }
+        else { try c.encodeIfPresent(size, forKey: .size) }
+    }
 }
 public struct ServerService: Codable, Equatable {
     public var name: String?
@@ -969,8 +1086,31 @@ public struct ServerStorage: Codable, Equatable {
 }
 public struct ServerBackup: Codable, Equatable {
     public var path: String?
-    public var size: Double?
     public var mtime: JSONValue?
+    public var size: Double?
+    public var sizeText: String? = nil
+    public var sizeUnavailable:Bool=false
+    private enum CodingKeys: String, CodingKey { case path, mtime, size }
+}
+extension ServerBackup {
+    public init(path: String? = nil, size: Double? = nil, mtime: JSONValue? = nil) {
+        self.path = path; self.size = size; self.mtime = mtime
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        path = try? c.decodeIfPresent(String.self, forKey: .path)
+        mtime = try? c.decodeIfPresent(JSONValue.self, forKey: .mtime)
+        let raw = try? c.decodeIfPresent(JSONValue.self, forKey: .size)
+        (size, sizeText) = deviceSize(raw)
+        if let raw,raw != .null,size == nil && sizeText == nil{sizeUnavailable=true}
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(path, forKey: .path)
+        try c.encodeIfPresent(mtime, forKey: .mtime)
+        if let text = sizeText { try c.encode(text, forKey: .size) }
+        else { try c.encodeIfPresent(size, forKey: .size) }
+    }
 }
 public struct ServerPanel: Codable {
     public var online: Bool?
@@ -991,6 +1131,36 @@ public struct ServerPanel: Codable {
     public var fetched_at: Int?
     public var source: String?
     public var error: String?
+    public var decodeWarnings: [String] = []
+    private enum CodingKeys: String, CodingKey { case online, hostname, os, kernel, uptime_sec, metrics, containers, images, services, cron, agents, api_health, storage, backups, actions_allowed, fetched_at, source, error }
+}
+extension ServerPanel {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var warnings: [String] = []
+        online = c.deviceField(Bool.self, .online, warnings: &warnings)
+        hostname = c.deviceField(String.self, .hostname, warnings: &warnings)
+        os = c.deviceField(String.self, .os, warnings: &warnings)
+        kernel = c.deviceField(String.self, .kernel, warnings: &warnings)
+        uptime_sec = c.deviceField(Double.self, .uptime_sec, warnings: &warnings)
+        metrics = c.deviceField(ServerMetrics.self, .metrics, warnings: &warnings)
+        warnings += (metrics?.decodeWarnings ?? []).map{"metrics."+$0}
+        containers = c.deviceRows(ServerContainer.self, .containers, warnings: &warnings)
+        images = c.deviceRows(ServerImage.self, .images, warnings: &warnings)
+        if images?.contains(where:\.sizeUnavailable)==true {warnings.append("images.size")}
+        services = c.deviceRows(ServerService.self, .services, warnings: &warnings)
+        cron = c.deviceRows(ServerCron.self, .cron, warnings: &warnings)
+        agents = c.deviceRows(ServerAgent.self, .agents, warnings: &warnings)
+        api_health = c.deviceRows(ServerApiHealth.self, .api_health, warnings: &warnings)
+        storage = c.deviceRows(ServerStorage.self, .storage, warnings: &warnings)
+        backups = c.deviceRows(ServerBackup.self, .backups, warnings: &warnings)
+        if backups?.contains(where:\.sizeUnavailable)==true {warnings.append("backups.size")}
+        actions_allowed = c.deviceField([String].self, .actions_allowed, warnings: &warnings)
+        fetched_at = c.deviceField(Int.self, .fetched_at, warnings: &warnings)
+        source = c.deviceField(String.self, .source, warnings: &warnings)
+        error = c.deviceField(String.self, .error, warnings: &warnings)
+        decodeWarnings = warnings
+    }
 }
 public struct ContainerLogsResponse: Codable {
     public var name: String?
@@ -1009,6 +1179,31 @@ public struct MacDshInfo: Codable, Equatable {
 public struct MacCodexInfo: Codable, Equatable {
     public var version: String?
     public var auth: Bool?
+    public var authText: String? = nil
+    public var authDisplay: String {
+        if auth == true { return "已认证" }
+        if auth == false { return "未认证" }
+        return "认证状态未知"
+    }
+    private enum CodingKeys: String, CodingKey { case version, auth }
+}
+extension MacCodexInfo {
+    public init(version: String? = nil, auth: Bool? = nil) {
+        self.version = version; self.auth = auth
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try? c.decodeIfPresent(String.self, forKey: .version)
+        let raw = try? c.decodeIfPresent(JSONValue.self, forKey: .auth)
+        auth = deviceAuth(raw)
+        authText = deviceAuthText(raw)
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(version, forKey: .version)
+        if let text = authText { try c.encode(text, forKey: .auth) }
+        else { try c.encodeIfPresent(auth, forKey: .auth) }
+    }
 }
 public struct DeviceCapability: Codable, Equatable, Identifiable {
     public var name: String?
@@ -1112,6 +1307,32 @@ public struct MacPanel: Codable {
     public var fetched_at: Int?
     public var source: String?
     public var error: String?
+    public var decodeWarnings: [String] = []
+    private enum CodingKeys: String, CodingKey { case online, hostname, os, model, uptime_sec, metrics, projects, dsh, codex, processes, services, files_roots, capabilities, actions_allowed, fetched_at, source, error }
+}
+extension MacPanel {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var warnings: [String] = []
+        online = c.deviceField(Bool.self, .online, warnings: &warnings)
+        hostname = c.deviceField(String.self, .hostname, warnings: &warnings)
+        os = c.deviceField(String.self, .os, warnings: &warnings)
+        model = c.deviceField(String.self, .model, warnings: &warnings)
+        uptime_sec = c.deviceField(Double.self, .uptime_sec, warnings: &warnings)
+        metrics = c.deviceField(JSONValue.self, .metrics, warnings: &warnings)
+        projects = c.deviceField([JSONValue].self, .projects, warnings: &warnings)
+        dsh = c.deviceField(MacDshInfo.self, .dsh, warnings: &warnings)
+        codex = c.deviceField(MacCodexInfo.self, .codex, warnings: &warnings)
+        processes = c.deviceRows(MacProcess.self, .processes, warnings: &warnings)
+        services = c.deviceRows(MacService.self, .services, warnings: &warnings)
+        files_roots = c.deviceField([String].self, .files_roots, warnings: &warnings)
+        capabilities = c.deviceRows(DeviceCapability.self, .capabilities, warnings: &warnings)
+        actions_allowed = c.deviceField([String].self, .actions_allowed, warnings: &warnings)
+        fetched_at = c.deviceField(Int.self, .fetched_at, warnings: &warnings)
+        source = c.deviceField(String.self, .source, warnings: &warnings)
+        error = c.deviceField(String.self, .error, warnings: &warnings)
+        decodeWarnings = warnings
+    }
 }
 public struct MacProcess: Codable, Equatable {
     public var name: String?
@@ -1167,11 +1388,47 @@ public struct DevicesResponse: Codable { public var devices: [DeviceItem]?; publ
 public struct CodexStatus: Codable {
     public var online: Bool?
     public var version: String?
-    public var auth: Bool?
     public var detail: String?
     public var latency_ms: Int?
     public var source: String?
     public var error: String?
+    public var auth: Bool?
+    public var authText: String? = nil
+    public var authDisplay: String {
+        if auth == true { return "已认证" }
+        if auth == false { return "未认证" }
+        return "认证状态未知"
+    }
+    private enum CodingKeys: String, CodingKey { case online, version, detail, latency_ms, source, error, auth }
+}
+extension CodexStatus {
+    public init(online: Bool? = nil, version: String? = nil, auth: Bool? = nil, detail: String? = nil, latency_ms: Int? = nil, source: String? = nil, error: String? = nil) {
+        self.online = online; self.version = version; self.auth = auth; self.detail = detail
+        self.latency_ms = latency_ms; self.source = source; self.error = error
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        online = try? c.decodeIfPresent(Bool.self, forKey: .online)
+        version = try? c.decodeIfPresent(String.self, forKey: .version)
+        detail = try? c.decodeIfPresent(String.self, forKey: .detail)
+        latency_ms = try? c.decodeIfPresent(Int.self, forKey: .latency_ms)
+        source = try? c.decodeIfPresent(String.self, forKey: .source)
+        error = try? c.decodeIfPresent(String.self, forKey: .error)
+        let raw = try? c.decodeIfPresent(JSONValue.self, forKey: .auth)
+        auth = deviceAuth(raw)
+        authText = deviceAuthText(raw)
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(online, forKey: .online)
+        try c.encodeIfPresent(version, forKey: .version)
+        try c.encodeIfPresent(detail, forKey: .detail)
+        try c.encodeIfPresent(latency_ms, forKey: .latency_ms)
+        try c.encodeIfPresent(source, forKey: .source)
+        try c.encodeIfPresent(error, forKey: .error)
+        if let text = authText { try c.encode(text, forKey: .auth) }
+        else { try c.encodeIfPresent(auth, forKey: .auth) }
+    }
 }
 public struct CodexSessionItem: Codable, Identifiable, Equatable {
     public var id: String

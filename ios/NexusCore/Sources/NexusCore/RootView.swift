@@ -7,6 +7,8 @@ public struct RootView: View {
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("accentIndex") private var accentIndex = 0
     @AppStorage("nexus.customAccentHex") private var customAccent = ""
+    @AppStorage("nexus.theme.followDot") private var themeFollowsDot=NexusThemePalette.initialFollowDot
+    @AppStorage("dot.face") private var visualThemePersona=Data()
     @StateObject private var model = AppModel()
     @ObservedObject private var audioReader = NexusReplyReader.shared
     @ObservedObject private var privacy = NexusChatPrivacy.shared
@@ -41,7 +43,7 @@ public struct RootView: View {
             }
         }
         .preferredColorScheme(appearance == 0 ? nil : (appearance == 1 ? .light : .dark))
-        .tint(NexusAppearanceValues.tint(accentIndex, hex:customAccent))
+        .tint(NexusThemePalette.controlAccent(preset:accentIndex,customHex:customAccent,followDot:themeFollowsDot,persona:Persona.read(visualThemePersona)))
         .alert("朗读",isPresented:Binding(get:{audioReader.voiceProblem != nil},set:{if !$0 {audioReader.voiceProblem = nil}})) { Button("知道了") {} } message: { Text(audioReader.voiceProblem ?? "") }
         .onAppear { NexusReplyReader.shared.host = model }
         .task { await model.onAppear() }
@@ -202,7 +204,7 @@ public struct MainTabs: View {
     private var permitsEdgeOpen: Bool {
         // A pushed native screen owns its interactive back-swipe. The page-level
         // drawer must not steal that same left-edge gesture from NavigationStack.
-        guard !nativeChatPushed, !model.drawerOpen, !model.showFeatureHub, !model.quick,
+        guard !nativeChatPushed, !model.drawerOpen, !model.showFeatureHub, !model.quick, !model.showNativeWorkbench,
               model.selectedTab == .dot || model.selectedTab == .chat else { return false }
         #if os(iOS)
         if model.selectedTab == .chat && model.showDSHWebHub && model.selectedEngine == .dsh { return false }
@@ -324,7 +326,7 @@ public struct MainTabs: View {
         NexusDockDestination.resolve(
             featureHub: model.showFeatureHub,
             auxiliaryTab: [.tasks, .devices, .projects].contains(model.selectedTab),
-            quick: model.quick,
+            quick: model.quick || model.showNativeWorkbench,
             dshChat: model.selectedTab == .chat && [.dsh, .dshmac].contains(model.selectedEngine)
         )
     }
@@ -332,7 +334,7 @@ public struct MainTabs: View {
         NexusGlassDock(selection: dockSelection, showsLabels: dockLabels || dynamicTypeSize.isAccessibilitySize) { item in
             switch item {
             case .home:
-                model.showFeatureHub = false; model.selectedTab = .dot; model.quick = true
+                model.openNativeWorkbench()
             case .agent:
                 // The highlighted agent tab is also a route back to its real root.
                 // A retained NavigationStack must not keep showing an old detail.
@@ -354,7 +356,8 @@ public struct MainTabs: View {
         } else {
             switch model.selectedTab {
             case .dot, .chat:
-                if model.selectedTab == .chat && model.showDSHWebHub && model.selectedEngine == .dsh {
+                if model.showNativeWorkbench { NexusWorkbenchView(model:model) }
+                else if model.selectedTab == .chat && model.showDSHWebHub && model.selectedEngine == .dsh {
                     #if os(iOS)
                     MobileWorkspace(model:model)
                     #else

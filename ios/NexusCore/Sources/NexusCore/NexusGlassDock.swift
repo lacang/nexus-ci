@@ -260,7 +260,7 @@ struct NexusGlassDock: View {
         if #available(iOS 26.0,*),policy.surface == .liquid {
             GlassEffectContainer(spacing:5) {
                 Color.clear
-                    .glassEffect(.regular.tint(Color.nexusTextPrimary.opacity(0.10)),in:Capsule())
+                    .glassEffect(.regular.tint(Color.nexusAccent.opacity(0.14)),in:Capsule())
                     .glassEffectID("nexus.dock.selection",in:selectionGlass)
             }
         } else {
@@ -273,11 +273,11 @@ struct NexusGlassDock: View {
 
     @ViewBuilder private var fallbackGlass: some View {
         if policy.surface == .opaque {
-            Capsule().fill(Color.chatFill)
+            Capsule().fill(Color.nexusAccent.opacity(0.12))
                 .overlay { Capsule().strokeBorder(Color.nexusTextSecondary, lineWidth: 1.5) }
         } else {
             Capsule().fill(.regularMaterial)
-                .overlay { Capsule().fill(Color.nexusTextPrimary.opacity(scheme == .dark ? 0.13 : 0.07)) }
+                .overlay { Capsule().fill(Color.nexusAccent.opacity(scheme == .dark ? 0.16 : 0.10)) }
                 .overlay { Capsule().strokeBorder(Color.nexusSeparator, lineWidth: 0.8) }
         }
     }
@@ -293,7 +293,7 @@ struct NexusGlassDock: View {
                     .multilineTextAlignment(.center)
             }
         }
-        .foregroundStyle(active ? Color.nexusTextPrimary : Color.nexusTextSecondary)
+        .foregroundStyle(active ? Color.nexusAccent : Color.nexusTextSecondary)
         .frame(minWidth:0,maxWidth:.infinity,minHeight:showsLabels ? 50 : 44,maxHeight:.infinity)
         .padding(.vertical, 1)
         .contentShape(Rectangle())

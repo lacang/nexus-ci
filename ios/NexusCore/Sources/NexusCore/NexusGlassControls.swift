@@ -94,13 +94,8 @@ struct NexusSharedBackdrop: View {
     @AppStorage("nexus.reduceMotion") private var appReduceMotion = false
 
     var body: some View {
-        Group {
-            if reduceTransparency || appReduceMotion || systemReduceMotion {
-                Color.chatPaper
-            } else {
-                NexusBackdrop(followPersona: followPersona)
-            }
-        }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+        Color.chatPaper
+            .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

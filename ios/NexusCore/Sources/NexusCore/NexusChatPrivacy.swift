@@ -36,6 +36,7 @@ import LocalAuthentication
         guard !requiringAccess || permits(key) else { return nil }
         return drafts.removeValue(forKey: key)
     }
+    func discardDraft(_ key:String){drafts.removeValue(forKey:key)}
     func clearDrafts() { drafts.removeAll(); pickerDrafts.removeAll() }
 
 
@@ -169,27 +170,62 @@ import LocalAuthentication
         guard let target, ["session", "chat"].contains(target.type) else { return true }
         return chatPrivacyPermits(target.agent ?? "hermes", target.id)
     }
-    func stashHermesDraft(_ agent: String, _ sid: String?) {
-        guard let key = chatPrivacyKey(agent, sid), NexusChatPrivacy.shared.isProtected(key) else { return }
-        NexusChatPrivacy.shared.stash(.init(text: drafts[agent] ?? ""), key: key)
-        drafts[agent] = ""
-        UserDefaults.standard.removeObject(forKey: "nexus.draft.\(agent)")
+    private func composerDraftKey(_ scope:String,_ sid:String?,dot:Bool=false)->String? {
+        guard let key=chatPrivacyKey(scope,sid),let cookie,!cookie.isEmpty else{return nil}
+        return key + (dot ? ":dot":"") + ":owner:" + NexusQuickRecipient.hash(cookie)
+    }
+    private func persistentComposerKey(_ agent:String,_ sid:String?)->String? {
+        guard let key=composerDraftKey(agent,sid) else{return nil}
+        return "nexus.draft.scoped."+NexusQuickRecipient.hash(key)
+    }
+    func persistLegacyDraft(_ agent:String,_ text:String) {
+        guard let key=persistentComposerKey(agent,currentSessionId[agent]) else{return}
+        if chatPrivacyProtected(agent,currentSessionId[agent]) || text.isEmpty {UserDefaults.standard.removeObject(forKey:key)}
+        else {UserDefaults.standard.set(text,forKey:key)}
+    }
+    func recoverLegacyUnconfirmedDraft(_ agent:String) {
+        guard authenticated,!locked,chatPrivacyPermits(agent,currentSessionId[agent]),draft(for:agent).isEmpty,
+              let old=legacyUnconfirmedDrafts.removeValue(forKey:agent) else{return}
+        UserDefaults.standard.removeObject(forKey:"nexus.draft."+agent)
+        setDraft(old,for:agent)
+    }
+    func stashHermesDraft(_ agent: String, _ sid: String?,switching:Bool=false) {
+        guard let key=composerDraftKey(agent,sid),switching || chatPrivacyProtected(agent,sid) else{return}
+        let live=NexusChatPrivacy.Draft(text:drafts[agent] ?? "")
+        if live.populated {NexusChatPrivacy.shared.stash(live,key:key)}
+        else if legacyDraftScopes[agent]==key {NexusChatPrivacy.shared.discardDraft(key)}
+        if chatPrivacyProtected(agent,sid),let durable=persistentComposerKey(agent,sid){UserDefaults.standard.removeObject(forKey:durable)}
+        drafts[agent]="";legacyDraftScopes.removeValue(forKey:agent)
     }
     func restoreHermesDraft(_ agent: String, _ sid: String) {
-        guard let key = chatPrivacyKey(agent, sid), let saved = NexusChatPrivacy.shared.takeDraft(key) else { return }
-        drafts[agent] = saved.text
+        guard chatPrivacyPermits(agent,sid),let key=composerDraftKey(agent,sid),legacyDraftScopes[agent] != key else{return}
+        legacyDraftScopes[agent]=key
+        if let saved=NexusChatPrivacy.shared.takeDraft(key,requiringAccess:false) {
+            if (drafts[agent] ?? "").isEmpty {drafts[agent]=saved.text}
+            else {NexusChatPrivacy.shared.stash(saved,key:key)}
+        } else if (drafts[agent] ?? "").isEmpty,!chatPrivacyProtected(agent,sid),let durable=persistentComposerKey(agent,sid),let saved=UserDefaults.standard.string(forKey:durable){drafts[agent]=saved}
     }
-    func stashDotDraft(_ sid: String?) {
-        guard let key = chatPrivacyKey("hermes", sid), NexusChatPrivacy.shared.isProtected(key) else { return }
-        // Dot and Hermes alias the same session for access control, but their
-        // composers keep independent drafts.
-        NexusChatPrivacy.shared.stash(.init(text: dotDraft, photos: dotPhotos, files: dotFiles), key: key + ":dot")
-        dotDraft = ""; dotPhotos = []; dotFiles = []
+    func discardStoredHermesDraft(_ agent:String,_ sid:String) {
+        if let key=composerDraftKey(agent,sid) {NexusChatPrivacy.shared.discardDraft(key);legacyDraftScopes[agent]=key}
+        if let durable=persistentComposerKey(agent,sid),(drafts[agent] ?? "").isEmpty{UserDefaults.standard.removeObject(forKey:durable)}
     }
-    func restoreDotDraft(_ sid: String) {
-        guard chatPrivacyPermits("hermes", sid), let key = chatPrivacyKey("hermes", sid),
-              let saved = NexusChatPrivacy.shared.takeDraft(key + ":dot", requiringAccess: false) else { return }
-        dotDraft = saved.text; dotPhotos = saved.photos; dotFiles = saved.files
+    func stashDotDraft(_ sid:String?,switching:Bool=false) {
+        guard let key=composerDraftKey("hermes",sid,dot:true),switching || chatPrivacyProtected("hermes",sid) else{return}
+        let live=NexusChatPrivacy.Draft(text:dotDraft,photos:dotPhotos,files:dotFiles)
+        if live.populated {NexusChatPrivacy.shared.stash(live,key:key)}
+        else if dotDraftScope==key {NexusChatPrivacy.shared.discardDraft(key)}
+        dotDraft="";dotPhotos=[];dotFiles=[];dotDraftScope=nil
+    }
+    func restoreDotDraft(_ sid:String) {
+        guard chatPrivacyPermits("hermes",sid),let key=composerDraftKey("hermes",sid,dot:true),dotDraftScope != key else{return}
+        dotDraftScope=key
+        guard let saved=NexusChatPrivacy.shared.takeDraft(key,requiringAccess:false) else{return}
+        if dotDraft.isEmpty && dotPhotos.isEmpty && dotFiles.isEmpty {
+            dotDraft=saved.text;dotPhotos=saved.photos;dotFiles=saved.files
+        } else {NexusChatPrivacy.shared.stash(saved,key:key)}
+    }
+    func discardStoredDotDraft(_ sid:String) {
+        if let key=composerDraftKey("hermes",sid,dot:true){NexusChatPrivacy.shared.discardDraft(key);dotDraftScope=key}
     }
     func stashProviderDraft(_ id: String, _ sid: String?) {
         guard let key = chatPrivacyKey("provider:" + id, sid), NexusChatPrivacy.shared.isProtected(key) else { return }

@@ -114,6 +114,9 @@ struct ServerPanelView: View {
             }
             if let p = panel {
                 DeviceHistoryLink(model: model, deviceId: "server")
+                if !p.decodeWarnings.isEmpty {
+                    Section { Text("部分数据暂不可读：\(p.decodeWarnings.map(nexusDeviceWarningLabel).joined(separator: "、"))。其余数据仍可查看。").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary) }
+                }
                 overviewSection(p)
                 metricsSection(p)
                 containersSection(p)
@@ -387,7 +390,7 @@ struct ServerPanelView: View {
                             }
                         }
                         Spacer()
-                        Text(nexusBytes(img.size)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                        Text(img.sizeText ?? nexusBytes(img.size)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                     }
                 }
             }
@@ -509,7 +512,7 @@ struct ServerPanelView: View {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, b in
                     VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                         if let path = b.path, !path.isEmpty { CopyablePathRow(path: path) }
-                        Text("\(nexusBytes(b.size)) · \(nexusTimeAgoValue(b.mtime))")
+                        Text("\(b.sizeText ?? nexusBytes(b.size)) · \(nexusTimeAgoValue(b.mtime))")
                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                     }
                     .padding(.vertical, NexusSpace.xxs)
@@ -561,6 +564,9 @@ struct MacPanelView: View {
             }
             if let p = panel {
                 DeviceHistoryLink(model: model, deviceId: "mac")
+                if !p.decodeWarnings.isEmpty {
+                    Section { Text("部分数据暂不可读：\(p.decodeWarnings.map(nexusDeviceWarningLabel).joined(separator: "、"))。其余数据仍可查看。").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary) }
+                }
                 overviewSection(p)
                 metricsSection(p)
                 projectsSection(p)
@@ -726,9 +732,9 @@ struct MacPanelView: View {
     @ViewBuilder
     private func runtimeSection(_ p: MacPanel) -> some View {
         Section("DSH / Codex") {
-            KeyValueRow("DSH", p.dsh?.running == true ? "运行中\(p.dsh?.version.map { " · \($0)" } ?? "")" : "未运行")
+            KeyValueRow("DSH", p.dsh?.running == true ? "运行中\(p.dsh?.version.map { " · \($0)" } ?? "")" : (p.dsh?.running == false ? "未运行" : "状态未知"))
             KeyValueRow("Codex", p.codex?.version)
-            KeyValueRow("Codex 认证", p.codex?.auth == true ? "已认证" : "未认证")
+            KeyValueRow("Codex 认证", p.codex?.authDisplay ?? "认证状态未知")
         }
     }
 
@@ -777,7 +783,7 @@ struct MacPanelView: View {
                     VStack(alignment: .leading, spacing: NexusSpace.xs) {
                         HStack(spacing: NexusSpace.xs) {
                             Text(cap.name ?? "能力").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
-                            StatusPill(cap.available == true ? "可用" : "不可用", tone: cap.available == true ? .success : .warning)
+                            StatusPill(cap.available == true ? "可用" : (cap.available == false ? "不可用" : "状态未知"), tone: cap.available == true ? .success : .warning)
                         }
                         if let d = cap.detail, !d.isEmpty {
                             Text(d).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
@@ -910,7 +916,7 @@ struct GenericDevicePanelView: View {
                             VStack(alignment: .leading, spacing: NexusSpace.xs) {
                                 HStack(spacing: NexusSpace.xs) {
                                     Text(cap.name ?? "能力").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
-                                    StatusPill(cap.available == true ? "可用" : "不可用", tone: cap.available == true ? .success : .warning)
+                                    StatusPill(cap.available == true ? "可用" : (cap.available == false ? "不可用" : "状态未知"), tone: cap.available == true ? .success : .warning)
                                 }
                                 if let de = cap.detail, !de.isEmpty {
                                     Text(de).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)

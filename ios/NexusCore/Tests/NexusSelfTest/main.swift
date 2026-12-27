@@ -349,6 +349,9 @@ check(legacyReleaseFixture.build == nil, "旧版本源没有build时保持未知
 runDotSettingsChecks(check)
 runBuild41InteractionChecks(check)
 runBuild41HealthChecks(check)
+runBuild42TraceChecks(check)
+runBuild42DeviceChecks(check)
+runBuild42VisualChecks(check)
 print("NexusSelfTest: \(checks - failures)/\(checks) checks passed, failures=\(failures)")
 
 // Verify the catalog has unique, actionable templates and no fabricated preview URLs.

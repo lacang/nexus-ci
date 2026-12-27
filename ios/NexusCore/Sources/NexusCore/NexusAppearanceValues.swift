@@ -18,7 +18,7 @@ enum NexusAppearanceValues {
         return Color(.sRGB, red:Double((rgb >> 16) & 255)/255, green:Double((rgb >> 8) & 255)/255, blue:Double(rgb & 255)/255, opacity:1)
     }
     static func tint(_ preset: Int, hex:String) -> Color {
-        color(hex) ?? NexusBackdrop.tint(preset)
+        color(hex) ?? NexusThemePalette.preset(preset).color
     }
     static func hex(_ color: Color) -> String? {
         #if os(iOS)
@@ -36,8 +36,7 @@ enum NexusAppearanceValues {
         #endif
     }
     static func presetName(_ i:Int) -> String {
-        let names = ["粉红","靛蓝","蓝色","青绿","橙色","紫色","跟随文字色"]
-        return names.indices.contains(i) ? names[i] : "预设色"
+        NexusThemePalette.preset(i).title
     }
     static func drawerSeconds(_ intensity:Int) -> Double { intensity == 0 ? 0.15 : intensity == 2 ? 0.28 : 0.22 }
     static func dockSeconds(_ intensity:Int) -> Double { intensity == 0 ? 0.24 : intensity == 2 ? 0.46 : 0.38 }

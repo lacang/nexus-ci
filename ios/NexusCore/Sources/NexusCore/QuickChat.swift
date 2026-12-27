@@ -59,7 +59,8 @@ struct QuickStopWatch:Identifiable {
     }
 }
 @MainActor final class QuickStore: ObservableObject {
-    @Published var current = QuickThread() { didSet { scheduleSave() } }
+    var inlineDraftEpoch=UUID()
+    @Published var current = QuickThread() { didSet {if oldValue.draft != current.draft {inlineDraftEpoch=UUID()};scheduleSave()} }
     @Published var history = [QuickThread]() { didSet { scheduleSave() } }
     @Published var provider = ""
     @Published var model = ""
@@ -288,7 +289,7 @@ struct QuickStopWatch:Identifiable {
         let selection = model
         let route = provider
         let level = effort
-        let outbound = ChatMessage(role:"user",text:question,localImages:photos)
+        var outbound = ChatMessage(role:"user",text:question,localImages:photos,delivery:.init(requestID:token.uuidString))
         if original == nil {
             if usesComposer { current.draft = ""; images = [] }
             current.rows.append(outbound)
@@ -351,7 +352,10 @@ struct QuickStopWatch:Identifiable {
                 guard token == run, !done, scopeIsCurrent() else { return }
                 switch ev.type {
                 case "status": status = activityLabel(ev.stage)
-                case "delta": if ev.reasoning != true { pending += ev.text ?? ""; status = "" }
+                case "delta": if ev.reasoning != true,let text=ev.text,!text.isEmpty {
+                    outbound.delivery?.consumed=true; current.rows.noteConsumed(token.uuidString)
+                    pending += text; status = ""
+                }
                 case "tool":
                     if ev.phase == "started" { onToolDispatch?(ev.name ?? "工具") }
                     status = (ev.phase == "failed" ? "工具调用失败 · " : ev.phase == "interrupted" ? "本机调用已中断 · " : ev.phase == "completed" ? "工具完成 · " : ev.phase == "started" ? "正在调用 " : "工具状态未确认 · ") + (ev.name ?? "工具")
@@ -359,14 +363,22 @@ struct QuickStopWatch:Identifiable {
                 case "done":
                     let answer = NexusFinalReplyText.resolve(structured:ev.messageText,plain:ev.text,streamed:pending)
                     if !answer.isEmpty {
+                        outbound.delivery?.consumed=true
                         if original != nil { current.rows.append(outbound) }
-                        current.rows.append(ChatMessage(role:"assistant",text:answer,model:ev.messageModel ?? selection,publicReceipt:ev.public_receipt))
+                        current.rows.noteConsumed(token.uuidString)
+                        current.rows.append(ChatMessage(role:"assistant",text:answer,model:ev.messageModel ?? selection,publicReceipt:ev.public_receipt,delivery:.init(requestID:token.uuidString,initiated:false,consumed:true)))
                         current.lastProvider = route;current.lastProviderEndpointHash=target.endpointHash
                         if wantsOnlyNew || missingFloor {current.historyFloor=outbound.id}
                         done = true;cleanRemote=true
                     }
                 default: break
                 }
+            }
+            if token == run, scopeIsCurrent(), messagePostAttempted,
+               let bytes=try? await NexusQuickSessionWire.request(client,path:"api/chat/sessions/"+id+"/turn-status?request_id="+token.uuidString.lowercased(),method:"GET",body:nil),
+               let wire=try? JSONDecoder().decode(NexusTurnStatusWire.self,from:bytes),
+               let evidence=wire.evidence(requestID:token.uuidString,session:id,provider:true), token==run,scopeIsCurrent() {
+                current.rows.noteAccepted(evidence)
             }
             if token == run, scopeIsCurrent(), !done, error == nil {error="本轮回复未完整收到；请先核对网络和供应商，不要直接重复发送。"}
         } catch {
@@ -421,6 +433,10 @@ struct QuickChat: View {
     @State private var photoTicket: InputTicket?
     @State private var cameraTicket: InputTicket?
     @State private var speechTicket: InputTicket?
+    private func inlineScope()->NexusComposerScope? {
+        guard currentPermits,model.authenticated,!model.locked,!q.busy,model.quick,q.hasHistory(for:model.serverURL) else{return nil}
+        return NexusComposerScope(server:model.serverURL,login:model.cookie,session:q.current.id.uuidString,turn:q.run.uuidString+":"+q.inlineDraftEpoch.uuidString,privacyEpoch:privacy.policy.epoch)
+    }
     private func ticket() -> InputTicket? {
         guard currentPermits, model.quick, model.authenticated, !model.locked, !q.busy, q.hasHistory(for:model.serverURL) else { return nil }
         return InputTicket(nonce:UUID(),thread:q.current.id,server:model.serverURL,login:model.cookie,turn:q.run,privacyEpoch:privacy.policy.epoch)
@@ -555,7 +571,7 @@ struct QuickChat: View {
             if let key = currentKey, !currentPermits {
                 NexusChatPrivacyGate(key: key, onUnlocked: {})
             } else if currentPermits {
-                ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,conversationKey:"quick:"+q.current.id.uuidString,scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction)
+                ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,conversationKey:"quick:"+q.current.id.uuidString,receiptModel:model,receiptContext:q.sid.map{NexusReceiptContext(scope:"quick",session:$0,provider:true,privacySession:q.current.id.uuidString)},scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction)
                     .id(q.current.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped().contentShape(Rectangle())
                 composer.zIndex(1)
             } else { Text("无法确认会话身份，暂不可访问。").foregroundStyle(.secondary) }
@@ -811,7 +827,7 @@ struct QuickChat: View {
             ChatInput(text:$q.current.draft,streaming:q.busy,hasFiles:!q.images.isEmpty,image:{photoTicket=ticket();album=photoTicket != nil},file:{fileTicket=ticket();importing=fileTicket != nil},camera:{
                 guard let t = ticket() else { return }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) { cameraTicket=t;camera=true } else { q.error="相机不可用" }
-            },skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},microphone:{speechTicket=ticket();dictating=speechTicket != nil},pasteImage:{ guard let t=ticket() else {return}; if let image = UIPasteboard.general.image { add(image,origin:t) } else { q.error = "剪贴板没有图片" } },submit:submit)
+            },skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},microphone:{speechTicket=ticket();dictating=speechTicket != nil},dictationScope:inlineScope,pasteImage:{ guard let t=ticket() else {return}; if let image = UIPasteboard.general.image { add(image,origin:t) } else { q.error = "剪贴板没有图片" } },submit:submit)
                 .photosPicker(isPresented:$album,selection:$photo,matching:.images)
                 .onChange(of:photo) { item in
                     guard let item, let origin = photoTicket, accepts(origin) else { return }
@@ -829,7 +845,7 @@ struct QuickChat: View {
                     }
                 }
                 .sheet(isPresented:$camera) { [origin=cameraTicket] in NexusCameraPicker { image in guard origin == cameraTicket, accepts(origin) else { return }; add(image,origin:origin); cameraTicket=nil } }
-                .sheet(isPresented:$dictating) { [origin=speechTicket] in NexusDictationSheet { words in guard origin == speechTicket, accepts(origin) else { return }; q.current.draft += words; speechTicket=nil } }
+                .sheet(isPresented:$dictating) { [origin=speechTicket] in NexusDictationSheet(startInRawMode:true) { words in guard origin == speechTicket, accepts(origin) else { return }; speechTicket=nil; q.current.draft += words } }
             #else
             ChatInput(text:$q.current.draft,streaming:q.busy,skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},submit:submit)
             #endif
@@ -883,6 +899,7 @@ struct QuickChat: View {
             Task { await q.cancel(model) }; return
         }
         if q.model.isEmpty { picker = true; return }
+        invalidatePickers()
         if let target=q.recipient(model,regenerating:answer != nil),target.needsConsent(lastProvider:q.current.lastProvider,previousEndpoint:q.current.lastProviderEndpointHash,hasHistory:answer != nil || !target.visibleRows.isEmpty) {
             approvedRecipient = target; regenerateAnswer = answer; crossProvider = true; return
         }

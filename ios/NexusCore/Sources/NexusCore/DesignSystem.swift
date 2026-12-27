@@ -53,9 +53,9 @@ private func nexusNSColor(_ hex: UInt32) -> NSColor {
 #endif
 
 public extension Color {
-    static let chatPaper = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x101012)
-    static let chatFill = Color.nexusDynamic(light: 0xF6EDF2, dark: 0x30272D)
-    static let nexusBackground = Color.nexusDynamic(light: 0xF2F2F7, dark: 0x000000)
+    static let chatPaper = Color.nexusDynamic(light: 0xFCFCFC, dark: 0x151517)
+    static let chatFill = Color.nexusDynamic(light: 0xF1F1F1, dark: 0x28282B)
+    static let nexusBackground = Color.nexusDynamic(light: 0xF5F5F5, dark: 0x101012)
     static let nexusSurface = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x1C1C1E)
     static let nexusSurfaceElevated = Color.nexusDynamic(light: 0xFFFFFF, dark: 0x2C2C2E)
     static let nexusGroupedFill = Color.nexusDynamic(light: 0xE5E5EA, dark: 0x2C2C2E)
@@ -63,7 +63,10 @@ public extension Color {
     static let nexusTextPrimary = Color.nexusDynamic(light: 0x000000, dark: 0xFFFFFF)
     static let nexusTextSecondary = Color.nexusDynamic(light: 0x6C6C70, dark: 0x98989F)
     static let nexusTextTertiary = Color.nexusDynamic(light: 0x73737A, dark: 0xA0A0A7)
-    static var nexusAccent: Color { NexusAppearanceValues.tint(UserDefaults.standard.integer(forKey:"accentIndex"), hex:UserDefaults.standard.string(forKey:"nexus.customAccentHex") ?? "") }
+    static var nexusAccent: Color {
+        let pigment=NexusThemePalette.activePigment
+        return .nexusDynamic(light:NexusThemePalette.control(pigment,dark:false),dark:NexusThemePalette.control(pigment,dark:true))
+    }
     static let nexusSuccess = Color.nexusDynamic(light: 0x248A3D, dark: 0x30D158)
     static let nexusWarning = Color.nexusDynamic(light: 0xB2500E, dark: 0xFFD60A)
     static let nexusDanger = Color.nexusDynamic(light: 0xC9271E, dark: 0xFF453A)
@@ -457,6 +460,7 @@ public struct MarkdownText: View {
     public let text: String
     @AppStorage("nexus.readingSize") private var readingSize = 0
     @AppStorage("nexus.readingSpacing") private var readingSpacing = 1
+    @Environment(\.nexusChatGeometry) private var conversationGeometry
     public init(_ text: String) { self.text = text }
     public var body: some View {
         let blocks = parseMarkdownBlocks(text)
@@ -467,7 +471,7 @@ public struct MarkdownText: View {
                     let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty {
                         NexusMarkdownProse(text: trimmed, font: readingSize < 0 ? NexusFont.callout : readingSize > 0 ? .title3 : NexusFont.body,
-                                           lineSpacing: readingSpacing == 0 ? 2 : readingSpacing == 2 ? 8 : 5)
+                                           lineSpacing: readingSpacing == 0 ? 2 : readingSpacing == 2 ? 8 : (conversationGeometry?.bodyLineSpacing ?? 5))
                     }
                 case .code(let lang, let code):
                     VStack(alignment: .leading, spacing: 0) {
@@ -693,6 +697,7 @@ enum NexusLocalRatings {
 public struct ChatMessageBubble: View {
     public let message: ChatMessage
     @State private var localRating = 0
+    @Environment(\.nexusChatGeometry) private var conversationGeometry
     public var onAttachment: ((AttachmentItem) -> Void)?
     public var onEditUserMessage: ((String) -> Void)?
     public var ratingKey: String?
@@ -763,18 +768,25 @@ public struct ChatMessageBubble: View {
             MarkdownText(message.text)
         }
     }
+    @ViewBuilder private var styledUserText:some View{
+        let content=Text(message.text).font(NexusFont.body).foregroundStyle(Color.nexusOnAccent)
+            .lineSpacing(conversationGeometry?.bodyLineSpacing ?? 3)
+        if let conversationGeometry{content.nexusDotMessageSurface(user:true,geometry:conversationGeometry)}
+        else{content.padding(.horizontal,NexusSpace.lg).padding(.vertical,11)
+                .background(Color.nexusUserBubble,in:RoundedRectangle(cornerRadius:21,style:.continuous))}
+    }
+    @ViewBuilder private var styledReplyText:some View{
+        if let conversationGeometry,!message.text.isEmpty{
+            replyText.nexusDotMessageSurface(user:false,geometry:conversationGeometry)
+        }else{replyText}
+    }
     public var body: some View {
         if message.role == "user" {
             HStack {
                 Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: NexusSpace.xs) {
                     if !message.text.isEmpty {
-                        Text(message.text)
-                            .font(NexusFont.body)
-                            .foregroundStyle(Color.nexusTextPrimary)
-                            .padding(.horizontal, NexusSpace.lg)
-                            .padding(.vertical, 11)
-                            .background(RoundedRectangle(cornerRadius: 21, style: .continuous).fill(Color.chatFill))
+                        styledUserText
                             .textSelection(.enabled)
                             .contextMenu {
                                 Button { NexusPlatform.copy(message.text); Haptics.success() } label: { Label("复制", systemImage: "doc.on.doc") }
@@ -791,7 +803,7 @@ public struct ChatMessageBubble: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: NexusSpace.xs) {
-                replyText
+                styledReplyText
                 if let receipt=message.publicReceipt {NexusProviderReplyReceipt(receipt:receipt)}
                 NexusMessageMedia(message:message,onAttachment:onAttachment)
                 ViewThatFits(in: .horizontal) {
@@ -803,7 +815,7 @@ public struct ChatMessageBubble: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, NexusSpace.xxs)
+.padding(.horizontal, conversationGeometry==nil ? NexusSpace.xxs:0)
             .onAppear { localRating = NexusLocalRatings.read(ratingKey) }
             .onChange(of: ratingKey) { key in localRating = NexusLocalRatings.read(key) }
         }

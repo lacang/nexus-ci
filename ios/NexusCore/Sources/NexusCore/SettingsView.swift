@@ -8,6 +8,8 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("accentIndex") private var accent = 0
     @AppStorage("nexus.customAccentHex") private var customAccent = ""
+    @AppStorage("nexus.theme.followDot") private var followsDot = NexusThemePalette.initialFollowDot
+    @AppStorage("dot.face") private var themePersona=Data()
     @AppStorage("nexus.navigationMotion") private var navMotion = 1
     @Environment(\.accessibilityReduceMotion) private var systemReducedMotion
     @AppStorage("nexus.glassIntensity") private var glassIntensity = 1
@@ -52,32 +54,18 @@ struct SettingsView: View {
                     #endif
                     NavigationLink("Dot 形象与名称") { FaceStudio(model: model) }
                     Picker("外观", selection:$appearance) { Text("系统").tag(0); Text("浅色").tag(1); Text("深色").tag(2) }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                      HStack(spacing: 3) {
-                        ForEach(NexusBackdrop.colors.indices,id:\.self) { i in
-                            Button { customAccent = ""; accent = i } label: {
-                                ZStack {
-                                    Circle().fill(NexusBackdrop.tint(i)).frame(width: 28, height: 28)
-                                    if customAccent.isEmpty && accent == i {
-                                        Circle().strokeBorder(NexusBackdrop.tint(i), lineWidth: 2).frame(width: 36, height: 36)
-                                    }
-                                }
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                            }.buttonStyle(NexusPressStyle()).accessibilityLabel("主题色 · " + NexusAppearanceValues.presetName(i))
-                                .accessibilityAddTraits(customAccent.isEmpty && accent == i ? .isSelected : [])
-                        }
-                      }.padding(.vertical, 2)
-                    }
                     NavigationLink {
-                        NexusCustomAccentEditor(initial:customAccent) { value in customAccent = value }
-                    } label: {
-                        HStack {
-                            Text("自定义主题色")
+                        NexusThemeEditor()
+                    } label:{
+                        HStack{
+                            Circle().fill(NexusThemePalette.orbTint(preset:accent,customHex:customAccent,followDot:followsDot,persona:Persona.read(themePersona)))
+                                .frame(width:26,height:26).overlay(Circle().strokeBorder(Color.nexusSeparator,lineWidth:0.7))
+                            Text("主题色与预览")
                             Spacer()
-                            Text(customAccent.isEmpty ? "未启用" : "#" + customAccent)
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text(followsDot ? "跟随 Dot":(customAccent.isEmpty ? NexusThemePalette.preset(accent).title:"#"+customAccent))
+                                .font(.caption).foregroundStyle(Color.nexusTextSecondary)
                         }
-                    }
+                    }.accessibilityIdentifier("settings.theme")
                     Picker("默认启动页或聊天对象", selection: $startup) {
                         Text("沿用旧设置").tag("")
                         ForEach(NexusStartupDestination.fixedOptions.indices, id: \.self) { index in
