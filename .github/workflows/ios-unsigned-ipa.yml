@@ -55,7 +55,7 @@ jobs:
   build:
     needs: guard
     if: needs.guard.outputs.skip != 'true'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -140,7 +140,7 @@ jobs:
           {
             echo "## Nexus iOS unsigned IPA"
             echo "- version: ${{ needs.guard.outputs.version }}"
-            echo "- runner: macos-26 (Xcode 26.2, iOS 26.2 SDK)"
+            echo "- runner: macos-15 (Xcode 26.2, iOS 26.2 SDK)"
             echo "- status: ${{ job.status }}"
             if [ -f ios/build-meta.txt ]; then cat ios/build-meta.txt; fi
             if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
