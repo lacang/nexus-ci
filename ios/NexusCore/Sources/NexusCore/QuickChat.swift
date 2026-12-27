@@ -244,6 +244,7 @@ struct QuickChat: View {
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     @ObservedObject var q:QuickStore
     @State private var git = false
+    @State private var realtime = false
     @State private var picker = false
     @State private var archive = false
     @State private var compareModels = false
@@ -378,7 +379,14 @@ struct QuickChat: View {
         prefs.select(ModelIdentity(provider:q.provider,model:q.model),effort:strength,dot:false);prefs.save()
     }
     var label:String { ["":"自动","low":"低","medium":"中","high":"高","xhigh":"极高","none":"关闭","max":"最高","minimal":"极低","no_think":"关闭"][q.effort] ?? q.effort }
-    var body: some View { quickDialogs }
+    var body: some View {
+        quickDialogs
+            #if os(iOS)
+            .fullScreenCover(isPresented:$realtime) { NexusRealtimeVoice(model:model) }
+            .onChange(of:currentPermits) { _,ok in if !ok { realtime = false } }
+            .onChange(of:q.current.id) { _,_ in realtime = false }
+            #endif
+    }
     private var quickContent: some View {
         VStack(spacing:0) {
             header.zIndex(2)
@@ -526,6 +534,12 @@ struct QuickChat: View {
             HStack {
                 Button { q.change(QuickThread()); picker = q.model.isEmpty } label: { Image(systemName:"square.and.pencil").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy).accessibilityLabel("新对话").accessibilityIdentifier("home.new")
                 Menu {
+                    #if os(iOS)
+                    if currentPermits {
+                        Button { realtime = true } label: { Label("豆包全双工通话",systemImage:"waveform.circle") }
+                            .disabled(q.busy).accessibilityIdentifier("home.duplex")
+                    }
+                    #endif
                     if currentPermits && q.current.rows.last?.role == "assistant" && q.current.rows.count >= 2 {
                         Button("重新生成（保留原回答）") {
                             if let answer = q.current.rows.last { submit(regenerating:answer.id) }
