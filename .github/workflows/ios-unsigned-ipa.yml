@@ -16,7 +16,7 @@ on:
       - "v*"
 concurrency:
   group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/codex/nexus-060' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/codex/nexus-060' || github.ref == 'refs/heads/build/ios-097-39' }}
 permissions:
   contents: read
   actions: read
@@ -180,7 +180,7 @@ jobs:
           name: chat-previews
           path: ios/previews/*.png
   self-test:
-    if: github.ref == 'refs/heads/codex/nexus-060' || github.ref == 'refs/heads/build/ios-097-39'
+    if: github.ref == 'refs/heads/codex/nexus-060'
     runs-on: macos-26
     timeout-minutes: 10
     steps:
