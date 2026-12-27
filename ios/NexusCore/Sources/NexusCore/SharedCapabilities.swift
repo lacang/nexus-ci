@@ -151,19 +151,34 @@ struct SharedCapabilitiesSheet: View {
             }
         }
     }
-    @ViewBuilder private var sourceObservations:some View {
-        if let rows=catalog?.source_observations,!rows.isEmpty {
-            Section("服务器资料读取范围"){
-                ForEach(rows.indices,id:\.self){ index in
-                    let row=rows[index]
-                    VStack(alignment:.leading,spacing:4){
-                        Text(row.source+" · "+sourceState(row.state)).font(.footnote)
-                        Text("实际来源条数："+(row.observed_count.map{String($0)} ?? "未知")+"；本次可选："+(row.shareable_count.map{String($0)} ?? "未知")).font(.caption2).foregroundStyle(.secondary)
-                        if let ms=row.updated_at {Text("来源更新时间："+Date(timeIntervalSince1970:Double(ms)/1000).formatted()).font(.caption2).foregroundStyle(.secondary)}
-                        if row.bounded==true{Text("已达目录上限；其余条目未进入本次选择范围。").font(.caption2).foregroundStyle(.orange)}
-                    }
+    @ViewBuilder private var sourceObservations: some View {
+        if let observations = catalog?.source_observations, !observations.isEmpty {
+            Section("服务器资料读取范围") {
+                ForEach(observations.indices, id: \.self) { index in
+                    sourceObservationRow(observations[index])
                 }
-                Text("这里只统计固定记忆文件及工程登记，不代查所有记忆/项目文件。工程状态是登记内容，路径存在不等于产物已通过验收。").font(.caption2).foregroundStyle(.secondary)
+                Text("这里只统计固定记忆文件及工程登记，不代查所有记忆/项目文件。工程状态是登记内容，路径存在不等于产物已通过验收。")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+    private func sourceObservationRow(_ row: SharedCatalog.Observation) -> some View {
+        let statusText: String = row.source + " · " + sourceState(row.state)
+        let observed: String = row.observed_count.map { String($0) } ?? "未知"
+        let shareable: String = row.shareable_count.map { String($0) } ?? "未知"
+        let countText: String = "实际来源条数：" + observed + "；本次可选：" + shareable
+        let updatedText: String? = row.updated_at.map { ms in
+            "来源更新时间：" + Date(timeIntervalSince1970: Double(ms) / 1000).formatted()
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(statusText).font(.footnote)
+            Text(countText).font(.caption2).foregroundStyle(.secondary)
+            if let updatedText {
+                Text(updatedText).font(.caption2).foregroundStyle(.secondary)
+            }
+            if row.bounded == true {
+                Text("已达目录上限；其余条目未进入本次选择范围。")
+                    .font(.caption2).foregroundStyle(.orange)
             }
         }
     }
