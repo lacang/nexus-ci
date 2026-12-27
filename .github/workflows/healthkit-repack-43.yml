@@ -1,0 +1,66 @@
+name: Nexus Build43 HealthKit packaging repair
+on:
+  push:
+    branches: ["build/healthkit-signature-43"]
+    paths: [".github/workflows/healthkit-repack-43.yml"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: nexus-healthkit-repack-43
+  cancel-in-progress: false
+jobs:
+  repair:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve and verify the frozen Build42 artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p input work output
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "${{ github.api_url }}/repos/${{ github.repository }}/actions/artifacts/17974289749/zip" -o input/build42.zip
+          printf '%s  %s\n' dfce55315fc8440c25c6768b43a2799d765858695ba4548f4d23fa8d88a10f25 input/build42.zip | shasum -a 256 -c -
+          unzip -tq input/build42.zip
+          unzip -q input/build42.zip -d input
+          IPA=input/Nexus-0.9.10-unsigned.ipa
+          printf '%s  %s\n' defdbf5b738d4059af855d83c420565e436066696353913eb336927021e73458 "$IPA" | shasum -a 256 -c -
+          unzip -tq "$IPA"
+          unzip -q "$IPA" -d work
+          APP=work/Payload/Nexus.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 42
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" = 0.9.10
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = com.tianshu.nexus
+          file "$APP/Nexus" | tee output/input-architecture.txt
+          codesign -d --entitlements :- "$APP" > output/original-entitlements.txt 2> output/original-signature-status.txt || true
+      - name: Preserve HealthKit capability without recompiling
+        run: |
+          set -euo pipefail
+          APP=work/Payload/Nexus.app
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 43' "$APP/Info.plist"
+          bash ios/prepare_sidestore_app.sh "$APP" ios/App/Nexus.entitlements | tee output/signature-check.txt
+          (cd work && zip -qry ../output/Nexus-0.9.10-43.ipa Payload)
+          unzip -tq output/Nexus-0.9.10-43.ipa
+          mkdir verify
+          unzip -q output/Nexus-0.9.10-43.ipa -d verify
+          APP=verify/Payload/Nexus.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 43
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" = 0.9.10
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = com.tianshu.nexus
+          codesign --verify --strict "$APP"
+          codesign -d --entitlements :- "$APP" > output/packaged-entitlements.plist
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.healthkit' output/packaged-entitlements.plist)" = true
+          file "$APP/Nexus" | tee output/output-architecture.txt
+          grep -q arm64 output/output-architecture.txt
+          shasum -a 256 output/Nexus-0.9.10-43.ipa | tee output/sha256.txt
+          echo 'Template verified in the final IPA; personal provisioning and real HealthKit authorization remain unverified.' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload verified packaging repair
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-0.9.10-build43-healthkit-template
+          path: output/
+          retention-days: 90
