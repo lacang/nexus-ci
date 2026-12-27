@@ -554,6 +554,24 @@ final class TapTests:XCTestCase {
         confirm("retained-server")
         print("NEXUS_WEB_RETAINED_THREE_DRAFTS")
     }
+    @MainActor func testDuplexEntry() {
+        let app = openScene("quick")
+        let more=app.buttons["home.more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout:15))
+        more.tap()
+        let entry=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@", "home.duplex", "豆包全双工通话")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout:12))
+        entry.tap()
+        let start=app.buttons["duplex.start"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout:15))
+        XCTAssertFalse(start.isEnabled)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        let close=app.buttons["关闭通话"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout:8))
+        close.tap()
+        XCTAssertTrue(more.waitForExistence(timeout:8))
+        print("NEXUS_DUPLEX_INACTIVE_ENTRY_SAFE")
+    }
     @MainActor func testPrimaryControls() {
         let app = openScene("quick")
         for id in ["home.history", "home.new", "home.more", "home.voice", "home.model"] {
@@ -748,7 +766,7 @@ for appearance in $APPEARANCES; do
     fi
     run_selected() {
         case "$MODE" in
-            web) run_tests -only-testing:ControlTests/TapTests/testWebRetention -only-testing:ControlTests/TapTests/testPrimaryControls;;
+            web) run_tests -only-testing:ControlTests/TapTests/testDuplexEntry;;
             smoke) run_tests -only-testing:ControlTests/TapTests/testCriticalRoutes -only-testing:ControlTests/TapTests/testDrawerMotion;;
             dock-accessibility) run_tests -only-testing:ControlTests/TapTests/testDockAccessibilityFallback -only-testing:ControlTests/TapTests/testDrawerAccessibilityFallback;;
             *) run_tests;;

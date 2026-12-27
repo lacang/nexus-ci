@@ -1,7 +1,7 @@
-name: Offline web retention and controls
+name: Offline voice entry and consent gate
 on:
   push:
-    branches: ["build/ios-096-38"]
+    branches: ["test/voice-096-38"]
 permissions:
   contents: read
 jobs:
@@ -27,7 +27,7 @@ jobs:
           sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
           xcodegen --version | tee xcodegen-version.txt
           test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
-      - name: Test three isolated webpages and quick controls
+      - name: Test voice entry, disabled consent and dismissal
         working-directory: ios
         env:
           NEXUS_PREVIEW_MODE: web
