@@ -134,7 +134,7 @@ do {
     let ws = decode(WorkspacesResponse.self, "{\"workspaces\":[{\"id\":\"w1\",\"path\":\"/example/data/nexus\",\"title\":\"Nexus\",\"session_ids\":[\"s1\"]}]}")
     check(ws?.workspaces?.first?.path == "/example/data/nexus" && ws?.workspaces?.first?.session_ids?.count == 1, "DSH workspaces 解码")
     let dir = decode(DirectoryListing.self, "{\"path\":\"/example/data\",\"parent\":\"/example\",\"dirs\":[{\"name\":\"nexus\",\"path\":\"/example/data/nexus\"}],\"files\":[{\"name\":\"a.txt\",\"path\":\"/example/data/a.txt\",\"size\":10,\"mtime_ms\":1,\"mime\":\"text/plain\"}]}")
-    check(dir?.dirs?.count == 1 && dir?.files?.first?.size == 10 && dir?.parent == "/opt", "DSH 目录解码")
+    check(dir?.dirs?.count == 1 && dir?.files?.first?.size == 10 && dir?.parent == "/example", "DSH 目录解码")
     let file = decode(FileContent.self, "{\"path\":\"/example/data/a.txt\",\"name\":\"a.txt\",\"size\":5,\"mime\":\"text/plain\",\"content\":\"hello\",\"encoding\":\"utf-8\",\"truncated\":false}")
     check(file?.content == "hello" && file?.truncated == false, "DSH 文件解码")
     let models = decode(DshModelsResponse.self, "{\"default\":{\"provider\":\"deepseek\",\"model\":\"deepseek-flash\",\"reasoning_effort\":\"high\"},\"groups\":[{\"provider\":\"deepseek\",\"models\":[{\"id\":\"deepseek-flash\",\"name\":\"Flash\",\"context_window\":64000}]}],\"count\":1}")
