@@ -553,7 +553,9 @@ struct ChatRootView: View {
                 if model.liveCall != nil { model.resumeLiveCall() }
                 else { model.beginLiveCall() }
             } label: { NexusControlIcon(symbol: "waveform") }
-                .disabled(model.liveCall == nil && (busy || !model.dotDraft.isEmpty || !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty))
+                // This voice conversation has an isolated direct-model route. The
+                // original agent may continue an explicitly handed-off task.
+                .disabled(!currentPermits)
                 .accessibilityLabel(model.liveCall == nil ? "与 Dot 语音通话" : "返回当前通话")
         } else if model.selectedEngine == .dshmac || model.selectedEngine == .dsh {
             Button("DSH 手机版") { model.openDSHWebHub() }.frame(minHeight:44)

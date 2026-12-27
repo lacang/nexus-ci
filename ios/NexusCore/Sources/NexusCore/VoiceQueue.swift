@@ -3,6 +3,8 @@ import AVFoundation
 
 @MainActor final class VoiceQueue: ObservableObject {
     @Published var problem: String?
+    @Published private(set) var automaticFallback=false
+    var problemNeedsAttention:Bool { problem?.isEmpty == false && !automaticFallback }
     @Published private(set) var usage = VoiceSynthesisUsage()
     private var queue = [String]()
     private var player: AVAudioPlayer?
@@ -55,6 +57,7 @@ import AVFoundation
         guard worker == nil else { return }
         let token = epoch
         problem = nil
+        automaticFallback=false
         worker = Task { await run(client: client, token: token) }
     }
 
@@ -169,6 +172,7 @@ import AVFoundation
             }
             guard canPlay?() != false else { return }
             if let fallback, explicitSpeaker == nil {
+                automaticFallback=true
                 problem = "豆包语音暂不可用，已切换本机朗读。"
                 outstanding.filter { !$0.isEmpty }.forEach { fallback($0) }
             } else {
@@ -220,7 +224,7 @@ import AVFoundation
         pausedPlayer = nil
         paused = false
         failed = false
-        if !retainingProblem { problem = nil }
+        if !retainingProblem { problem = nil;automaticFallback=false }
     }
 }
 

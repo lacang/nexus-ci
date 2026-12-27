@@ -78,4 +78,62 @@ for from in NexusDockDestination.allCases {
         require(NexusDockMotionPose.resolve(selection:from,pressed:nil,animated:true)==rest,"cancel returns to original selected route")
     }
 }
+// Drag tests exercise the exact policy invoked by the SwiftUI recognizer.
+let rail=CGSize(width:340,height:50)
+let spacing=NexusDockDragPolicy.spacing
+let slotWidth=NexusDockRailGeometry.slotWidth(rail.width,count:4,spacing:spacing)
+let stride=slotWidth+spacing
+func center(_ index:Int)->CGPoint {CGPoint(x:CGFloat(index)*stride+slotWidth/2,y:25)}
+for index in 0..<4 {
+    require(NexusDockDragPolicy.destination(at:center(index),size:rail)==NexusDockDestination.allCases[index],"real touch slot")
+}
+for index in 0..<3 {
+    require(NexusDockDragPolicy.destination(at:CGPoint(x:CGFloat(index)*stride+slotWidth+spacing/2,y:25),size:rail)==nil,"no route in inter-button gap")
+}
+require(NexusDockDragPolicy.destination(at:CGPoint(x:-1,y:25),size:rail)==nil,"no route in left padding")
+require(NexusDockDragPolicy.destination(at:CGPoint(x:340,y:25),size:rail)==nil,"no route in right padding")
+require(NexusDockDragPolicy.destination(at:CGPoint(x:20,y:51),size:rail)==nil,"no route outside bottom")
+for origin in 0..<4 {
+    for destination in 0..<4 where origin != destination {
+        let selected=NexusDockDestination.allCases[origin]
+        let down=center(origin)
+        let delta=destination>origin ? CGFloat(10):CGFloat(-10)
+        guard var drag=NexusDockDragPolicy.begin(selection:selected,start:down,current:CGPoint(x:down.x+delta,y:down.y),size:rail) else{fatalError("drag should grab actual selected glass")}
+        for frame in 1...20 {
+            let fraction=CGFloat(frame)/20
+            let point=CGPoint(x:down.x+CGFloat(destination-origin)*stride*fraction,y:25)
+            let observed=drag.update(point,railSize:rail)
+            require(observed != nil && abs(observed!-(CGFloat(origin)+CGFloat(destination-origin)*fraction))<0.001,"finger movement produces exact fractional position")
+            let pose=NexusDockMotionPose.resolve(selection:selected,pressed:nil,animated:true,dragSlot:observed)
+            require(abs(pose.slot-observed!)<0.001 && pose.scaleY<1,"same lens follows finger with press deformation")
+            let reduced=NexusDockMotionPose.resolve(selection:selected,pressed:nil,animated:false,dragSlot:observed)
+            require(abs(reduced.slot-observed!)<0.001 && reduced.scaleX==1 && reduced.scaleY==1,"reduce motion permits direct manipulation but no squash")
+        }
+        require(drag.release(center(destination),railSize:rail,selection:selected)==NexusDockDestination.allCases[destination],"release commits exact target once")
+        require(drag.release(center(destination),railSize:rail,selection:selected)==nil,"repeat release rejected")
+    }
+}
+let start=center(0),move=CGPoint(x:start.x+12,y:25)
+require(NexusDockDragPolicy.begin(selection:.agent,start:start,current:move,size:rail)==nil,"non-selected start does not grab glass")
+require(NexusDockDragPolicy.begin(selection:.home,start:start,current:CGPoint(x:start.x+3,y:45),size:rail)==nil,"vertical or diagonal drag rejected")
+require(NexusDockDragPolicy.begin(selection:.home,start:CGPoint(x:slotWidth+2,y:25),current:CGPoint(x:stride+14,y:25),size:rail)==nil,"start in gap does not grab glass")
+if var drag=NexusDockDragPolicy.begin(selection:.home,start:start,current:move,size:rail) {
+    require(drag.update(CGPoint(x:start.x+stride*1.4,y:25),railSize:rail)!>1.39,"forward follows")
+    require(drag.update(CGPoint(x:start.x+stride*0.3,y:25),railSize:rail)!<0.31,"reverse follows without snapping")
+    require(drag.release(start,railSize:rail,selection:.home)==nil,"return to origin cancels")
+    require(drag.release(center(2),railSize:rail,selection:.home)==nil,"cancelled release cannot later commit")
+} else {fatalError("expected drag")}
+for invalid in [CGPoint(x:slotWidth+2,y:25),CGPoint(x:341,y:25),CGPoint(x:20,y:54)] {
+    var drag=NexusDockDragPolicy.begin(selection:.home,start:start,current:move,size:rail)!
+    require(drag.release(invalid,railSize:rail,selection:.home)==nil,"release in gap/outside cancels")
+    require(drag.release(center(2),railSize:rail,selection:.home)==nil,"invalid release cannot later commit")
+}
+var left=NexusDockDragPolicy.begin(selection:.home,start:start,current:move,size:rail)!
+require(left.update(CGPoint(x:100,y:100),railSize:rail)==nil,"vertical departure cancels immediately")
+require(left.update(center(2),railSize:rail)==nil,"re-entry after vertical cancellation not armed")
+require(left.release(center(2),railSize:rail,selection:.home)==nil,"no route after vertical departure")
+var resized=NexusDockDragPolicy.begin(selection:.home,start:start,current:move,size:rail)!
+require(resized.release(center(2),railSize:CGSize(width:400,height:50),selection:.home)==nil,"rail resize cancels")
+var changed=NexusDockDragPolicy.begin(selection:.home,start:start,current:move,size:rail)!
+require(changed.release(center(2),railSize:rail,selection:.agent)==nil,"external selected route change cancels")
 print("Dock glass contracts: \(checked)/\(checked)")

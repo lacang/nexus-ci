@@ -27,6 +27,37 @@ struct QuickThread: Identifiable {
         return String(text.split(whereSeparator:{$0.isWhitespace}).joined(separator:" ").prefix(30))
     }
 }
+/// This is a local gateway receipt, not a promise about provider-side execution or billing.
+private struct QuickGatewayReceipt:Decodable {
+    let request_id:String
+    let session_id:String
+    let gateway_state:String
+    let terminal:Bool
+    func matches(_ watch:QuickStopWatch)->Bool {
+        request_id.lowercased()==watch.id.uuidString.lowercased() && session_id==watch.remote
+    }
+}
+struct QuickStopWatch:Identifiable {
+    let id:UUID
+    let remote:String
+    let thread:UUID
+    let server:String
+    let owner:String
+    var state="unknown"
+    var checking=true
+    var terminal:Bool { ["not_dispatched","gateway_stopped","gateway_closed","completed"].contains(state) }
+    var detail:String {
+        switch state {
+        case "not_dispatched":return "本轮未转发给模型。"
+        case "gateway_stopped":return "天枢服务器已停止本轮连接；供应商最终计费未确认。"
+        case "completed":return "本轮在停止前已经生成完毕；停止不撤销已发生的用量。"
+        case "gateway_closed":return "本轮服务器连接已结束；未确认供应商是否继续处理或计费。"
+        case "running":return "服务器仍在处理，可以再次请求停止。"
+        case "stopping":return "服务器正在结束本轮，最终计费尚未确认。"
+        default:return "尚未收到本轮服务器回执；不要直接重发同一问题。可重新核对。"
+        }
+    }
+}
 @MainActor final class QuickStore: ObservableObject {
     @Published var current = QuickThread() { didSet { scheduleSave() } }
     @Published var history = [QuickThread]() { didSet { scheduleSave() } }
@@ -56,6 +87,7 @@ struct QuickThread: Identifiable {
     var failedImages = [Data]() { didSet { scheduleSave() } }
     var sid: String?
     private var activeClient:APIClient?
+    @Published private(set) var stopWatches:[QuickStopWatch]=[]
     var run = UUID()
     private var archiveURL: URL?
     private var archiveServer: String?
@@ -126,22 +158,67 @@ struct QuickThread: Identifiable {
         failed = thread.failedText; failedImages = thread.failedAttachments; error = nil; skills = []
         images = thread.attachedImages; sharedScope = nil
     }
-    func cancel(_ app:AppModel) async {
-        let old = run
-        run = UUID()
-        let cancelled = run
-        status = "正在确认取消…"; Haptics.impact()
-        if let id = sid {
-            sid = nil
-            do {
-                guard let bound = activeClient else { throw APIError.noCredential }
-                let data = try await NexusQuickSessionWire.request(bound,path:"api/chat/sessions/\(id)/stop",method:"POST",
-                    body:app.jsonBody(["request_id":old.uuidString]),timeout:5.5)
-                let ack = try JSONDecoder().decode(SharedStopAck.self,from:data)
-                if !ack.confirmed(old) && cancelled == run { error = "已停止本地等待，服务器尚未确认取消。" }
-            } catch { if cancelled == run { self.error = "已停止本地等待，服务器尚未确认取消。" } }
+    func visibleStops(_ app:AppModel)->[QuickStopWatch] {
+        guard app.authenticated,!app.locked,let cookie=app.client.cookie,app.chatPrivacyPermits("quick",current.id.uuidString) else{return []}
+        return stopWatches.filter{$0.server==app.serverURL && $0.owner==NexusQuickRecipient.hash(cookie) && app.chatPrivacyPermits("quick",$0.thread.uuidString) && ($0.thread==current.id || !$0.terminal)}
+    }
+    private func ownerMatches(_ app:AppModel,_ watch:QuickStopWatch,_ bound:APIClient)->Bool {
+        app.authenticated && !app.locked && app.serverURL==watch.server && app.client.baseURL==bound.baseURL &&
+            app.client.cookie==bound.cookie && app.chatPrivacyPermits("quick",watch.thread.uuidString)
+    }
+    func refreshStop(_ watch:QuickStopWatch,app:AppModel,requestStop:Bool) async {
+        let bound=app.client
+        guard let cookie=bound.cookie,NexusQuickRecipient.hash(cookie)==watch.owner,
+            ownerMatches(app,watch,bound),
+            let index=stopWatches.firstIndex(where:{$0.id==watch.id}),
+            !stopWatches[index].terminal,!stopWatches[index].checking else{return}
+        stopWatches[index].checking=true
+        await reconcileStop(watch,app:app,bound:bound,requestStop:requestStop)
+    }
+    private func reconcileStop(_ watch:QuickStopWatch,app:AppModel,bound:APIClient,requestStop:Bool) async {
+        defer {
+            if let i=stopWatches.firstIndex(where:{$0.id==watch.id}) {stopWatches[i].checking=false}
         }
-        if cancelled == run { busy = false; pending = ""; status = ""; activeClient = nil }
+        let endpoint="api/chat/sessions/"+watch.remote
+        // No automatic re-POST. Only the explicit stop action sends a stop once.
+        for attempt in 0..<7 {
+            guard !Task.isCancelled,ownerMatches(app,watch,bound) else{return}
+            if attempt>0 {try? await Task.sleep(nanoseconds:UInt64(min(attempt,4))*1_000_000_000)}
+            guard !Task.isCancelled,ownerMatches(app,watch,bound) else{return}
+            do {
+                let stop = attempt==0 && requestStop
+                let path=stop ? endpoint+"/stop" : endpoint+"/turn-status?request_id="+watch.id.uuidString.lowercased()
+                let data=try await NexusQuickSessionWire.request(bound,path:path,method:stop ? "POST":"GET",
+                    body:stop ? app.jsonBody(["request_id":watch.id.uuidString]):nil,timeout:stop ? 5.5:4)
+                let result=try JSONDecoder().decode(QuickGatewayReceipt.self,from:data)
+                guard ownerMatches(app,watch,bound),result.matches(watch),
+                      let i=stopWatches.firstIndex(where:{$0.id==watch.id}) else{return}
+                let terminalStates=["not_dispatched","gateway_stopped","gateway_closed","completed"]
+                guard result.terminal==terminalStates.contains(result.gateway_state) else{continue}
+                stopWatches[i].state=result.gateway_state
+                if result.terminal {
+                    // Delete temporary remote history only after this precise request reached a terminal gateway state.
+                    _ = try? await NexusQuickSessionWire.request(bound,path:endpoint,method:"DELETE",body:nil)
+                    return
+                }
+            } catch {continue}
+        }
+    }
+    func cancel(_ app:AppModel) async {
+        guard busy else{return}
+        let old=run,remote=sid,bound=activeClient,thread=current.id
+        run=UUID();sid=nil;activeClient=nil
+        busy=false;pending="";status="";Haptics.impact()
+        // The main-actor send path only POSTs messages after assigning sid. Without
+        // that identity, the pending local create may finish but cannot dispatch.
+        guard let remote,let bound,let cookie=bound.cookie else{return}
+        let watch=QuickStopWatch(id:old,remote:remote,thread:thread,server:app.serverURL,owner:NexusQuickRecipient.hash(cookie))
+        stopWatches.removeAll{$0.id==old}
+        stopWatches.append(watch)
+        Task { @MainActor [weak self] in
+            guard let self else{return}
+            await self.reconcileStop(watch,app:app,bound:bound,requestStop:true)
+        }
     }
     // Build the same bounded text projection used on the wire, including on regeneration.
     private func recentRows(regenerating: Bool)->[ChatMessage] {
@@ -165,9 +242,10 @@ struct QuickThread: Identifiable {
         }
         return snapshot
     }
-    func send(_ app:AppModel, historyGrant: NexusQuickHistoryGrant? = nil, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil, regenerating answerID: UUID? = nil, standaloneText: String? = nil) async {
+    func send(_ app:AppModel, historyGrant: NexusQuickHistoryGrant? = nil, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil, regenerating answerID: UUID? = nil, standaloneText: String? = nil, voiceChatOnly:Bool=false) async {
         let usesComposer = standaloneText == nil
         guard usesComposer || answerID == nil else { return }
+        guard !voiceChatOnly || (!usesComposer && answerID==nil) else {return}
         let original: ChatMessage?
         if let answerID {
             guard current.rows.last?.id == answerID, current.rows.last?.role == "assistant",
@@ -216,15 +294,36 @@ struct QuickThread: Identifiable {
             current.rows.append(outbound)
         }
         let instructions = scope?.instructions ?? ""
+        var messagePostAttempted=false
+        var serverRejected=false
         do {
             let data = try await NexusQuickSessionWire.request(client,path:"api/chat/sessions",method:"POST",body:app.jsonBody(["provider":route,"model":selection,"title":"短对话"]))
             let r = try JSONDecoder().decode(ChatSessionResponse.self,from:data)
             guard let id = r.session?.id,!id.isEmpty,id.count<=120,
                   id.utf8.allSatisfy({(48...57).contains($0)||(65...90).contains($0)||(97...122).contains($0)||$0==45||$0==95}) else {throw APIError.invalidResponse}
-            defer { Task { @MainActor in
-                guard app.authenticated, app.serverURL == server, app.client.cookie == login else { return }
-                _ = try? await NexusQuickSessionWire.request(client,path:"api/chat/sessions/\(id)",method:"DELETE",body:nil)
-            } }
+            var cleanRemote=false
+            defer {
+                if !messagePostAttempted || cleanRemote {
+                    let verify=messagePostAttempted
+                    Task { @MainActor in
+                        let endpoint="api/chat/sessions/"+id
+                        for attempt in 0..<(verify ? 4:1) {
+                            guard app.authenticated, !app.locked, app.serverURL == server, app.client.cookie == login,
+                                  app.chatPrivacyPermits("quick",session.uuidString) else {return}
+                            if attempt>0 {try? await Task.sleep(nanoseconds:500_000_000)}
+                            if verify {
+                                guard let data=try? await NexusQuickSessionWire.request(client,path:endpoint+"/turn-status?request_id="+token.uuidString.lowercased(),method:"GET",body:nil),
+                                      let receipt=try? JSONDecoder().decode(QuickGatewayReceipt.self,from:data),receipt.terminal,
+                                      receipt.session_id==id,receipt.request_id.lowercased()==token.uuidString.lowercased(),
+                                      ["completed","gateway_closed","gateway_stopped","not_dispatched"].contains(receipt.gateway_state) else{continue}
+                            }
+                            guard app.authenticated,!app.locked,app.serverURL==server,app.client.cookie==login else{return}
+                            _ = try? await NexusQuickSessionWire.request(client,path:endpoint,method:"DELETE",body:nil)
+                            return
+                        }
+                    }
+                }
+            }
             guard token == run, scopeIsCurrent() else {return}
             guard !Task.isCancelled else {
                 if original == nil, current.rows.last?.id == outbound.id {
@@ -235,6 +334,7 @@ struct QuickThread: Identifiable {
             sid = id
             if let scope, !scope.matches(route,selection,app.provider(route)?.base_url ?? "",in:app) { throw URLError(.userAuthenticationRequired) }
             var body:[String:Any] = ["text":question,"request_id":token.uuidString,"expected_route":target.request]
+            if voiceChatOnly {body["voice_chat_only"]=true;body["max_tokens"]=480}
             if let scope { body["shared_scope"] = scope.payload }
             if !instructions.isEmpty { body["system"] = instructions }
             // Context permissions do not depend on model-metadata discovery. Keep the
@@ -246,6 +346,7 @@ struct QuickThread: Identifiable {
             if !photos.isEmpty { body["images"] = photos.map { ["data":$0.base64EncodedString(),"media_type":"image/jpeg"] } }
 
             var done = false
+            messagePostAttempted=true
             try await app.streamSSE(path:"api/chat/sessions/\(id)/messages",body:app.jsonBody(body),boundClient:client) { ev in
                 guard token == run, !done, scopeIsCurrent() else { return }
                 switch ev.type {
@@ -254,7 +355,7 @@ struct QuickThread: Identifiable {
                 case "tool":
                     if ev.phase == "started" { onToolDispatch?(ev.name ?? "工具") }
                     status = (ev.phase == "failed" ? "工具调用失败 · " : ev.phase == "interrupted" ? "本机调用已中断 · " : ev.phase == "completed" ? "工具完成 · " : ev.phase == "started" ? "正在调用 " : "工具状态未确认 · ") + (ev.name ?? "工具")
-                case "error": error = ev.messageText ?? ev.text ?? "请求失败"
+                case "error": error = ev.messageText ?? ev.text ?? "本轮未完成，请核对连接或模型设置。"
                 case "done":
                     let answer = NexusFinalReplyText.resolve(structured:ev.messageText,plain:ev.text,streamed:pending)
                     if !answer.isEmpty {
@@ -262,14 +363,30 @@ struct QuickThread: Identifiable {
                         current.rows.append(ChatMessage(role:"assistant",text:answer,model:ev.messageModel ?? selection,publicReceipt:ev.public_receipt))
                         current.lastProvider = route;current.lastProviderEndpointHash=target.endpointHash
                         if wantsOnlyNew || missingFloor {current.historyFloor=outbound.id}
-                        done = true
+                        done = true;cleanRemote=true
                     }
                 default: break
                 }
             }
-            if token == run, scopeIsCurrent(), !done, error == nil { error = original == nil ? "未收到完整回复，可恢复原文后重试" : "未收到完整的新回复，原回答仍然保留。" }
-        } catch { if token == run, scopeIsCurrent() { self.error = error.localizedDescription } }
-        if token == run, scopeIsCurrent(), error != nil, original == nil, current.rows.last?.id == outbound.id {
+            if token == run, scopeIsCurrent(), !done, error == nil {error="本轮回复未完整收到；请先核对网络和供应商，不要直接重复发送。"}
+        } catch {
+            if token == run && scopeIsCurrent() {
+                if let code=(error as? APIError)?.statusCode,[400,403,404,413,422].contains(code) {serverRejected=true}
+                self.error=nexusStreamTransportError(error)
+            }
+        }
+        if token==run,scopeIsCurrent(),messagePostAttempted,error != nil,!serverRejected,let remote=sid,let cookie=login {
+            // Lost responses cannot be treated as not sent. Query the exact receipt;
+            // never use a new POST to repair a network error.
+            let watch=QuickStopWatch(id:token,remote:remote,thread:session,server:server,owner:NexusQuickRecipient.hash(cookie))
+            if !stopWatches.contains(where:{$0.id==token}) {
+                stopWatches.append(watch)
+                Task { @MainActor [weak self] in
+                    await self?.reconcileStop(watch,app:app,bound:client,requestStop:false)
+                }
+            }
+        }
+        if token == run, scopeIsCurrent(), error != nil, original == nil, current.rows.last?.id == outbound.id, (!messagePostAttempted || serverRejected) {
             current.rows.removeLast(); if usesComposer { failed = question; failedImages = photos }
         }
     }
@@ -284,6 +401,7 @@ struct QuickChat: View {
     @State private var realtime = false
     #endif
     @State private var archive = false
+    @State private var showStopDetails = false
     @State private var compareModels = false
     @State private var reanswer:ReanswerSelection?
     @AppStorage("nexus.autoQuickTitle") private var autoQuickTitle = true
@@ -613,6 +731,7 @@ struct QuickChat: View {
                                 Button("取消此会话隐私锁") { Task { if !(await privacy.disableProtection(key)) { q.error = privacy.lastError } } }.disabled(q.busy)
                             }
                         }
+                        if !q.visibleStops(model).isEmpty {Button("停止与回执记录") {showStopDetails.toggle()}}
                         Button("跨设备文字历史") { syncHistory = true }.disabled(q.busy)
                     }
                     Button("临时对话（不保存本机记录）") { q.change(QuickThread(temporary:true)) }.disabled(q.busy)
@@ -628,7 +747,36 @@ struct QuickChat: View {
         VStack(alignment:.leading,spacing:3) {
             if let failed = q.failed { Button("恢复未发送的内容") { q.current.draft = failed; q.images = q.failedImages; q.failed = nil }.padding(.horizontal).disabled(!q.current.draft.isEmpty || !q.images.isEmpty) }
             if let warning = q.archiveWarning { Text(warning).font(.footnote).foregroundStyle(.orange).padding(.horizontal) }
-            if let error = q.error ?? model.providersError { Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
+            if let error = q.error {
+                Text(error).font(.footnote).foregroundStyle(Color.nexusWarning).padding(.horizontal)
+                    .accessibilityLabel("需要关注："+error)
+            }
+            let stops=q.visibleStops(model)
+            if stops.contains(where:{!$0.terminal && !$0.checking}) {
+                Button {showStopDetails=true} label:{
+                    Label("有请求待核对",systemImage:"info.circle").font(.caption)
+                        .foregroundStyle(.secondary)
+                }.padding(.horizontal)
+            }
+            if showStopDetails && !stops.isEmpty {
+                VStack(alignment:.leading,spacing:4) {
+                    HStack { Text("停止与回执记录").font(.caption.weight(.semibold));Spacer()
+                        Button("收起"){showStopDetails=false}.font(.caption)
+                    }
+                    ForEach(Array(stops.suffix(8).reversed())) { watch in
+                        Text(watch.checking ? "正在后台核对本轮…" : watch.detail)
+                            .font(.caption).foregroundStyle(.secondary)
+                        if !watch.terminal && !watch.checking {
+                            HStack {
+                                Button("重新核对") {Task {await q.refreshStop(watch,app:model,requestStop:false)}}
+                                if watch.state=="running" || watch.state=="stopping" {
+                                    Button("请求停止") {Task {await q.refreshStop(watch,app:model,requestStop:true)}}
+                                }
+                            }.font(.caption)
+                        }
+                    }
+                }.padding(.horizontal)
+            }
             NexusDraftTray(count:q.images.count + (q.sharedScope == nil ? 0 : 1)) {
                 ScrollView(.horizontal) { HStack {
                     if let scope = q.sharedScope {

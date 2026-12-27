@@ -11,6 +11,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "NexusCore", path: "Sources/NexusCore"),
+        .testTarget(name: "NexusHealthTests", dependencies: ["NexusCore"], path: "Tests/NexusHealthTests"),
         .executableTarget(name: "NexusSelfTest", dependencies: ["NexusCore"], path: "Tests/NexusSelfTest"),
     ],
     swiftLanguageVersions: [.v5]

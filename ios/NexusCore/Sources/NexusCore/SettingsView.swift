@@ -32,6 +32,11 @@ struct SettingsView: View {
                 Section("Dot 管理设置") {
                     NavigationLink("Dot 设置助手 · 读写与确认") { NexusDotSettingsView(model:model) }
                 }
+                Section("健康与隐私") {
+                    NavigationLink("健康看板与数据权限") { NexusHealthDashboardView() }
+                        .accessibilityIdentifier("settings.health")
+                    Text("健康记录仅通过本机系统明确授权读取，不自动共享至聊天、服务器或模型。").font(.footnote).foregroundStyle(.secondary)
+                }
                 Section("普通模型共享背景") {
                     TextField("我的称呼和偏好",text:$about,axis:.vertical).lineLimit(2...6)
                     NavigationLink("能力注册表 · 来源与权限") { NexusCapabilityRegistryView(model:model) }

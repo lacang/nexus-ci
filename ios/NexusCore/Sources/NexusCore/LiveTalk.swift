@@ -11,6 +11,8 @@ struct LiveTalk: View {
     @ObservedObject private var q: QuickStore
     @ObservedObject private var input: NexusDictation
     @ObservedObject private var cloud: VoiceQueue
+    @ObservedObject private var agentHandoff:VoiceAgentHandoff
+    @State private var showAgentHandoff=false
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     @State private var showBackgroundTasks = false
     @State private var showActivityObserver = false
@@ -34,6 +36,7 @@ struct LiveTalk: View {
         self.q = call.q
         self.input = call.input
         self.cloud = call.cloud
+        self.agentHandoff=call.agentHandoff
     }
 
     @Environment(\.openURL) private var openURL
@@ -48,10 +51,14 @@ struct LiveTalk: View {
                     .lineLimit(1).frame(minWidth: 44, minHeight: 44)
             }.buttonStyle(.plain).accessibilityLabel("最小化通话，不挂断")
             Spacer(minLength: 2)
-            Text(call.modelLabel).font(.title3.bold()).lineLimit(1)
-                .accessibilityLabel(call.modelLabel)
+            Text(call.mode=="dot" ? call.pureChatLabel:call.modelLabel).font(.title3.bold()).lineLimit(1)
+                .accessibilityLabel(call.mode=="dot" ? call.pureChatLabel:call.modelLabel)
             Spacer(minLength: 2)
             Menu {
+                if call.mode=="dot" {
+                    Button("交给后台") {showAgentHandoff=true}
+                    if !call.pureProviderReady {Button("使用已经选定的短对话模型（不带历史）"){call.chooseQuickVoiceProvider()}}
+                }
                 Button("音色 · "+call.displayedVoice) {showVoiceChoices=true}
                 Menu("下一轮回复的朗读方式") {
                     Button { call.selectNextSpeechOutput(cloud: false) } label: {
@@ -94,7 +101,7 @@ struct LiveTalk: View {
 
     private var avatarRegion: some View {
         let tint = backgroundHue.flatMap { Persona.palette.indices.contains($0) ? Persona.palette[$0]:nil } ?? Color.nexusAccent
-        return NexusPhoneFlowOrb(tint:tint, level:call.speaking ? call.playbackMeter:(input.active && !call.paused ? call.microphoneMeter:0))
+        return NexusPhoneFlowOrb(tint:tint, level:call.speaking ? call.playbackMeter:(input.active && !call.paused ? call.microphoneMeter:0),active:call.connectedAt != nil)
             .frame(maxWidth:230).aspectRatio(1,contentMode:.fit)
     }
 
@@ -171,17 +178,37 @@ struct LiveTalk: View {
             if let start=call.connectedAt { Text(start,style:.timer).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             Text(call.phase).font(.footnote).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            if call.mode=="dot" {
+                if !call.pureChatNotice.isEmpty {Text(call.pureChatNotice).font(.footnote).foregroundStyle(.secondary)}
+                if agentHandoff.proposal != nil {
+                    Button("后台任务待确认 · 继续通话") {showAgentHandoff=true}
+                        .accessibilityHint("可说确认后台任务，或点开检查草稿。")
+                        .font(.footnote).foregroundStyle(.secondary).frame(minHeight:44)
+                } else if !agentHandoff.status.isEmpty {
+                    Button(agentHandoff.status) {showAgentHandoff=true}
+                        .font(.footnote).foregroundStyle(.secondary).frame(minHeight:44)
+                }
+            }
             if input.permissionDenied, let settings = URL(string: UIApplication.openSettingsURLString) {
                 Button("打开系统设置，检查语音权限") { openURL(settings) }.frame(minHeight:44)
             }
             if call.backgroundAllowed {
-                Label("允许后台通话", systemImage:"mic.fill").font(.caption).foregroundStyle(.orange)
+                Label("允许后台通话", systemImage:"mic.fill").font(.caption).foregroundStyle(.secondary)
             }
-            if let issue=call.problem { Text(issue).font(.footnote).foregroundStyle(.red) }
-            if let issue=cloud.problem { Text(issue).font(.footnote).foregroundStyle(.red) }
-            if !call.provisionalReview.isEmpty || !call.failedPhrase.isEmpty || call.heldForStop || call.canRestorePreviousDraft {
+            // Recoverable diagnostics stay in the existing detail panel.
+            // A failed turn or unresolved voice failure remains reachable
+            // without painting technical red strings over the call surface.
+            if let issue=call.problem, !issue.isEmpty {
+                Button("本轮未完成 · 查看详情") {transcriptExpanded=true}
+                    .font(.footnote).foregroundStyle(.secondary).frame(minHeight:44)
+            }
+            if cloud.problemNeedsAttention {
+                Button("朗读未完成 · 查看详情") {transcriptExpanded=true}
+                    .font(.footnote).foregroundStyle(.secondary).frame(minHeight:44)
+            }
+            if !call.provisionalReview.isEmpty || !call.failedPhrase.isEmpty || call.heldForStop {
                 Button("有待确认的文字或任务") { transcriptExpanded=true }
-                    .font(.footnote).frame(minHeight:44)
+                    .font(.footnote).foregroundStyle(.secondary).frame(minHeight:44)
             }
         }.frame(maxWidth:.infinity)
     }
@@ -329,10 +356,14 @@ struct LiveTalk: View {
                 controls(layout)
             }.padding(.horizontal, 16).padding(.vertical, 6)
         }.background { Color.chatPaper.ignoresSafeArea() }
+        .tint(Color.nexusTextPrimary)
         .onChange(of: storedPersona, initial: true) { _, data in
             backgroundHue = Persona.read(data).hue
         }
         .interactiveDismissDisabled(true)
+        .sheet(isPresented:$showAgentHandoff) {
+            VoiceAgentHandoffPanel(handoff:agentHandoff,offerLast:{call.offerLastPhraseForAgent()},continueAsChat:{call.continueProposalAsChat()})
+        }
         .sheet(isPresented:$showVoiceChoices) {
             NavigationStack {
                 List {
@@ -387,38 +418,66 @@ struct LiveTalk: View {
     }
 }
 
-/// A native fluid-color orb; no face, procedural fake waveform or synthetic
-/// peak values. With no actual amplitude it is a still, quiet illustration.
+/// A small native gradient mesh, not a pulse, scale or image sequence.
+/// The ambient flow is decorative; only measured energy changes its rate.
 struct NexusPhoneFlowOrb: View {
     var tint:Color
     var level:Double
+    var active=true
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("nexus.reduceMotion") private var appReduceMotion=false
-    private var energy:CGFloat {
-        guard level.isFinite,!systemReduceMotion,!appReduceMotion,!ProcessInfo.processInfo.isLowPowerModeEnabled else {return 0}
-        return CGFloat(min(1,max(0,level)))
+    @State private var lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var drive=NexusFluidDrive()
+    private var running:Bool {
+        active && scenePhase == .active && !systemReduceMotion && !appReduceMotion && !lowPower
+    }
+    private var dark:Bool {colorScheme == .dark}
+    private func update() {
+        drive.update(target:level,running:running,at:ProcessInfo.processInfo.systemUptime)
+    }
+    private func mesh(_ sample:NexusFluidDrive.Sample) -> some View {
+        let vertices=NexusFluidField.mesh(sample)
+        let points=vertices.map { SIMD2<Float>(Float($0.x), Float($0.y)) }
+        // Resolve the user's actual palette once for this small frame, then
+        // mix every vertex against an opaque pearl base; no stacked blur
+        // surfaces or translucency work. Contrasting bases are theme-aware.
+        let color=UIColor(tint).resolvedColor(with:UITraitCollection(userInterfaceStyle:dark ? .dark:.light))
+        var r:CGFloat=0.91,g:CGFloat=0.24,b:CGFloat=0.49,alpha:CGFloat=1
+        if !color.getRed(&r,green:&g,blue:&b,alpha:&alpha) {
+            var white:CGFloat=0
+            if color.getWhite(&white,alpha:&alpha){r=white;g=white;b=white}
+        }
+        let baseR=dark ? 0.23:0.995
+        let baseG=dark ? 0.19:0.974
+        let baseB=dark ? 0.24:0.966
+        let colors=vertices.map { vertex -> Color in
+            let m=vertex.pigment*(dark ? 0.78:0.70)*(reduceTransparency ? 0.90:1.0)
+            return Color(red:baseR*(1-m)+Double(r)*m,
+                         green:baseG*(1-m)+Double(g)*m,
+                         blue:baseB*(1-m)+Double(b)*m)
+        }
+        return MeshGradient(width:NexusFluidField.side,height:NexusFluidField.side,
+                            points:points,colors:colors,background:.clear,smoothsColors:true,colorSpace:.perceptual)
     }
     var body:some View {
-        GeometryReader { g in
-            let s=min(g.size.width,g.size.height)
-            ZStack {
-                Circle().fill(tint.opacity(reduceTransparency ? 0.60:0.33))
-                Circle().fill(RadialGradient(colors:[tint,.white.opacity(0.85),.clear],
-                    center:UnitPoint(x:0.12+Double(energy)*0.18,y:0.08),startRadius:0,endRadius:s*0.9))
-                Ellipse().fill(.white.opacity(0.78))
-                    .frame(width:s*1.34,height:s*0.45)
-                    .rotationEffect(.degrees(-20+Double(energy)*14)).offset(y:s*(0.22-energy*0.16))
-                    .blur(radius:reduceTransparency ? 0:s*0.08)
-                Ellipse().fill(tint.opacity(0.6)).frame(width:s*1.1,height:s*0.30)
-                    .rotationEffect(.degrees(-26-Double(energy)*12)).offset(x:s*0.14,y:s*(-0.16+energy*0.10))
-                    .blur(radius:reduceTransparency ? 0:s*0.10)
-            }.frame(width:s,height:s).clipShape(Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.38),lineWidth:1))
-                .scaleEffect(1+energy*0.025)
-                .animation(systemReduceMotion || appReduceMotion ? nil:.easeOut(duration:0.16),value:energy)
-                .frame(maxWidth:.infinity,maxHeight:.infinity)
-        }.accessibilityHidden(true).allowsHitTesting(false)
+        TimelineView(.animation(minimumInterval:1.0/30.0,paused:!running)) { _ in
+            let snapshot=drive.sample(at:ProcessInfo.processInfo.systemUptime)
+            mesh(snapshot)
+                .aspectRatio(1,contentMode:.fit)
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.055),lineWidth:0.7))
+        }
+        .onAppear {update()}
+        .onChange(of:level,initial:true){_,_ in update()}
+        .onChange(of:running,initial:true){_,_ in update()}
+        .onReceive(NotificationCenter.default.publisher(for:.NSProcessInfoPowerStateDidChange)){_ in
+            lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+        .onDisappear { drive.update(target:0,running:false,at:ProcessInfo.processInfo.systemUptime) }
+        .accessibilityHidden(true).allowsHitTesting(false)
     }
 }
 

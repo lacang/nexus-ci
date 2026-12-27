@@ -49,7 +49,10 @@ struct NexusDockMotionPose:Equatable {
     var scaleX:CGFloat
     var scaleY:CGFloat
 
-    static func resolve(selection:NexusDockDestination,pressed:NexusDockDestination?,animated:Bool)->Self {
+    static func resolve(selection:NexusDockDestination,pressed:NexusDockDestination?,animated:Bool,dragSlot:CGFloat?=nil)->Self {
+        if let dragSlot,dragSlot.isFinite {
+            return Self(slot:min(CGFloat(NexusDockDestination.allCases.count-1),max(0,dragSlot)),scaleX:animated ? 1.08:1,scaleY:animated ? 0.82:1)
+        }
         let destination=animated ? (pressed ?? selection):selection
         let slot=CGFloat(NexusDockDestination.allCases.firstIndex(of:destination) ?? 0)
         let compress=animated && pressed != nil
@@ -67,6 +70,66 @@ enum NexusDockRailGeometry {
         let slot=min(CGFloat(count-1),max(0,fractionalSlot))
         return slot*(slotWidth(width,count:count,spacing:spacing)+spacing)
     }
+}
+
+/// Actual hit geometry, not nearest-centre guessing. The inter-button spaces
+/// and outer padding have no route, including at the release edge.
+enum NexusDockDragPolicy {
+    static let spacing:CGFloat=5
+    static let verticalTolerance:CGFloat=14
+    static func destination(at point:CGPoint,size:CGSize)->NexusDockDestination? {
+        let routes=NexusDockDestination.allCases
+        guard point.x.isFinite,point.y.isFinite,size.width.isFinite,size.height.isFinite,
+              point.x>=0,point.x<size.width,point.y>=0,point.y<size.height else{return nil}
+        let width=NexusDockRailGeometry.slotWidth(size.width,count:routes.count,spacing:spacing)
+        guard width>0 else{return nil}
+        let stride=width+spacing
+        let index=Int(point.x/stride)
+        guard routes.indices.contains(index),point.x-CGFloat(index)*stride<width else{return nil}
+        return routes[index]
+    }
+    static func begin(selection:NexusDockDestination,start:CGPoint,current:CGPoint,size:CGSize)->NexusDockDragSession? {
+        guard destination(at:start,size:size)==selection,current.x.isFinite,current.y.isFinite else{return nil}
+        let dx=current.x-start.x,dy=current.y-start.y
+        // A vertical or diagonal movement is not a dock drag.
+        guard abs(dx)>=8,abs(dx)>abs(dy)*1.15 else{return nil}
+        return NexusDockDragSession(origin:selection,start:start,size:size)
+    }
+}
+
+struct NexusDockDragSession:Equatable {
+    let origin:NexusDockDestination
+    let start:CGPoint
+    let size:CGSize
+    private(set) var cancelled=false
+    init(origin:NexusDockDestination,start:CGPoint,size:CGSize){self.origin=origin;self.start=start;self.size=size}
+
+    mutating func update(_ point:CGPoint,railSize:CGSize)->CGFloat? {
+        guard !cancelled,railSize==size,point.x.isFinite,point.y.isFinite,
+              point.y >= -NexusDockDragPolicy.verticalTolerance,
+              point.y <= size.height+NexusDockDragPolicy.verticalTolerance else {
+            cancelled=true;return nil
+        }
+        let count=NexusDockDestination.allCases.count
+        let width=NexusDockRailGeometry.slotWidth(size.width,count:count,spacing:NexusDockDragPolicy.spacing)
+        guard width>0 else{cancelled=true;return nil}
+        let startingSlot=CGFloat(NexusDockDestination.allCases.firstIndex(of:origin) ?? 0)
+        // Preserve the grip offset from the initial touch: sliding the finger
+        // by one point translates the same physical capsule by one point.
+        let fractional=startingSlot+(point.x-start.x)/(width+NexusDockDragPolicy.spacing)
+        return min(CGFloat(count-1),max(0,fractional))
+    }
+
+    mutating func release(_ point:CGPoint,railSize:CGSize,selection:NexusDockDestination)->NexusDockDestination? {
+        defer {cancelled=true}
+        guard selection==origin,update(point,railSize:railSize) != nil,
+              let target=NexusDockDragPolicy.destination(at:point,size:railSize),
+              target != origin else{return nil}
+        // Repeated release of this session can never send another route.
+        return target
+    }
+
+    mutating func cancel(){cancelled=true}
 }
 
 /// A floating/split keyboard above the bottom rail shouldn't hide navigation.

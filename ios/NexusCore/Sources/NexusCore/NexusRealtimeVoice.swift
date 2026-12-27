@@ -385,12 +385,16 @@ private final class RealtimePhone: ObservableObject {
 struct NexusRealtimeVoice: View {
     @ObservedObject var model: AppModel
     @StateObject private var phone = RealtimePhone()
+    @StateObject private var agentHandoff:VoiceAgentHandoff
+    @State private var showAgentHandoff=false
+    init(model:AppModel) {self.model=model;_agentHandoff=StateObject(wrappedValue:VoiceAgentHandoff(model:model,target:model.dotSessionId))}
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var showCaptions = false
     @State private var checkID = UUID()
     @AppStorage("dot.face") private var face=Data()
-    private func close() { phone.cancelCheck(); phone.stop(); dismiss() }
+    @State private var fluidHue=0
+    private func close() { agentHandoff.closeDraft();phone.cancelCheck(); phone.stop(); dismiss() }
     private var connection: some View {
         HStack(spacing:8) {
             if phone.probe == .checking {
@@ -428,6 +432,9 @@ struct NexusRealtimeVoice: View {
                 Text("豆包全双工").font(.headline)
                 Spacer()
                 Menu {
+                    if phone.ready {
+                        Button("校对文字并交给后台") {showAgentHandoff=true}
+                    }
                     if phone.ready {Text("本次音色："+(phone.callVoice.map{id in phone.voiceChoices.first(where:{$0.id==id})?.name ?? id} ?? "服务器默认"))}
                     Text("所选音色在下一次通话生效；不会自动重连。")
                     ForEach(phone.voiceChoices) {voice in
@@ -436,7 +443,7 @@ struct NexusRealtimeVoice: View {
                     if phone.voiceChoices.isEmpty {Text("服务器未提供其他已授权音色")}
                 } label: {
                     Image(systemName:"ellipsis").frame(width:44,height:44).nexusControlGlass(radius:22)
-                }.accessibilityLabel("通话音色")
+                }.accessibilityLabel("通话选项与后台任务")
                 if phone.ready {
                     Button { showCaptions.toggle() } label: {
                         Image(systemName:showCaptions ? "captions.bubble.fill" : "captions.bubble")
@@ -446,8 +453,7 @@ struct NexusRealtimeVoice: View {
                 Button(action:close) { Image(systemName:"xmark").frame(width:44,height:44).nexusControlGlass(radius:22) }.accessibilityLabel("关闭通话")
             }
             Spacer()
-            let hue=Persona.read(face).hue
-            NexusPhoneFlowOrb(tint:Persona.palette[hue],level:phone.speaking ? Double(phone.outputBin ?? 0)/16:(phone.muted ? 0:Double(phone.inputBin ?? 0)/16))
+            NexusPhoneFlowOrb(tint:Persona.palette[fluidHue],level:phone.speaking ? Double(phone.outputBin ?? 0)/16:(phone.muted ? 0:Double(phone.inputBin ?? 0)/16),active:phone.ready)
                 .frame(width:190,height:190)
             Text(phone.ready ? (phone.muted ? "麦克风已静音" : phone.speaking ? "正在回答，随时插话" : "正在听") : "独立语音通话")
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -457,6 +463,9 @@ struct NexusRealtimeVoice: View {
                 if showCaptions { subtitles }
             } else if !phone.busy { connection }
             if !phone.message.isEmpty { Text(phone.message).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+            if phone.ready,!agentHandoff.status.isEmpty {
+                Button(agentHandoff.status){showAgentHandoff=true}.font(.footnote).foregroundStyle(.secondary).frame(minHeight:44)
+            }
             Spacer()
             if phone.ready {
                 if phone.speaking {
@@ -467,7 +476,7 @@ struct NexusRealtimeVoice: View {
                     Button(action:phone.toggleMute) {
                         Image(systemName:phone.muted ? "mic.slash.fill" : "mic.fill").frame(width:58,height:58).nexusControlGlass(radius:29)
                     }.accessibilityLabel(phone.muted ? "取消静音" : "静音")
-                    Button { phone.stop("通话已结束") } label: {
+                    Button { agentHandoff.closeDraft();phone.stop("通话已结束") } label: {
                         Image(systemName:"phone.down.fill").foregroundStyle(.white).frame(width:68,height:68).background(Color.red,in:Circle())
                     }.accessibilityLabel("挂断")
                     Button(action:phone.toggleSpeaker) {
@@ -489,12 +498,18 @@ struct NexusRealtimeVoice: View {
                     .accessibilityIdentifier("duplex.start")
             }
         }
+        .onChange(of:face,initial:true){_,data in fluidHue=Persona.read(data).hue}
         .padding(24)
         .background { Color.chatPaper.ignoresSafeArea() }
+        .tint(Color.nexusTextPrimary)
         .task(id:checkID) {
             if model.authenticated && !model.locked { await phone.check(model.client) }
         }
-        .onDisappear { phone.cancelCheck(); phone.stop() }
+        .sheet(isPresented:$showAgentHandoff){
+            VoiceAgentHandoffPanel(handoff:agentHandoff,offerLast:phone.captions.user.isEmpty ? nil:{_ = agentHandoff.propose(phone.captions.user)})
+        }
+        .onChange(of:phone.ready){_,ready in if ready {agentHandoff.reopenDraft()} else {agentHandoff.closeDraft();showAgentHandoff=false}}
+        .onDisappear { agentHandoff.closeDraft();phone.cancelCheck(); phone.stop() }
         .onChange(of:phase) { _,value in if value == .background { close() } }
         .onChange(of:model.locked) { _,value in if value { close() } }
         .onChange(of:model.authenticated) { _,value in if !value { close() } }

@@ -68,11 +68,12 @@ struct NexusFeatureHub: View {
     // One authoritative registry for discovery, search, favourites and ordering.
     // IDs remain stable when labels change; new tools append automatically.
     enum Tool: String, CaseIterable, Identifiable {
-        case images, schedules, skills, hermes, projects, documents, search, devices, ops, providers, settings
+        case images, health, schedules, skills, hermes, projects, documents, search, devices, ops, providers, settings
         var id: String { rawValue }
         var title: String {
             switch self {
             case .images: return "图像工坊"
+            case .health: return "健康"
             case .schedules: return "定时任务"
             case .skills: return "技能与连接"
             case .hermes: return "Hermes 手机版"
@@ -88,6 +89,7 @@ struct NexusFeatureHub: View {
         var icon: String {
             switch self {
             case .images: return "photo.on.rectangle.angled"
+            case .health: return "heart.text.square"
             case .schedules: return "clock.badge.checkmark"
             case .skills: return "puzzlepiece.extension"
             case .hermes: return "globe"
@@ -103,6 +105,7 @@ struct NexusFeatureHub: View {
         var detail: String {
             switch self {
             case .images: return "图像模板与创作"
+            case .health: return "睡眠、心脏、活动与健康趋势"
             case .schedules: return "自动运行与计划"
             case .skills: return "本地技能与连接器"
             case .hermes: return "原版网页入口"
@@ -118,6 +121,7 @@ struct NexusFeatureHub: View {
         var keywords: String {
             switch self {
             case .images: return "创作 模板 生成"
+            case .health: return "Apple 健康 HealthKit 睡眠 心率 HRV 血氧 步数 体重 腕温 呼吸 运动"
             case .schedules: return "日程 自动化"
             case .skills: return "插件 GPT 智能体 工具"
             case .hermes: return "网页 智能体"
@@ -249,6 +253,8 @@ struct NexusFeatureHub: View {
         switch tool {
         case .images:
             NavigationLink { NexusImagesView(model: model) } label: { tile(tool) }
+        case .health:
+            NavigationLink { NexusHealthDashboardView() } label: { tile(tool) }.accessibilityIdentifier("hub.health")
         case .schedules:
             NavigationLink { NexusSchedulesView(model: model) } label: { tile(tool) }
         case .skills:

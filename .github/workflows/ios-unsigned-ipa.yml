@@ -5,13 +5,13 @@ on:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.9.8"
+        default: "0.9.9"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
         default: "false"
   push:
-    branches: ["build/ios-098-40"]
+    branches: ["build/ios-099-41"]
 concurrency:
   group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
   cancel-in-progress: true
@@ -36,7 +36,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.8}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.9}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
@@ -79,6 +79,11 @@ jobs:
         run: |
           set -o pipefail
           swift run NexusSelfTest | tee ../swift-selftest.txt
+      - name: Run native health contracts
+        working-directory: ios/NexusCore
+        run: |
+          set -o pipefail
+          swift test --filter 'NexusHealth(Analytics|Presentation)Tests' 2>&1 | tee ../health-contract.txt
       - name: Run native dock geometry contract
         working-directory: ios
         run: |
@@ -110,9 +115,11 @@ jobs:
           BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
           BVER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
-          test "$BUILD" = "40"
+          test "$BUILD" = "41"
           test "$BID" = "com.tianshu.nexus"
           test "$BVER" = "$VER"
+          /usr/libexec/PlistBuddy -c "Print :NSHealthShareUsageDescription" "$APP/Info.plist" >/dev/null
+          test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.developer.healthkit" App/Nexus.entitlements)" = "true"
           # 防回归：开发者门户 appIdName 不接受非 ASCII；CFBundleName/CFBundleDisplayName 必须为纯 ASCII
           for KEY in CFBundleName CFBundleDisplayName; do
             VAL=$(/usr/libexec/PlistBuddy -c "Print :$KEY" "$APP/Info.plist")
@@ -146,6 +153,7 @@ jobs:
             ios/build-meta.txt
             ios/swift-selftest.txt
             ios/dock-contract.txt
+            ios/health-contract.txt
           retention-days: 90
       - name: Job summary
         if: always()

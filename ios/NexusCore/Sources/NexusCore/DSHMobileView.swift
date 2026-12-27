@@ -38,13 +38,31 @@ enum MobileSite:String,CaseIterable,Identifiable {
 
     static func configuredHome(_ raw: String) -> URL? {
         guard let url = parse(raw), let host = url.host?.lowercased(),
-              !host.hasSuffix(".invalid") else { return nil }
+              host.split(separator: ".").last.map(String.init) != "invalid" else { return nil }
         return url
+    }
+
+    // Inspect transport metadata only. Never inspect DOM, page text, login cookies or tokens.
+    func pageGuidance(status: Int, mimeType: String?, isHome: Bool) -> String? {
+        switch status {
+        case 401:
+            if self == .hermes { return "Hermes 需要原站登录。请打开原站登录页；Nexus 登录不能代替 Hermes 登录。" }
+            return "DSH 尚未完成本设备认证。请由现场管理员使用 dsh web 的实际配对入口完成配对；不要转发配对密钥。"
+        case 403:
+            return "原站拒绝访问，请现场核对账号授权及设备配对。"
+        case 404:
+            return "原站找不到此路径，请现场核对登记的真实网页首页和反向代理映射，不要填写 API 地址。"
+        default:
+            if status == 200 && isHome && mimeType?.lowercased() == "application/json" {
+                return "首页返回了 JSON 数据而非网页。请核对登记的首页和反向代理路径。"
+            }
+            return nil
+        }
     }
 
     static func parse(_ raw:String) -> URL? {
         let value = raw.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !value.contains("\\"), !value.contains(" "), let url = URL(string:value),
+        guard !value.contains("\\"), !value.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0) }), let url = URL(string:value),
               url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
               (1...65535).contains(url.port ?? 443),
@@ -85,11 +103,6 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
         let changed = home.map { !MobileSite.permits(url,home:$0) } ?? false
         home = url
         if changed { reset() } else if view != nil { load(url) } else if visible { start() }
-    }
-    func clearRegisteredHome() {
-        UserDefaults.standard.removeObject(forKey:site.key)
-        home=nil
-        reset()
     }
     private func permits(_ url:URL) -> Bool { home.map { MobileSite.permits(url,home:$0) } ?? false }
     @Published private(set) var view: WKWebView?
@@ -225,12 +238,12 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
         }
         if let http = response.response as? HTTPURLResponse {
             if response.isForMainFrame {
-                loginNotice = http.statusCode == 401 ? "原站要求登录。Nexus 登录不代表原站已登录，请使用原站自己的登录或设备配对流程。" :
-                    (http.statusCode == 403 ? "原站拒绝访问。请核对该站账号、权限和地址。" : nil)
+                loginNotice = site.pageGuidance(status: http.statusCode, mimeType: http.mimeType,
+                    isHome: url == home)
             }
-            if response.isForMainFrame && (http.statusCode >= 500 || (http.statusCode >= 400 && !response.canShowMIMEType)) {
+            if response.isForMainFrame && (http.statusCode == 404 || http.statusCode >= 500 || (http.statusCode >= 400 && !response.canShowMIMEType)) {
                 loading = false
-                failure = "网页请求失败（HTTP \(http.statusCode)）"
+                failure = loginNotice ?? "站点暂时无法提供网页，请稍后重试。"
                 decisionHandler(.cancel)
                 return
             }
@@ -278,7 +291,7 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
         case (NSURLErrorDomain, NSURLErrorTimedOut):
             failure = "站点响应超时，请检查网络后重试。"
         default:
-            failure = "网页加载失败 · \(error.localizedDescription)"
+            failure = "暂时无法加载网页，请检查站点网络和证书。"
         }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -384,6 +397,27 @@ private struct MobilePage: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
+private enum MobileDirectoryError: Error {
+    case notSignedIn, forbidden, missingEndpoint, unreadable, service(Int)
+    static func status(_ code: Int) -> Self {
+        switch code {
+        case 401: return .notSignedIn
+        case 403: return .forbidden
+        case 404: return .missingEndpoint
+        default: return .service(code)
+        }
+    }
+    var guidance: String {
+        switch self {
+        case .notSignedIn: return "Nexus 登录已失效，请先重新登录 Nexus；这不是原站的配对错误。"
+        case .forbidden: return "Nexus 拒绝读取网址登记（403），请核对当前账号权限。"
+        case .missingEndpoint: return "当前 Nexus 服务没有网址登记接口（404），请核对服务器版本和反代路径。"
+        case .unreadable: return "服务器返回的不是有效的网址登记表，请核对反代是否返回了登录页。"
+        case .service(let code): return "网址登记接口返回 HTTP " + String(code) + "；原站连接还没有开始。"
+        }
+    }
+}
+
 @MainActor final class MobileLibrary {
     let pages = Dictionary(uniqueKeysWithValues:MobileSite.allCases.map { ($0,MobileBrowser($0)) })
     private var pending: Task<[String:String],Error>?
@@ -394,7 +428,7 @@ private struct MobilePage: UIViewRepresentable {
     private var until = Date.distantPast
 
     func home(_ site:MobileSite, using client:APIClient) async throws -> URL? {
-        guard let credential = client.cookie, !credential.isEmpty else { return nil }
+        guard let credential = client.cookie, !credential.isEmpty else { throw MobileDirectoryError.notSignedIn }
         if source != client.baseURL || login != credential {
             forget()
             source = client.baseURL; login = credential
@@ -403,10 +437,17 @@ private struct MobilePage: UIViewRepresentable {
         if pending == nil {
             generation = UUID()
             pending = Task {
-                let reply = try await client.raw("mobile-sites.json",timeout:5)
+                let reply: (Data, HTTPURLResponse)
+                do {
+                    reply = try await client.raw("mobile-sites.json",timeout:5)
+                } catch APIError.http(let code, _) {
+                    throw MobileDirectoryError.status(code)
+                }
                 try Task.checkCancellation()
-                guard (200..<300).contains(reply.1.statusCode) else { throw URLError(.badServerResponse) }
-                let value = try JSONDecoder().decode([String:String].self,from:reply.0)
+                guard reply.1.statusCode == 200 else { throw MobileDirectoryError.status(reply.1.statusCode) }
+                guard let value = try? JSONDecoder().decode([String:String].self,from:reply.0) else {
+                    throw MobileDirectoryError.unreadable
+                }
                 return value.filter { MobileSite(rawValue:$0.key) != nil && MobileSite.configuredHome($0.value) != nil }
             }
         }
@@ -563,7 +604,12 @@ private struct ActiveMobilePage:View {
     @State private var confirmHome = false
     @State private var confirmRefresh = false
     @State private var confirmPair = false
-    @State private var confirmRegistration = false
+    @State private var registryRequest = false
+    @State private var confirmReplacement = false
+    @State private var candidate: URL?
+    @State private var oldHome: URL?
+    @State private var candidateSource: String?
+    @State private var candidateCookie: String?
     let select: (MobileSite) -> Void
     private func siteButton(_ site:MobileSite) -> some View {
         let current = browser.site == site
@@ -605,11 +651,23 @@ private struct ActiveMobilePage:View {
                         Button("在 Safari 中打开首页") { openURL(home) }
                     }
                     Button("编辑网址") { editing = true }
-                    Button("重新读取服务器登记") { confirmRegistration = true }
+                    Button("重新读取服务器登记") {
+                        registryRequest = true
+                        discoveryMessage = nil
+                        model.mobile.refreshRegistration()
+                        discoveryAttempt += 1
+                    }
                     Button("清除本站登录数据",role:.destructive) { reset = true }
                 } label: { NexusGlyph(symbol:"ellipsis", size: 20).frame(width:44,height:44).nexusGlass().contentShape(Rectangle()) }
                 .accessibilityLabel("网页选项").accessibilityIdentifier("web.options")
             }.padding(.horizontal,10).padding(.vertical,4)
+            if browser.home != nil, let message = discoveryMessage {
+                HStack {
+                    Text(message).font(.caption)
+                    Spacer()
+                    Button("收起提示") { discoveryMessage = nil }.font(.caption)
+                }.padding(.horizontal,12).padding(.vertical,6)
+            }
             if let notice=browser.loginNotice {
                 HStack {
                     Text(notice).font(.caption).foregroundStyle(.secondary)
@@ -674,7 +732,9 @@ private struct ActiveMobilePage:View {
             }
             if scenePhase == .active { browser.appear() }
             let server = model.serverURL, cookie = model.cookie
-            if browser.home == nil {
+            if browser.home == nil || registryRequest {
+                let previous = browser.home
+                registryRequest = false
                 let token = UUID()
                 discoveryToken = token
                 discoveryMessage = nil
@@ -684,18 +744,26 @@ private struct ActiveMobilePage:View {
                     guard discoveryToken == token, !Task.isCancelled,
                           model.authenticated, !model.locked,
                           model.serverURL == server, model.cookie == cookie,
-                          browser.home == nil else { return }
+                          browser.home == previous else { return }
                     if let url {
-                        browser.configure(url)
+                        if previous == nil {
+                            browser.configure(url)
+                        } else if previous == url {
+                            discoveryMessage = "登记地址未变，已保留本站登录。"
+                        } else {
+                            candidate = url; oldHome = previous
+                            candidateSource = server; candidateCookie = cookie
+                            confirmReplacement = true
+                        }
                     } else {
-                        discoveryMessage = "服务器尚未登记这个网页的有效地址。可手动填写，或登记完成后重新获取。"
+                        discoveryMessage = previous == nil ? "服务器尚未登记这个网页的有效地址。可手动填写，或登记完成后重新获取。" : "服务器没有返回这个站点的有效地址，已保留现有网址和登录。"
                     }
                 } catch {
                     guard discoveryToken == token, !Task.isCancelled,
                           model.authenticated, !model.locked,
                           model.serverURL == server, model.cookie == cookie,
-                          browser.home == nil else { return }
-                    discoveryMessage = "暂时无法读取服务器登记的网址，请检查网络后重新获取。"
+                          browser.home == previous else { return }
+                    discoveryMessage = (error as? MobileDirectoryError)?.guidance ?? "无法通过网络读取 Nexus 网址登记，请检查到 Nexus 的连接。现有原站登录未更改。"
                 }
             }
             if model.authenticated && !model.locked && model.cookie == cookie && model.serverURL == server && !Task.isCancelled && scenePhase == .active { browser.start() }
@@ -719,14 +787,16 @@ private struct ActiveMobilePage:View {
             }
             Button("留在当前页",role:.cancel) {}
         }
-        .confirmationDialog("重新读取服务器登记？当前站点登录数据将清除，需重新登录。",isPresented:$confirmRegistration,titleVisibility:.visible) {
-            Button("读取登记",role:.destructive) {
-                guard model.authenticated,!model.locked else{return}
-                browser.clearRegisteredHome()
-                model.mobile.refreshRegistration()
-                discoveryAttempt += 1
+        .confirmationDialog("服务器登记了不同的网址，是否更换？",isPresented:$confirmReplacement,titleVisibility:.visible) {
+            Button("使用新地址") {
+                guard model.authenticated, !model.locked, model.serverURL == candidateSource,
+                      model.cookie == candidateCookie, browser.home == oldHome, let url = candidate else { return }
+                browser.configure(url)
+                candidate = nil; oldHome = nil; candidateCookie = nil; candidateSource = nil
             }
-            Button("留在当前页",role:.cancel) {}
+            Button("保留当前网址",role:.cancel) { candidate = nil; oldHome = nil; candidateCookie = nil; candidateSource = nil }
+        } message: {
+            Text("新站：" + (candidate?.absoluteString ?? "") + "。仅在更换到不同来源时清除本站登录。")
         }
         .confirmationDialog("清除这个入口的网页数据？下次需重新登录。",isPresented:$reset,titleVisibility:.visible) {
             Button("清除",role:.destructive) { browser.reset() }

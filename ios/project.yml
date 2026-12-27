@@ -17,18 +17,23 @@ targets:
     dependencies:
       - package: NexusCore
         product: NexusCore
+    entitlements:
+      path: App/Nexus.entitlements
+      properties:
+        com.apple.developer.healthkit: true
     info:
       path: App/Info.plist
       properties:
         CFBundleName: "Tianshu Nexus"
         CFBundleDisplayName: "Tianshu Nexus"
-        CFBundleShortVersionString: "0.9.8"
-        CFBundleVersion: "40"
+        CFBundleShortVersionString: "0.9.9"
+        CFBundleVersion: "41"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        NSHealthShareUsageDescription: 经你选择后，仅在本机读取对应的健康记录，展示来源、趋势与周报；不会写入或上传健康数据。
         NSLocalNetworkUsageDescription: 连接你选择的 DeepSeek Harness 设备
         NSCameraUsageDescription: 拍照并将所选照片附加到对话
         NSPhotoLibraryAddUsageDescription: 将你主动选择的生成作品保存到照片图库
@@ -48,8 +53,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus
-        MARKETING_VERSION: "0.9.8"
-        CURRENT_PROJECT_VERSION: "40"
+        MARKETING_VERSION: "0.9.9"
+        CURRENT_PROJECT_VERSION: "41"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic

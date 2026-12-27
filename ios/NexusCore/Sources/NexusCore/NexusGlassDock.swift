@@ -59,6 +59,11 @@ private struct NexusDockPressStyle:ButtonStyle {
     }
 }
 
+private struct NexusDockRailSizeKey:PreferenceKey {
+    static var defaultValue:CGSize = .zero
+    static func reduce(value:inout CGSize,nextValue:()->CGSize){value=nextValue()}
+}
+
 /// A single rail and a single active glass shape. All four items are still
 /// ordinary Buttons; the decorative material is never a second tap target.
 struct NexusGlassDock: View {
@@ -68,6 +73,7 @@ struct NexusGlassDock: View {
 
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("nexus.reduceMotion") private var appReduceMotion = false
@@ -75,6 +81,14 @@ struct NexusGlassDock: View {
     @AppStorage("nexus.navigationMotion") private var navMotion = 1
     @Namespace private var selectionGlass
     @State private var pressedItem:NexusDockDestination?
+    @State private var railSize:CGSize = .zero
+    @State private var dragAttempt=false
+    @State private var dragSession:NexusDockDragSession?
+    @State private var dragSlot:CGFloat?
+    @GestureState private var trackingDrag=false
+    @State private var suppressTap=false
+    @State private var dragToken=UUID()
+    private let railSpace="nexus.dock.rail"
 
     private var policy: NexusDockGlassPolicy {
         let native: Bool
@@ -89,11 +103,22 @@ struct NexusGlassDock: View {
     }
 
     var body: some View {
-        // The only interactive layer is this stable row of ordinary Buttons.
-        // No Button or its label is inside a GlassEffectContainer and neither
-        // glass surface owns accessibility or receives touches.
+        // The only hit-test layer remains the real Button rail. High-priority
+        // movement recognition arbitrates after 8pt; a stationary touch is still
+        // the original native Button. The glass background never receives touches.
         buttonRail
             .background { selectionRail.allowsHitTesting(false).accessibilityHidden(true) }
+            .coordinateSpace(name:railSpace)
+            .onPreferenceChange(NexusDockRailSizeKey.self){size in
+                if dragAttempt && size != railSize {cancelDrag()}
+                railSize=size
+            }
+            .highPriorityGesture(dockDrag,including:voiceOverEnabled ? .none:.all)
+            .onChange(of:trackingDrag){active in
+                if !active {finishCancelledGesture()}
+            }
+            .onChange(of:voiceOverEnabled){enabled in if enabled && dragAttempt{cancelDrag()}}
+            .onDisappear {cancelDrag()}
             .padding(5)
             .background {
                 Color.clear.nexusControlGlass(radius: 30, interactive: false)
@@ -119,12 +144,17 @@ struct NexusGlassDock: View {
 
     private func dockButton(_ item: NexusDockDestination) -> some View {
         let active = item == selection
-        return Button { select(item) } label: {
+        return Button {
+            guard !suppressTap,!trackingDrag,!dragAttempt else{return}
+            select(item)
+        } label: {
             itemLabel(item, active: active)
         }
         .buttonStyle(NexusDockPressStyle { pressed in
-            if pressed {pressedItem=item}
-            else if pressedItem==item {pressedItem=nil}
+            if pressed && !trackingDrag && !dragAttempt {
+                // A NEW physical press is allowed immediately, even just after a drag.
+                suppressTap=false;pressedItem=item
+            } else if !pressed && pressedItem==item {pressedItem=nil}
         })
         .accessibilityLabel(item.title)
         .accessibilityIdentifier("dock." + item.rawValue)
@@ -132,7 +162,76 @@ struct NexusGlassDock: View {
     }
 
     private var pose:NexusDockMotionPose {
-        NexusDockMotionPose.resolve(selection:selection,pressed:pressedItem,animated:policy.animated)
+        NexusDockMotionPose.resolve(selection:selection,pressed:dragAttempt ? nil:pressedItem,animated:policy.animated,dragSlot:dragSlot)
+    }
+
+    private var dockDrag:some Gesture {
+        DragGesture(minimumDistance:8,coordinateSpace:.named(railSpace))
+            .updating($trackingDrag){_,active,transaction in
+                active=true;transaction.animation=nil
+            }
+            .onChanged{value in dragMoved(value)}
+            .onEnded{value in
+                var session=dragSession
+                let target=session?.release(value.location,railSize:railSize,selection:selection)
+                // The recognizer, not an underlying Button release, owns this route.
+                settleGesture()
+                if let target {
+                    Task { @MainActor in Haptics.tick() }
+                    select(target)
+                }
+            }
+    }
+
+    private func dragMoved(_ value:DragGesture.Value) {
+        if !dragAttempt {
+            dragAttempt=true;dragToken=UUID();suppressTap=true
+            dragSession=NexusDockDragPolicy.begin(selection:selection,start:value.startLocation,current:value.location,size:railSize)
+            pressedItem=nil
+        }
+        guard var session=dragSession else{return}
+        guard selection==session.origin else{cancelDrag();return}
+        let slot=session.update(value.location,railSize:railSize)
+        dragSession=session
+        // While the finger is down, every event directly applies its coordinate.
+        // Do not start a spring for successive samples (that causes visible lag).
+        if let slot {
+            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+            withTransaction(transaction){dragSlot=slot}
+        } else {
+            dragSlot=nil
+        }
+    }
+
+    private func cancelDrag() {
+        guard dragAttempt else{return}
+        dragSession?.cancel()
+        // Do not reopen Button routing until the recognised gesture ends.
+        dragSlot=nil;pressedItem=nil
+    }
+
+    private func finishCancelledGesture() {
+        guard dragAttempt else{return}
+        let token=dragToken
+        // SwiftUI may reset GestureState before delivering onEnded. Defer the
+        // cancellation briefly, and only for this exact gesture.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds:20_000_000)
+            if dragAttempt && !trackingDrag && dragToken==token {settleGesture()}
+        }
+    }
+
+    private func settleGesture() {
+        let token=UUID()
+        dragToken=token;dragAttempt=false;dragSession=nil;dragSlot=nil;pressedItem=nil
+        suppressTap=true
+        // A high-priority recognised drag already cancels the child Button.
+        // This brief guard also defeats late release callbacks. New presses
+        // clear it immediately, preserving rapid subsequent real taps.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds:120_000_000)
+            if dragToken==token && !dragAttempt {suppressTap=false}
+        }
     }
 
     // GeometryReader is the button rail's background, so its dimensions match
@@ -148,10 +247,11 @@ struct NexusGlassDock: View {
                 selectionSurface
                     .frame(width:width,height:geometry.size.height)
                     .modifier(motion)
-                    .animation(policy.animated ? .spring(response:NexusAppearanceValues.dockSeconds(navMotion),
+                    .animation(policy.animated && dragSlot==nil ? .spring(response:NexusAppearanceValues.dockSeconds(navMotion),
                         dampingFraction:NexusAppearanceValues.dockDamping(navMotion)) : nil,value:pose)
             }
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            .preference(key:NexusDockRailSizeKey.self,value:geometry.size)
         }
     }
 
