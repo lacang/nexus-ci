@@ -10,7 +10,11 @@ struct LiveTalk: View {
     @ObservedObject private var q: QuickStore
     @ObservedObject private var input: NexusDictation
     @ObservedObject private var cloud: VoiceQueue
+    @ObservedObject private var privacy = NexusChatPrivacy.shared
     @State private var showBackgroundTasks = false
+    @State private var showActivityObserver = false
+    @State private var activityChoices: [LiveCallController.ObservedTaskChoice] = []
+    @State private var loadingActivity = false
     @State private var showCapturePath = false
     @State private var showTiming = false
     @State private var capturePathMessage = ""
@@ -67,6 +71,8 @@ struct LiveTalk: View {
                     capturePathMessage = input.capturePathReadback()
                     showCapturePath = true
                 }
+                Button("观察已运行的任务（只读）") { showActivityObserver = true }
+                    .disabled(!call.canObserveActivity)
                 Button("独立后台任务") { showBackgroundTasks = true }
                     .disabled(!call.backgroundTasksAvailable)
                 Toggle("本次保存文字记录", isOn: $call.saveTranscript)
@@ -106,6 +112,47 @@ struct LiveTalk: View {
             }
             .scaleEffect(avatarScale)
             .animation(reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeOut(duration: 0.10), value: avatarScale)
+    }
+
+    private var activityObserverPanel: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("只观察已运行的 DSH 会话，下次收到明确终态时用本机语音提示，不会派发或取消任务。其他来源不作推断。")
+                    if !call.observedActivityStatus.isEmpty {
+                        Text(call.observedActivityStatus)
+                        Button("停止观察") { call.clearActivityObservation() }
+                    }
+                }
+                Section("当前可观察的会话") {
+                    if loadingActivity { ProgressView("读取现有任务") }
+                    else if activityChoices.isEmpty { Text("暂无可核实的运行中 DSH 会话") }
+                    ForEach(activityChoices) { choice in
+                        if model.chatPrivacyPermits("dsh", choice.id) && !model.chatPrivacyProtected("dsh", choice.id) {
+                        Button {
+                            call.observeExistingTask(choice)
+                            showActivityObserver = false
+                        } label: {
+                            Label(choice.title, systemImage: "eye").frame(minHeight: 44)
+                        }.disabled(!model.eventConnected || !call.canObserveActivity)
+                        }
+                    }
+                    Button("刷新") {
+                        Task { await loadActivityChoices() }
+                    }.disabled(loadingActivity)
+                }
+            }.navigationTitle("观察任务")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showActivityObserver = false } } }
+                .task { await loadActivityChoices() }
+        }
+    }
+
+    private func loadActivityChoices() async {
+        loadingActivity = true
+        let choices = await call.observedTaskChoices()
+        if !Task.isCancelled && call.canObserveActivity { activityChoices = choices }
+        else { activityChoices = [] }
+        loadingActivity = false
     }
 
     private var timingPanel: some View {
@@ -194,6 +241,9 @@ struct LiveTalk: View {
             }
             if !answer.isEmpty {
                 Text(transcriptExpanded ? answer : String(answer.suffix(200))).lineLimit(transcriptExpanded ? nil : 3).truncationMode(.head)
+            }
+            if !call.observedActivityStatus.isEmpty {
+                Text(call.observedActivityStatus).font(.caption).foregroundStyle(.secondary)
             }
             if let notice = call.notice { Text(notice).foregroundStyle(.secondary) }
             if let issue = cloud.problem { Text(issue).foregroundStyle(.secondary) }
@@ -326,6 +376,11 @@ struct LiveTalk: View {
         }
         .interactiveDismissDisabled(true)
         .sheet(isPresented: $showTiming) { timingPanel.presentationDetents([.medium,.large]) }
+        .sheet(isPresented: $showActivityObserver) { activityObserverPanel }
+        .onChange(of: model.eventHistoryGeneration) { _, _ in showActivityObserver = false; activityChoices = [] }
+        .onChange(of: call.canObserveActivity) { _, allowed in
+            if !allowed { showActivityObserver = false; activityChoices = [] }
+        }
         .sheet(isPresented: $showBackgroundTasks) {
             VoiceBackgroundSheet(call: call, client: call.backgroundTasks)
         }

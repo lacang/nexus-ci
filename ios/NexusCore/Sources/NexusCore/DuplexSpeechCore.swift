@@ -33,6 +33,32 @@ struct VoiceSpokenWindow {
     }
 }
 
+/// A final can correct a streaming reply after its first sentence was queued.
+/// This gate concerns only possibly-spoken text, never unspoken pending tail.
+struct VoiceReplyRevisionGate {
+    enum Action: Equatable {
+        case append, wait, stopStale, announce(stopFirst: Bool)
+    }
+    private var staleStopped = false
+    private var announced = false
+
+    mutating func observe(_ text: String, queued: String, final: Bool) -> Action {
+        if announced { return .wait }
+        if !staleStopped {
+            if text.hasPrefix(queued) { return .append }
+            // A transient empty/short SSE snapshot is not a confirmed rewrite.
+            if !final && queued.hasPrefix(text) { return .wait }
+        }
+        if final {
+            announced = true
+            return .announce(stopFirst: !staleStopped)
+        }
+        if staleStopped { return .wait }
+        staleStopped = true
+        return .stopStale
+    }
+}
+
 enum DuplexText {
     static func normalized(_ value: String) -> String {
         value.lowercased().unicodeScalars.filter {
@@ -293,6 +319,35 @@ enum VoiceBackgroundPolicy {
     }
 }
 
+/// Watch exactly one already-running, explicitly selected DSH session.
+/// DSH's event receipt identifies a session/turn, not a named sub-job. Do not
+/// infer completion from disappearance, stale replay or assistant text.
+struct VoiceActivityObservation {
+    let agent: String
+    let id: String
+    let afterSequence: Int
+    let afterTimestamp: Int
+    private(set) var terminal: String?
+
+    init(agent: String, id: String, afterSequence: Int, afterTimestamp: Int) {
+        self.agent = agent; self.id = id
+        self.afterSequence = afterSequence; self.afterTimestamp = afterTimestamp
+    }
+
+    mutating func observe(agent: String?, id: String?, sequence: Int, timestamp: Int?,
+                          type: String, evidence: String?, reason: String?) -> Bool {
+        guard terminal == nil, agent == self.agent, id == self.id, sequence > afterSequence,
+              let timestamp, timestamp > afterTimestamp, evidence == "DSH turn/end" else { return false }
+        switch type {
+        case "task.completed" where reason == "completed": terminal = "已收到完成回执"
+        case "task.failed" where reason == "failed" || reason == "error": terminal = "已收到失败回执"
+        case "task.cancelled" where ["cancelled", "canceled", "stopped"].contains(reason ?? ""): terminal = "已收到取消回执"
+        default: return false
+        }
+        return true
+    }
+}
+
 struct VoiceBackgroundNoticeQueue {
     private var seen = Set<String>()
     private var pending: [(id: String, message: String)] = []
@@ -379,12 +434,40 @@ struct VoiceRecoverySnapshot: Equatable {
     }
 }
 
+/// The conversation thread is not itself a model route. Freeze the selected
+/// provider/model/effort/endpoint, so changing one cannot redirect queued speech.
+struct VoiceRouteIdentity: Hashable {
+    let provider: String
+    let model: String
+    let effort: String
+    let endpoint: String
+}
+
+/// Distinguish a local phrase from a request whose delivery is unconfirmed.
+struct VoicePendingDispatch {
+    private(set) var invoked = false
+    mutating func begin() { invoked = false }
+    mutating func invoke() { invoked = true }
+    func recover(_ phrase: String) -> VoiceRecoverySnapshot {
+        invoked ? .init(uncertain: phrase) : .init(typed: phrase)
+    }
+}
+
 /// A login generation is random and process-local, not a retained credential.
 struct VoiceRecoveryBinding: Hashable {
     let generation: UUID
     let server: String
     let scope: String
     let session: String
+    let route: VoiceRouteIdentity?
+
+    init(generation: UUID, server: String, scope: String, session: String, route: VoiceRouteIdentity? = nil) {
+        self.generation = generation
+        self.server = server
+        self.scope = scope
+        self.session = session
+        self.route = route
+    }
 }
 
 struct VoiceRecoveryBuffer {

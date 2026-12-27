@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import LocalAuthentication
+import CryptoKit
 
 public struct ActionResult {
     public var ok: Bool
@@ -10,13 +11,56 @@ public struct ActionResult {
     public static func failure(_ message: String, needsUnlock: Bool = false) -> ActionResult { ActionResult(ok: false, message: message, needsUnlock: needsUnlock) }
 }
 
+/// Storage includes only a digest of the authenticated origin, not credentials.
+enum NexusTaskEventCursor {
+    static func scope(server: String, cookie: String?) -> String? {
+        guard let cookie, !cookie.isEmpty else { return nil }
+        let value = SHA256.hash(data: Data((server + "\u{0}" + cookie).utf8))
+        return value.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static let storageKey = "nexus.eventCursor.v1"
+    static func restored(server: String, cookie: String?, defaults: UserDefaults = .standard) -> Int? {
+        guard let key = scope(server: server, cookie: cookie),
+              let saved = defaults.dictionary(forKey: storageKey), saved["scope"] as? String == key,
+              let seq = saved["seq"] as? Int, seq >= 0 else { return nil }
+        return seq
+    }
+
+    static func store(_ sequence: Int, server: String, cookie: String?, defaults: UserDefaults = .standard) {
+        guard let key = scope(server: server, cookie: cookie) else { return }
+        // A single record: never pair a new origin with an old sequence after interruption.
+        defaults.set(["scope": key, "seq": max(0, sequence)], forKey: storageKey)
+    }
+    static func invalidate(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: storageKey)
+    }
+
+    static func resetSequence(_ data: Data) -> Int? {
+        struct Receipt: Decodable {
+            let reason: String
+            let available_from: Int
+            let refresh_snapshot: Bool
+        }
+        guard let receipt = try? JSONDecoder().decode(Receipt.self, from: data),
+              ["cursor_ahead", "retention_gap"].contains(receipt.reason), receipt.refresh_snapshot,
+              receipt.available_from >= 0 else { return nil }
+        return receipt.available_from > 0 ? receipt.available_from - 1 : 0
+    }
+
+    static func accept(id: String?, decodedSequence: Int, after: Int) -> Bool {
+        guard let id, let sequence = Int(id), sequence > 0 else { return false }
+        return sequence == decodedSequence && sequence > after
+    }
+}
+
 @MainActor
 public final class AppModel: ObservableObject {
     // MARK: 连接与认证
     @Published public var serverURL: String { didSet {
-        if oldValue != serverURL { versionInfo = nil; backendReceipt = nil; NexusPersonaContract.revoke(); projectsV2=[]; projectDetails=[:]; projectsV2Error=nil }
+        if oldValue != serverURL { invalidateEventIdentity(); versionInfo = nil; backendReceipt = nil; NexusPersonaContract.revoke(); projectsV2=[]; projectDetails=[:]; projectsV2Error=nil }
     } }
-    @Published public var cookie: String? { didSet { if oldValue != cookie { NexusPersonaContract.revoke(); projectsV2=[]; projectDetails=[:]; projectsV2Error=nil } } }
+    @Published public var cookie: String? { didSet { if oldValue != cookie { invalidateEventIdentity(); NexusPersonaContract.revoke(); projectsV2=[]; projectDetails=[:]; projectsV2Error=nil } } }
     @Published public var csrf: String?
     @Published public var authenticated = false
     @Published public var booting = true
@@ -158,6 +202,9 @@ public final class AppModel: ObservableObject {
     @Published public var events: [TaskEvent] = []
     @Published public var lastEventSeq: Int
     @Published public var eventConnected = false
+    /// Replays after a cursor gap and a different authenticated origin cannot
+    /// deliver terminal notifications against a previous observation epoch.
+    @Published public private(set) var eventHistoryGeneration = UUID()
 
     // MARK: 任务 v2 / 工程 v2
     @Published public var tasksV2: TasksV2Response?
@@ -266,15 +313,23 @@ public final class AppModel: ObservableObject {
     public nonisolated static let appVersion = observedAppVersion ?? "0.9.0"
     public nonisolated static let appBuild = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String
     private var eventTask: Task<Void, Never>?
+    private var eventStreamGeneration = UUID()
+    private var eventAuthorizedServer: String?
+    private var eventAuthorizedCookie: String?
+    private var eventCursorKnown: Bool
     private var lastEventRefresh: Date = .distantPast
     private var eventRefreshScheduled = false
 
     public init() {
         let saved = UserDefaults.standard.string(forKey: "nexus.serverURL")
-        self.serverURL = saved ?? "https://nexus.example.invalid/nexus"
-        self.cookie = KeychainStore.load(key: "session_cookie")
+        let initialServer = saved ?? "https://nexus.example.invalid/nexus"
+        let initialCookie = KeychainStore.load(key: "session_cookie")
+        self.serverURL = initialServer
+        self.cookie = initialCookie
         self.csrf = KeychainStore.load(key: "csrf")
-        self.lastEventSeq = UserDefaults.standard.integer(forKey: "nexus.lastEventSeq")
+        let restoredCursor = NexusTaskEventCursor.restored(server: initialServer, cookie: initialCookie)
+        self.lastEventSeq = restoredCursor ?? 0
+        self.eventCursorKnown = restoredCursor != nil
         self.biometricEnabled = UserDefaults.standard.bool(forKey: "nexus.biometric")
         if let key = UserDefaults.standard.string(forKey: "nexus.selectedEngine"), let engine = ChatEngine(storageKey: key) {
             self.selectedEngine = engine
@@ -351,10 +406,13 @@ public final class AppModel: ObservableObject {
 
     public func bootstrap() async {
         defer { booting = false }
-        guard cookie != nil else { return }
+        guard let bootstrapCookie = cookie else { return }
+        let origin = serverURL
         do {
             let me: MeResponse = try await client.decode(MeResponse.self, path: "api/me")
+            guard serverURL == origin, cookie == bootstrapCookie else { return }
             if me.authenticated == true {
+                eventAuthorizedServer = origin; eventAuthorizedCookie = bootstrapCookie
                 csrf = me.csrf
                 if let csrf { KeychainStore.save(csrf, key: "csrf") }
                 elevatedRemaining = me.elevated_remaining ?? 0
@@ -371,8 +429,8 @@ public final class AppModel: ObservableObject {
                 clearCredentials()
             }
         } catch {
-            // 网络异常时保留 Keychain 凭据，回到登录页可重试；不静默清除
-            authenticated = false
+            // 网络异常时保留 Keychain 凭据；过期的请求也不能关闭新登录。
+            if serverURL == origin, cookie == bootstrapCookie { authenticated = false }
         }
     }
 
@@ -386,7 +444,9 @@ public final class AppModel: ObservableObject {
         }
         do {
             let r = try await APIClient.login(baseURL: url, password: password)
+            guard serverURL.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else { return }
             cookie = r.cookie; csrf = r.csrf
+            eventAuthorizedServer = serverURL; eventAuthorizedCookie = r.cookie
             KeychainStore.save(r.cookie, key: "session_cookie")
             KeychainStore.save(r.csrf, key: "csrf")
             UserDefaults.standard.set(trimmed, forKey: "nexus.serverURL")
@@ -408,7 +468,7 @@ public final class AppModel: ObservableObject {
         #if os(iOS)
         endLiveCall()
         #endif
-        eventTask?.cancel(); eventTask = nil
+        invalidateEventIdentity()
         await client.logout()
         #if os(iOS)
         #endif
@@ -709,34 +769,78 @@ public final class AppModel: ObservableObject {
     }
 
     // MARK: 实时任务事件（SSE，断线续接 + 去重）
+    private func invalidateEventIdentity() {
+        eventTask?.cancel(); eventTask = nil
+        eventStreamGeneration = UUID()
+        eventAuthorizedServer = nil; eventAuthorizedCookie = nil
+        eventConnected = false
+        eventHistoryGeneration = UUID()
+        eventRefreshScheduled = false
+        lastEventSeq = 0
+        eventCursorKnown = false
+        events.removeAll()
+        NexusTaskEventCursor.invalidate()
+    }
+
     public func startEventStream() {
+        guard authenticated, let login = cookie, serverURL == eventAuthorizedServer,
+              login == eventAuthorizedCookie else { return }
         eventTask?.cancel()
+        let stream = UUID(), server = serverURL
+        eventStreamGeneration = stream
         eventTask = Task { [weak self] in
-            await self?.eventLoop()
+            await self?.eventLoop(stream: stream, server: server, login: login)
         }
+    }
+
+    private func ownsEventStream(_ stream: UUID, server: String, login: String) -> Bool {
+        authenticated && eventStreamGeneration == stream && serverURL == server && cookie == login &&
+            eventAuthorizedServer == server && eventAuthorizedCookie == login
     }
 
     private func scheduleTaskRefresh() {
         guard !eventRefreshScheduled else { return }
         eventRefreshScheduled = true
+        let generation = eventHistoryGeneration, server = serverURL, login = cookie
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 800_000_000)
-            guard let self else { return }
+            guard let self, self.authenticated, self.eventHistoryGeneration == generation,
+                  self.serverURL == server, self.cookie == login else { return }
             self.eventRefreshScheduled = false
             await self.refreshTasksV2()
+            guard self.authenticated, self.eventHistoryGeneration == generation,
+                  self.serverURL == server, self.cookie == login else { return }
             await self.refreshDotBriefingOnly()
+            guard self.authenticated, self.eventHistoryGeneration == generation,
+                  self.serverURL == server, self.cookie == login else { return }
             if self.selectedTab == .chat && self.selectedEngine == .dshmac { await self.refreshMacTasks() }
-            if self.selectedTab == .projects { await self.refreshProjectsV2() }
+            if self.selectedTab == .projects && self.eventHistoryGeneration == generation &&
+                self.serverURL == server && self.cookie == login { await self.refreshProjectsV2() }
         }
     }
 
-    private func eventLoop() async {
+    private func eventLoop(stream: UUID, server: String, login: String) async {
         var backoff: UInt64 = 1_000_000_000
-        while !Task.isCancelled && authenticated {
+        defer { if ownsEventStream(stream, server: server, login: login) { eventConnected = false } }
+        while !Task.isCancelled && ownsEventStream(stream, server: server, login: login) {
             do {
-                let after = lastEventSeq > 0 ? String(lastEventSeq) : nil
+                if !eventCursorKnown {
+                    // First connection to this origin: get an authoritative
+                    // high-watermark without displaying an old history row.
+                    // A subsequent disconnect must not silently skip between
+                    // this inventory snapshot and the first arriving SSE.
+                    let history = try await client.decode(EventHistoryResponse.self, path: "api/events/history?after=0&limit=1")
+                    guard !Task.isCancelled, ownsEventStream(stream, server: server, login: login) else { return }
+                    guard let sequence = history.max_seq, sequence >= 0 else {
+                        throw APIError.decoding("无法核实任务事件游标")
+                    }
+                    lastEventSeq = sequence; eventCursorKnown = true
+                    NexusTaskEventCursor.store(sequence, server: server, cookie: login)
+                }
+                let after = String(lastEventSeq) // including a known zero after reset
                 let req = client.makeRequest("api/events/stream", method: "GET", lastEventID: after, timeout: 3600)
                 let (bytes, resp) = try await APIClient.streamSession.bytes(for: req)
+                guard !Task.isCancelled, ownsEventStream(stream, server: server, login: login) else { return }
                 if let http = resp as? HTTPURLResponse {
                     if http.statusCode == 401 { handleUnauthorized(); return }
                     if http.statusCode >= 400 { throw APIError.http(http.statusCode, "事件流失败") }
@@ -745,41 +849,58 @@ public final class AppModel: ObservableObject {
                 backoff = 1_000_000_000
                 var parser = EventBytes()
                 for try await byte in bytes {
-                    if Task.isCancelled { break }
+                    guard !Task.isCancelled, ownsEventStream(stream, server: server, login: login) else { return }
                     if let frame = try parser.feed(byte) {
-                        if let id = frame.id, let seq = Int(id) {
-                            if seq <= lastEventSeq { continue }
-                            lastEventSeq = seq
-                            UserDefaults.standard.set(seq, forKey: "nexus.lastEventSeq")
-                        }
-                        if let data = frame.data.data(using: .utf8), let ev = try? JSONDecoder().decode(TaskEvent.self, from: data) {
-                            events.append(ev)
-                            if events.count > 200 { events.removeFirst(events.count - 200) }
-                            if ev.type.hasPrefix("task.") || ev.type.hasPrefix("device.") {
-                                scheduleTaskRefresh()
+                        if frame.event == "auth.expired" { handleUnauthorized(); return }
+                        if frame.event == "stream.unavailable" { throw APIError.http(503, "事件流暂不可用") }
+                        if frame.event == "cursor.reset" {
+                            guard let data = frame.data.data(using: .utf8),
+                                  let sequence = NexusTaskEventCursor.resetSequence(data) else {
+                                throw APIError.decoding("无效任务事件游标重置回执")
                             }
-                            if ev.type == "task.completed" || ev.type == "task.failed" || ev.type == "task.cancelled" {
-                                Task { [weak self] in
-                                    guard let self else { return }
-                                    if ev.agent == "hermes", let sid = self.dotSessionId, ev.task_id == sid, !self.dotStreaming { await self.loadDotMessages(sid) }
-                                    await self.refreshNotifications()
-                                }
+                            eventHistoryGeneration = UUID() // close old voice observations first
+                            eventRefreshScheduled = false
+                            events.removeAll()
+                            lastEventSeq = sequence; eventCursorKnown = true
+                            NexusTaskEventCursor.store(sequence, server: server, cookie: login)
+                            scheduleTaskRefresh()
+                            continue
+                        }
+                        guard let data = frame.data.data(using: .utf8),
+                              let ev = try? JSONDecoder().decode(TaskEvent.self, from: data),
+                              NexusTaskEventCursor.accept(id: frame.id, decodedSequence: ev.seq, after: lastEventSeq) else { continue }
+                        lastEventSeq = ev.seq; eventCursorKnown = true
+                        NexusTaskEventCursor.store(ev.seq, server: server, cookie: login)
+                        events.append(ev)
+                        if events.count > 200 { events.removeFirst(events.count - 200) }
+                        if ev.type.hasPrefix("task.") || ev.type.hasPrefix("device.") { scheduleTaskRefresh() }
+                        if ev.type == "task.completed" || ev.type == "task.failed" || ev.type == "task.cancelled" {
+                            let generation = eventHistoryGeneration
+                            Task { [weak self] in
+                                guard let self, self.ownsEventStream(stream, server: server, login: login),
+                                      self.eventHistoryGeneration == generation else { return }
+                                if ev.agent == "hermes", let sid = self.dotSessionId, ev.task_id == sid, !self.dotStreaming { await self.loadDotMessages(sid) }
+                                guard self.ownsEventStream(stream, server: server, login: login),
+                                      self.eventHistoryGeneration == generation else { return }
+                                await self.refreshNotifications()
                             }
                         }
                     }
                 }
+                guard ownsEventStream(stream, server: server, login: login) else { return }
                 eventConnected = false
             } catch let e as APIError {
+                guard !Task.isCancelled, ownsEventStream(stream, server: server, login: login) else { return }
                 eventConnected = false
                 if e.statusCode == 401 { handleUnauthorized(); return }
             } catch {
+                guard !Task.isCancelled, ownsEventStream(stream, server: server, login: login) else { return }
                 eventConnected = false
             }
             if Task.isCancelled { break }
             try? await Task.sleep(nanoseconds: backoff)
             backoff = min(backoff * 2, 15_000_000_000)
         }
-        eventConnected = false
     }
 
     public func onForeground() async {

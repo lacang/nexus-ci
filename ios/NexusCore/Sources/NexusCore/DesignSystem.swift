@@ -276,22 +276,61 @@ public struct StatusPill: View {
 public struct ErrorBanner: View {
     public let message: String
     public var retry: (() -> Void)?
-    public init(_ message: String, retry: (() -> Void)? = nil) {
-        self.message = message; self.retry = retry
+    public var retrying: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    public init(_ message: String, retrying:Bool = false, retry: (() -> Void)? = nil) {
+        self.message = message; self.retrying = retrying; self.retry = retry
+    }
+    private var messageContent: some View {
+        HStack(alignment:.top,spacing:NexusSpace.sm) {
+            Image(systemName:"exclamationmark.triangle.fill").font(.footnote).accessibilityHidden(true)
+            Text(message).font(NexusFont.footnote).multilineTextAlignment(.leading)
+                .fixedSize(horizontal:false,vertical:true)
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+    @ViewBuilder private var retryControl: some View {
+        if let retry {
+            Button(action:retry) {
+                Group {
+                    if retrying { Label("正在重试",systemImage:"hourglass") }
+                    else { Label("重试",systemImage:"arrow.clockwise") }
+                }.font(NexusFont.footnote.weight(.semibold))
+                    .padding(.horizontal,8).frame(minWidth:44,minHeight:44)
+                    .contentShape(Rectangle())
+                    .nexusControlGlass(radius:20,interactive:!retrying)
+            }
+            .buttonStyle(NexusPressStyle())
+            .disabled(retrying)
+            .accessibilityLabel(retrying ? "正在重试" : "重试")
+        }
+    }
+    private var stacked: some View {
+        VStack(alignment:.leading,spacing:NexusSpace.sm) {
+            messageContent
+            retryControl
+        }
     }
     public var body: some View {
-        HStack(alignment: .top, spacing: NexusSpace.sm) {
-            Image(systemName: "exclamationmark.triangle.fill").font(.footnote)
-            Text(message).font(NexusFont.footnote).multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-            if let retry {
-                Button("重试", action: retry).font(NexusFont.footnote.weight(.semibold))
-                    .frame(minHeight: NexusRadius.control).buttonStyle(NexusPressStyle())
+        Group {
+            if typeSize.isAccessibilitySize {
+                stacked
+            } else {
+                ViewThatFits(in:.horizontal) {
+                    HStack(alignment:.center,spacing:NexusSpace.sm) {
+                        messageContent
+                        retryControl.fixedSize(horizontal:true,vertical:false)
+                    }
+                    stacked
+                }
             }
         }
         .foregroundStyle(Color.nexusDanger)
         .padding(NexusSpace.md)
-        .background(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous).fill(Color.nexusDanger.opacity(0.10)))
+        .background {
+            RoundedRectangle(cornerRadius:NexusRadius.md,style:.continuous)
+                .fill(reduceTransparency ? Color.nexusSurface : Color.nexusDanger.opacity(0.10))
+        }
     }
 }
 
@@ -701,6 +740,28 @@ public struct ChatMessageBubble: View {
         .foregroundStyle(Color.nexusTextSecondary)
         .font(.subheadline)
     }
+    // Use the platform's context menu; its material and lift animation are
+    // native. Only completed/presented assistant text gets these actions.
+    @ViewBuilder private var replyText: some View {
+        if message.role == "assistant", !message.text.isEmpty {
+            MarkdownText(message.text)
+                .contextMenu {
+                    Button { NexusPlatform.copy(message.text); Haptics.success() } label: {
+                        Label("复制回复",systemImage:"doc.on.doc")
+                    }
+                    if let save=onSaveReply {
+                        Button { save(message.text) } label: {
+                            Label("保存到本机资料空间",systemImage:"bookmark")
+                        }
+                    }
+                }
+                .accessibilityAction(named:Text("复制回复")) {
+                    NexusPlatform.copy(message.text); Haptics.success()
+                }
+        } else {
+            MarkdownText(message.text)
+        }
+    }
     public var body: some View {
         if message.role == "user" {
             HStack {
@@ -729,7 +790,7 @@ public struct ChatMessageBubble: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: NexusSpace.xs) {
-                MarkdownText(message.text)
+                replyText
                 if let receipt=message.publicReceipt {NexusProviderReplyReceipt(receipt:receipt)}
                 NexusMessageMedia(message:message,onAttachment:onAttachment)
                 ViewThatFits(in: .horizontal) {
@@ -748,22 +809,104 @@ public struct ChatMessageBubble: View {
     }
 }
 
+/// Real, ordered tool-event labels from the current response. This is a
+/// compact disclosure in the conversation tail, not a permanent toolbar or
+/// a claim that the number of records equals the number of completed tools.
+struct NexusLiveToolTrace: View {
+    let records: [String]
+    let currentStatus: String
+    @State private var expanded = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
+
+    private var latestSummary:String? {
+        guard let last=records.last,!last.isEmpty,last != currentStatus else { return nil }
+        return last
+    }
+    var body: some View {
+        DisclosureGroup(isExpanded:$expanded) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment:.leading,spacing:8) {
+                        ForEach(Array(records.enumerated()),id:\.offset) { row in
+                            HStack(alignment:.top,spacing:NexusSpace.xs) {
+                                Text(String(row.offset+1)).monospacedDigit()
+                                    .font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
+                                Text(row.element).font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                            }.id(row.offset)
+                        }
+                    }
+                    .padding(.vertical,4)
+                }
+                .frame(maxHeight:typeSize.isAccessibilitySize ? 220 : 130)
+                .onAppear {
+                    // Start at the last real event on explicit expansion.
+                    // Never force-scroll someone reading older records as new ones arrive.
+                    if !records.isEmpty { proxy.scrollTo(records.count-1,anchor:.bottom) }
+                }
+            }
+        } label: {
+            VStack(alignment:.leading,spacing:3) {
+                Label("工具记录 · \(records.count) 条",systemImage:"list.bullet")
+                    .font(NexusFont.callout.weight(.medium))
+                    .foregroundStyle(Color.nexusTextSecondary)
+                if !expanded,let latestSummary {
+                    Text(latestSummary).font(NexusFont.caption)
+                        .foregroundStyle(Color.nexusTextSecondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                }
+            }
+            .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("chat.toolTrace")
+        .transaction { transaction in
+            if reduceMotion || reduceAppMotion {
+                transaction.animation=nil;transaction.disablesAnimations=true
+            }
+        }
+    }
+}
+
 public struct StreamingBubble: View {
     public let text: String
     public let status: String
-    public init(text: String, status: String) {
-        self.text = text; self.status = status
+    public let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
+    public init(text: String, status: String, active:Bool = true) {
+        self.text = text; self.status = status; self.active = active
+    }
+    /// Never invent a step or progress percentage. The fallback says only
+    /// what the current local operation state actually knows.
+    private var visibleStatus:String? {
+        if !status.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { return status }
+        if active && text.isEmpty { return "等待回复…" }
+        return nil
     }
     public var body: some View {
         VStack(alignment: .leading, spacing: NexusSpace.sm) {
             if !text.isEmpty {
                 MarkdownText(text)
             }
-            if !status.isEmpty {
-                HStack(spacing: NexusSpace.xs) {
-                    ProgressView().controlSize(.small)
-                    Text(status).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+            if let label=visibleStatus {
+                HStack(alignment:.top,spacing:NexusSpace.xs) {
+                    Group {
+                        if active && !reduceMotion && !reduceAppMotion {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName:active ? "hourglass" : "info.circle").font(.caption)
+                        }
+                    }.foregroundStyle(Color.nexusTextSecondary).accessibilityHidden(true)
+                    Text(label).font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary)
+                        .fixedSize(horizontal:false,vertical:true)
+                        .contentTransition(.opacity)
+                        .animation(reduceMotion || reduceAppMotion ? nil : .easeInOut(duration:0.16),value:label)
                 }
+                .accessibilityIdentifier("chat.liveStatus")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

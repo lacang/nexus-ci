@@ -96,8 +96,9 @@ struct Persona: Codable, Equatable {
         p.localPitch=localPitch.flatMap { $0.isFinite ? min(2,max(0.5,$0)) : nil }
         return p
     }
+    // Cadence is a playback setting, not a geometry change.
     var renderKey: String {
-        [body,hue,eyes,glasses,ornament,metal,texture,eyeHue,material,light,expression,motion,mode].map(String.init).joined(separator:":")+":"+customAssetID
+        [body,hue,eyes,glasses,ornament,metal,texture,eyeHue,material,light,expression,mode].map(String.init).joined(separator:":")+":"+customAssetID
     }
     static func read(_ data:Data) -> Persona { ((try? JSONDecoder().decode(Self.self,from:data)) ?? Self()).normalized }
 }
@@ -199,6 +200,11 @@ public enum NexusAvatarProfileCheck {
         var human=Persona();human.mode=5
         precondition(AvatarRenderTier.resolve(0,quiet:false,desktop:true) == .economy)
         precondition(AvatarRenderTier.resolve(1,quiet:true,desktop:false) == .frozen)
+        precondition(AvatarRenderTier.frozen.meshTier == AvatarRenderTier.economy.meshTier)
+        precondition(AvatarRenderTier.full.meshTier != AvatarRenderTier.economy.meshTier)
+        var cadence=Persona();let meshKey=cadence.renderKey
+        cadence.motion=3;precondition(cadence.renderKey==meshKey)
+        cadence.mode=3;precondition(cadence.renderKey != meshKey)
         precondition(DotMood.resolve(active:false,status:nil,drafting:true) == .typing)
         precondition(DotMood.resolve(active:false,status:nil,completed:true) == .completed)
         precondition(DotMood.resolve(active:true,status:"工具完成") != .completed)
@@ -344,6 +350,9 @@ enum AvatarRenderTier:Int,CaseIterable {
     var title:String {
         switch self {case .auto:return "自动";case .full:return "完整 3D";case .economy:return "轻量 3D";case .frozen:return "静态 3D"}
     }
+    // Static and economy use exactly the same native meshes. Pausing
+    // playback should not replace a scene or camera with equivalent geometry.
+    var meshTier:Self {self == .full ? .full:.economy}
     static func resolve(_ preference:Int,quiet:Bool,desktop:Bool)->Self {
         if quiet {return .frozen}
         switch Self(rawValue:preference) ?? .auto {
@@ -516,12 +525,15 @@ struct DotFace: View {
     private var visibleState: DotMood {
         idleWindow.eligible && restedFor==idleWindow ? .sleeping:state
     }
-    private var still: Bool { reduced || lowPower || phase != .active || appearance.motion == 3 || thumbnail }
+    private var still: Bool { reduced || lowPower || phase != .active || appearance.motion == 3 ||
+        renderPreference == AvatarRenderTier.frozen.rawValue || thumbnail }
     private var renderTier:AvatarRenderTier {
+        // The playback state above freezes rendering in place. Do not rebuild
+        // a higher-detail scene for temporary background/low-power transitions.
         #if os(macOS)
-        return .resolve(renderPreference,quiet:still,desktop:true)
+        return .resolve(renderPreference,quiet:false,desktop:true)
         #else
-        return .resolve(renderPreference,quiet:still,desktop:false)
+        return .resolve(renderPreference,quiet:false,desktop:false)
         #endif
     }
     var body: some View {
@@ -910,7 +922,7 @@ struct FaceStudio: View {
             HStack(spacing:8) {
                 Text("轻点互动 · 拖动回弹").font(.caption2).foregroundStyle(.secondary)
                 Menu {
-                    ForEach(DotMood.allCases,id:\.self){mood in Button(mood.previewTitle){previewMood=mood;play=mood != .idle;Haptics.tick()}}
+                    ForEach(DotMood.allCases,id:\.self){mood in Button(mood.previewTitle){previewMood=mood;play=mood != .idle;replayToken &+= 1;Haptics.tick()}}
                 } label:{Label("预览："+previewMood.previewTitle,systemImage:"play.circle").font(.caption2)}
                 .accessibilityLabel("选择形象动作预览")
                 Button {replayToken+=1;Haptics.tick()} label:{Image(systemName:"arrow.clockwise.circle")}.accessibilityLabel("重播当前预览动作")
@@ -948,6 +960,8 @@ struct FaceStudio: View {
             List {
                 Section {
                     Button("保存当前搭配到形象库") {
+                        // Returning to the studio exposes the import error and repair action.
+                        guard validateCurrentAsset() else { showOutfits=false; return }
                         var list=presets
                         let current=draft.normalized
                         if !list.contains(current) { list.insert(current,at:0) }
@@ -1000,7 +1014,21 @@ struct FaceStudio: View {
         for id in draftAssets where !references.contains(id){AvatarAssetStore.removeDraftAsset(id)}
         draftAssets=[]
     }
+    // The hero deliberately falls back to a sprite when an imported OBJ is
+    // absent, so a visible preview alone is not proof that this outfit works.
+    private func validateCurrentAsset() -> Bool {
+        let p=draft.normalized
+        guard p.mode==4 else {return true}
+        importedInfo=AvatarAssetStore.descriptor(p.customAssetID)
+        guard importedInfo != nil else {
+            assetError="当前导入模型无法读取，尚未保存。请重新导入 OBJ 或选择其他形象。"
+            return false
+        }
+        assetError=nil
+        return true
+    }
     private func save() {
+        guard validateCurrentAsset() else { return }
         if let data=try? JSONEncoder().encode(draft.normalized) {
             if NexusPersonaContract.Fields(draft) != NexusPersonaContract.Fields(Persona.read(saved)) { NexusPersonaContract.revoke() }
             saved=data;cleanupDraftAssets(keeping:draft);Haptics.success();dismiss()

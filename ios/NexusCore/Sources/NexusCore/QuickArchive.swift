@@ -26,16 +26,19 @@ private struct QuickSavedThread: Codable {
     var archived: Bool
     var title: String
     var lastProvider: String
+    var lastProviderEndpointHash:String?
+    var historyFloor:UUID?
     var attachedImages: [Data]
     var failedText: String?
     var failedAttachments: [Data]
     init(_ thread: QuickThread) {
         id=thread.id; rows=thread.rows.map(QuickSavedMessage.init); draft=thread.draft
         pinned=thread.pinned; archived=thread.archived; title=thread.title; lastProvider=thread.lastProvider
+        lastProviderEndpointHash=thread.lastProviderEndpointHash;historyFloor=thread.historyFloor
         attachedImages=thread.attachedImages; failedText=thread.failedText;failedAttachments=thread.failedAttachments
     }
     var thread: QuickThread {
-        QuickThread(id:id,rows:rows.map(\.message),draft:draft,pinned:pinned,archived:archived,title:title,lastProvider:lastProvider,attachedImages:attachedImages,failedText:failedText,failedAttachments:failedAttachments)
+        QuickThread(id:id,rows:rows.map(\.message),draft:draft,pinned:pinned,archived:archived,title:title,lastProvider:lastProvider,lastProviderEndpointHash:lastProviderEndpointHash,historyFloor:historyFloor,attachedImages:attachedImages,failedText:failedText,failedAttachments:failedAttachments)
     }
 }
 private struct QuickArchiveFile: Codable {

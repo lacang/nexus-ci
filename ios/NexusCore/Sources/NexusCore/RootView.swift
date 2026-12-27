@@ -75,6 +75,8 @@ public struct MainTabs: View {
     @State private var drawerClosingDistance: CGFloat = 0
     @State private var drawerUnmountTask: Task<Void, Never>?
     @State private var drawerActionGate = NexusDrawerActionGate()
+    @State private var nativeChatPushed = false
+    @State private var nativeChatRootID = UUID()
     @GestureState private var openingGestureActive = false
     @GestureState private var closingGestureActive = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -88,6 +90,7 @@ public struct MainTabs: View {
         ZStack(alignment: .leading) {
             VStack(spacing:0) {
                 pages.frame(maxWidth: .infinity,maxHeight:.infinity)
+                    .onPreferenceChange(NexusNativeChatDepthKey.self) { nativeChatPushed = $0 }
                     .simultaneousGesture(drawerOpenGesture)
                 #if os(iOS)
                 if model.authenticated && !model.locked && !model.showLiveCall, let call = model.liveCall {
@@ -114,7 +117,14 @@ public struct MainTabs: View {
         .animation(drawerAnimation, value: model.drawerOpen)
         .onChange(of: model.drawerOpen) { open in
             drawerUnmountTask?.cancel()
+            // The logical drawer can close via a row, Escape, outside tap
+            // or swipe. Every path settles the same geometry and focus state.
+            drawerOpeningDistance = 0
+            drawerClosingDistance = 0
             if open {
+                #if os(iOS)
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to:nil, from:nil, for:nil)
+                #endif
                 drawerActionGate.reset()
                 drawerMounted = true
             } else {
@@ -130,14 +140,27 @@ public struct MainTabs: View {
                 if drawerClosingDistance != 0 { finishDrawerClosing(commit: false) }
             }
         }
-        .onAppear { if model.drawerOpen { drawerMounted = true } }
-        .onDisappear { drawerUnmountTask?.cancel() }
+        .onAppear {
+            drawerMounted = model.drawerOpen
+            drawerOpeningDistance = 0; drawerClosingDistance = 0
+        }
+        .onDisappear {
+            drawerUnmountTask?.cancel()
+            drawerActionGate.reset()
+            drawerOpeningDistance = 0; drawerClosingDistance = 0
+        }
         #if os(iOS)
         .fullScreenCover(item:$model.webSite) { site in
             if let page = model.mobile.pages[site] { MobileWebScreen(model:model,browser:page) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardVisible = false }
+        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillChangeFrameNotification)) { updateKeyboardFrame($0) }
+        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardDidChangeFrameNotification)) { updateKeyboardFrame($0) }
+        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { note in
+            if isLocalKeyboard(note) { keyboardVisible = false }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardDidHideNotification)) { note in
+            if isLocalKeyboard(note) { keyboardVisible = false }
+        }
         #endif
         .sheet(isPresented: $model.showEngines, onDismiss: {
             #if os(iOS)
@@ -157,13 +180,29 @@ public struct MainTabs: View {
             TargetResolverView(model: model, target: target)
         }
     }
+    #if os(iOS)
+    private func isLocalKeyboard(_ notification:Notification)->Bool {
+        (notification.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? NSNumber)?.boolValue != false
+    }
+    private func updateKeyboardFrame(_ notification: Notification) {
+        guard isLocalKeyboard(notification),
+              let value=notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue,
+              let window=UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                  .filter({ $0.activationState == .foregroundActive })
+                  .flatMap({ $0.windows }).first(where:{ $0.isKeyWindow }) else { return }
+        let frame=window.convert(value.cgRectValue,from:window.screen.coordinateSpace)
+        keyboardVisible=NexusDockKeyboardPolicy.occludesBottom(keyboard:frame,bounds:window.bounds,bottomInset:window.safeAreaInsets.bottom)
+    }
+    #endif
     private var drawerMotionEnabled: Bool { !reduceMotion && !reduceAppMotion }
     private var drawerAnimation: Animation? { drawerMotionEnabled ? .easeOut(duration:NexusAppearanceValues.drawerSeconds(navMotion)) : nil }
 
     // Match the original ChatRootView edge gesture: only native agent/chat
     // pages, not QuickChat, feature hub, or the independent DSH web workspace.
     private var permitsEdgeOpen: Bool {
-        guard !model.drawerOpen, !model.showFeatureHub, !model.quick,
+        // A pushed native screen owns its interactive back-swipe. The page-level
+        // drawer must not steal that same left-edge gesture from NavigationStack.
+        guard !nativeChatPushed, !model.drawerOpen, !model.showFeatureHub, !model.quick,
               model.selectedTab == .dot || model.selectedTab == .chat else { return false }
         #if os(iOS)
         if model.selectedTab == .chat && model.showDSHWebHub && model.selectedEngine == .dsh { return false }
@@ -264,7 +303,9 @@ public struct MainTabs: View {
                 Color.black.opacity(0.32 * Double(progress))
                     .frame(width: max(0, geo.size.width - exposedWidth))
                     .ignoresSafeArea(edges: .vertical)
-                    .onTapGesture { if model.drawerOpen { model.drawerOpen = false } }
+                    .onTapGesture {
+                        if drawerActionGate.permits(drawerOpen:model.drawerOpen) { model.drawerOpen = false }
+                    }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .accessibilityHidden(true)
                 ChatDrawer(model: model, allowAction: {
@@ -293,6 +334,12 @@ public struct MainTabs: View {
             case .home:
                 model.showFeatureHub = false; model.selectedTab = .dot; model.quick = true
             case .agent:
+                // The highlighted agent tab is also a route back to its real root.
+                // A retained NavigationStack must not keep showing an old detail.
+                if nativeChatPushed {
+                    nativeChatRootID = UUID()
+                    nativeChatPushed = false
+                }
                 model.showFeatureHub = false; model.selectedTab = .dot
             case .dsh:
                 model.openDSHWebHub()
@@ -311,10 +358,10 @@ public struct MainTabs: View {
                     #if os(iOS)
                     MobileWorkspace(model:model)
                     #else
-                    ChatRootView(model:model)
+                    ChatRootView(model:model).id(nativeChatRootID)
                     #endif
                 } else if model.quick { QuickChat(model: model) }
-                else { ChatRootView(model: model) }
+                else { ChatRootView(model: model).id(nativeChatRootID) }
             case .tasks: TasksView(model: model)
             case .projects: ProjectsView(model: model)
             case .devices: DevicesView(model: model)

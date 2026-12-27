@@ -8,6 +8,19 @@ struct NexusProviderReplyReceipt:View {
             VStack(alignment:.leading,spacing:5){
                 if let ms=receipt.elapsed_ms {Text("服务端总耗时：\(ms) ms")}
                 if let ms=receipt.first_text_ms {Text("首个可见文本：\(ms) ms")}
+                if let h=receipt.history_compaction {
+                    Text("本轮候选旧消息：\(h.candidate_messages) 条；完整发送 \(h.full_messages) 条，原文节选 \(h.excerpt_messages) 条，未发 \(h.omitted_messages) 条。")
+                    Text("旧上下文估算 token：\(h.estimated_candidate_tokens) → \(h.estimated_forwarded_tokens)（不含本轮问题，不代表计费 token，不是全部历史）。").foregroundStyle(.secondary)
+                }
+                if let rounds=receipt.upstream_http_rounds,!rounds.isEmpty {
+                    ForEach(Array(rounds.prefix(16).enumerated()),id:\.offset){ entry in
+                        let row=entry.element
+                        if row.stage=="headers" || row.stage=="body" {
+                            Text("上游第 \(entry.offset+1) 次请求 · HTTP \(row.status) · "+(row.stage=="headers" ? "收到响应头" : "收到完整响应体")+" \(row.elapsed_ms) ms")
+                        }
+                    }
+                    Text("从各次实际 HTTP 发出开始测量，含网络等待；不是模型推理耗时。").foregroundStyle(.secondary)
+                }
                 if let ms=receipt.upstream_reasoning_ms {Text("供应商回报的推理耗时：\(ms) ms")}
                 else {Text("供应商未回报单独的推理耗时")}
                 if let setting=receipt.reasoning_request {

@@ -230,7 +230,7 @@ extension AppModel {
         var streamError: String?
         do {
             try await streamSSE(path: "api/chat/sessions/\(enc(sid))/messages", body: body) { ev in
-                guard providerTurns[providerId] == turn else { return }
+                guard providerTurns[providerId] == turn, !finished else { return }
                 switch ev.type {
                 case "status":
                     providerPendingStatus[providerId] = activityLabel(ev.stage)
@@ -242,8 +242,7 @@ extension AppModel {
                     providerPendingStatus[providerId] = label
                 case "done":
                     finished = true
-                    let final = providerPendingText[providerId] ?? ""
-                    let answer = final.isEmpty ? (ev.messageText ?? ev.text ?? "") : final
+                    let answer = NexusFinalReplyText.resolve(structured:ev.messageText,plain:ev.text,streamed:providerPendingText[providerId] ?? "")
                     hasCompleteReply = !answer.isEmpty
                     providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: answer.isEmpty ? "（本轮未产生文本）" : answer, model: ev.messageModel,publicReceipt:ev.public_receipt))
                     if let u = ev.usage { providerUsage[providerId] = u }

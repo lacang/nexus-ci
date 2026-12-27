@@ -252,6 +252,15 @@ final class NexusDictation: ObservableObject {
     private var retry: Task<Void, Never>?
     private var consecutiveFailures = 0
     var level: Double { router.level }
+    /// The published flag records ownership; it is not evidence that the
+    /// system engine still runs after an asynchronous route reconfiguration.
+    var captureEngineLost: Bool { active && audio?.isRunning != true }
+
+    func stopIfCaptureLost() {
+        guard captureEngineLost else { return }
+        stop()
+        problem = "系统麦克风已停止，已有文字保留；需要时手动重新开始。"
+    }
 
     /// Sample only when explicitly requested, against the running input node.
     /// This reads the system flags, not a measured claim about noise removal.
@@ -542,6 +551,7 @@ struct NexusDictationSheet: View {
                 .task {
                     while !Task.isCancelled {
                         recorder.tick()
+                        dictation.stopIfCaptureLost()
                         do { try await Task.sleep(nanoseconds: 100_000_000) } catch { break }
                     }
                 }

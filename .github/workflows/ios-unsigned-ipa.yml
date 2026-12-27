@@ -5,13 +5,13 @@ on:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.6.1"
+        default: "0.9.7"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
         default: "false"
   push:
-    branches: ["codex/nexus-060"]
+    branches: ["codex/nexus-060", "build/ios-097-39"]
     tags:
       - "v*"
 concurrency:
@@ -38,7 +38,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.6.1}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.7}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
@@ -180,7 +180,7 @@ jobs:
           name: chat-previews
           path: ios/previews/*.png
   self-test:
-    if: github.ref == 'refs/heads/codex/nexus-060'
+    if: github.ref == 'refs/heads/codex/nexus-060' || github.ref == 'refs/heads/build/ios-097-39'
     runs-on: macos-26
     timeout-minutes: 10
     steps:

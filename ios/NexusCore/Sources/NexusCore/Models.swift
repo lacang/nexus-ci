@@ -192,6 +192,17 @@ public struct ProviderPublicReceipt: Codable, Equatable {
     public var server_skill_texts:Int?
     public var client_skill_selections:Int?
     public var tool_events:[ToolEvent]?
+    public struct HistoryCompaction:Codable,Equatable {
+        public var candidate_messages:Int
+        public var full_messages:Int
+        public var excerpt_messages:Int
+        public var omitted_messages:Int
+        public var estimated_candidate_tokens:Int
+        public var estimated_forwarded_tokens:Int
+    }
+    public var history_compaction:HistoryCompaction?
+    public struct HTTPRound:Codable,Equatable { public var status:Int; public var stage:String; public var elapsed_ms:Int }
+    public var upstream_http_rounds:[HTTPRound]?
 }
 public struct ChatMessage: Identifiable, Equatable {
     public let id: UUID
@@ -778,6 +789,8 @@ public struct ProjectV2: Codable, Identifiable, Equatable {
     public var issues: [ProjectIssueV2]?
     public var next_actions: [ProjectNextActionV2]?
     public var evidence: [ProjectEvidence]?
+    /// Server-side local evidence-path checks; nil means no receipt.
+    public var missing_evidence: [String]?
     public var secondary: ProjectSecondary?
     public var source: String?
     public var displayName: String { name ?? id }

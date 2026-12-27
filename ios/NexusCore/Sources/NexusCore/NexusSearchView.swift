@@ -21,7 +21,9 @@ struct NexusSearchView:View {
         List{
             searchSection
             resultsSection
-        }.navigationTitle("联网搜索")
+        }.nexusGroupedList()
+            .nexusNavigationSurface()
+            .navigationTitle("联网搜索")
             .task{await refresh()}
             .confirmationDialog("确认发送此搜索词？",isPresented:$approval,titleVisibility:.visible){
                 Button("同意仅发送搜索词"){Task{await execute()}}
@@ -36,7 +38,8 @@ struct NexusSearchView:View {
         Section{
             Text(adapter?.scope ?? "正在核对搜索服务").font(.caption).foregroundStyle(.secondary)
             if let destination=adapter?.destination {Text("接收方 "+destination).font(.caption)}
-            TextField("输入本次搜索词",text:$query)
+            NexusGlassSearchField(text:$query,prompt:"输入本次搜索词",clearLabel:"清空搜索词",disablesAutocorrection:false)
+                .disabled(busy || approval)
             Button("确认搜索"){approvedQuery=query;approvedID=adapter?.adapter_id ?? "";approval=true}
               .disabled(adapter?.configured != true || busy || query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || query.count>300)
             if busy{ProgressView("等待真实搜索结果")}

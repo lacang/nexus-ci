@@ -80,11 +80,11 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
         super.init()
     }
     func configure(_ url:URL) {
-        guard home != url else { start(); return }
+        guard home != url else { if visible { start() }; return }
         UserDefaults.standard.set(url.absoluteString,forKey:site.key)
         let changed = home.map { !MobileSite.permits(url,home:$0) } ?? false
         home = url
-        if changed { reset() } else if view != nil { load(url) } else { start() }
+        if changed { reset() } else if view != nil { load(url) } else if visible { start() }
     }
     private func permits(_ url:URL) -> Bool { home.map { MobileSite.permits(url,home:$0) } ?? false }
     @Published private(set) var view: WKWebView?
@@ -99,6 +99,10 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
     func leave() {
         guard visible else { return }
         visible = false
+        releaseMedia()
+    }
+
+    private func releaseMedia() {
         view?.endEditing(true)
         view?.pauseAllMediaPlayback(completionHandler:nil)
         view?.setMicrophoneCaptureState(.none,completionHandler:nil)
@@ -138,15 +142,33 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
         activeNavigation = view.load(URLRequest(url: url, timeoutInterval: 28))
     }
 
+    // Never ask WebKit to replay its previous request (which may be a POST).
+    // URLs with query/fragment or pairing paths may contain one-time credentials.
+    func refreshWithoutReplay() {
+        guard let home else { return }
+        let current = view?.url
+        if let current, current.scheme?.lowercased() == "https",
+           permits(current), current.query == nil, current.fragment == nil,
+           !current.path.lowercased().contains("mobile-access/pair") {
+            load(current)
+        } else {
+            load(home)
+        }
+    }
+
     func reset() {
         activeNavigation = nil
-        view?.endEditing(true)
+        releaseMedia()
         view?.stopLoading()
         view?.navigationDelegate = nil
         view?.uiDelegate = nil
         view = nil
-        for download in downloads.values { download.cancel { _ in } }
+        let abandoned = Array(downloads.values)
         downloads.removeAll()
+        for download in abandoned {
+            download.delegate = nil
+            download.cancel { _ in }
+        }
         files.removeAll()
         for folder in folders { try? FileManager.default.removeItem(at: folder) }
         folders.removeAll()
@@ -257,20 +279,24 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        track(download)
+        track(download, from: webView)
     }
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        track(download)
+        track(download, from: webView)
     }
-    private func track(_ download: WKDownload) {
+    private func track(_ download: WKDownload, from sender: WKWebView) {
+        guard sender === view, !clearing else {
+            download.cancel { _ in }
+            return
+        }
         loading = false
         downloads[ObjectIdentifier(download)] = download
         download.delegate = self
     }
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
-        guard let source = response.url,
-              permits(source) else {
+        guard downloads[ObjectIdentifier(download)] === download,
+              let source = response.url, permits(source) else {
             completionHandler(nil)
             return
         }
@@ -288,12 +314,17 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
         }
     }
     func downloadDidFinish(_ download: WKDownload) {
-        downloads[ObjectIdentifier(download)] = nil
-        exported = files.removeValue(forKey: ObjectIdentifier(download))
+        let key = ObjectIdentifier(download)
+        guard downloads.removeValue(forKey: key) === download,
+              let file = files.removeValue(forKey: key) else { return }
+        exported = file
     }
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         guard downloads.removeValue(forKey: ObjectIdentifier(download)) != nil else { return }
-        files[ObjectIdentifier(download)] = nil
+        if let partial = files.removeValue(forKey: ObjectIdentifier(download)) {
+            let folder = partial.deletingLastPathComponent()
+            if folders.remove(folder) != nil { try? FileManager.default.removeItem(at: folder) }
+        }
         failure = "文件下载失败，请返回后重试。"
     }
 
@@ -305,27 +336,30 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
     }
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-        guard let presenter else { completionHandler(); return }
+        guard webView === view, let presenter else { completionHandler(); return }
         let dialog = UIAlertController(title: site.tabTitle, message: message, preferredStyle: .alert)
         dialog.addAction(UIAlertAction(title: "好", style: .default) { _ in completionHandler() })
         presenter.present(dialog, animated: true)
     }
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-        guard let presenter else { completionHandler(false); return }
+        guard webView === view, let presenter else { completionHandler(false); return }
         let dialog = UIAlertController(title: site.tabTitle, message: message, preferredStyle: .alert)
         dialog.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(false) })
-        dialog.addAction(UIAlertAction(title: "确认", style: .default) { _ in completionHandler(true) })
+        dialog.addAction(UIAlertAction(title: "确认", style: .default) { [weak self, weak webView] _ in
+            completionHandler(self?.visible == true && webView != nil && self?.view === webView)
+        })
         presenter.present(dialog, animated: true)
     }
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
                  defaultText: String?, initiatedByFrame frame: WKFrameInfo,
                  completionHandler: @escaping (String?) -> Void) {
-        guard let presenter else { completionHandler(nil); return }
+        guard webView === view, let presenter else { completionHandler(nil); return }
         let dialog = UIAlertController(title: site.tabTitle, message: prompt, preferredStyle: .alert)
         dialog.addTextField { $0.text = defaultText }
         dialog.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completionHandler(nil) })
-        dialog.addAction(UIAlertAction(title: "确定", style: .default) { [weak dialog] _ in
+        dialog.addAction(UIAlertAction(title: "确定", style: .default) { [weak self, weak webView, weak dialog] _ in
+            guard self?.visible == true, webView != nil, self?.view === webView else { completionHandler(nil); return }
             completionHandler(dialog?.textFields?.first?.text)
         })
         presenter.present(dialog, animated: true)
@@ -340,14 +374,14 @@ private struct MobilePage: UIViewRepresentable {
 
 @MainActor final class MobileLibrary {
     let pages = Dictionary(uniqueKeysWithValues:MobileSite.allCases.map { ($0,MobileBrowser($0)) })
-    private var pending: Task<[String:String],Never>?
+    private var pending: Task<[String:String],Error>?
     private var source: URL?
     private var login: String?
     private var generation = UUID()
     private var entries = [String:String]()
     private var until = Date.distantPast
 
-    func home(_ site:MobileSite, using client:APIClient) async -> URL? {
+    func home(_ site:MobileSite, using client:APIClient) async throws -> URL? {
         guard let credential = client.cookie, !credential.isEmpty else { return nil }
         if source != client.baseURL || login != credential {
             forget()
@@ -357,14 +391,21 @@ private struct MobilePage: UIViewRepresentable {
         if pending == nil {
             generation = UUID()
             pending = Task {
-                guard let reply = try? await client.raw("mobile-sites.json",timeout:5),
-                      !Task.isCancelled, (200..<300).contains(reply.1.statusCode),
-                      let value = try? JSONDecoder().decode([String:String].self,from:reply.0) else { return [:] }
+                let reply = try await client.raw("mobile-sites.json",timeout:5)
+                try Task.checkCancellation()
+                guard (200..<300).contains(reply.1.statusCode) else { throw URLError(.badServerResponse) }
+                let value = try JSONDecoder().decode([String:String].self,from:reply.0)
                 return value.filter { MobileSite(rawValue:$0.key) != nil && MobileSite.configuredHome($0.value) != nil }
             }
         }
         let ticket = generation
-        guard let values = await pending?.value, ticket == generation else { return nil }
+        guard let job = pending else { throw CancellationError() }
+        let values: [String:String]
+        do { values = try await job.value } catch {
+            if ticket == generation { pending = nil }
+            throw error
+        }
+        guard ticket == generation else { throw CancellationError() }
         pending = nil; entries = values; until = Date().addingTimeInterval(30)
         guard !Task.isCancelled, let raw = values[site.rawValue] else { return nil }
         return MobileSite.configuredHome(raw)
@@ -486,30 +527,29 @@ struct MobileWebScreen:View {
     }
 }
 
+private struct MobileDiscoveryIdentity: Equatable {
+    let server: String
+    let cookie: String?
+    let authenticated: Bool
+    let locked: Bool
+    let attempt: Int
+}
+
 private struct ActiveMobilePage:View {
     @ObservedObject var model:AppModel
     @ObservedObject var browser:MobileBrowser
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @State private var editing = false
     @State private var reset = false
-    @State private var resolving = false
-    @State private var pendingAction: WebExit?
-    private enum WebExit:String,Identifiable {
-        case refresh = "刷新", home = "回到首页", pair = "重新配对"
-        var id:String { rawValue }
-    }
-    private func perform(_ intent:WebExit) {
-        guard model.authenticated, !model.locked, let home = browser.home else { return }
-        switch intent {
-        case .refresh: browser.view?.reload()
-        case .home: browser.load(home)
-        case .pair: browser.load(home.appendingPathComponent("mobile-access/pair"))
-        }
-    }
-    private func request(_ intent:WebExit) {
-        if browser.hasPage { pendingAction = intent } else { perform(intent) }
-    }
+    @State private var discoveryToken: UUID?
+    @State private var discoveryAttempt = 0
+    @State private var discoveryMessage: String?
+    private var resolving: Bool { discoveryToken != nil }
+    @State private var confirmHome = false
+    @State private var confirmRefresh = false
+    @State private var confirmPair = false
     let select: (MobileSite) -> Void
     private func siteButton(_ site:MobileSite) -> some View {
         let current = browser.site == site
@@ -541,11 +581,11 @@ private struct ActiveMobilePage:View {
                     Button("收起键盘") { browser.view?.endEditing(true) }
                     Button("后退") { browser.view?.goBack() }.disabled(browser.view?.canGoBack != true)
                     Button("前进") { browser.view?.goForward() }.disabled(browser.view?.canGoForward != true)
-                    Button("刷新") { request(.refresh) }
+                    Button("刷新") { confirmRefresh = true }.disabled(browser.view == nil)
                     if let home = browser.home {
-                        Button("回到首页") { request(.home) }
+                        Button("回到首页") { confirmHome = true }
                         if browser.site != .hermes {
-                            Button("重新配对") { request(.pair) }
+                            Button("重新配对") { confirmPair = true }
                         }
                         Button("在 Safari 中打开首页") { openURL(home) }
                     }
@@ -575,6 +615,10 @@ private struct ActiveMobilePage:View {
                         Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange)
                         Text(error).font(.footnote).lineLimit(2)
                         Spacer()
+                        if browser.home != nil {
+                            Button("回首页") { confirmHome = true }
+                                .accessibilityIdentifier("web.error.home")
+                        }
                         Button { browser.failure = nil } label: { Image(systemName:"xmark").frame(width:44,height:44) }.accessibilityLabel("忽略提示")
                     }.padding(.leading,12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16)).padding(8)
                 } else if let error = browser.failure {
@@ -587,34 +631,81 @@ private struct ActiveMobilePage:View {
                 } else if browser.home == nil && !resolving {
                     ContentUnavailableView {
                         Label("添加手机版网址",systemImage:"globe")
-                    } description: { Text("填一次地址，以后直接打开原网页。") } actions: { Button("填写网址") { editing = true }.buttonStyle(.borderedProminent) }
+                    } description: {
+                        Text(discoveryMessage ?? "可从服务器登记获取，也可以手动填写原版 HTTPS 首页。")
+                    } actions: {
+                        Button("重新获取网址") { discoveryAttempt += 1 }
+                            .buttonStyle(.borderedProminent).accessibilityIdentifier("web.address.retry")
+                        Button("填写网址") { editing = true }
+                    }
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }.background(Color.chatPaper)
         .sheet(isPresented:$editing) { WebAddress(browser:browser) }
-        .task(id:model.locked) {
-            guard !Task.isCancelled, model.authenticated, !model.locked else { browser.leave(); return }
-            browser.appear()
+        .task(id: MobileDiscoveryIdentity(server: model.serverURL, cookie: model.cookie,
+                authenticated: model.authenticated, locked: model.locked, attempt: discoveryAttempt)) {
+            guard !Task.isCancelled, model.authenticated, !model.locked else {
+                discoveryToken = nil
+                browser.leave()
+                return
+            }
+            if scenePhase == .active { browser.appear() }
             let server = model.serverURL, cookie = model.cookie
-            if browser.home == nil && model.authenticated {
-                resolving = true
-                defer { resolving = false }
-                if let url = await model.mobile.home(browser.site,using:model.client),
-                   !Task.isCancelled, model.authenticated, !model.locked, model.serverURL == server, model.cookie == cookie, browser.home == nil {
-                    browser.configure(url)
+            if browser.home == nil {
+                let token = UUID()
+                discoveryToken = token
+                discoveryMessage = nil
+                defer { if discoveryToken == token { discoveryToken = nil } }
+                do {
+                    let url = try await model.mobile.home(browser.site, using: model.client)
+                    guard discoveryToken == token, !Task.isCancelled,
+                          model.authenticated, !model.locked,
+                          model.serverURL == server, model.cookie == cookie,
+                          browser.home == nil else { return }
+                    if let url {
+                        browser.configure(url)
+                    } else {
+                        discoveryMessage = "服务器尚未登记这个网页的有效地址。可手动填写，或登记完成后重新获取。"
+                    }
+                } catch {
+                    guard discoveryToken == token, !Task.isCancelled,
+                          model.authenticated, !model.locked,
+                          model.serverURL == server, model.cookie == cookie,
+                          browser.home == nil else { return }
+                    discoveryMessage = "暂时无法读取服务器登记的网址，请检查网络后重新获取。"
                 }
             }
-            if model.authenticated && !model.locked && model.cookie == cookie && model.serverURL == server && !Task.isCancelled { browser.start() }
+            if model.authenticated && !model.locked && model.cookie == cookie && model.serverURL == server && !Task.isCancelled && scenePhase == .active { browser.start() }
         }
         .onDisappear { browser.leave() }
-        .alert(item:$pendingAction) { intent in
-            Alert(title:Text(intent.rawValue+"？"),message:Text("页面会重新加载，未发送的内容可能丢失。切换顶部站点可以保留当前页面。"),
-                  primaryButton:.destructive(Text(intent.rawValue)) { perform(intent) },
-                  secondaryButton:.cancel(Text("留在当前页")))
+        .onChange(of:scenePhase) { phase in
+            if phase == .background {
+                browser.leave()
+            } else if phase == .active && model.authenticated && !model.locked {
+                browser.appear()
+                browser.start() // no-op when a retained view already exists
+            }
         }
-        .onChange(of:browser.clearing) { if !$0 && model.authenticated && !model.locked { browser.start() } }
+        .onChange(of:browser.clearing) {
+            if !$0 && model.authenticated && !model.locked && scenePhase == .active { browser.start() }
+        }
+        .confirmationDialog("重新配对？当前页面未提交的内容可能丢失。",isPresented:$confirmPair,titleVisibility:.visible) {
+            Button("重新配对") {
+                guard model.authenticated, !model.locked, let home = browser.home else { return }
+                browser.load(home.appendingPathComponent("mobile-access/pair"))
+            }
+            Button("留在当前页",role:.cancel) {}
+        }
         .confirmationDialog("清除这个入口的网页数据？下次需重新登录。",isPresented:$reset,titleVisibility:.visible) {
             Button("清除",role:.destructive) { browser.reset() }
+        }
+        .confirmationDialog("离开当前网页并打开首页？未提交的输入可能丢失。",isPresented:$confirmHome,titleVisibility:.visible) {
+            Button("打开首页") { if let home = browser.home { browser.load(home) } }
+            Button("留在当前页",role:.cancel) {}
+        }
+        .confirmationDialog("重新加载网页？未提交的输入可能丢失；配对地址将回首页。",isPresented:$confirmRefresh,titleVisibility:.visible) {
+            Button("重新加载") { browser.refreshWithoutReplay() }
+            Button("留在当前页",role:.cancel) {}
         }
         .alert("在 Safari 中打开外部链接？",isPresented:Binding(get:{browser.external != nil},set:{if !$0 { browser.external = nil }}),presenting:browser.external) { url in
             Button("打开") { openURL(url) }

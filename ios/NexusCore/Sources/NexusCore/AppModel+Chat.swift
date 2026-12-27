@@ -36,9 +36,16 @@ extension AppModel {
     }
 
     // MARK: 通用 SSE 流
-    func streamSSE(path: String, body: Data?, onEvent: (StreamEvent) -> Void) async throws {
-        let req = client.makeRequest(path, method: "POST", body: body, timeout: 90)
-        let (bytes, resp) = try await APIClient.streamSession.bytes(for: req)
+    func streamSSE(path: String, body: Data?, boundClient:APIClient?=nil, onEvent: (StreamEvent) -> Void) async throws {
+        let req = (boundClient ?? client).makeRequest(path, method: "POST", body: body, timeout: 90)
+        let delegate:NexusQuickNoRedirect?=boundClient == nil ? nil:NexusQuickNoRedirect()
+        let (bytes, resp) = try await APIClient.streamSession.bytes(for:req,delegate:delegate)
+        if boundClient != nil {
+            guard let http=resp as? HTTPURLResponse,http.url==req.url else{throw APIError.invalidResponse}
+            guard (200..<300).contains(http.statusCode) else{
+                throw APIError.http(http.statusCode,http.statusCode==409 ? "接收端已改变，请重新确认本轮目的地。":"本轮请求失败（HTTP \(http.statusCode)），未自动更换供应商。")
+            }
+        }
         if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
             let data = try await bytes.reduce(into: Data()) { $0.append($1) }
             throw APIError.http(http.statusCode, APIClient.errorMessage(data, status: http.statusCode))

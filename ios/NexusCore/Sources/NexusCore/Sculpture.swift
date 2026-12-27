@@ -36,6 +36,7 @@ struct Sculpture {
         fileprivate var rig: AvatarRig?
         var mood: DotMood?
         var still: Bool?
+        var motion:Int?
         var feedback = 0
         var toolPose:DotToolPose = .generic
         var connectivity=AvatarConnectivityEdges()
@@ -58,22 +59,27 @@ struct Sculpture {
     }
     @MainActor private func updateSceneView(_ view:SCNView,coordinator c:Coordinator) {
         let p=style.normalized
-        let key=p.renderKey+":"+String(detail.rawValue)
+        let mesh=detail.meshTier
+        let key=p.renderKey+":"+String(mesh.rawValue)
         if c.key != key || c.rig == nil {
+            let first=c.rig==nil
             c.rig?.stop()
-            let rig=AvatarRig(p,detail:detail)
-            c.key=key; c.rig=rig
-            view.antialiasingMode=detail == .full ? .multisampling4X:.multisampling2X
-            view.preferredFramesPerSecond=detail == .full ? 30:18
-            c.mood=nil; c.still=nil
-            view.scene=rig.scene; view.pointOfView=rig.camera
+            let rig=AvatarRig(p,detail:mesh)
+            c.key=key;c.rig=rig
+            view.antialiasingMode=mesh == .full ? .multisampling4X:.multisampling2X
+            view.preferredFramesPerSecond=mesh == .full ? 30:18
+            c.mood=nil;c.still=nil;c.motion=nil
+            // A just-mounted representation establishes the current click
+            // token as baseline; it is not a new tap by the user.
+            if first {c.feedback=feedback}
+            view.scene=rig.scene;view.pointOfView=rig.camera
         }
         let frozen=still || p.motion == 3 || detail == .frozen
         let pose=mood == .tool ? toolPose:.generic
-        let refresh=c.mood != mood || c.still != frozen || c.toolPose != pose || c.replay != replayToken
+        let refresh=c.mood != mood || c.still != frozen || c.motion != p.motion || c.toolPose != pose || c.replay != replayToken
         if refresh {
             c.rig?.animate(mood:mood,still:frozen,style:p.motion,toolPose:pose)
-            c.mood=mood;c.still=frozen;c.toolPose=pose;c.replay=replayToken;c.speechBin=nil;c.listeningBin=nil
+            c.mood=mood;c.still=frozen;c.motion=p.motion;c.toolPose=pose;c.replay=replayToken;c.speechBin=nil;c.listeningBin=nil
         }
         let speech=mood == .speaking ? DotAudioEnvelope.quantized(speechLevel):nil
         let listening=mood == .listening ? DotAudioEnvelope.quantized(listeningLevel):nil
@@ -117,6 +123,28 @@ extension Sculpture:NSViewRepresentable {
     static func dismantleNSView(_ view:SCNView,coordinator:Coordinator){dismantleSceneView(view,coordinator:coordinator)}
 }
 #endif
+
+/// A snapshot of the displayed native scene node, before its actions are retired.
+private struct AvatarDisplayedPose {
+    let position:SCNVector3
+    let rotation:SCNVector3
+    let scale:SCNVector3
+    static let neutral=AvatarDisplayedPose(position:SCNVector3Zero,rotation:SCNVector3Zero,scale:SCNVector3(1,1,1))
+    static func capture(_ node:SCNNode)->Self {
+        let shown=node.presentation
+        return .init(position:shown.position,rotation:shown.eulerAngles,scale:shown.scale)
+    }
+    func apply(to node:SCNNode) {
+        node.position=position;node.eulerAngles=rotation;node.scale=scale
+    }
+    func interpolated(to target:Self,fraction:SCNFloat)->Self {
+        let q=min(max(fraction,0),1),e=q*q*(3-2*q)
+        func mix(_ a:SCNVector3,_ b:SCNVector3)->SCNVector3 {
+            SCNVector3(a.x+(b.x-a.x)*e,a.y+(b.y-a.y)*e,a.z+(b.z-a.z)*e)
+        }
+        return .init(position:mix(position,target.position),rotation:mix(rotation,target.rotation),scale:mix(scale,target.scale))
+    }
+}
 
 fileprivate final class AvatarRig {
     let scene=SCNScene()
@@ -791,9 +819,12 @@ fileprivate final class AvatarRig {
             }),forKey:"avatar.prop")
         }
     }
-    func stop() {
+    private func clearCelebration() {
         celebration?.enumerateChildNodes{node,_ in node.removeAllActions()}
         celebration?.removeAllActions();celebration?.removeFromParentNode();celebration=nil
+    }
+    func stop() {
+        clearCelebration()
         audioSpeechActive=false;audioBarsActive=false
         moodProp?.enumerateChildNodes{node,_ in node.removeAllActions()}
         moodProp?.removeAllActions();moodProp?.removeFromParentNode();moodProp=nil
@@ -803,9 +834,18 @@ fileprivate final class AvatarRig {
         for bar in statusBars{bar.removeAllActions()}
         for item in articulated{item.node.removeAllActions();item.node.eulerAngles=item.rest}
     }
+    private func articulationBase(rest:SCNVector3,kind:Int,mood:DotMood)->SCNVector3 {
+        let side:SCNFloat=(kind==0 || kind==3 || kind==6) ? -1:1
+        let raised:SCNFloat=(kind==3 || kind==4) ? (mood == .completed ? side*0.60:(mood == .approval && kind==4 ? 1.45:(mood == .dispatching && kind==4 ? 0.55:0))):0
+        var pose=rest
+        pose.z+=raised
+        if kind==3 || kind==4 {pose.x+=(mood == .reading || mood == .coding ? 0.24:0)}
+        return pose
+    }
     func animate(mood:DotMood,still:Bool,style:Int,toolPose:DotToolPose = .generic) {
+        let priorMotion=AvatarDisplayedPose.capture(motionRoot)
+        let priorResponse=AvatarDisplayedPose.capture(responseRoot)
         stop()
-        responseRoot.scale=SCNVector3(1,1,1); responseRoot.eulerAngles=SCNVector3Zero; responseRoot.position=SCNVector3Zero
         makeMoodProp(mood,still:still,toolPose:toolPose)
         let signature=DotMotionSignature.forMood(mood)
         let sleepy = mood == .sleeping || mood == .offline
@@ -823,6 +863,8 @@ fileprivate final class AvatarRig {
             brow.position.y=mood == .approval || mood == .completed ? 0.125:0.095
         }
         if still {
+            AvatarDisplayedPose.neutral.apply(to:responseRoot)
+            for item in articulated {item.node.eulerAngles=articulationBase(rest:item.rest,kind:item.kind,mood:mood)}
             statusBars.forEach{$0.scale.y=0.45}
             motionRoot.position=SCNVector3(0,SCNFloat(signature.lift),0)
             motionRoot.eulerAngles=SCNVector3(SCNFloat(signature.pitch),0,SCNFloat(signature.roll))
@@ -834,14 +876,15 @@ fileprivate final class AvatarRig {
         let basePosition=SCNVector3(0,SCNFloat(signature.lift),0)
         let baseRotation=SCNVector3(SCNFloat(signature.pitch),0,SCNFloat(signature.roll))
         let amp=SCNFloat(signature.breathe),period=signature.period*(style == 1 ? 1.18:(style==2 ? 0.86:1))
-        let start=motionRoot.presentation.position
-        let startRotation=motionRoot.presentation.eulerAngles
+        priorMotion.apply(to:motionRoot)
+        priorResponse.apply(to:responseRoot)
+        let base=AvatarDisplayedPose(position:basePosition,rotation:baseRotation,scale:SCNVector3(1,1,1))
         let transition=SCNAction.customAction(duration:0.30) { node,t in
-            let q=min(SCNFloat(t/0.30),1), e=q*q*(3-2*q)
-            node.position=SCNVector3(start.x*(1-e)+basePosition.x*e,start.y*(1-e)+basePosition.y*e,start.z*(1-e)+basePosition.z*e)
-            node.eulerAngles=SCNVector3(startRotation.x*(1-e)+baseRotation.x*e,startRotation.y*(1-e)+baseRotation.y*e,startRotation.z*(1-e)+baseRotation.z*e)
-            node.scale=SCNVector3(1,1,1)
+            priorMotion.interpolated(to:base,fraction:SCNFloat(t/0.30)).apply(to:node)
         }
+        responseRoot.runAction(.customAction(duration:0.30){node,t in
+            priorResponse.interpolated(to:.neutral,fraction:SCNFloat(t/0.30)).apply(to:node)
+        },forKey:"avatar.responseSettle")
         let breathe=SCNAction.customAction(duration:period) { node,t in
             let phase=(SCNFloat(t)/SCNFloat(period))*2*SCNFloat.pi
             let wave=sin(phase)
@@ -882,12 +925,11 @@ fileprivate final class AvatarRig {
         for item in articulated {
             let strength:SCNFloat=mood == .listening ? 0.07:(mood == .completed || mood == .speaking ? 0.24:0.07)
             let side:SCNFloat=(item.kind==0 || item.kind==3 || item.kind==6) ? -1:1
-            let raised:SCNFloat=(item.kind==3 || item.kind==4) ? (mood == .completed ? side*0.60:(mood == .approval && item.kind==4 ? 1.45:(mood == .dispatching && item.kind==4 ? 0.55:0))):0
-            let rest=item.rest.z+raised,frequency:SCNFloat=item.kind==2 ? 2:1
+            let basePose=articulationBase(rest:item.rest,kind:item.kind,mood:mood)
+            let frequency:SCNFloat=item.kind==2 ? 2:1
             let articulation=SCNAction.customAction(duration:period) { node,t in
                 let theta=SCNFloat(t)/SCNFloat(period)*2*SCNFloat.pi
-                node.eulerAngles.z=rest+side*(item.kind>=6 ? strength*0.32:strength)*sin(theta*frequency)
-                if item.kind==3 || item.kind==4 {node.eulerAngles.x=item.rest.x+(mood == .reading || mood == .coding ? 0.24:0)}
+                node.eulerAngles=SCNVector3(basePose.x,basePose.y,basePose.z+side*(item.kind>=6 ? strength*0.32:strength)*sin(theta*frequency))
             }
             item.node.runAction(.repeatForever(articulation),forKey:"avatar.articulation")
         }
@@ -952,7 +994,7 @@ fileprivate final class AvatarRig {
         }
     }
     private func celebrate(recovery:Bool,still:Bool) {
-        celebration?.removeFromParentNode()
+        clearCelebration()
         let root=SCNNode();root.name=recovery ? "avatar.reconnected":"avatar.completed";motionRoot.addChildNode(root);celebration=root
         let color:AvatarColor=recovery ? AvatarColor(red:0.32,green:0.88,blue:0.70,alpha:1):AvatarColor(red:1,green:0.83,blue:0.39,alpha:1)
         let material=luminous(color,strength:0.40)
@@ -976,13 +1018,15 @@ fileprivate final class AvatarRig {
     }
     func reconnected() {tap(variant:0);celebrate(recovery:true,still:false)}
     func tap(variant: Int) {
+        let prior=AvatarDisplayedPose.capture(responseRoot)
         responseRoot.removeAllActions()
+        prior.apply(to:responseRoot)
         let tilt:SCNFloat=variant == 1 ? -0.10 : (variant == 2 ? 0.10:0)
         let bounce=SCNAction.customAction(duration:0.54) { n,t in
             let q=min(max(SCNFloat(t/0.54),0),1), wave=sin(SCNFloat.pi*q)
-            n.scale=SCNVector3(1+0.035*wave,1-0.07*wave,1+0.025*wave)
-            n.position=SCNVector3(0,0.102*wave,0)
-            n.eulerAngles.z=tilt*wave
+            let target=AvatarDisplayedPose(position:SCNVector3(0,0.102*wave,0),rotation:SCNVector3(0,0,tilt*wave),
+                                           scale:SCNVector3(1+0.035*wave,1-0.07*wave,1+0.025*wave))
+            prior.interpolated(to:target,fraction:min(q/0.24,1)).apply(to:n)
         }
         responseRoot.runAction(bounce,forKey:"avatar.tap")
     }
@@ -1027,6 +1071,21 @@ public enum NexusAvatarMoodCheck {
         for name in ["human.head","human.mouth","human.arm.left","human.arm.right","human.leg.left","human.leg.right"] {
             precondition(humanRig.scene.rootNode.childNode(withName:name,recursively:true) != nil)
         }
+        // Reduced motion keeps the real semantic pose without running actions.
+        humanRig.animate(mood:.idle,still:true,style:0)
+        let arm=humanRig.scene.rootNode.childNode(withName:"human.arm.right",recursively:true)
+        let restingArm=arm?.eulerAngles.z ?? 0
+        humanRig.animate(mood:.approval,still:true,style:0)
+        precondition(abs((arm?.eulerAngles.z ?? 0)-restingArm)>0.5)
+        precondition(arm?.action(forKey:"avatar.articulation")==nil)
+        humanRig.animate(mood:.idle,still:true,style:0)
+        precondition(abs((arm?.eulerAngles.z ?? 0)-restingArm)<0.001)
+        // Interpolation starts from every displayed transform, not a neutral snap.
+        let current=AvatarDisplayedPose(position:SCNVector3(0.2,0.3,0.4),rotation:SCNVector3(0.1,0.2,0.3),scale:SCNVector3(1.2,0.8,1.1))
+        let first=current.interpolated(to:.neutral,fraction:0)
+        let last=current.interpolated(to:.neutral,fraction:1)
+        precondition(first.position.x==current.position.x && first.rotation.z==current.rotation.z && first.scale.y==current.scale.y)
+        precondition(abs(last.position.x)<0.001 && abs(last.rotation.z)<0.001 && abs(last.scale.y-1)<0.001)
         humanRig.animate(mood:.speaking,still:true,style:0)
         let opening=humanRig.scene.rootNode.childNode(withName:"human.mouth",recursively:true)?.scale.y ?? 0
         humanRig.animate(mood:.idle,still:true,style:0)

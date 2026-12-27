@@ -25,22 +25,34 @@ private struct NexusScopedGIFGallery:View {
     @State private var loaded=false
     @State private var message:String?
     @State private var refresh=UUID()
+    @State private var query=""
+    private var visibleRows:[NexusProjectGIFRow] {
+        NexusProjectAssetHistory.ordered(rows,query:query,name:\.name,sha:\.sha256,stored:\.stored_at)
+    }
     var body:some View {
         List {
             Text("只读取本工程已保存的动图，不调用生成模型。点某一项后才下载并核对原文件。").font(.footnote)
             if loading {ProgressView("读取工程动画目录…")}
             if let message {Text(message).foregroundStyle(.secondary)}
-            if loaded && rows.isEmpty {Text("这个工程还没有保存的 GIF。")}
-            ForEach(rows){item in
+            if loaded {
+                if rows.isEmpty {Text("这个工程还没有保存的 GIF。")}
+                else {
+                    Text("已确认 GIF 目录：\(rows.count) 项 · 本类最近保存："+NexusProjectAssetHistory.latest(rows,stored:\.stored_at)).font(.caption)
+                    if visibleRows.isEmpty {Text("没有符合检索的 GIF 资产。").font(.footnote)}
+                }
+            }
+            ForEach(visibleRows){item in
                 Button{selected=item}label:{
                     VStack(alignment:.leading){
                         Text(item.name)
                         Text("\(item.frames) 帧 · \(nexusBytes(Double(item.size_bytes))) · \(item.sha256.prefix(12))").font(.caption)
+                        Text(NexusProjectAssetHistory.displayDate(item.stored_at)).font(.caption2).foregroundStyle(.secondary)
                     }.frame(minHeight:44)
                 }
             }
             Button("刷新工程动画目录"){refresh=UUID()}.disabled(loading)
-        }.task(id:refresh){await load()}.sheet(item:$selected){it in
+        }.searchable(text:$query,prompt:"搜索 GIF 名称或 SHA-256")
+            .task(id:refresh){await load()}.sheet(item:$selected){it in
             NexusProjectGIFAssetView(model:model,project:project,item:it)
         }
     }
@@ -89,6 +101,10 @@ private struct NexusProjectGIFAssetView:View {
                 if let bytes,model.authenticated && !model.locked {
                     Label("原始 GIF 已校验 · \(item.frames) 帧",systemImage:"checkmark.circle")
                     Text(item.sha256).font(.caption.monospaced()).textSelection(.enabled)
+                    ShareLink(item:NexusProjectAssetHistory.receipt(project:project,asset:item.asset_id,
+                        name:item.name,sha:item.sha256,bytes:item.size_bytes,format:"GIF",stored:item.stored_at,frames:item.frames)) {
+                        Label("分享校验回执（不含图片）",systemImage:"doc.plaintext")
+                    }
                     #if canImport(ImageIO)
                     Button("预览动态 GIF"){preview=true}.sheet(isPresented:$preview){
                         NexusProviderGIFPlayer(verifiedBytes:bytes,assetID:item.id)

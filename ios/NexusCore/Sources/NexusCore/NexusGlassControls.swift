@@ -125,3 +125,36 @@ extension View {
         #endif
     }
 }
+
+/// A single real text field and a real clear button. Shared for native search
+/// rather than painting fake search controls. The native glass modifier owns
+/// contrast and reduced-transparency fallback; the Button owns touch/VoiceOver.
+struct NexusGlassSearchField: View {
+    @Binding var text: String
+    let prompt: String
+    let clearLabel: String
+    var disablesAutocorrection = true
+
+    var body: some View {
+        HStack(spacing: NexusSpace.sm) {
+            NexusGlyph(symbol:"magnifyingglass",size:18)
+                .foregroundStyle(Color.nexusTextSecondary).accessibilityHidden(true)
+            TextField(prompt,text:$text,prompt:Text(prompt).foregroundColor(Color.nexusTextSecondary))
+                .textFieldStyle(.plain).autocorrectionDisabled(disablesAutocorrection)
+                .accessibilityLabel(prompt)
+                .frame(minHeight:44)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName:"xmark.circle.fill")
+                        .font(.body)
+                        .foregroundStyle(Color.nexusTextSecondary)
+                        .frame(width:44,height:44).contentShape(Rectangle())
+                }
+                .buttonStyle(NexusPressStyle()).accessibilityLabel(clearLabel)
+            }
+        }
+        .padding(.leading,12).padding(.trailing,4)
+        .frame(minHeight:44)
+        .nexusControlGlass(radius:24,interactive:false)
+    }
+}

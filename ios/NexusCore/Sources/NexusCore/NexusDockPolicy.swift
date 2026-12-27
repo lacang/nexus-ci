@@ -38,3 +38,15 @@ struct NexusDockGlassPolicy: Equatable {
         return Self(surface: surface, animated: !systemReduceMotion && !appReduceMotion)
     }
 }
+
+/// A floating/split keyboard above the bottom rail shouldn't hide navigation.
+/// Use end frame in the active window's own coordinates, not event name alone.
+enum NexusDockKeyboardPolicy {
+    static func occludesBottom(keyboard:CGRect,bounds:CGRect,bottomInset:CGFloat)->Bool {
+        guard keyboard.minX.isFinite,keyboard.minY.isFinite,keyboard.maxX.isFinite,keyboard.maxY.isFinite,
+              bounds.width>0,bounds.height>0,bottomInset.isFinite else { return false }
+        let overlap=bounds.intersection(keyboard)
+        guard !overlap.isNull,!overlap.isEmpty,overlap.height>1,overlap.width>1 else { return false }
+        return overlap.maxY >= bounds.maxY - max(0,bottomInset) - 1
+    }
+}

@@ -45,19 +45,19 @@ struct NexusImageQuoteView:View {
     @State private var pending=false
     @State private var requestID=UUID()
     @State private var details=false
-    private var ready:Bool {dimensions != nil && model.authenticated && model.client.baseURL.scheme?.lowercased()=="https"}
+    private var ready:Bool {dimensions != nil && model.authenticated && !model.locked && model.cookie != nil && model.client.baseURL.scheme?.lowercased()=="https"}
     var body:some View {
         VStack(alignment:.leading,spacing:5){
             Button(pending ? "正在查询估价…" : "向自己的 Nexus 查询估价"){Task{await check()}}
                 .disabled(!ready || pending)
             Text("只发送线路标识、模型、尺寸、质量与张数等计价选项。不发提示词、图片、服务地址或 API Key；不发起生成。")
                 .font(.caption2).foregroundStyle(.secondary)
-            if let r=receipt,let d=dimensions {
+            if ready,let r=receipt,let d=dimensions {
                 TimelineView(.explicit([Date(),Date(timeIntervalSince1970:Double(r.expires_at ?? 0)+0.1)])){tick in
                     Text(r.display(for:d,at:tick.date) ?? "该估价已失效或与当前选项不匹配，请重新查询。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            }else if let note {Text(note).font(.caption2).foregroundStyle(.secondary)}
+            }else if ready,let note {Text(note).font(.caption2).foregroundStyle(.secondary)}
             if !model.authenticated {Text("先登录 Nexus 才能查询服务器价目表。").font(.caption2)}
             if let d=dimensions {
                 DisclosureGroup("一次性配置所用的计价标识",isExpanded:$details) {
@@ -68,21 +68,23 @@ struct NexusImageQuoteView:View {
         .onChange(of:dimensions){_ in reset()}
         .onChange(of:model.serverURL){_ in reset()}
         .onChange(of:model.authenticated){_ in reset()}
+        .onChange(of:model.cookie){_ in reset()}
+        .onChange(of:model.locked){_ in reset()}
     }
     private func reset(){requestID=UUID();pending=false;receipt=nil;note=nil}
     @MainActor private func check() async {
         guard ready,!pending,let dims=dimensions else{return}
-        reset();pending=true;let token=requestID,origin=model.serverURL
+        reset();pending=true;let token=requestID,origin=model.serverURL,cookie=model.cookie
         defer{if requestID==token{pending=false}}
         do {
             let body=try JSONEncoder().encode(dims)
             let r=try await model.client.decode(NexusImageQuoteReceipt.self,path:"api/images/quote",method:"POST",body:body)
-            guard requestID==token,model.serverURL==origin,model.authenticated,dimensions==dims else{return}
+            guard requestID==token,model.serverURL==origin,model.cookie==cookie,ready,dimensions==dims else{return}
             if r.status=="unavailable",r.request==dims {note="服务器没有这一组参数的有效单价，不能估价。";return}
             guard r.display(for:dims,at:Date()) != nil else {note="服务器返回的估价已过期或格式不符，没有采用。";return}
             receipt=r
         } catch {
-            if requestID==token {note="查询未成功，没有发起生成，也没有把费用记为零。"}
+            if requestID==token,model.serverURL==origin,model.cookie==cookie,ready,dimensions==dims {note="查询未成功，没有发起生成，也没有把费用记为零。"}
         }
     }
 }

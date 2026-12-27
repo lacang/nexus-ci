@@ -12,6 +12,7 @@ public struct SharedScope {
     let ids: [String]
     let local: [SharedItem]
     let labels: [String]
+    var connectorRevisions:[String:Int]=[:]
     @MainActor static func fence(_ app:AppModel,nonce:String)->String {
         guard app.authenticated,!app.locked,let cookie=app.cookie,!cookie.isEmpty else{return ""}
         // Local in-memory equality guard only. Never included in payload, logs, history or telemetry.
@@ -44,7 +45,7 @@ public struct SharedScope {
             let digest=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
             return ["kind":item.kind,"digest":digest]
         }
-        return ["confirmed":true, "provider":provider, "model":model, "base_url":baseURL, "nonce":nonce, "confirmed_at":confirmedAt, "ids":ids,"local_items":meta]
+        return ["confirmed":true, "provider":provider, "model":model, "base_url":baseURL, "nonce":nonce, "confirmed_at":confirmedAt, "ids":ids,"local_items":meta,"connector_revisions":connectorRevisions]
     }
     var instructions: String {
         guard !local.isEmpty else { return "" }
@@ -61,10 +62,18 @@ struct SharedItem: Decodable, Identifiable {
     let preview: String
     var source: String? = nil
     var permission: String? = nil
+    var authorization_revision:Int?=nil
+    var source_updated_at:Int?=nil
+    var excerpt:Bool?=nil
 }
 struct SharedCatalog: Decodable {
     let items: [SharedItem]
     let configured_connectors: Int
+    struct Observation:Decodable {
+        let kind:String;let source:String;let state:String
+        let observed_count:Int?;let shareable_count:Int?;let updated_at:Int?;let bounded:Bool?
+    }
+    let source_observations:[Observation]?
 }
 struct SharedCapabilitiesSheet: View {
     @ObservedObject var app: AppModel
@@ -77,6 +86,8 @@ struct SharedCapabilitiesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var catalog: SharedCatalog?
     @State private var selected = Set<String>()
+    @State private var localMarks = [String:String]()
+    @State private var connectorMarks=[String:Int]()
     @State private var error: String?
     @State private var query = ""
     @State private var loading = true
@@ -120,7 +131,8 @@ struct SharedCapabilitiesSheet: View {
     private var count: Int { selected.count }
     private var baseURL: String { app.provider(provider)?.base_url ?? "" }
     private var secureDestination: Bool {
-        guard let url = URL(string:baseURL), let host = url.host, let scheme = url.scheme else { return false }
+        guard let url = URL(string:baseURL), let host = url.host, let scheme = url.scheme,
+              url.user==nil,url.password==nil,url.query==nil,url.fragment==nil else { return false }
         return scheme == "https" || (scheme == "http" && ["localhost","127.0.0.1","::1"].contains(host))
     }
     private func rows(_ kind: String) -> [SharedItem] {
@@ -139,13 +151,56 @@ struct SharedCapabilitiesSheet: View {
             }
         }
     }
+    @ViewBuilder private var sourceObservations:some View {
+        if let rows=catalog?.source_observations,!rows.isEmpty {
+            Section("服务器资料读取范围"){
+                ForEach(rows.indices,id:\.self){ index in
+                    let row=rows[index]
+                    VStack(alignment:.leading,spacing:4){
+                        Text(row.source+" · "+sourceState(row.state)).font(.footnote)
+                        Text("实际来源条数："+(row.observed_count.map{String($0)} ?? "未知")+"；本次可选："+(row.shareable_count.map{String($0)} ?? "未知")).font(.caption2).foregroundStyle(.secondary)
+                        if let ms=row.updated_at {Text("来源更新时间："+Date(timeIntervalSince1970:Double(ms)/1000).formatted()).font(.caption2).foregroundStyle(.secondary)}
+                        if row.bounded==true{Text("已达目录上限；其余条目未进入本次选择范围。").font(.caption2).foregroundStyle(.orange)}
+                    }
+                }
+                Text("这里只统计固定记忆文件及工程登记，不代查所有记忆/项目文件。工程状态是登记内容，路径存在不等于产物已通过验收。").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+    private func sourceState(_ state:String)->String{
+        switch state{
+        case "observed":return "已读取"
+        case "partial":return "部分记录无法读取"
+        case "missing":return "来源未找到"
+        case "unavailable":return "来源不可读"
+        case "too_large":return "来源超过读取上限"
+        case "invalid_text":return "来源格式无法解析"
+        case "changed_during_read":return "读取期间发生变化，请刷新"
+        default:return "未确认"
+        }
+    }
+
     private func emptySectionNotice(_ kind:String)->some View {
         Text(kind == "connector" ? "没有已配置且明确授权的只读工具；不会虚构已接通。" : "暂无可选择资料")
             .foregroundStyle(.secondary)
     }
+    private func localMark(_ item:SharedItem)->String {
+        let encoded=(try? JSONEncoder().encode([item.kind,item.label,item.preview])) ?? Data()
+        return SHA256.hash(data:encoded).map{String(format:"%02x",$0)}.joined()
+    }
+    private var lostSelection:Bool {
+        Set(all.filter{selected.contains($0.id)}.map(\.id)) != selected ||
+            all.contains{selected.contains($0.id) && $0.id.hasPrefix("local.") && localMarks[$0.id] != localMark($0)} ||
+            all.contains{selected.contains($0.id) && $0.kind=="connector" && connectorMarks[$0.id] != ($0.authorization_revision ?? 0)}
+    }
     private func toggleSelection(_ id:String) {
-        if selected.contains(id) {selected.remove(id)}
-        else if selected.count<8 {selected.insert(id);Haptics.tick()}
+        if selected.contains(id) {selected.remove(id);localMarks.removeValue(forKey:id);connectorMarks.removeValue(forKey:id)}
+        else if selected.count<8,let item=all.first(where:{$0.id==id}) {
+            selected.insert(id)
+            if id.hasPrefix("local."){localMarks[id]=localMark(item)}
+            if item.kind=="connector"{connectorMarks[id]=item.authorization_revision ?? 0}
+            Haptics.tick()
+        }
     }
     var body: some View {
         NavigationStack {
@@ -156,10 +211,15 @@ struct SharedCapabilitiesSheet: View {
                     if !secureDestination { Text("此供应商未配置安全的 HTTPS 地址，不能共享资料。").foregroundStyle(.red).font(.caption) }
                     Text("仅将选择的资料和实际工具结果发送给此模型。默认不共享个人记忆；只授权下一次请求（15 分钟内），切换模型须重新选择。当前聊天历史仍随上下文发送。").font(.footnote).foregroundStyle(.secondary)
                     if initialKind != nil { Text("本次定向选择会替换之前的共享授权。").font(.caption).foregroundStyle(.secondary) }
-                    Text("展开条目可核对实际内容；含明显凭据的文本会排除。连接器仅限明确批准的只读操作，不执行写入、发送或任意命令。").font(.footnote).foregroundStyle(.secondary)
+                    Text("展开条目可核对实际内容；含明显凭据的文本会排除。连接器仅限明确批准的只读操作，不执行写入、发送或任意命令。授权或接收端发生变化时会停止后续模型请求。此页只控制普通模型本轮的共享资料；Dot/Hermes 原生会话继续使用其自身的能力权限。").font(.footnote).foregroundStyle(.secondary)
                 }
                 if loading { ProgressView("读取可选共享资料") }
+                if lostSelection && !loading {
+                    Text("选中的资料已发生变化；需要重新确认。").font(.footnote).foregroundStyle(.orange)
+                    Button("清除选择并重新授权"){selected=[];localMarks=[:];connectorMarks=[:]}
+                }
                 if let error { Text(error).foregroundStyle(.red).font(.footnote); Button("重试") { Task { await refresh() } } }
+                sourceObservations
                 if initialKind == nil || initialKind == "reference" || initialKind == "memory" { section("memory","个人记忆") }
                 if initialKind == nil || initialKind == "reference" || initialKind == "project" { section("project","工程") }
                 if initialKind == nil || initialKind == "reference" || initialKind == "document" { section("document","资料空间（最多5000字/项）") }
@@ -175,20 +235,26 @@ struct SharedCapabilitiesSheet: View {
                 ToolbarItem(placement:.confirmationAction) {
                     Button(count == 0 ? "清除" : "授权本次") {
                         let chosen = all.filter { selected.contains($0.id) }
+                        guard !lostSelection, chosen.count==selected.count, Set(chosen.map(\.id))==selected else {
+                            error="有选中的资料已经变更或失效，请刷新并重新选择；未授权。"
+                            return
+                        }
                         let ids = chosen.filter { !$0.id.hasPrefix("local.") }.map(\.id)
                         let local = chosen.filter { $0.id.hasPrefix("local.") }
                         let nonce=UUID().uuidString.lowercased(),fence=SharedScope.fence(app,nonce:nonce)
                         guard chosen.isEmpty || (!fence.isEmpty && contextSession==SharedScope.fence(app,nonce:"catalog")) else{error="登录会话已变化，请重新打开授权。";return}
-                        apply(chosen.isEmpty ? nil : SharedScope(provider:provider,model:modelID,baseURL:baseURL,nonce:nonce,confirmedAt:Int(Date().timeIntervalSince1970),sessionFence:fence,ids:ids,local:local,labels:chosen.map(\.label)))
+                        apply(chosen.isEmpty ? nil : SharedScope(provider:provider,model:modelID,baseURL:baseURL,nonce:nonce,confirmedAt:Int(Date().timeIntervalSince1970),sessionFence:fence,ids:ids,local:local,labels:chosen.map(\.label),connectorRevisions:connectorMarks))
                         dismiss()
                     }.disabled(loading || modelID.isEmpty || selectedTextSize > 15000 || (count > 0 && !secureDestination))
                     .accessibilityIdentifier("shared.confirm")
                 }
             }
             .task(id:SharedScope.fence(app,nonce:"catalog")) {
-                selected=[];catalog=nil;query=initialSearch
+                selected=[];localMarks=[:];connectorMarks=[:];catalog=nil;query=initialSearch
                 if initialKind==nil, let prior, prior.matches(provider,modelID,baseURL,in:app) {
                     selected = Set(prior.ids + prior.local.map(\.id))
+                    localMarks=Dictionary(uniqueKeysWithValues:prior.local.map{($0.id,localMark($0))})
+                    connectorMarks=prior.connectorRevisions
                 }
                 await refresh()
             }
@@ -209,7 +275,7 @@ struct SharedCapabilitiesSheet: View {
             catalog = nil
             self.error = "服务器共享目录暂不可读取；本机主动选择仍可用。"
         }
-        selected = selected.intersection(Set(all.map(\.id)))
+        // Keep stale selections visible as requiring reconfirmation, not silently dropping them.
     }
 }
 
@@ -241,6 +307,8 @@ private struct SharedCapabilityRow:View {
         VStack(alignment:.leading,spacing:5) {
             Text(item.preview).font(.footnote).textSelection(.enabled)
             Text(provenance).font(.caption).foregroundStyle(.secondary)
+            if item.excerpt==true{Text("这是有界资料摘选；未显示的部分不会随此项发送。").font(.caption).foregroundStyle(.orange)}
+            if let ms=item.source_updated_at {Text("来源更新时间："+Date(timeIntervalSince1970:Double(ms)/1000).formatted()).font(.caption2).foregroundStyle(.secondary)}
             if connector {
                 Text("真实调用只允许此工具的既定只读范围；结果会发送给选定模型。").font(.caption).foregroundStyle(.secondary)
             }

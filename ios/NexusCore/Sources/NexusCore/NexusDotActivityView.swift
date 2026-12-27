@@ -63,14 +63,20 @@ struct NexusDotActivityView: View {
     @AppStorage("dot.face") private var face = Data()
     @State private var collection = NexusActivityCollection()
     @State private var expanded: Set<NexusActivityGroup> = [.processing, .needsAttention, .completed]
+    // Layout preference only, never persist titles, progress, account cookies or search text.
+    @AppStorage("nexus.activity.collapsedGroups") private var collapsedGroups = ""
     @State private var showAll: Set<NexusActivityGroup> = []
     @State private var searchText = ""
     private let previewCount = 3
     private var query: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
     @State private var loadedServer: NexusActivityOrigin?
+    @State private var browsingOrigin: NexusActivityOrigin?
+    @State private var activityVisible = false
+    @State private var refreshPending = false
     @State private var requestID = UUID()
     @State private var loading = false
     @State private var problem: String?
+    @State private var retryAppend = false
     @State private var eventRefresh: Task<Void, Never>?
     @State private var showGoalEditor = false
     @State private var goalReceipt: String?
@@ -123,11 +129,24 @@ struct NexusDotActivityView: View {
         }
         .refreshable { await readPage(append: false) }
         .task(id: context) {
-            invalidate()
-            if context != nil { await readPage(append: false) }
+            // A return from an activity detail can restart this task. Preserve
+            // the loaded page, search and expanded sections for the same login.
+            if browsingOrigin != context {
+                invalidate()
+                browsingOrigin = context
+            }
+            if context != nil && scopedCollection == nil && !loading {
+                await readPage(append:false)
+            }
+        }
+        .onAppear {
+            activityVisible = true
+            restoreFoldPreference()
         }
         .onChange(of: model.lastEventSeq) { _ in scheduleEventRefresh() }
         .onDisappear {
+            activityVisible = false
+            if eventRefresh != nil || loading { refreshPending = true }
             eventRefresh?.cancel()
             eventRefresh = nil
             requestID = UUID()
@@ -203,7 +222,7 @@ struct NexusDotActivityView: View {
             } else if loading && scopedCollection == nil {
                 LoadingRow("正在读取活动…")
             } else if let problem {
-                ErrorBanner(problem) { Task { await readPage(append: false) } }
+                ErrorBanner(problem) { Task { await readPage(append: retryAppend) } }
                 if scopedCollection != nil {
                     Text("当前展示上一次成功读取的记录。")
                         .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
@@ -214,6 +233,16 @@ struct NexusDotActivityView: View {
                         .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                     Spacer()
                     if loading { ProgressView().controlSize(.small) }
+                }
+                if refreshPending {
+                    Button {
+                        Task { await readPage(append:false) }
+                    } label: {
+                        Label("有新事件或未完成刷新，读取最新活动",systemImage:"arrow.clockwise.circle")
+                            .font(NexusFont.caption).frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                            .contentShape(Rectangle())
+                    }.disabled(loading).buttonStyle(NexusPressStyle())
+                    .accessibilityIdentifier("dot.activity.pendingRefresh")
                 }
             } else {
                 Text("活动尚未读取。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
@@ -288,6 +317,7 @@ struct NexusDotActivityView: View {
         let attention = group == .needsAttention
         return Button {
             if open { expanded.remove(group) } else { expanded.insert(group) }
+            collapsedGroups = NexusActivityGroup.allCases.filter { !expanded.contains($0) }.map(\.rawValue).joined(separator:",")
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: attention ? "exclamationmark.circle.fill" : (group == .completed ? "checkmark.circle" : "clock"))
@@ -310,7 +340,8 @@ struct NexusDotActivityView: View {
     }
 
     @ViewBuilder private func activityLink(_ item: NexusActivityItem) -> some View {
-        if let origin=context,loadedServer==origin,activityPermits(model, item.target) {
+        if let origin=context,loadedServer==origin,activityPermits(model, item.target),
+           NexusActivityEndpoint.detail(id:item.id) != nil {
             NavigationLink {
                 NexusActivityDetailView(model: model, id: item.id, source:origin, initialTarget: item.target,
                                         candidates: scopedCollection?.linkableTasks ?? [])
@@ -319,7 +350,13 @@ struct NexusDotActivityView: View {
                 NexusActivityRow(item: item, permitted: true)
             }.accessibilityIdentifier("dot.activity.item." + item.id)
         } else {
-            NexusActivityRow(item: item, permitted: false)
+            let visible = context != nil && loadedServer == context && activityPermits(model, item.target)
+            VStack(alignment:.leading,spacing:2) {
+                NexusActivityRow(item:item, permitted:visible)
+                if visible {
+                    Text("该记录缺少有效详情地址").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                }
+            }
         }
     }
 
@@ -339,6 +376,11 @@ struct NexusDotActivityView: View {
         }
     }
 
+    private func restoreFoldPreference() {
+        let closed=Set(collapsedGroups.split(separator:",").map(String.init))
+        expanded=Set(NexusActivityGroup.allCases.filter { !closed.contains($0.rawValue) })
+    }
+
     private func invalidate() {
         eventRefresh?.cancel()
         eventRefresh = nil
@@ -349,19 +391,27 @@ struct NexusDotActivityView: View {
         loading = false
         showGoalEditor = false
         goalReceipt = nil
+        retryAppend = false
+        refreshPending = false
         showAll = []; searchText = ""
-        expanded = [.processing, .needsAttention, .completed]
+        restoreFoldPreference()
     }
 
     private func scheduleEventRefresh() {
         // Coalesce bursts of real SSE events. Do not reset a paginated list
         // while the person is browsing older rows; pull to refresh remains.
-        guard context != nil, scopedCollection?.page?.offset == 0, eventRefresh == nil, !loading, !showGoalEditor else { return }
+        guard context != nil else { return }
+        refreshPending = true
+        guard activityVisible, query.isEmpty, problem == nil, !retryAppend,
+              scopedCollection?.page?.offset == 0, eventRefresh == nil, !loading, !showGoalEditor else { return }
         eventRefresh = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard !Task.isCancelled else { return }
             eventRefresh = nil
-            if !loading, scopedCollection?.page?.offset == 0 { await readPage(append: false) }
+            if activityVisible, query.isEmpty, problem == nil, !retryAppend,
+               !loading, !showGoalEditor, scopedCollection?.page?.offset == 0 {
+                await readPage(append: false)
+            }
         }
     }
 
@@ -373,6 +423,10 @@ struct NexusDotActivityView: View {
         requestID = token
         loading = true
         problem = nil
+        retryAppend = false
+        // Consume only events known at start of a first-page refresh. Any event
+        // arriving during the request keeps the refresh affordance visible.
+        if !append { refreshPending = false }
         let client = model.client
         defer { if requestID == token { loading = false } }
         do {
@@ -391,6 +445,7 @@ struct NexusDotActivityView: View {
                   client.cookie == model.client.cookie else { return }
             if let api = error as? APIError, api.statusCode == 401 { model.handleUnauthorized(); invalidate(); return }
             if let api=error as? APIError, [403,404].contains(api.statusCode ?? 0) { collection=NexusActivityCollection();loadedServer=nil;showGoalEditor=false }
+            retryAppend = append && scopedCollection?.page?.next_offset == offset
             problem = activityReadError(error)
         }
     }
@@ -421,32 +476,35 @@ private struct NexusActivityRow: View {
         }
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        HStack(alignment: .top, spacing: NexusSpace.sm) {
-            Image(systemName: icon)
-                .font(NexusFont.headline)
-                .foregroundStyle(attention ? Color.nexusWarning : Color.nexusTextSecondary)
-                .frame(width: 26, height: 26).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
+        HStack(alignment: .center, spacing: NexusSpace.sm) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(permitted ? (item.title.isEmpty ? "标题未获取" : item.title) : "受保护会话")
                     .font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 if permitted {
-                    Text(item.progress.isEmpty ? "最新进展未获取" : item.progress)
-                        .font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary).lineLimit(3)
-                    HStack(spacing: NexusSpace.xs) {
-                        Text(item.statusLabel).foregroundStyle(attention ? Color.nexusWarning : Color.nexusTextSecondary)
-                        Text("· " + activitySourceName(item.source)).foregroundStyle(Color.nexusTextSecondary)
-                        Spacer(minLength: 0)
-                        Text(nexusTimeAgo(item.updated_at)).foregroundStyle(Color.nexusTextTertiary)
-                    }.font(NexusFont.caption2).lineLimit(1)
+                    // Put the latest real progress beside its state, not under another row of metadata.
+                    let status = Text(item.statusLabel).foregroundColor(attention ? Color.nexusWarning : Color.nexusTextSecondary)
+                    let progress = item.progress.trimmingCharacters(in: .whitespacesAndNewlines)
+                    (status + Text(progress.isEmpty ? "" : " · " + progress)
+                        .foregroundColor(Color.nexusTextSecondary))
+                        .font(NexusFont.callout).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    Text(activitySourceName(item.source) + (item.updated_at.map { " · " + nexusTimeAgo($0) } ?? ""))
+                        .font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
                 } else {
-                    Text("解锁原会话后可查看关联内容。")
-                        .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                    Text("解锁原会话后可查看关联内容。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                 }
             }
+            Spacer(minLength: 0)
+            Image(systemName: icon)
+                .font(NexusFont.headline)
+                .foregroundStyle(permitted && attention ? Color.nexusWarning : Color.nexusTextSecondary)
+                .frame(width: 34, height: 34).nexusControlGlass(radius: 10, interactive: false)
+                .allowsHitTesting(false).accessibilityHidden(true)
         }
         .padding(.vertical, 6).frame(minHeight: 60).contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

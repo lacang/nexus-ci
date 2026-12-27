@@ -12,6 +12,8 @@ struct QuickThread: Identifiable {
     var archived = false
     var title = ""
     var lastProvider = ""
+    var lastProviderEndpointHash:String?
+    var historyFloor:UUID?
     var temporary = false
     var attachedImages = [Data]()
     var failedText: String?
@@ -53,6 +55,7 @@ struct QuickThread: Identifiable {
     @Published var archiveWarning: String?
     var failedImages = [Data]() { didSet { scheduleSave() } }
     var sid: String?
+    private var activeClient:APIClient?
     var run = UUID()
     private var archiveURL: URL?
     private var archiveServer: String?
@@ -131,15 +134,38 @@ struct QuickThread: Identifiable {
         if let id = sid {
             sid = nil
             do {
-                let (data,_) = try await app.client.raw("api/chat/sessions/\(id)/stop",method:"POST",
+                guard let bound = activeClient else { throw APIError.noCredential }
+                let data = try await NexusQuickSessionWire.request(bound,path:"api/chat/sessions/\(id)/stop",method:"POST",
                     body:app.jsonBody(["request_id":old.uuidString]),timeout:5.5)
                 let ack = try JSONDecoder().decode(SharedStopAck.self,from:data)
                 if !ack.confirmed(old) && cancelled == run { error = "已停止本地等待，服务器尚未确认取消。" }
             } catch { if cancelled == run { self.error = "已停止本地等待，服务器尚未确认取消。" } }
         }
-        if cancelled == run { busy = false; pending = ""; status = "" }
+        if cancelled == run { busy = false; pending = ""; status = ""; activeClient = nil }
     }
-    func send(_ app:AppModel, allowHistoryTransfer: Bool = false, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil, regenerating answerID: UUID? = nil, standaloneText: String? = nil) async {
+    // Build the same bounded text projection used on the wire, including on regeneration.
+    private func recentRows(regenerating: Bool)->[ChatMessage] {
+        let eligible = Array(current.rows.dropLast(regenerating ? 2 : 0))
+        return NexusQuickRecipient.bounded(eligible,floor:current.historyFloor,turns:UserDefaults.standard.integer(forKey:"quickTurns"),id:{$0.id}).filter { $0.role == "user" || $0.role == "assistant" }
+    }
+    func recipient(_ app:AppModel, regenerating: Bool)->NexusQuickRecipient? {
+        guard app.authenticated,!app.locked, let login=app.client.cookie,!login.isEmpty,
+              let remote=app.provider(provider),remote.isConfigured,remote.isEnabled,
+              (remote.models ?? []).contains(model), let base=remote.base_url,
+              let parts=URLComponents(string:base), let host=parts.host,!host.isEmpty,
+              parts.user==nil,parts.password==nil,parts.query==nil,parts.fragment==nil,
+              ["http","https"].contains(parts.scheme?.lowercased() ?? "") else{return nil}
+        let tail=recentRows(regenerating:regenerating)
+        var snapshot=NexusQuickRecipient(thread:current.id,server:app.serverURL,provider:provider,model:model,base:base,ownerHash:NexusQuickRecipient.hash(login),visibleRows:tail.map(\.id),contentMarks:tail.map{NexusQuickRecipient.hash($0.role+"\n"+String($0.text.prefix(20000)))},host:host)
+        // Freeze the specific user turn the decision concerned, not just its destination.
+        if regenerating,let previous=current.rows.dropLast().last {
+            snapshot.outgoingMark=NexusQuickRecipient.hash(previous.id.uuidString+"\n"+previous.text)
+        }else{
+            snapshot.outgoingMark=NexusQuickRecipient.hash(current.draft+"\n"+imageSlotIDs.map(\.uuidString).joined(separator:","))
+        }
+        return snapshot
+    }
+    func send(_ app:AppModel, historyGrant: NexusQuickHistoryGrant? = nil, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil, regenerating answerID: UUID? = nil, standaloneText: String? = nil) async {
         let usesComposer = standaloneText == nil
         guard usesComposer || answerID == nil else { return }
         let original: ChatMessage?
@@ -153,9 +179,17 @@ struct QuickThread: Identifiable {
         let photos = usesComposer ? (original?.localImages ?? images) : []
         guard app.chatPrivacyPermits("quick", current.id.uuidString) else { return }
         guard !Task.isCancelled, app.authenticated, !busy, !model.isEmpty, !question.isEmpty || !photos.isEmpty else { return }
-        if !current.lastProvider.isEmpty && current.lastProvider != provider && !current.rows.isEmpty && !allowHistoryTransfer {
-            error = "切换供应商后需要确认是否向新供应商发送历史。请从首页发送并确认。"
-            return
+        guard let target = recipient(app,regenerating:original != nil) else {error="所选供应商、模型或地址当前不可用；没有切换到其他渠道。";return}
+        if let grant=historyGrant,grant.recipient != target {error="确认后账号、接收端或历史发生了变化，请重新选择。";return}
+        if target.needsConsent(lastProvider:current.lastProvider,previousEndpoint:current.lastProviderEndpointHash,hasHistory:original != nil || !target.visibleRows.isEmpty), historyGrant == nil {
+            error="请在短对话中确认接收端，以及是否发送之前的对话。";return
+        }
+        let wantsOnlyNew = historyGrant?.includeRecent == false
+        let missingFloor = current.historyFloor.map { f in !current.rows.contains(where:{$0.id == f}) } ?? false
+        let tail = wantsOnlyNew ? [] : recentRows(regenerating:original != nil)
+        guard app.client.baseURL == URL(string:app.serverURL.trimmingCharacters(in:.whitespacesAndNewlines)) else {error="服务器地址未确认。";return}
+        if !effort.isEmpty && !(caps[provider]?[model] ?? []).contains(effort) {
+            error="此模型没有声明支持所选推理档位。请重新选择，或改为自动；消息尚未发送。";return
         }
         if usesComposer, let scope = sharedScope, !scope.matches(provider, model, app.provider(provider)?.base_url ?? "",in:app) {
             sharedScope = nil
@@ -166,15 +200,13 @@ struct QuickThread: Identifiable {
         if usesComposer { sharedScope = nil; failed = nil; failedImages = [] }
         let token = requestID ?? UUID(); run = token
         busy = true; error = nil; status = "正在思考…"
-        defer { if run == token { busy = false; pending = ""; status = ""; sid = nil } }
+        defer { if run == token { busy = false; pending = ""; status = ""; sid = nil; activeClient=nil } }
         let server = app.serverURL, session = current.id, client = app.client, login = app.client.cookie
         func scopeIsCurrent() -> Bool {
             app.authenticated && !app.locked && app.serverURL == server && app.client.cookie == login &&
                 current.id == session && app.chatPrivacyPermits("quick", session.uuidString)
         }
-        let limit = UserDefaults.standard.integer(forKey:"quickTurns")
-        let sourceHistory = current.rows.dropLast(original == nil ? 0 : 2)
-        let tail = Array(sourceHistory.suffix(2 * (limit == 0 ? 5 : limit)))
+        activeClient=client
         let selection = model
         let route = provider
         let level = effort
@@ -185,11 +217,13 @@ struct QuickThread: Identifiable {
         }
         let instructions = scope?.instructions ?? ""
         do {
-            let r:ChatSessionResponse = try await app.decode(ChatSessionResponse.self,path:"api/chat/sessions",method:"POST",payload:["provider":route,"model":selection,"title":"短对话"])
-            guard let id = r.session?.id else { throw URLError(.badServerResponse) }
+            let data = try await NexusQuickSessionWire.request(client,path:"api/chat/sessions",method:"POST",body:app.jsonBody(["provider":route,"model":selection,"title":"短对话"]))
+            let r = try JSONDecoder().decode(ChatSessionResponse.self,from:data)
+            guard let id = r.session?.id,!id.isEmpty,id.count<=120,
+                  id.utf8.allSatisfy({(48...57).contains($0)||(65...90).contains($0)||(97...122).contains($0)||$0==45||$0==95}) else {throw APIError.invalidResponse}
             defer { Task { @MainActor in
                 guard app.authenticated, app.serverURL == server, app.client.cookie == login else { return }
-                _ = try? await client.raw("api/chat/sessions/\(id)",method:"DELETE")
+                _ = try? await NexusQuickSessionWire.request(client,path:"api/chat/sessions/\(id)",method:"DELETE",body:nil)
             } }
             guard token == run, scopeIsCurrent() else {return}
             guard !Task.isCancelled else {
@@ -200,7 +234,7 @@ struct QuickThread: Identifiable {
             }
             sid = id
             if let scope, !scope.matches(route,selection,app.provider(route)?.base_url ?? "",in:app) { throw URLError(.userAuthenticationRequired) }
-            var body:[String:Any] = ["text":question,"request_id":token.uuidString]
+            var body:[String:Any] = ["text":question,"request_id":token.uuidString,"expected_route":target.request]
             if let scope { body["shared_scope"] = scope.payload }
             if !instructions.isEmpty { body["system"] = instructions }
             // Context permissions do not depend on model-metadata discovery. Keep the
@@ -212,7 +246,7 @@ struct QuickThread: Identifiable {
             if !photos.isEmpty { body["images"] = photos.map { ["data":$0.base64EncodedString(),"media_type":"image/jpeg"] } }
 
             var done = false
-            try await app.streamSSE(path:"api/chat/sessions/\(id)/messages",body:app.jsonBody(body)) { ev in
+            try await app.streamSSE(path:"api/chat/sessions/\(id)/messages",body:app.jsonBody(body),boundClient:client) { ev in
                 guard token == run, !done, scopeIsCurrent() else { return }
                 switch ev.type {
                 case "status": status = activityLabel(ev.stage)
@@ -222,11 +256,12 @@ struct QuickThread: Identifiable {
                     status = (ev.phase == "failed" ? "工具调用失败 · " : ev.phase == "interrupted" ? "本机调用已中断 · " : ev.phase == "completed" ? "工具完成 · " : ev.phase == "started" ? "正在调用 " : "工具状态未确认 · ") + (ev.name ?? "工具")
                 case "error": error = ev.messageText ?? ev.text ?? "请求失败"
                 case "done":
-                    let answer = ev.messageText ?? ev.text ?? pending
+                    let answer = NexusFinalReplyText.resolve(structured:ev.messageText,plain:ev.text,streamed:pending)
                     if !answer.isEmpty {
                         if original != nil { current.rows.append(outbound) }
                         current.rows.append(ChatMessage(role:"assistant",text:answer,model:ev.messageModel ?? selection,publicReceipt:ev.public_receipt))
-                        current.lastProvider = route
+                        current.lastProvider = route;current.lastProviderEndpointHash=target.endpointHash
+                        if wantsOnlyNew || missingFloor {current.historyFloor=outbound.id}
                         done = true
                     }
                 default: break
@@ -244,8 +279,10 @@ struct QuickChat: View {
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     @ObservedObject var q:QuickStore
     @State private var git = false
-    @State private var realtime = false
     @State private var picker = false
+    #if os(iOS)
+    @State private var realtime = false
+    #endif
     @State private var archive = false
     @State private var compareModels = false
     @State private var reanswer:ReanswerSelection?
@@ -289,7 +326,7 @@ struct QuickChat: View {
     @State private var sharedMention: SharedMention?
     @State private var sharedThread: UUID?
     @State private var crossProvider = false
-    @State private var approvedOrigin: [String]?
+    @State private var approvedRecipient:NexusQuickRecipient?
     @State private var regenerateAnswer: UUID?
     @State private var editOrigin: [String]?
     @State private var renameDraft = ""
@@ -379,12 +416,19 @@ struct QuickChat: View {
         prefs.select(ModelIdentity(provider:q.provider,model:q.model),effort:strength,dot:false);prefs.save()
     }
     var label:String { ["":"自动","low":"低","medium":"中","high":"高","xhigh":"极高","none":"关闭","max":"最高","minimal":"极低","no_think":"关闭"][q.effort] ?? q.effort }
+    #if os(iOS)
+    private var canOpenDuplex: Bool {
+        guard let key = currentKey else { return false }
+        return model.quick && model.authenticated && !model.locked && currentPermits &&
+            !privacy.isProtected(key) && !q.busy && !LiveCallController.ownsAudio
+    }
+    #endif
     var body: some View {
         quickDialogs
             #if os(iOS)
-            .fullScreenCover(isPresented:$realtime) { NexusRealtimeVoice(model:model) }
-            .onChange(of:currentPermits) { _,ok in if !ok { realtime = false } }
-            .onChange(of:q.current.id) { _,_ in realtime = false }
+            .fullScreenCover(isPresented: $realtime) { NexusRealtimeVoice(model:model) }
+            .onChange(of: canOpenDuplex) { _, permitted in if !permitted { realtime = false } }
+            .onChange(of: q.current.id) { _,_ in realtime = false }
             #endif
     }
     private var quickContent: some View {
@@ -443,16 +487,21 @@ struct QuickChat: View {
                     if scope != nil, let mention = sharedMention { q.current.draft = mention.removing(from:q.current.draft) }
                 }
             }
-            .confirmationDialog("向新供应商共享当前会话历史？",isPresented:$crossProvider,titleVisibility:.visible) {
-                Button("同意并发送") {
-                    let origin = approvedOrigin, answer = regenerateAnswer
-                    Task { @MainActor in
-                        guard let origin, origin == transferOrigin else { return }
-                        await q.send(model,allowHistoryTransfer:true,regenerating:answer)
-                    }
+            .confirmationDialog("本轮是否发送之前的对话？",isPresented:$crossProvider,titleVisibility:.visible,presenting:approvedRecipient) { plan in
+                Button("只发本条，不带此前历史"){sendConfirmed(plan,withHistory:false)}
+                if !plan.visibleRows.isEmpty {
+                    Button("发送最近 \(plan.visibleRows.count) 条历史"){sendConfirmed(plan,withHistory:true)}
                 }
-                Button("取消",role:.cancel) {}
-        } message: { Text(transferMessage) }
+                Button("取消",role:.cancel){}
+            } message: { plan in
+                Text("接收方：\(model.providerName(plan.provider)) · \(plan.host) · \(plan.model)。本条文字及它的附件会发送。只发本条会在屏幕上保留旧对话，也不会在以后自动发出旧内容。")
+            }
+    }
+    private func sendConfirmed(_ plan:NexusQuickRecipient,withHistory:Bool){
+        let answer=regenerateAnswer
+        Task { @MainActor in
+            await q.send(model,historyGrant:.init(recipient:plan,includeRecent:withHistory),regenerating:answer)
+        }
     }
     private var quickNaming: some View {
         quickSharing
@@ -504,14 +553,8 @@ struct QuickChat: View {
                 }
                 typealias Caps = [String:[String:[String]]]
                 q.caps = (try? await model.client.decode(Caps.self,path:"api/providers/capabilities")) ?? [:]
-                if !(q.caps[q.provider]?[q.model] ?? []).contains(q.effort) { q.effort = "" }
+                if !q.effort.isEmpty && !(q.caps[q.provider]?[q.model] ?? []).contains(q.effort) { q.error = "无法确认已选推理档位。请重新选择或手动改为自动；不会悄悄降低档位。" }
             }
-    }
-    private var transferMessage:String {
-        let recipient: String
-        if let target = approvedOrigin, target.count > 3 { recipient = model.providerName(target[3]) }
-        else { recipient = "未确认" }
-        return "历史将发给所选供应商，可能包含此前共享资料的回复。接收方：" + recipient
     }
     var header:some View {
         NexusGlassControlGroup(spacing: 8) {
@@ -536,8 +579,10 @@ struct QuickChat: View {
                 Menu {
                     #if os(iOS)
                     if currentPermits {
-                        Button { realtime = true } label: { Label("豆包全双工通话",systemImage:"waveform.circle") }
-                            .disabled(q.busy).accessibilityIdentifier("home.duplex")
+                        Button {
+                            if canOpenDuplex { realtime = true }
+                        } label: { Label("独立豆包全双工（无聊天上下文）",systemImage:"waveform.circle") }
+                            .disabled(!canOpenDuplex).accessibilityIdentifier("home.duplex")
                     }
                     #endif
                     if currentPermits && q.current.rows.last?.role == "assistant" && q.current.rows.count >= 2 {
@@ -690,8 +735,8 @@ struct QuickChat: View {
             Task { await q.cancel(model) }; return
         }
         if q.model.isEmpty { picker = true; return }
-        if !q.current.lastProvider.isEmpty && q.current.lastProvider != q.provider && !q.current.rows.isEmpty {
-            approvedOrigin = origin; regenerateAnswer = answer; crossProvider = true; return
+        if let target=q.recipient(model,regenerating:answer != nil),target.needsConsent(lastProvider:q.current.lastProvider,previousEndpoint:q.current.lastProviderEndpointHash,hasHistory:answer != nil || !target.visibleRows.isEmpty) {
+            approvedRecipient = target; regenerateAnswer = answer; crossProvider = true; return
         }
         Task { @MainActor in
             guard origin == transferOrigin else { return }

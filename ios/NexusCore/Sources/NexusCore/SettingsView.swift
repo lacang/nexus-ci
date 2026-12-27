@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @AppStorage("quietTaps") private var quiet = false
     @AppStorage("appearance") private var appearance = 0
     @AppStorage("accentIndex") private var accent = 0
@@ -21,6 +22,9 @@ struct SettingsView: View {
     @AppStorage("personal.bio") private var about = "请用简体中文直接回答，区分事实、推测和未验证的内容。"
     @State private var daysSinceInstall = 0
     @State private var showUnlock = false
+    @State private var checkingUpdate = false
+    @State private var updateLinkFailed = false
+    @State private var signingOut = false
 
     var body: some View {
         NavigationStack {
@@ -129,14 +133,26 @@ struct SettingsView: View {
                             HStack(spacing: NexusSpace.sm) {
                                 StatusPill("有新版本", tone: .warning)
                                 Spacer()
-                                if let url = v.ipa_url, !url.isEmpty {
+                                if let raw = v.ipa_url, let url = NexusEvidenceLink.webURL(raw) {
                                     Button("打开更新地址") {
-                                        if let u = URL(string: url) { NexusPlatform.openExternal(u) }
+                                        updateLinkFailed=false
+                                        openURL(url) { accepted in if !accepted { updateLinkFailed=true } }
                                     }
-                                    .font(NexusFont.caption)
+                                    .font(NexusFont.caption).buttonStyle(.borderless)
                                 }
                             }
-                            ForEach(v.notes ?? [], id: \.self) { n in
+                            if let raw=v.ipa_url, NexusEvidenceLink.webURL(raw) != nil {
+                                Text("打开的是分发源提供的下载地址，不代表已下载、重签或安装。")
+                                    .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                                if updateLinkFailed {
+                                    Text("系统未能打开更新地址。").font(.caption).foregroundStyle(Color.nexusWarning)
+                                    CopyButton(raw,label:"复制更新地址")
+                                }
+                            } else {
+                                Text("分发源尚未提供可打开的网页下载地址。")
+                                    .font(.caption).foregroundStyle(Color.nexusWarning)
+                            }
+                            ForEach(Array((v.notes ?? []).enumerated()), id: \.offset) { _,n in
                                 Text("· \(n)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                             }
                         } else if v.available != true {
@@ -152,12 +168,16 @@ struct SettingsView: View {
                         Text("未获取到分发源版本。").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                     }
                     Button {
+                        guard !checkingUpdate else { return }
+                        checkingUpdate = true; updateLinkFailed = false
                         Task {
+                            defer { checkingUpdate = false }
                             await model.refreshVersion()
                         }
                     } label: {
-                        Label("检查更新", systemImage: "arrow.clockwise")
-                    }
+                        if checkingUpdate { ProgressView("正在检查分发源…") }
+                        else { Label("检查更新", systemImage: "arrow.clockwise") }
+                    }.disabled(checkingUpdate || signingOut)
                 }
 
                 Section("模型") {
@@ -203,7 +223,7 @@ struct SettingsView: View {
                     NavigationLink {
                         NexusAccountLoginsView(model:model)
                     } label: { Label("天枢登录设备",systemImage:"person.2.badge.gearshape") }
-                    Text("会话 Cookie 与 CSRF 只保存在本机 Keychain；退出登录即撤销本机会话。")
+                    Text("会话 Cookie 与 CSRF 保存在本机 Keychain；退出会清除本机凭据。远端撤销状态以登录设备记录为准。")
                         .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                 } header: {
                     Text("本机安全")
@@ -223,25 +243,31 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Button("退出登录", role: .destructive) {
+                    Button(role:.destructive) {
+                        guard !signingOut, model.authenticated else { return }
+                        signingOut = true
                         Task {
-                            #if os(iOS)
-                            model.endLiveCall()
-                            #endif
+                            defer { signingOut = false }
                             await model.logout()
                             dismiss()
                         }
-                    }
+                    } label: {
+                        if signingOut { ProgressView("正在退出并清除本机登录…") }
+                        else { Text("退出登录") }
+                    }.disabled(signingOut)
                 } footer: {
-                    Text("Dot 记忆、会话与附件不会缓存在本机；退出后不可查看。")
+                    Text("退出后需重新登录才能访问服务端内容；第三方会话不会因此自动确认撤销。")
                 }
             }
             .nexusGroupedList()
             .nexusNavigationSurface()
             .navigationTitle("设置")
+            .disabled(signingOut)
+            .interactiveDismissDisabled(signingOut)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { Button("关闭") { dismiss() }.disabled(signingOut) }
             }
+            .onChange(of:model.versionInfo?.ipa_url) { _ in updateLinkFailed = false }
             .sheet(isPresented: $showUnlock) {
                 UnlockSheet(model: model) {}
             }

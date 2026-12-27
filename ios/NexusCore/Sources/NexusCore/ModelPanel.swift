@@ -20,6 +20,13 @@ struct ModelPanel: View {
     @State private var details = [String:[String:ProviderModelDetail]]()
     @State private var loadingLevels = true
     @State private var levelsProblem: String?
+    private struct Origin: Hashable { let server:String; let login:String }
+    @State private var catalogOrigin:Origin?
+    @State private var capabilityRequest = UUID()
+    private var origin:Origin? {
+        guard model.authenticated, !model.locked, let cookie=model.cookie, !cookie.isEmpty else { return nil }
+        return Origin(server:model.serverURL, login:cookie)
+    }
     @State private var prefs = ModelPreferences.load()
     @State private var showHidden = false
     @State private var expanded = Set<String>()
@@ -29,8 +36,16 @@ struct ModelPanel: View {
     @Environment(\.dismiss) private var dismiss
 
     private var options: [String] { levels[choice.provider]?[choice.model] ?? [] }
-    private var providers: [Provider] { model.providers.filter { $0.isConfigured && $0.isEnabled } }
-    private var strengths: [String] { [""] + options.filter { !$0.isEmpty } }
+    private var providers: [Provider] {
+        guard let origin, catalogOrigin == origin, model.providersError == nil else { return [] }
+        return model.providers.filter { $0.isConfigured && $0.isEnabled }
+    }
+    private var strengths: [String] { [""] + NexusPickerPolicy.distinctNonempty(options) }
+    private var canApply: Bool {
+        origin != nil && NexusPickerPolicy.canApply(dot:dot,provider:choice.provider,model:choice.model,
+            known:known(ModelIdentity(provider:choice.provider,model:choice.model)),effort:choice.effort,
+            verified:!loadingLevels && levelsProblem == nil, supported:options)
+    }
     private var favoriteRows: [ModelIdentity] {
         var rows = [ModelIdentity]()
         for p in providers {
@@ -64,9 +79,11 @@ struct ModelPanel: View {
                 Label("没有匹配的模型", systemImage:"magnifyingglass").foregroundStyle(.secondary)
             }
             supplierSections
-            orderingSection
+            if search.isEmpty {
+                orderingSection
+                NavigationLink("管理供应商与密钥") { ProvidersView(model:model) }
+            }
             errorSection
-            NavigationLink("管理供应商与密钥") { ProvidersView(model:model) }
         }
         .nexusGroupedList()
         .nexusNavigationSurface()
@@ -78,13 +95,14 @@ struct ModelPanel: View {
             Button("取消",role:.cancel) {}
         } message: { Text("只改变本机显示名，不改变服务端模型 ID。") }
         .toolbar { panelToolbar }
-        .task { await preparePanel() }
+        .task(id: origin) { await preparePanel() }
+        .onDisappear { capabilityRequest = UUID() }
     }
 
     @ToolbarContentBuilder private var panelToolbar: some ToolbarContent {
         ToolbarItem(placement:.cancellationAction) { Button("取消") { dismiss() } }
         ToolbarItem(placement:.confirmationAction) {
-            Button("应用",action:applyChoice).disabled(choice.model.isEmpty ? !dot : !known(ModelIdentity(provider:choice.provider, model:choice.model)))
+            Button("应用",action:applyChoice).disabled(!canApply)
         }
     }
 
@@ -94,6 +112,7 @@ struct ModelPanel: View {
                 Text(choice.model.isEmpty ? (dot ? "跟随 Hermes":"请选择模型") : display(choice.provider,choice.model))
                     .font(NexusFont.headline).lineLimit(2)
                 if !choice.model.isEmpty {
+                    Text("请求模型 ID："+choice.model).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                     Text(model.providerName(choice.provider)+" · "+effortName(choice.effort))
                         .font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary)
                 }
@@ -127,9 +146,12 @@ struct ModelPanel: View {
 
     private func providerChip(_ provider: Provider) -> some View {
         let selected = provider.id == choice.provider
+        let names = prefs.ordered(provider.id, provider.models ?? [], showHidden:showHidden)
+        let target = NexusPickerPolicy.chipModel(current:selected ? choice.model : nil,
+            preferred:provider.selected_model,visible:names)
         return Button {
-            pick(provider.id,provider.selected_model ?? provider.models?.first ?? "")
-            search = ""
+            guard let target else { return }
+            pick(provider.id,target)
         } label: {
             HStack(spacing:6) {
                 if selected { Image(systemName:"checkmark").font(.caption.weight(.semibold)) }
@@ -140,6 +162,8 @@ struct ModelPanel: View {
             .foregroundStyle(selected ? Color.nexusAccent:Color.nexusTextPrimary)
             .contentShape(Rectangle())
         }.buttonStyle(NexusPressStyle())
+        .disabled(target == nil)
+        .accessibilityHint(target == nil ? "没有可选模型" : "选择供应商")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -151,13 +175,19 @@ struct ModelPanel: View {
                 } else if let problem = levelsProblem {
                     ErrorBanner("未能核实推理档位："+problem) { Task { await refreshLevels() } }
                 } else if options.isEmpty {
-                    Text("使用模型默认档位")
+                    Text(choice.effort.isEmpty ? "使用模型默认档位" : "原先选择的档位目前不可用，尚未切换。")
                         .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
                 } else {
                     if let pair=NexusBinaryReasoning(options) {
                         NexusBinaryReasoningControl(pair:pair,value:choice.effort) {choice.effort=$0}
                     } else {strengthGrid}
-                    Text(details[choice.provider]?[choice.model]?.reasoning_source ?? "档位来源未核实").font(.caption2).foregroundStyle(.secondary)
+                    if let source=details[choice.provider]?[choice.model]?.reasoning_source, !source.isEmpty {
+                        Text(source).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                if !choice.effort.isEmpty && !loadingLevels && (levelsProblem != nil || !options.contains(choice.effort)) {
+                    Button("改用默认档位") { choice.effort = "" }
+                        .accessibilityHint("清除无法核实的旧档位后，可以应用模型。")
                 }
             }
         }
@@ -223,7 +253,7 @@ struct ModelPanel: View {
     }
 
     private func filteredNames(_ provider: Provider) -> [String] {
-        let names=prefs.ordered(provider.id,provider.models ?? [],showHidden:showHidden)
+        let names=NexusPickerPolicy.distinctNonempty(prefs.ordered(provider.id,provider.models ?? [],showHidden:showHidden))
         return names.filter { name in
             search.isEmpty || (name+" "+display(provider.id,name)+" "+provider.name).localizedCaseInsensitiveContains(search)
         }
@@ -232,14 +262,20 @@ struct ModelPanel: View {
     @ViewBuilder private func supplierSection(_ provider: Provider) -> some View {
         let names=filteredNames(provider)
         if !names.isEmpty {
-            Section {
-                DisclosureGroup(isExpanded:expandedBinding(provider.id)) {
+            if !search.isEmpty {
+                Section(provider.name) {
                     ForEach(names,id:\.self) { name in modelRow(provider,name) }
-                } label: {
-                    HStack {
-                        Text(provider.name).font(NexusFont.headline)
-                        Spacer()
-                        Text("\(names.count) 个").font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                Section {
+                    DisclosureGroup(isExpanded:expandedBinding(provider.id)) {
+                        ForEach(names,id:\.self) { name in modelRow(provider,name) }
+                    } label: {
+                        HStack {
+                            Text(provider.name).font(NexusFont.headline)
+                            Spacer()
+                            Text("\(names.count) 个").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -247,7 +283,7 @@ struct ModelPanel: View {
     }
 
     private func expandedBinding(_ id:String) -> Binding<Bool> {
-        Binding<Bool>(get:{ !search.isEmpty || expanded.contains(id) },set:{ value in
+        Binding<Bool>(get:{ expanded.contains(id) },set:{ value in
             if value { expanded.insert(id) } else { expanded.remove(id) }
         })
     }
@@ -297,7 +333,9 @@ struct ModelPanel: View {
     }
 
     @ViewBuilder private var errorSection:some View {
-        if let error=model.providersError { Text(error).foregroundStyle(.red) }
+        if let error=model.providersError {
+            ErrorBanner(error) { Task { await preparePanel() } }
+        }
     }
 
     private func known(_ item:ModelIdentity) -> Bool {
@@ -318,32 +356,50 @@ struct ModelPanel: View {
         if let rename { prefs.setAlias(aliasDraft,rename);prefs.save() }
     }
     private func applyChoice() {
-        if !loadingLevels && levelsProblem==nil && !options.contains(choice.effort) { choice.effort="" }
+        guard canApply else { return }
         Haptics.impact()
         prefs.select(ModelIdentity(provider:choice.provider,model:choice.model),effort:choice.effort,dot:dot)
         prefs.save()
         if dot { model.dotRoute=choice }
         else {
             let q=model.quickStore
-            q.provider=choice.provider;q.model=choice.model;q.effort=choice.effort;q.caps=levels
+            q.provider=choice.provider;q.model=choice.model;q.effort=choice.effort
+            if !loadingLevels && levelsProblem == nil { q.caps=levels }
         }
         dismiss()
     }
-    private func preparePanel() async {
-        guard model.authenticated else { loadingLevels=false;return }
+    @MainActor private func preparePanel() async {
+        let ticket=UUID()
+        capabilityRequest=ticket
+        catalogOrigin=nil; levels=[:]; details=[:]; levelsProblem=nil; loadingLevels=true
+        guard let start=origin else { loadingLevels=false;return }
         await model.refreshProviders()
+        guard !Task.isCancelled, origin==start, capabilityRequest==ticket else {return}
+        guard model.providersError == nil else { loadingLevels=false;return }
+        catalogOrigin=start
         if !choice.provider.isEmpty { expanded.insert(choice.provider) }
         else if let first=providers.first { expanded.insert(first.id) }
         await refreshLevels()
     }
-    private func refreshLevels() async {
-        loadingLevels=true;levelsProblem=nil
-        defer { loadingLevels=false }
+    @MainActor private func refreshLevels() async {
+        guard let start=origin, catalogOrigin==start else { return }
+        let ticket=UUID(), client=model.client
+        capabilityRequest=ticket
+        loadingLevels=true; levelsProblem=nil
         do {
             typealias Levels=[String:[String:[String]]]
-            levels=try await model.client.decode(Levels.self,path:"api/providers/capabilities")
+            let verified=try await client.decode(Levels.self,path:"api/providers/capabilities")
+            guard !Task.isCancelled, origin==start, capabilityRequest==ticket else {return}
+            levels=verified
+            // Prices/description are optional. A slow metadata endpoint must not block a verified switch.
+            loadingLevels=false
             typealias Details=[String:[String:ProviderModelDetail]]
-            details = (try? await model.client.decode(Details.self,path:"api/providers/model-details")) ?? [:]
-        } catch { levelsProblem=error.localizedDescription }
+            let metadata=(try? await client.decode(Details.self,path:"api/providers/model-details")) ?? [:]
+            guard !Task.isCancelled, origin==start, capabilityRequest==ticket else {return}
+            details=metadata
+        } catch {
+            guard !Task.isCancelled, origin==start, capabilityRequest==ticket else {return}
+            levelsProblem=error.localizedDescription; loadingLevels=false
+        }
     }
 }

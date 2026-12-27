@@ -27,6 +27,7 @@ struct ChatDrawer: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("nexus.displayDensity") private var densityValue = 1
     @State private var search = ""
+    @FocusState private var searchFocused: Bool
     @State private var includeArchived = false
     @AppStorage("nexus.drawer.pinnedNative.v1") private var pinnedNative = ""
     // The root's reference gate arbitrates a horizontal drag and a Button's
@@ -106,7 +107,11 @@ struct ChatDrawer: View {
         }
         .padding(.horizontal, 14).padding(.top, 10)
         .foregroundStyle(Color.primary)
-        .accessibilityAction(.escape) { model.drawerOpen = false }
+        .accessibilityAction(.escape) { searchFocused = false; model.drawerOpen = false }
+        .onChange(of:model.drawerOpen) { open in
+            if !open { searchFocused = false }
+        }
+        .onDisappear { searchFocused = false }
         .task(id: model.drawerOpen) {
             // A canceled partial edge reveal must not load sessions or make
             // new network calls. Fetch only once the logical drawer opens.
@@ -123,7 +128,7 @@ struct ChatDrawer: View {
                     NexusGlyph(symbol: "magnifyingglass", size: 18).foregroundStyle(Color.nexusTextSecondary)
                     TextField("搜索对话", text: $search,
                               prompt: Text("搜索对话").foregroundColor(Color.nexusTextSecondary))
-                        .textFieldStyle(.plain).accessibilityLabel("搜索已加载的原生对话")
+                        .textFieldStyle(.plain).focused($searchFocused).accessibilityLabel("搜索已加载的原生对话")
                     if !search.isEmpty {
                         Button { if allowAction() { search = "" } } label: { NexusControlIcon(symbol: "xmark.circle.fill", size: 15) }
                             .buttonStyle(NexusPressStyle()).accessibilityLabel("清空对话搜索")
@@ -288,6 +293,13 @@ struct ChatDrawer: View {
             }
         }
     }
+}
+
+/// Native detail screens report their depth to the app shell; the root
+/// drawer and a NavigationStack back gesture must not compete for the edge.
+struct NexusNativeChatDepthKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 struct ChatRootView: View {
@@ -472,6 +484,8 @@ struct ChatRootView: View {
             #endif
 
         }
+        // Outside the NavigationStack so the value survives child pushes.
+        .preference(key:NexusNativeChatDepthKey.self, value:showBriefing || showActivity || showProviders)
     }
 
     private var chatTopBar: some View {
@@ -707,14 +721,11 @@ struct DotChat: View {
     var body: some View {
         VStack(spacing: 0) {
             if let err = model.dotError { ErrorBanner(err) { Task { await model.refreshDot() } } }
-            if model.dotStreaming && !model.dotSteps.isEmpty {
-                DisclosureGroup("工具记录 · \(model.dotSteps.count)") {
-                    ScrollView { ForEach(Array(model.dotSteps.enumerated()), id: \.offset) { entry in Text(entry.element).frame(maxWidth:.infinity,alignment:.leading) } }.frame(maxHeight:120)
-                }.font(.caption).padding(.horizontal)
-            }
             ConversationFeed(messages: model.dotMessages, pending: model.dotPendingText,
-                             status: model.dotPendingStatus, streaming: model.dotStreaming,
-                             conversationKey: model.dotSessionId.map { "dot:" + $0 }, scrollTarget: findTarget, onEditUserMessage:draftEditAction, onSaveReply: saveReply) { item in
+                             status: model.dotPendingStatus, streaming: model.dotStreaming || model.dotPreparing,
+                             conversationKey: model.dotSessionId.map { "dot:" + $0 },
+                             liveToolRecords:model.dotStreaming ? model.dotSteps : [],
+                             scrollTarget: findTarget, onEditUserMessage:draftEditAction, onSaveReply: saveReply) { item in
                 selected = SelectedAttachment(item: item, agent: "hermes", sid: model.dotSessionId ?? "")
             }.id(model.dotSessionId)
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -809,6 +820,7 @@ struct ConversationFeed: View {
     let status: String
     let streaming: Bool
     var conversationKey: String? = nil
+    var liveToolRecords: [String] = []
     var scrollTarget: UUID? = nil
     var onEditUserMessage: ((String) -> Void)? = nil
     var onSaveReply: ((String) -> Void)? = nil
@@ -845,6 +857,11 @@ struct ConversationFeed: View {
             proxy.scrollTo(visualID(index), anchor: .top)
         } else { following = true; proxy.scrollTo("bottom", anchor: .bottom) }
     }
+    private func followLiveTail(_ proxy:ScrollViewProxy) {
+        guard following, !restorationPending || messages.isEmpty else { return }
+        proxy.scrollTo("bottom",anchor:.bottom)
+    }
+
     private func record(_ geometry: FeedGeometry) {
         guard !restorationPending, viewportHeight > 0, memoryGeneration == ConversationScrollMemory.generation else { return }
         let visibleEnd = geometry.end.map { $0 >= -8 && $0 <= viewportHeight + 8 } ?? false
@@ -876,8 +893,11 @@ struct ConversationFeed: View {
                                 }.allowsHitTesting(false)
                             }
                     }
+                    if streaming && !liveToolRecords.isEmpty {
+                        NexusLiveToolTrace(records:liveToolRecords,currentStatus:status)
+                    }
                     if streaming || !pending.isEmpty || !status.isEmpty {
-                        StreamingBubble(text: pending, status: status)
+                        StreamingBubble(text: pending, status: status, active:streaming)
                     }
                     Color.clear.frame(height: 2).id("bottom")
                         .background {
@@ -941,9 +961,13 @@ struct ConversationFeed: View {
                 following = false
                 withAnimation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.20)) { proxy.scrollTo(visualID(index), anchor: .center) }
             }
-            .onChange(of: pending) { _ in
-                if following && !restorationPending { proxy.scrollTo("bottom", anchor: .bottom) }
-            }
+            // Tool/status-only SSE updates can grow the tail even while
+            // pending text is unchanged. Respect the reader's saved/history
+            // position and follow only when they're already following.
+            .onChange(of: pending) { _ in followLiveTail(proxy) }
+            .onChange(of: status) { _ in followLiveTail(proxy) }
+            .onChange(of: liveToolRecords.count) { _ in followLiveTail(proxy) }
+            .onChange(of: streaming) { _ in followLiveTail(proxy) }
         }
     }
 }
@@ -996,12 +1020,18 @@ struct ChatInput: View {
             }
         }
     }
+    // A text-only provider can still expose real skills/connectors. Do not
+    // require both media pickers just to make these actions reachable.
+    private var hasAttachmentActions: Bool {
+        camera != nil || image != nil || file != nil || skills != nil || connectors != nil || pasteImage != nil
+    }
+
     @ViewBuilder private var attachmentControl: some View {
-        if let image, let file {
+        if hasAttachmentActions {
             Menu {
                 if let camera { Button(action: camera) { Label("相机", systemImage: "camera") } }
-                Button(action: image) { Label("照片", systemImage: "photo") }
-                Button(action: file) { Label("文件", systemImage: "paperclip") }
+                if let image { Button(action: image) { Label("照片", systemImage: "photo") } }
+                if let file { Button(action: file) { Label("文件", systemImage: "paperclip") } }
                 if let skills { Button(action: skills) { Label("技能", systemImage: "puzzlepiece.extension") } }
                 if let connectors { Button(action: connectors) { Label("连接器", systemImage: "point.3.connected.trianglepath.dotted") } }
                 if let pasteImage { Button(action: pasteImage) { Label("粘贴图片", systemImage: "doc.on.clipboard") } }
@@ -1009,7 +1039,7 @@ struct ChatInput: View {
             } label: {
                 NexusControlIcon(symbol: "plus", size: 22)
                     .frame(width: 48, height: 48).nexusControlGlass(radius: 24)
-            }.accessibilityLabel("附件").accessibilityIdentifier("composer.attach")
+            }.accessibilityLabel("附件和工具").accessibilityIdentifier("composer.attach")
         } else {
             Button { expandedEditor = true } label: {
                 NexusControlIcon(symbol: "arrow.up.left.and.arrow.down.right", size: 17)

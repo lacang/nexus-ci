@@ -1192,7 +1192,11 @@ private struct DeviceTelemetryFields: View {
     var body: some View {
         KeyValueRow("同步源", freshness)
         if let time = when("observed_at_ms") { KeyValueRow("上游观测时间", time) }
-        if let time = when("last_heartbeat_at_ms") { KeyValueRow("上游最后心跳", time) }
+        if let time = when("last_heartbeat_at_ms") {
+            let state = feed["heartbeat_freshness"]?.stringValue
+            let label = state == "fresh" ? "设备最后心跳（有效期内）" : state == "stale" ? "设备最后心跳（已过期）" : "设备最后心跳（鲜度未知）"
+            KeyValueRow(label, time)
+        }
         if let binding = feed["binding"]?.objectValue,
            let state = binding["state"]?.stringValue,
            let ms = binding["observed_at_ms"]?.doubleValue, ms.isFinite, ms > 0 {
@@ -1234,6 +1238,8 @@ private struct DeviceDiagnosticPage: Decodable {
     let device: String
     let observed_at: Int64?
     let upstream_observed_at: Int64?
+    let last_heartbeat_at_ms: Int64?
+    let heartbeat_freshness: String?
     let panel_fetched_at: Int64?
     let checks: [Check]
 }
@@ -1254,6 +1260,9 @@ private struct DeviceDiagnosticsView: View {
                     }
                     if let ts = page.upstream_observed_at {
                         KeyValueRow("上游在线证据", Date(timeIntervalSince1970: Double(ts) / 1000).formatted(date: .abbreviated, time: .standard))
+                    }
+                    if let beat = page.last_heartbeat_at_ms {
+                        KeyValueRow(page.heartbeat_freshness == "stale" ? "设备最后心跳（已过期）" : "设备最后心跳", Date(timeIntervalSince1970: Double(beat) / 1000).formatted(date: .abbreviated, time: .standard))
                     }
                     ForEach(page.checks) { check in
                         VStack(alignment: .leading, spacing: NexusSpace.xs) {

@@ -4,6 +4,7 @@ struct TasksView: View {
     @ObservedObject var model: AppModel
     @State private var query = ""
     @State private var agentFilter = "all"
+    @State private var readingTasks = false
 
     private var agents:[String] {
         let rows=(model.tasksV2?.tasks ?? [])+(model.tasksV2?.scheduled ?? [])+(model.tasksV2?.history ?? [])
@@ -28,7 +29,7 @@ struct TasksView: View {
         NavigationStack {
             List {
                 if let err = model.tasksV2Error {
-                    Section { ErrorBanner(err) { Task { await model.refreshTasksV2() } } }
+                    Section { ErrorBanner(err,retrying:readingTasks) { Task { await refreshTasks() } } }
                 }
                 if let errs = model.tasksV2?.errors, !errs.isEmpty {
                     Section {
@@ -42,16 +43,7 @@ struct TasksView: View {
                     }
                 }
                 Section {
-                    HStack(spacing: NexusSpace.sm) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Color.nexusTextTertiary)
-                        TextField("搜索任务或阶段", text: $query).autocorrectionDisabled()
-                        if !query.isEmpty {
-                            Button { query = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(Color.nexusTextTertiary)
-                            }
-                            .buttonStyle(.borderless)
-                        }
-                    }
+                    NexusGlassSearchField(text:$query,prompt:"搜索任务或阶段",clearLabel:"清除任务搜索")
                     HStack(spacing: NexusSpace.sm) {
                         Menu {
                             Button("全部智能体") { agentFilter = "all" }
@@ -70,10 +62,14 @@ struct TasksView: View {
                         if let fetched = model.tasksV2?.fetched_at {
                             Text("更新于 \(nexusTimeAgo(fetched))").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                         }
-                        Button { Task { await model.refreshTasksV2() } } label: {
-                            Image(systemName: "arrow.clockwise").frame(width:44,height:44).contentShape(Rectangle()).accessibilityLabel("刷新任务")
+                        Button { Task { await refreshTasks() } } label: {
+                            Group {
+                                if readingTasks { ProgressView().controlSize(.small) }
+                                else { Image(systemName:"arrow.clockwise") }
+                            }.frame(width:44,height:44).contentShape(Rectangle())
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.borderless).disabled(readingTasks)
+                        .accessibilityLabel(readingTasks ? "正在刷新任务" : "刷新任务")
                     }
                 }
                 taskGroups
@@ -82,9 +78,16 @@ struct TasksView: View {
             .nexusNavigationSurface()
             .navigationTitle("任务")
             .nexusGlobalToolbar(model)
-            .refreshable { await model.refreshTasksV2() }
-            .task { await model.refreshTasksV2() }
+            .refreshable { await refreshTasks() }
+            .task { await refreshTasks() }
         }
+    }
+
+    @MainActor private func refreshTasks() async {
+        guard !readingTasks else { return }
+        readingTasks = true
+        defer { readingTasks = false }
+        await model.refreshTasksV2()
     }
 
     @ViewBuilder private var taskGroups: some View {
@@ -173,7 +176,10 @@ struct TaskDetailV2View: View {
     @State private var selectedDeliverable: SelectedDeliverable?
     private struct Scope:Hashable { let server:String; let login:String; let agent:String; let task:String }
     @State private var loadedScope:Scope?
-    @State private var stopScope:Scope?
+    // Pin both the task and its actual stop resource when the dialog opens.
+    // A task can be reassigned to another session while an SSE refresh is in flight.
+    private struct StopReview { let scope:Scope; let path:String }
+    @State private var stopReview:StopReview?
     @State private var writing:UUID?
     @State private var reading:UUID?
     @State private var reread=false
@@ -200,7 +206,7 @@ struct TaskDetailV2View: View {
 
     var body: some View {
         List {
-            if let err=error { Section { ErrorBanner(err) { Task { await load() } } } }
+            if let err=error { Section { ErrorBanner(err,retrying:loading || reading != nil) { Task { await load() } } } }
             if let actionError {
                 Section {
                     Label(actionError,systemImage:"exclamationmark.triangle").foregroundStyle(Color.nexusWarning)
@@ -219,8 +225,8 @@ struct TaskDetailV2View: View {
                     let supported=NexusTaskStopIntent.target(target) != nil
                     Section {
                         Button(role:.destructive) {
-                            guard let scope, writing==nil, !stopRequested else {return}
-                            stopScope=scope; confirmStop=true
+                            guard let scope, let intent=NexusTaskStopIntent.target(target), writing==nil, !stopRequested else {return}
+                            stopReview=StopReview(scope:scope,path:intent.path); confirmStop=true
                         } label: {
                             Label(writing != nil ? "正在请求停止…" : stopRequested ? "已提交停止请求" : "停止任务",systemImage:"stop.circle")
                         }.disabled(!supported || writing != nil || stopRequested)
@@ -238,7 +244,8 @@ struct TaskDetailV2View: View {
         .navigationTitle(task?.title ?? "任务详情")
         .refreshable { await load() }
         .task(id:scope) {
-            reading=nil; reread=false; writing=nil; stopScope=nil; stopRequested=false; confirmStop=false
+            reading=nil; reread=false; writing=nil; stopReview=nil; stopRequested=false; confirmStop=false
+            selectedDeliverable=nil
             detail=nil; loadedScope=nil; error=nil; actionError=nil; actionNote=nil; canUnlock=false; showUnlock=false
             await load()
         }
@@ -252,12 +259,24 @@ struct TaskDetailV2View: View {
         }
         .confirmationDialog("停止这个任务？", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("停止", role: .destructive) {
-                guard let target=stopScope,target==scope,writing==nil,!stopRequested,
-                      let t=verifiedTask,t.can_stop==true,NexusTaskStopIntent.target(t) != nil,isTaskActive(t.status) else {return}
-                let request=UUID(); writing=request; actionError=nil; actionNote=nil; canUnlock=false
+                guard let review=stopReview,review.scope==scope,writing==nil,!stopRequested else {return}
+                stopReview=nil
+                guard let t=verifiedTask,t.can_stop==true,isTaskActive(t.status),
+                      NexusTaskStopIntent.target(t)?.path==review.path else {
+                    actionError="任务状态或来源会话已变更，未发送停止请求。请查看最新详情后重新确认。"
+                    canUnlock=false
+                    return
+                }
+                let target=review.scope, request=UUID(); writing=request; actionError=nil; actionNote=nil; canUnlock=false
                 Task { @MainActor in
                     guard scope==target,writing==request else {return}
-                    let r=await model.stopV2Task(t)
+                    guard let latest=verifiedTask, isTaskActive(latest.status),
+                          NexusTaskStopIntent.target(latest)?.path == review.path else {
+                        writing=nil
+                        actionError="来源会话已变更，未发送停止请求。请重新确认。"
+                        return
+                    }
+                    let r=await model.stopV2Task(latest)
                     guard scope==target,writing==request else {return}
                     writing=nil
                     if r.ok { stopRequested=true; actionNote="已提交停止请求；最终状态以服务端任务详情为准。" }
@@ -265,7 +284,7 @@ struct TaskDetailV2View: View {
                     await load()
                 }
             }
-            Button("取消", role: .cancel) {}
+            Button("取消", role: .cancel) { stopReview=nil }
         } message: {
             Text(agent=="dsh-mac" ? "向这条 Mac 任务提交取消请求；不会取消其他任务。" : "向该任务已核实的来源会话提交中断当前回复的请求。不会取消其他会话或定时计划。")
         }
@@ -517,6 +536,7 @@ struct TaskDetailV2View: View {
                 detail=d;loadedScope=target;error=nil
             } else {
                 loadedScope=nil
+                selectedDeliverable=nil
                 error=r.error ?? "服务器没有返回该任务的详情。"
             }
         } while reread

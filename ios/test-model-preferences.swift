@@ -21,6 +21,21 @@ import Foundation
         precondition(recovered.alias("first","m") == "My model")
         precondition(recovered.effort("second","m").isEmpty)
         precondition(recovered.ordered("second",["m","z"]) == ["z"])
+        let names = NexusPickerPolicy.distinctNonempty(["", " ", "a", "a", "b"])
+        precondition(names == ["a","b"])
+        precondition(NexusPickerPolicy.chipModel(current:"b", preferred:"a", visible:names) == "b")
+        precondition(NexusPickerPolicy.chipModel(current:nil, preferred:"hidden", visible:names) == "a")
+        precondition(NexusPickerPolicy.chipModel(current:"old", preferred:"hidden", visible:[]) == nil)
+        func ok(_ dot:Bool, _ p:String, _ m:String, _ known:Bool, _ e:String, _ verified:Bool) -> Bool {
+            NexusPickerPolicy.canApply(dot:dot,provider:p,model:m,known:known,effort:e,verified:verified,supported:["high"])
+        }
+        precondition(ok(true,"","",false,"",false))
+        precondition(!ok(false,"","",false,"",true) && !ok(true,"p","",false,"",true))
+        precondition(!ok(true,"p","gone",false,"",true))
+        precondition(ok(false,"p","m",true,"",false))
+        precondition(!ok(false,"p","m",true,"high",false))
+        precondition(!ok(false,"p","m",true,"max",true))
+        precondition(ok(false,"p","m",true,"high",true))
         print("Model preference isolated-key persistence checks passed")
     }
 }

@@ -13,6 +13,8 @@ struct SharedConnectorItem: Decodable, Identifiable {
     let latency_ms: Int?
     let model_success_count:Int?
     let last_used_at:Int?
+    let authorization_revision:Int?
+    let authorization_changed_at:Int?
 }
 struct SharedConnectorDirectory: Decodable {
     let items: [SharedConnectorItem]
@@ -23,12 +25,22 @@ struct SharedConnectorResult: Decodable {
     let ok: Bool
     let status: String?
     let latency_ms: Int?
+    struct Authorization:Decodable {
+        let id:String; let registered:Bool; let revoked:Bool
+        let authorization_revision:Int; let authorization_changed_at:Int
+    }
+    let authorization:Authorization?
 }
 struct ConnectorManagementView: View {
     @ObservedObject var model: AppModel
     @State private var directory: SharedConnectorDirectory?
     @State private var error: String?
     @State private var busy = false
+    @State private var directoryOrigin = ""
+    @State private var generation=UUID()
+    @State private var lastReceipt:SharedConnectorResult.Authorization?
+    private var origin:String{SharedScope.fence(model,nonce:"connector-management")}
+    private func clear(){generation=UUID();directory=nil;directoryOrigin="";busy=false;pending=nil;confirmation=false;lastReceipt=nil;error=nil}
     @State private var query = ""
     @State private var category = "全部"
     #if os(iOS)
@@ -58,7 +70,7 @@ struct ConnectorManagementView: View {
             .toolbar {Button {dictating=true} label:{Image(systemName:"mic")}.accessibilityLabel("语音搜索连接器")}
             .sheet(isPresented:$dictating) {NexusDictationSheet { query=$0 }}
             #endif
-            .task { await refresh() }
+            .task(id:origin) { clear();await refresh() }
             .refreshable { await refresh() }
             .confirmationDialog("确认操作",isPresented:$confirmation,titleVisibility:.visible) {
                 if let pending {
@@ -69,7 +81,7 @@ struct ConnectorManagementView: View {
                 Button("取消",role:.cancel) {}
             } message: {
                 if let pending {
-                    Text(pending.registration != nil ? "仅改变天枢本身的注册状态；不安装、卸载或执行外部软件，不变更账号权限。重新注册仍需单独启用。" : (pending.test ? "将使用服务器已有授权执行一次只读操作；不将结果发送给模型、不写入第三方数据。":"仅影响天枢普通模型新调用；不会变更第三方账号授权。"))
+                    Text(pending.registration != nil ? "仅改变天枢本身的注册状态；不安装、卸载或执行外部软件，不变更账号权限。重新注册仍需单独启用。" : (pending.test ? "将使用服务器已有授权执行一次只读操作；不将结果发送给模型、不写入第三方数据。":"仅影响天枢普通模型共享，包括未结束请求的后续传播；已发出的请求不可回收，不会变更第三方账号授权。"))
                 }
             }
     }
@@ -81,6 +93,10 @@ struct ConnectorManagementView: View {
             Text("只管理天枢普通模型当前允许的只读共享。服务器实际授权先由管理员接线；不会将配置名称当成在线状态。停用不会撤销 Hermes 第三方账号。").font(.footnote).foregroundStyle(.secondary)
             if busy { ProgressView("正在读取或测试真实服务…") }
             if let error { Text(error).foregroundStyle(.red).font(.footnote) }
+            if let lastReceipt,directoryOrigin==origin,!origin.isEmpty {
+                Text("本次操作保存的授权版本 \(lastReceipt.authorization_revision) · "+(lastReceipt.registered && !lastReceipt.revoked ? "已启用共享" : "未启用共享")).font(.footnote).foregroundStyle(.secondary)
+                Text(Date(timeIntervalSince1970:Double(lastReceipt.authorization_changed_at)),style:.time).font(.caption2).foregroundStyle(.secondary)
+            }
             NavigationLink("共享与工具调用审计"){NexusSharedAuditView(model:model)}
             Button("刷新真实授权目录") { Task { await refresh() } }.disabled(busy)
         }
@@ -102,7 +118,8 @@ struct ConnectorManagementView: View {
                 Text(Date(timeIntervalSince1970:TimeInterval(time)),style:.date).font(.caption).foregroundStyle(.secondary)
                 Text(Date(timeIntervalSince1970:TimeInterval(time)),style:.time).font(.caption).foregroundStyle(.secondary)
             }
-            if let delay=item.latency_ms { Text("测试耗时 \(delay) ms").font(.caption).foregroundStyle(.secondary) }
+            if let delay=item.latency_ms { Text("最近只读调用耗时 \(delay) ms").font(.caption).foregroundStyle(.secondary) }
+            if let revision=item.authorization_revision {Text("当前授权版本 \(revision)").font(.caption2).foregroundStyle(.secondary)}
             if let count=item.model_success_count {Text("本服务已记录成功调用 "+String(count)+" 次").font(.caption).foregroundStyle(.secondary)}
             DisclosureGroup("已批准范围") { Text(item.preview).textSelection(.enabled).font(.footnote) }
             rowActions(item)
@@ -117,6 +134,7 @@ struct ConnectorManagementView: View {
         if item.revoked { return "已停用共享" }
         if item.status=="verified_read" { return "上次真实只读调用通过" }
         if item.status=="failed" { return "上次只读操作失败" }
+        if item.status=="tool_contract_changed" {return "工具输入规则或只读声明待重新核实；未执行"}
         if item.status=="needs_reauth" {return "上次真实请求 HTTP 401：需核对授权"}
         if item.status=="permission_denied" {return "上次真实请求 HTTP 403：权限不足或受限"}
         if item.status=="rate_limited" {return "上次真实请求 HTTP 429：限流"}
@@ -149,7 +167,7 @@ struct ConnectorManagementView: View {
         if let directory{
             Section(status=="needs_reauth" ? "实际 HTTP 401" : "实际异常或停止共享"){
                 let values=directory.items.filter{item in
-                    matches(item.label) && (status=="needs_reauth" ? item.status=="needs_reauth" : (item.revoked || ["failed","permission_denied","rate_limited","unavailable"].contains(item.status)))
+                    matches(item.label) && (status=="needs_reauth" ? item.status=="needs_reauth" : (item.revoked || ["failed","permission_denied","rate_limited","unavailable","tool_contract_changed"].contains(item.status)))
                 }
                 if values.isEmpty {Text("没有相应已观测异常；未测试或缺配置的状态仍未知。").foregroundStyle(.secondary)}
                 ForEach(values){item in connectorRow(item)}
@@ -177,27 +195,47 @@ struct ConnectorManagementView: View {
         } else {Text("目录未核实，不生成推荐。").foregroundStyle(.secondary)}
     }
     @MainActor private func refresh() async {
-        guard !busy else { return }
-        busy = true; error = nil
-        defer { busy = false }
-        do { directory = try await model.client.decode(SharedConnectorDirectory.self,path:"api/nexus/shared-connectors") }
-        catch { self.error = "无法核实连接器状态，保留上次显示且标为未更新。";directory=nil }
+        guard !busy,!origin.isEmpty else { return }
+        let start=origin,ticket=UUID(),client=model.client
+        generation=ticket;busy=true;error=nil
+        defer {if generation==ticket{busy=false}}
+        do {
+            let data=try await NexusQuickSessionWire.request(client,path:"api/nexus/shared-connectors",method:"GET",body:nil)
+            let current=try JSONDecoder().decode(SharedConnectorDirectory.self,from:data)
+            guard generation==ticket,origin==start,!Task.isCancelled else{return}
+            directory=current;directoryOrigin=start
+        }
+        catch {if generation==ticket,origin==start {self.error="无法核实连接器状态，未显示未验证的授权。";directory=nil;directoryOrigin=""}}
     }
     @MainActor private func perform(_ action:ConnectorAction) async {
-        guard !busy else { return }
-        busy=true;error=nil
+        let start=origin
+        guard !busy,!start.isEmpty,start==directoryOrigin else { return }
+        let ticket=UUID(),client=model.client
+        generation=ticket;busy=true;error=nil;lastReceipt=nil
         do {
-            let path = action.registration != nil ? "api/nexus/shared-connectors/registration" : (action.test ? "api/nexus/shared-connectors/test":"api/nexus/shared-connectors/enable")
-            var payload:[String:Any] = ["id":action.item.id,"confirmed":true]
+            let path=action.registration != nil ? "api/nexus/shared-connectors/registration" : (action.test ? "api/nexus/shared-connectors/test":"api/nexus/shared-connectors/enable")
+            var payload:[String:Any]=["id":action.item.id,"confirmed":true]
+            if let revision=action.item.authorization_revision {payload["expected_revision"]=revision}
             if let registered=action.registration {payload["registered"]=registered}
-            else if !action.test { payload["enabled"] = action.item.revoked }
-            let result: SharedConnectorResult = try await model.decode(SharedConnectorResult.self,path:path,method:"POST",payload:payload)
-            if !result.ok { error = "真实连接器测试未通过，未标记为已连接。" }
-            else { Haptics.success() }
-        } catch { self.error = "服务器未确认操作；请检查实际授权状态。" }
+            else if !action.test {payload["enabled"]=action.item.revoked}
+            let data=try await NexusQuickSessionWire.request(client,path:path,method:"POST",body:model.jsonBody(payload))
+            let result=try JSONDecoder().decode(SharedConnectorResult.self,from:data)
+            guard generation==ticket,origin==start else{return}
+            if action.test {
+                if result.ok {Haptics.success()} else {error="真实只读测试未通过，未标记为已连接。"}
+            } else if result.ok,let receipt=result.authorization,receipt.id==action.item.id,
+                      receipt.authorization_revision > (action.item.authorization_revision ?? -1),
+                      (action.registration.map{receipt.registered==$0 && receipt.revoked} ?? (receipt.revoked != action.item.revoked)) {
+                lastReceipt=receipt;Haptics.success()
+            } else {
+                error="尚未获得匹配的持久化授权回执；重新读取服务器状态。"
+            }
+        } catch {if generation==ticket,origin==start {self.error="服务器尚未确认操作或授权已更新，请重新核对目录。"}}
+        guard generation==ticket,origin==start else{return}
         busy=false
         let message=error
         await refresh()
-        if error == nil { error=message }
+        guard origin==start else{return}
+        if error==nil {error=message}
     }
 }

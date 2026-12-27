@@ -134,21 +134,24 @@ struct NexusImageJobItem:Decodable {
     let b64_json:String?;let url:String?
 }
 struct NexusImageJobReceipt:Decodable {
-    enum State:String,Codable {case queued,running,cancelling,succeeded,failed,cancelled}
+    enum State:String,Codable {
+        case queued,running,cancelling,succeeded,failed,cancelled
+        var label:String {
+            switch self {
+            case .queued:return "服务端排队中"
+            case .running:return "服务端正在生成"
+            case .cancelling:return "服务端正在取消，尚未确认"
+            case .succeeded:return "服务端已完成"
+            case .failed:return "服务端报告失败"
+            case .cancelled:return "服务端确认取消"
+            }
+        }
+    }
     let job_id:String
     let status:State
     let progress:Int?
     let data:[NexusImageJobItem]?
-    var progressText:String {
-        switch status {
-        case .queued:return "服务端排队中"
-        case .running:return "服务端正在生成"
-        case .cancelling:return "服务端正在取消，尚未确认"
-        case .succeeded:return "服务端已完成"
-        case .failed:return "服务端报告失败"
-        case .cancelled:return "服务端确认取消"
-        }
-    }
+    var progressText:String {status.label}
     var displayProgress:String {
         guard let progress,(0...100).contains(progress) else{return progressText+"（无百分比回执）"}
         return progressText+" · "+String(progress)+"%"
@@ -424,6 +427,12 @@ enum NexusImageService {
                   CGImageSourceCreateImageAtIndex(source,i,[kCGImageSourceShouldCacheImmediately:true] as CFDictionary) != nil else{throw NexusImageRequestError.invalidImage}
         }
         guard let first=CGImageSourceCreateImageAtIndex(source,0,nil),let poster=encodePNG(first) else{throw NexusImageRequestError.invalidImage}
+        if animation.frameCount==1,animation.bytes==raw,let sha=NexusImageOriginalReceipt.digest(raw) {
+            // A single frame is not an animation. Keep the exact provider file
+            // only when the validated, metadata-filtered bytes were unchanged.
+            let proof=NexusImageOriginalReceipt(extensionName:"gif",sha256:sha,bytes:raw.count)
+            return .init(poster:poster,animation:nil,original:raw,receipt:proof)
+        }
         return .init(poster:poster,animation:animation.frameCount>1 ? animation:nil)
     }
     private static func normalized(_ items:[NexusImageJobItem],session:URLSession,maximum:Int,source:URL?)async throws->[Output] {

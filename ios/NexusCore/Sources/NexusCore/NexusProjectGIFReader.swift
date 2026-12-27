@@ -18,12 +18,13 @@ struct NexusProjectGIFRow:Decodable,Identifiable {
         return true
     }
 }
-enum NexusProjectGIFReader {
-    private struct Listing:Decodable {let assets:[NexusProjectGIFRow]}
+/// Project asset reads share the same authenticated, bounded, no-redirect path.
+/// This avoids mixing a generic API data request with a private file download.
+enum NexusProjectAssetReader {
     private final class NoRedirect:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
         func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,newRequest request:URLRequest,completionHandler:@escaping (URLRequest?)->Void){completionHandler(nil)}
     }
-    private static func get(_ client:APIClient,_ path:String,_ mime:String,limit:Int) async throws->Data {
+    static func get(_ client:APIClient,_ path:String,_ mime:String,limit:Int) async throws->Data {
         let url=client.baseURL
         guard url.scheme?.lowercased()=="https",url.host != nil,url.user==nil,url.password==nil,
               url.query==nil,url.fragment==nil,client.cookie?.isEmpty==false else{throw APIError.noCredential}
@@ -41,16 +42,37 @@ enum NexusProjectGIFReader {
         for try await value in stream {guard data.count<limit else{throw APIError.invalidResponse};data.append(value)}
         try Task.checkCancellation();return data
     }
+}
+
+enum NexusProjectGIFReader {
+    private struct Listing:Decodable {let assets:[NexusProjectGIFRow]}
     static func list(_ client:APIClient,project:String) async throws->[NexusProjectGIFRow] {
         guard !project.isEmpty,project.count<=200,let q=projectImageQuery(project) else{throw APIError.invalidResponse}
-        let data=try await get(client,"api/project-gifs/v1?project_id="+q,"application/json",limit:512*1024)
+        let data=try await NexusProjectAssetReader.get(client,"api/project-gifs/v1?project_id="+q,"application/json",limit:512*1024)
         let rows=try JSONDecoder().decode(Listing.self,from:data).assets
         guard rows.count<=256,rows.allSatisfy({$0.valid(project)}),Set(rows.map(\.id)).count==rows.count else{throw APIError.invalidResponse}
         return rows
     }
     static func content(_ client:APIClient,project:String,item:NexusProjectGIFRow) async throws->Data {
         guard item.valid(project),let q=projectImageQuery(project),let id=projectImageQuery(item.asset_id) else{throw APIError.invalidResponse}
-        let data=try await get(client,"api/project-gifs/v1/content?project_id="+q+"&asset_id="+id,"image/gif",limit:item.size_bytes)
+        let data=try await NexusProjectAssetReader.get(client,"api/project-gifs/v1/content?project_id="+q+"&asset_id="+id,"image/gif",limit:item.size_bytes)
         guard item.matches(data) else{throw APIError.invalidResponse};return data
+    }
+}
+
+enum NexusProjectPNGReader {
+    private struct Listing:Decodable {let assets:[NexusProjectImageAsset]}
+    static func list(_ client:APIClient,project:String) async throws->[NexusProjectImageAsset] {
+        guard !project.isEmpty,project.count<=200,let q=projectImageQuery(project) else{throw APIError.invalidResponse}
+        let data=try await NexusProjectAssetReader.get(client,"api/project-images/v1?project_id="+q,"application/json",limit:1024*1024)
+        let rows=try JSONDecoder().decode(Listing.self,from:data).assets
+        guard rows.count<=512,rows.allSatisfy({$0.valid(for:project)}),Set(rows.map(\.id)).count==rows.count else{throw APIError.invalidResponse}
+        return rows
+    }
+    static func content(_ client:APIClient,project:String,item:NexusProjectImageAsset) async throws->Data {
+        guard item.valid(for:project),let q=projectImageQuery(project),let id=projectImageQuery(item.asset_id) else{throw APIError.invalidResponse}
+        let data=try await NexusProjectAssetReader.get(client,"api/project-images/v1/content?project_id="+q+"&asset_id="+id,"image/png",limit:item.size_bytes)
+        guard item.matches(data) else{throw APIError.invalidResponse}
+        return data
     }
 }

@@ -1,5 +1,36 @@
 import SwiftUI
 
+/// Give the actual hit targets and their glass backdrop exactly the same slots.
+private struct NexusDockEqualRail: Layout {
+    let spacing: CGFloat
+    var fillsHeight = false
+
+    private func slotWidth(_ width: CGFloat, count: Int) -> CGFloat {
+        guard count > 0 else { return 0 }
+        return max(0, (width - CGFloat(count - 1) * spacing) / CGFloat(count))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let count = subviews.count
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let idealWidth = ideal * CGFloat(count) + spacing * CGFloat(count - 1)
+        let width = proposal.width.map { $0.isFinite ? max(0,$0) : idealWidth } ?? idealWidth
+        let slot = slotWidth(width, count: count)
+        let measured = subviews.map { $0.sizeThatFits(ProposedViewSize(width:slot,height:nil)).height }.max() ?? 0
+        let height = proposal.height.map { $0.isFinite ? max(0,$0) : measured } ?? measured
+        return CGSize(width:width,height:fillsHeight ? height : measured)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let slot = slotWidth(bounds.width,count:subviews.count)
+        for (index,subview) in subviews.enumerated() {
+            subview.place(at:CGPoint(x:bounds.minX + CGFloat(index) * (slot + spacing),y:bounds.minY),
+                anchor:.topLeading,proposal:ProposedViewSize(width:slot,height:bounds.height))
+        }
+    }
+}
+
 /// A single rail and a single active glass shape. All four items are still
 /// ordinary Buttons; the decorative material is never a second tap target.
 struct NexusGlassDock: View {
@@ -10,6 +41,7 @@ struct NexusGlassDock: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("nexus.reduceMotion") private var appReduceMotion = false
     @AppStorage("nexus.glassIntensity") private var intensity = 1
     @AppStorage("nexus.navigationMotion") private var navMotion = 1
@@ -39,7 +71,7 @@ struct NexusGlassDock: View {
                 Color.clear.nexusControlGlass(radius: 30, interactive: false)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, typeSize.isAccessibilitySize ? 10 : 20)
             .padding(.vertical, 4)
             .animation(policy.animated ? .spring(response:NexusAppearanceValues.dockSeconds(navMotion), dampingFraction:NexusAppearanceValues.dockDamping(navMotion)) : nil, value: selection)
             .transaction { transaction in
@@ -51,7 +83,7 @@ struct NexusGlassDock: View {
     }
 
     private var buttonRail: some View {
-        HStack(spacing: 5) {
+        NexusDockEqualRail(spacing: 5) {
             ForEach(NexusDockDestination.allCases) { item in
                 dockButton(item)
             }
@@ -88,7 +120,7 @@ struct NexusGlassDock: View {
         // four layout slots. The entire group is behind the Button row
         // and hit testing is explicitly disabled by its parent.
         GlassEffectContainer(spacing: 1024) {
-            HStack(spacing: 5) {
+            NexusDockEqualRail(spacing: 5, fillsHeight: true) {
                 ForEach(NexusDockDestination.allCases) { item in
                     Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
@@ -107,7 +139,7 @@ struct NexusGlassDock: View {
     #endif
 
     private var fallbackSelectionRail: some View {
-        HStack(spacing: 5) {
+        NexusDockEqualRail(spacing: 5, fillsHeight: true) {
             ForEach(NexusDockDestination.allCases) { item in
                 Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background {
@@ -141,12 +173,13 @@ struct NexusGlassDock: View {
             if showsLabels {
                 Text(item.title)
                     .font(NexusFont.caption2.weight(active ? .semibold : .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.80)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.80)
+                    .multilineTextAlignment(.center)
             }
         }
         .foregroundStyle(active ? Color.nexusTextPrimary : Color.nexusTextSecondary)
-        .frame(maxWidth: .infinity, minHeight: showsLabels ? 50 : 44)
+        .frame(minWidth:0,maxWidth:.infinity,minHeight:showsLabels ? 50 : 44,maxHeight:.infinity)
         .padding(.vertical, 1)
         .contentShape(Rectangle())
     }

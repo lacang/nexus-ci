@@ -115,7 +115,7 @@ extension AppModel {
         }
     }
 
-    public func sendDot(_ text: String, photos: [Data] = [], files: [PendingAttachment] = [], requestID: UUID? = nil, consumeComposer: Bool = true) async {
+    public func sendDot(_ text: String, photos: [Data] = [], files: [PendingAttachment] = [], requestID: UUID? = nil, consumeComposer: Bool = true, onToolDispatch: ((String) -> Void)? = nil) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard chatPrivacyPermits("hermes", dotSessionId) else { return }
         guard !Task.isCancelled, !dotStreaming, !dotPreparing, !trimmed.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
@@ -125,12 +125,12 @@ extension AppModel {
         dotPreparing = true
         dotError = nil
         let route = dotRoute
-        let job = Task { await performDot(trimmed, photos:photos, files:files, run:run, route:route, consumeComposer:consumeComposer) }
+        let job = Task { await performDot(trimmed, photos:photos, files:files, run:run, route:route, consumeComposer:consumeComposer, onToolDispatch:onToolDispatch) }
         dotJob = job
         await job.value
     }
 
-    private func performDot(_ trimmed:String, photos:[Data], files:[PendingAttachment], run:UUID, route:RouteChoice, consumeComposer:Bool) async {
+    private func performDot(_ trimmed:String, photos:[Data], files:[PendingAttachment], run:UUID, route:RouteChoice, consumeComposer:Bool, onToolDispatch:((String) -> Void)?) async {
         defer {
             if run == dotRun {
                 dotPreparing = false; dotStreaming = false; dotJob = nil
@@ -205,7 +205,16 @@ extension AppModel {
                 case "status":
                     dotPendingStatus = activityLabel(ev.stage)
                 case "tool":
-                    dotPendingStatus = ev.phase == "failed" ? "工具失败 · " + (ev.name ?? "") : ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : "工具完成 · \(ev.name ?? "")"
+                    let tool = ev.name ?? "工具"
+                    switch ev.phase ?? "" {
+                    case "started":
+                        dotPendingStatus = "正在调用 " + tool
+                        if chatPrivacyPermits("hermes", sid), !Task.isCancelled { onToolDispatch?(tool) }
+                    case "completed": dotPendingStatus = "工具完成 · " + tool
+                    case "failed": dotPendingStatus = "工具失败 · " + tool
+                    case "interrupted": dotPendingStatus = "本机调用已中断 · " + tool
+                    default: dotPendingStatus = "工具状态未确认 · " + tool
+                    }
                     dotSteps.append(dotPendingStatus)
                 case "done":
                     let final = [ev.text, ev.messageText, dotPendingText].compactMap { $0 }.first(where: { !$0.isEmpty }) ?? ""

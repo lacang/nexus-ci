@@ -87,3 +87,24 @@ struct ModelPreferences: Codable {
         }.map { $0.element }
     }
 }
+
+/// Route choices on the native picker are drafts until Apply. A provider with no visible model
+/// must never produce the special blank pair used only by Dot's explicit "Follow Hermes" button.
+enum NexusPickerPolicy {
+    static func distinctNonempty(_ rows:[String]) -> [String] {
+        var seen=Set<String>()
+        return rows.filter { !$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && seen.insert($0).inserted }
+    }
+    static func chipModel(current:String?, preferred:String?, visible:[String]) -> String? {
+        let names=distinctNonempty(visible)
+        for candidate in [current, preferred].compactMap({ $0 }) where names.contains(candidate) { return candidate }
+        return names.first
+    }
+    static func canApply(dot:Bool, provider:String, model:String, known:Bool, effort:String,
+                         verified:Bool, supported:[String]) -> Bool {
+        if model.isEmpty { return dot && provider.isEmpty && effort.isEmpty }
+        guard !provider.isEmpty && known else { return false }
+        // No override is safe even when the optional capability endpoint is unavailable.
+        return effort.isEmpty || (verified && supported.contains(effort))
+    }
+}

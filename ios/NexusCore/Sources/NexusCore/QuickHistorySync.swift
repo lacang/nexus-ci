@@ -18,16 +18,17 @@ struct QuickSyncThread: Codable, Equatable, Identifiable {
     let pinned:Bool
     let archived:Bool
     let last_provider:String
+    let history_floor:UUID?
     let rows:[QuickSyncMessage]
     init(_ thread:QuickThread) {
         id=thread.id;title=thread.title;draft=thread.draft;pinned=thread.pinned;archived=thread.archived
-        last_provider=thread.lastProvider;rows=thread.rows.map(QuickSyncMessage.init)
+        last_provider=thread.lastProvider;history_floor=thread.historyFloor;rows=thread.rows.map(QuickSyncMessage.init)
     }
-    func sameContent(_ other:Self) -> Bool { draft==other.draft && rows==other.rows && last_provider==other.last_provider }
+    func sameContent(_ other:Self) -> Bool { draft==other.draft && rows==other.rows && last_provider==other.last_provider && history_floor==other.history_floor }
     func local(copy:Bool) -> QuickThread {
         let readableTitle = title.isEmpty ? "同步对话" : title
         return QuickThread(id:copy ? UUID():id,rows:rows.map(\.chat),draft:draft,pinned:pinned,archived:archived,
-            title:copy ? String((readableTitle+"（同步副本）").prefix(80)) : readableTitle,lastProvider:last_provider)
+            title:copy ? String((readableTitle+"（同步副本）").prefix(80)) : readableTitle,lastProvider:last_provider,historyFloor:history_floor)
     }
 }
 struct QuickSyncSnapshot: Codable {
