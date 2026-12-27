@@ -86,10 +86,25 @@ public struct APIClient {
     }()
 
     public func raw(_ path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval = 30) async throws -> (Data, HTTPURLResponse) {
-        let req = makeRequest(path, method: method, body: body, timeout:timeout)
+        var req = makeRequest(path, method: method, body: body, timeout:timeout)
+        let trace=UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased()
+        req.setValue(trace,forHTTPHeaderField:"X-Nexus-Trace")
+        let started=ProcessInfo.processInfo.systemUptime
+        let feature=nexusDiagnosticsFeature(path)
+        let shouldRecord = !path.contains("api/diagnostics/") && feature != "auth"
+        var code:Int?
+        defer {
+            if shouldRecord {
+                let elapsed=Int(max(0,(ProcessInfo.processInfo.systemUptime-started)*1000))
+                let severity=code.map {$0>=500 ? "error" : $0>=400 ? "warning" : "info"} ?? "error"
+                let item=NexusDiagnosticEvent(feature:feature,event:"request",level:severity,trace:trace,code:code,duration:elapsed)
+                Task { await NexusRemoteDiagnostics.shared.record(item,using:self) }
+            }
+        }
         do {
             let (data, resp) = try await APIClient.plainSession.data(for: req)
             guard let http = resp as? HTTPURLResponse else { throw APIError.invalidResponse }
+            code=http.statusCode
             if http.statusCode >= 400 {
                 let msg = APIClient.errorMessage(data, status: http.statusCode)
                 throw APIError.http(http.statusCode, msg)
@@ -101,7 +116,13 @@ public struct APIClient {
     public func decode<T: Decodable>(_ type: T.Type, path: String, method: String = "GET", body: Data? = nil) async throws -> T {
         let (data, _) = try await raw(path, method: method, body: body)
         do { return try JSONDecoder().decode(T.self, from: data) }
-        catch { throw APIError.decoding(String(describing: error)) }
+        catch {
+            if !path.contains("api/diagnostics/") {
+                let item=NexusDiagnosticEvent(feature:nexusDiagnosticsFeature(path),event:"decode",level:"error")
+                Task { await NexusRemoteDiagnostics.shared.record(item,using:self) }
+            }
+            throw APIError.decoding(String(describing: error))
+        }
     }
 
     public static func errorMessage(_ data: Data, status: Int) -> String {

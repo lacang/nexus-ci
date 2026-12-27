@@ -196,13 +196,35 @@ public final class NexusHealthStore {
         return false
         #endif
     }
-    public func requestRead(_ metrics:Set<NexusHealthMetric>) async throws {
-        guard !metrics.isEmpty else {return}
+    /// The completion records only types submitted to Apple's read request,
+    /// not permission grants (Apple intentionally hides read authorization).
+    public struct ReadRequestResult: Sendable {
+        public let requested: Set<NexusHealthMetric>
+        public let unavailable: Set<NexusHealthMetric>
+        public let noNewPromptExpected: Bool
+    }
+
+    public func requestRead(_ metrics:Set<NexusHealthMetric>) async throws -> ReadRequestResult {
         #if os(iOS) && canImport(HealthKit)
         guard isAvailable else {throw NexusHealthError.unavailable}
-        let types=Set<HKObjectType>(metrics.compactMap { $0.sampleType })
-        guard types.count == metrics.count else {throw NexusHealthError.unknownType}
+        // Some optional metrics have no sample type on this OS/device. Do not
+        // reject the entire user authorization just because one is unavailable,
+        // or assume that two UI metrics cannot describe the same sample type.
+        let supported = Set(metrics.filter { $0.sampleType != nil })
+        let types = Set<HKObjectType>(supported.compactMap { $0.sampleType })
+        guard !types.isEmpty else {throw NexusHealthError.unknownType}
+        guard let usage=Bundle.main.object(forInfoDictionaryKey:"NSHealthShareUsageDescription") as? String,
+              !usage.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
+            throw NexusHealthError.missingUsageDescription
+        }
+        let status: HKAuthorizationRequestStatus? = await withCheckedContinuation { continuation in
+            store.getRequestStatusForAuthorization(toShare: [], read: types) { value,error in
+                continuation.resume(returning:error == nil ? value:nil)
+            }
+        }
+        try Task.checkCancellation()
         try await store.requestAuthorization(toShare: [], read: types)
+        return .init(requested:supported,unavailable:metrics.subtracting(supported),noNewPromptExpected:status == .unnecessary)
         #else
         throw NexusHealthError.unavailable
         #endif

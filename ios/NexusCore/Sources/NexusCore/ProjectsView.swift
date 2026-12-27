@@ -265,9 +265,10 @@ struct ProjectDetailV2View: View {
             }
             if let p = project {
                 identitySection(p)
-                if pane == 0 { overviewHeader(p); sevenSections(p) }
+                if pane == 0 { overviewHeader(p); NexusProjectGovernanceView(model:model,projectID:projectId,filesPane:false); sevenSections(p) }
                 if pane == 4 { evidenceSection(p); secondarySection(p) }
                 if pane == 2 {
+                NexusProjectGovernanceView(model:model,projectID:projectId,filesPane:true)
                 Section("文字资料") {
                     NavigationLink { NexusDocumentsView(model:model,projectScope:projectId) } label: {
                         Label("本机文字资料",systemImage:"doc.text")
@@ -431,8 +432,6 @@ struct ProjectDetailV2View: View {
                 if let stage = p.stage, !stage.isEmpty { Label(stage, systemImage: "flag").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary) }
                 if let priority = p.priority, !priority.isEmpty { Label("优先级 \(priority)", systemImage: "exclamationmark.circle").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary) }
                 if let updated = p.updated, !updated.isEmpty { Text("更新 \(updated)").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary) }
-                Text("当前版本、负责人：工程档案未提供")
-                    .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                 if let missing=p.missing_evidence {
                     Label(missing.isEmpty ? "未报告本地证据路径缺失" : "服务端报告 \(missing.count) 条本地证据路径缺失，见记录",
                         systemImage:missing.isEmpty ? "info.circle" : "exclamationmark.triangle")

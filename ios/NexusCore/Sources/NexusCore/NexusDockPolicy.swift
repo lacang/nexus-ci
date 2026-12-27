@@ -5,24 +5,24 @@ import CoreGraphics
 
 /// One authoritative dock selection, independent of rendering and hit targets.
 enum NexusDockDestination: String, CaseIterable, Identifiable {
+    case agent = "sparkles"
     case home = "house"
-    case agent = "person.2"
     case dsh = "terminal"
     case features = "circle.grid.2x2.fill"
 
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .home: return "工作台"
-        case .agent: return "智能体"
-        case .dsh: return "DSH"
+        case .home: return "短会话"
+        case .agent: return "Dot"
+        case .dsh: return "Agent"
         case .features: return "功能中心"
         }
     }
 
-    static func resolve(featureHub: Bool, auxiliaryTab: Bool, quick: Bool, dshChat: Bool) -> Self {
+    static func resolve(featureHub: Bool, auxiliaryTab: Bool, quick: Bool, dshChat: Bool, workbench: Bool = false) -> Self {
         if featureHub || auxiliaryTab { return .features }
-        if dshChat { return .dsh }
+        if dshChat || workbench { return .dsh }
         if quick { return .home }
         return .agent
     }
@@ -49,9 +49,9 @@ struct NexusDockMotionPose:Equatable {
     var scaleX:CGFloat
     var scaleY:CGFloat
 
-    static func resolve(selection:NexusDockDestination,pressed:NexusDockDestination?,animated:Bool,dragSlot:CGFloat?=nil)->Self {
+    static func resolve(selection:NexusDockDestination,pressed:NexusDockDestination?,animated:Bool,dragSlot:CGFloat?=nil,dragStretch:CGFloat=0)->Self {
         if let dragSlot,dragSlot.isFinite {
-            return Self(slot:min(CGFloat(NexusDockDestination.allCases.count-1),max(0,dragSlot)),scaleX:animated ? 1.08:1,scaleY:animated ? 0.82:1)
+            return Self(slot:min(CGFloat(NexusDockDestination.allCases.count-1),max(0,dragSlot)),scaleX:animated ? 1.06 + min(0.20,max(0,dragStretch)):1,scaleY:animated ? 0.88 - min(0.08,max(0,dragStretch)/3):1)
         }
         let destination=animated ? (pressed ?? selection):selection
         let slot=CGFloat(NexusDockDestination.allCases.firstIndex(of:destination) ?? 0)

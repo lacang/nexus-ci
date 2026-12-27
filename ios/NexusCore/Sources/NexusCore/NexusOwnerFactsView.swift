@@ -5,6 +5,8 @@ struct NexusOwnerFactsView:View {
     @ObservedObject var model:AppModel
     @Environment(\.scenePhase) private var scene
     @State private var facts:[NexusOwnerFact]=[]
+    @State private var serverFacts:[SharedItem]=[]
+    @State private var serverError:String?
     @State private var edit:Request?
     @State private var removing:NexusOwnerFact?
     @State private var error:String?
@@ -13,9 +15,20 @@ struct NexusOwnerFactsView:View {
     private var factList:some View {
         List {
             Section("记忆范围") {
-                Text("这里管理你手写在本机的长期或限时记忆。普通聊天不会自动记，也不会自动发给模型；每次仍要在共享权限中选。")
+                Text("服务器记忆与本机记忆均可在会话中按需选用。")
                 Text("服务器 Hermes 的原始记忆不在这里修改；已发给模型的内容也不能从对方收回。").font(.caption).foregroundStyle(.secondary)
                 Button("新增记忆"){edit=Request(original:nil,origin:origin)}.disabled(origin.isEmpty)
+            }
+            Section("Hermes 服务器记忆") {
+                if let serverError {Text(serverError).font(.caption).foregroundStyle(.secondary)}
+                ForEach(serverFacts){fact in
+                    DisclosureGroup(fact.label) {
+                        Text(fact.preview).textSelection(.enabled)
+                        if let source=fact.source{Text(source).font(.caption).foregroundStyle(.secondary)}
+                    }
+                }
+                if serverFacts.isEmpty && serverError==nil {Text("暂无可读取条目").foregroundStyle(.secondary)}
+                Button("重新同步"){Task{await reloadServer()}}
             }
             Section("本机未过期记忆") {
                 if let error {Text(error).foregroundStyle(.red)}
@@ -36,7 +49,7 @@ struct NexusOwnerFactsView:View {
                 }
             }
         }.navigationTitle("我的共享记忆")
-        .task(id:origin){edit=nil;removing=nil;reload()}
+        .task(id:origin){edit=nil;removing=nil;reload();await reloadServer()}
         .task(id:facts.compactMap(\.expiresAt).min()){
             guard let expiry=facts.compactMap(\.expiresAt).min() else{return}
             while expiry>Date() {
@@ -48,7 +61,7 @@ struct NexusOwnerFactsView:View {
             reload()
         }
         .onChange(of:scene){next in
-            if next == .active {reload()} else {facts=[];edit=nil;removing=nil;error=nil}
+            if next == .active {reload()} else {facts=[];serverFacts=[];edit=nil;removing=nil;error=nil}
         }
     }
     private func summary(_ fact:NexusOwnerFact)->String {
@@ -72,6 +85,16 @@ struct NexusOwnerFactsView:View {
             }
             Button("取消",role:.cancel){}
         } message:{ _ in Text("本机旧的逐轮授权也将失效，不删除已发送的对话。") }
+    }
+    @MainActor private func reloadServer() async {
+        let fence=origin;serverFacts=[];serverError=nil
+        guard !fence.isEmpty else{return}
+        do {
+            let result=try await model.client.decode(SharedCatalog.self,path:"api/nexus/shared-capabilities?kinds=memory")
+            guard origin==fence else{return}
+            serverFacts=result.items.filter{$0.kind=="memory"}
+            if result.source_observations?.contains(where:{["unknown","unavailable","unconfigured"].contains($0.state)})==true {serverError="部分来源暂未接通。"}
+        }catch{if origin==fence{serverError="服务器记忆暂不可读取。"}}
     }
     private func toggle(_ old:NexusOwnerFact){
         guard !origin.isEmpty,scene == .active else{return}

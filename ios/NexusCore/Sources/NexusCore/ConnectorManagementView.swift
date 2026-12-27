@@ -90,14 +90,14 @@ struct ConnectorManagementView: View {
             Picker("目录",selection:$category) {
                 ForEach(["全部","已授权","待接线","推荐","热门","需重授权","暂不可用"],id:\.self) {Text($0).tag($0)}
             }.pickerStyle(.menu)
-            Text("只管理天枢普通模型当前允许的只读共享。服务器实际授权先由管理员接线；不会将配置名称当成在线状态。停用不会撤销 Hermes 第三方账号。").font(.footnote).foregroundStyle(.secondary)
+            Text("连接后可在已授权会话中使用。").font(.caption).foregroundStyle(.secondary)
             if busy { ProgressView("正在读取或测试真实服务…") }
             if let error { Text(error).foregroundStyle(.red).font(.footnote) }
             if let lastReceipt,directoryOrigin==origin,!origin.isEmpty {
                 Text("本次操作保存的授权版本 \(lastReceipt.authorization_revision) · "+(lastReceipt.registered && !lastReceipt.revoked ? "已启用共享" : "未启用共享")).font(.footnote).foregroundStyle(.secondary)
                 Text(Date(timeIntervalSince1970:Double(lastReceipt.authorization_changed_at)),style:.time).font(.caption2).foregroundStyle(.secondary)
             }
-            NavigationLink("共享与工具调用审计"){NexusSharedAuditView(model:model)}
+            DisclosureGroup("高级诊断"){NavigationLink("授权及调用记录"){NexusSharedAuditView(model:model)}}
             Button("刷新真实授权目录") { Task { await refresh() } }.disabled(busy)
         }
     }
@@ -114,14 +114,12 @@ struct ConnectorManagementView: View {
             Label(item.label,systemImage:item.source.hasPrefix("github") ? "chevron.left.forwardslash.chevron.right":"cable.connector").font(.headline)
             Text(statusText(item)).font(.subheadline)
                 .foregroundStyle(item.revoked || item.status != "verified_read" ? Color.secondary:Color.green)
-            if let time=item.checked_at {
-                Text(Date(timeIntervalSince1970:TimeInterval(time)),style:.date).font(.caption).foregroundStyle(.secondary)
-                Text(Date(timeIntervalSince1970:TimeInterval(time)),style:.time).font(.caption).foregroundStyle(.secondary)
+            Text(item.preview).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            DisclosureGroup("权限与详情") {
+                Text(item.preview).textSelection(.enabled).font(.footnote)
+                if let time=item.checked_at {Text(Date(timeIntervalSince1970:TimeInterval(time)),style:.date).font(.caption)}
+                if let delay=item.latency_ms {Text("最近调用 \(delay) ms").font(.caption)}
             }
-            if let delay=item.latency_ms { Text("最近只读调用耗时 \(delay) ms").font(.caption).foregroundStyle(.secondary) }
-            if let revision=item.authorization_revision {Text("当前授权版本 \(revision)").font(.caption2).foregroundStyle(.secondary)}
-            if let count=item.model_success_count {Text("本服务已记录成功调用 "+String(count)+" 次").font(.caption).foregroundStyle(.secondary)}
-            DisclosureGroup("已批准范围") { Text(item.preview).textSelection(.enabled).font(.footnote) }
             rowActions(item)
         }.padding(.vertical,5)
     }

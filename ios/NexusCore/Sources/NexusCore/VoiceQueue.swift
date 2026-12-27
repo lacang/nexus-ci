@@ -44,12 +44,17 @@ import AVFoundation
     var canPlay: (() -> Bool)?
     // Immutable for a started turn, selected explicitly by its owning call.
     var explicitSpeaker:String?
+    // Non-nil only for a call; a changed/old server must fail closed.
+    var requiredResource:String?
+    var voiceContext:String?
+    struct VerifiedVoice:Equatable {let model:String;let speaker:String}
+    @Published private(set) var verifiedVoice:VerifiedVoice?
 
     func append(_ text: String, client: APIClient) {
         let chunks = DuplexText.ttsChunks(text)
         guard !chunks.isEmpty, canPlay?() != false else { return }
         if failed {
-            if let fallback, explicitSpeaker == nil { chunks.forEach { fallback($0) } }
+            if let fallback, explicitSpeaker == nil, requiredResource == nil { chunks.forEach { fallback($0) } }
             else { finished?() }
             return
         }
@@ -64,11 +69,17 @@ import AVFoundation
     private func prepareNext(client: APIClient) {
         guard !paused, prefetch == nil, !queue.isEmpty, canPlay?() != false else { return }
         let value = queue.removeFirst()
+        let boundResource=requiredResource,boundSpeaker=explicitSpeaker,boundContext=voiceContext
         let task = Task<Data, Error> {
             try Task.checkCancellation()
             guard self.canPlay?() != false else { throw CancellationError() }
             var speechRequest=["text":value]
-            if let speaker=self.explicitSpeaker {speechRequest["speaker"]=speaker}
+            if let speaker=boundSpeaker {speechRequest["speaker"]=speaker}
+            if let resource=boundResource {
+                guard boundSpeaker != nil else {throw URLError(.cannotDecodeContentData)}
+                speechRequest["resource"]=resource
+                if let context=boundContext {speechRequest["voice_context"]=context}
+            }
             let body = try JSONEncoder().encode(speechRequest)
             // Unicode scalar count matches this server's Python len(text)
             // better than Swift grapheme count. This is observed client-side
@@ -78,6 +89,14 @@ import AVFoundation
             guard response.statusCode == 200, !data.isEmpty, data.count <= 6_000_000,
                   response.mimeType?.lowercased().hasPrefix("audio/") == true else {
                 throw URLError(.cannotDecodeContentData)
+            }
+            if let model=boundResource {
+                guard response.value(forHTTPHeaderField:"X-Nexus-Voice-Provider")=="doubao",
+                      response.value(forHTTPHeaderField:"X-Nexus-Voice-Model")==model,
+                      response.value(forHTTPHeaderField:"X-Nexus-Voice")==boundSpeaker,
+                      self.requiredResource==model,self.explicitSpeaker==boundSpeaker else {
+                    throw URLError(.cannotDecodeContentData)
+                }
             }
             // HTTP/MIME alone does not prove the body contains playable audio.
             try Task.checkCancellation()
@@ -135,6 +154,7 @@ import AVFoundation
                 guard try await waitForPlaybackPermission(token: token) else { return }
                 guard canPlay?() != false else { endWorker(); return }
                 guard audio.play() else { throw URLError(.cannotDecodeContentData) }
+                if let model=requiredResource,let speaker=explicitSpeaker {verifiedVoice = .init(model:model,speaker:speaker)}
                 audibleText = job.text
                 playbackBegan?()
                 unplayed = "" // never replay a segment once playback started
@@ -171,7 +191,7 @@ import AVFoundation
                 return
             }
             guard canPlay?() != false else { return }
-            if let fallback, explicitSpeaker == nil {
+            if let fallback, explicitSpeaker == nil, requiredResource == nil {
                 automaticFallback=true
                 problem = "豆包语音暂不可用，已切换本机朗读。"
                 outstanding.filter { !$0.isEmpty }.forEach { fallback($0) }
@@ -229,7 +249,7 @@ import AVFoundation
 }
 
 /// Local, on-device synthesis preferences apply to message reading and
-/// fallback in calls. Cloud voice selection stays under its existing server
+/// explicitly selected reading outside calls. Cloud voice selection stays under its existing server
 /// authorization rather than exposing provider credentials in the app.
 enum NexusLocalSpeech {
     static func utterance(_ text: String, persona: Persona? = nil) -> AVSpeechUtterance {

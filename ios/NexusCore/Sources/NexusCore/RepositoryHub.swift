@@ -5,19 +5,49 @@ struct SourceRepo: Decodable, Identifiable {
     let full_name:String
     let name:String
     let description:String?
+    let description_zh:String?
     let pushed_at:String?
     let default_branch:String
     let html_url:URL
     let open_issues_count:Int
+    let governance_class:String?
+    let can_read:Bool?
+    let project_ids:[String]?
+    var governanceLabel:String {
+        switch governance_class {
+        case "engineering_unmapped":return "工程归属待确认"
+        case "metadata_only":return "仅仓库元数据"
+        case "data_only":return "私人数据仓 · 仅元数据"
+        case "archive_only":return "归档与备份 · 仅元数据"
+        case "mirror":return "镜像 · 非源码权威"
+        case "fork":return "上游分叉 · 非生产源"
+        case "placeholder":return "保留编号的占位仓"
+        case "unknown":return "性质待核对"
+        default:return project_ids?.isEmpty == false ? "已关联工程" : "工程仓库"
+        }
+    }
 }
 struct RepoUpdate:Decodable,Identifiable {
-    struct Details:Decodable { let message:String }
+    struct Details:Decodable { let message:String; let message_zh:String? }
     let sha:String
     let commit:Details
     let html_url:URL
     var id:String { sha }
 }
 enum GitSource {
+    // Project reads always travel through the owner-authenticated Nexus server.
+    // Keep legacy read for source-reviewed skill import until the skill lane migrates it.
+    @MainActor static func serverRead<T:Decodable>(_ model:AppModel,_ path:String,as type:T.Type,maxBytes:Int?=nil) async throws -> T {
+        guard model.authenticated,!model.locked,model.cookie != nil else {throw URLError(.userAuthenticationRequired)}
+        var allowed=CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn:"&=+#?")
+        guard let encoded=path.addingPercentEncoding(withAllowedCharacters:allowed) else{throw URLError(.badURL)}
+        let origin=model.cookie;let server=model.serverURL
+        let (data,_)=try await model.client.raw("/api/nexus/github/read?path="+encoded)
+        guard !Task.isCancelled,model.cookie==origin,model.serverURL==server,model.authenticated,!model.locked else{throw URLError(.cancelled)}
+        if let maxBytes,data.count>maxBytes{throw URLError(.dataLengthExceedsMaximum)}
+        return try JSONDecoder().decode(type,from:data)
+    }
     static let key = "github.read.v1"
     static func read<T:Decodable>(_ path:String,as type:T.Type,maxBytes:Int?=nil) async throws -> T {
         guard let token = KeychainStore.load(key:key), !token.isEmpty else { throw URLError(.userAuthenticationRequired) }
@@ -81,29 +111,16 @@ struct WorkEntry:Identifiable {
 }
 struct RepositoryHub:View {
     @ObservedObject var model:AppModel
-    @State var token = ""
     @State var query = ""
     @State var problem = ""
     @State var loading = false
-    @State var configured = KeychainStore.load(key:GitSource.key) != nil
     @AppStorage("work.bindings") var bindings = Data()
     var links:[String:Int] { (try? JSONDecoder().decode([String:Int].self,from:bindings)) ?? [:] }
     var body:some View {
         List {
             Section {
-                if !configured {
-                    SecureField("GitHub 只读令牌",text:$token).autocorrectionDisabled()
-                    Button("连接 GitHub") {
-                        KeychainStore.save(token.trimmingCharacters(in:.whitespacesAndNewlines),key:GitSource.key)
-                        token = ""; configured = true
-                        Task { await reload() }
-                    }.disabled(token.isEmpty)
-                    Text("仅选需要的仓库，授予元数据与内容读取权限。令牌保存在本机钥匙串。").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Button("断开 GitHub",role:.destructive) {
-                        KeychainStore.delete(key:GitSource.key); configured = false; model.repos = []; model.repoContext = ""
-                    }.disabled(loading)
-                }
+                Label("服务器统一授权",systemImage:"checkmark.shield")
+                Text("自动读取服务器已授权的工程仓库，不需要在手机输入 GitHub 令牌。").font(.caption).foregroundStyle(.secondary)
                 if loading { ProgressView("正在读取仓库") }
                 if !problem.isEmpty { Text(problem).font(.callout).foregroundStyle(.red) }
             }
@@ -113,12 +130,13 @@ struct RepositoryHub:View {
                         VStack(alignment:.leading,spacing:6) {
                             Text(repo.name).font(.headline)
                             Text(repo.full_name+"  ·  "+repo.default_branch).font(.caption).foregroundStyle(.secondary)
-                            if let desc = repo.description { Text(desc).font(.subheadline).lineLimit(2) }
+                            Text(repo.governanceLabel).font(.caption2).foregroundStyle(.secondary)
+                            if let desc = repo.description_zh ?? repo.description { Text(desc).font(.subheadline).lineLimit(2) }
                         }.padding(.vertical,7)
                     }
                 }
             }
-            NavigationLink("跨端记录与手动归类") { WorkList(model:model,repo:nil) }
+            NavigationLink("高级：待核查的跨端关联候选") { WorkList(model:model,repo:nil) }
         }.navigationTitle("GitHub 工程").searchable(text:$query,prompt:"搜索仓库")
         .task { await reload() }.refreshable { await reload() }
     }
@@ -126,25 +144,17 @@ struct RepositoryHub:View {
         guard !loading else { return }
         loading = true; problem = ""
         defer { loading = false }
-        if configured {
-            do {
-                var result = [SourceRepo]()
-                for i in 1...100 {
-                    let batch = try await GitSource.read("user/repos?sort=pushed&per_page=100&page="+String(i),as:[SourceRepo].self)
-                    result += batch
-                    if batch.count < 100 { break }
-                }
-                var seen = Set<Int>()
-                model.repos = result.filter { seen.insert($0.id).inserted }
-                if result.isEmpty { problem = "当前令牌未返回任何可访问仓库" }
-            } catch { problem = error.localizedDescription }
+        let login=model.cookie,server=model.serverURL
+        do {
+            let result = try await GitSource.serverRead(model,"user/repos",as:[SourceRepo].self)
+            guard !Task.isCancelled,model.cookie==login,model.serverURL==server,model.authenticated,!model.locked else{return}
+            var seen = Set<Int>()
+            model.repos = result.filter { seen.insert($0.id).inserted }
+            if result.isEmpty {problem="服务器尚未返回已授权工程"}
+        } catch {
+            guard model.cookie==login,model.serverURL==server else{return}
+            model.repos=[];model.repoContext="";problem=error.localizedDescription
         }
-        await model.refreshTasksV2()
-        await model.loadSessions("hermes")
-        await model.loadSessions("dsh")
-        await model.refreshDshMac()
-        await model.loadCodexSessions()
-        for p in model.providers where p.isEnabled && p.isConfigured { await model.loadProviderSessions(p.id) }
     }
 }
 struct WorkList:View {
@@ -162,7 +172,7 @@ struct WorkList:View {
             return row.belongs(repo)
         }
         return List {
-            Text("按已加载的标题、摘要和路径匹配；受保护会话不列入跨端工程记录。点右侧文件夹可指定归属。").font(.footnote).foregroundStyle(.secondary)
+            Text("仅候选：按当前标题、摘要和路径查找；不能作为正式工程归属。显式工程档案及真实交付由服务器统一维护。受保护对话不列入。").font(.footnote).foregroundStyle(.secondary)
             if records.isEmpty { Text("暂无匹配记录") }
             ForEach(records) { row in
                 HStack {
@@ -178,7 +188,14 @@ struct WorkList:View {
                     } label: { Image(systemName:"folder.badge.plus").frame(width:44,height:44) }
                 }.padding(.vertical,5)
             }
-        }.searchable(text:$query).navigationTitle(repo?.name ?? "跨端记录")
+        }.searchable(text:$query).navigationTitle(repo?.name ?? "跨端关联候选")
+            .task {
+                await model.refreshTasksV2()
+                await model.loadSessions("hermes")
+                await model.loadSessions("dsh")
+                await model.refreshDshMac()
+                await model.loadCodexSessions()
+            }
     }
     func bind(_ row:WorkEntry,_ id:Int?) {
         var map = (try? JSONDecoder().decode([String:Int].self,from:bindings)) ?? [:]
@@ -194,8 +211,13 @@ struct RepoPage:View {
     var body:some View {
         List {
             Section(repo.full_name) {
-                Text(repo.description ?? repo.default_branch)
+                Text(repo.description_zh ?? repo.description ?? repo.default_branch)
                 Link("在 GitHub 打开",destination:repo.html_url)
+                Text(repo.governanceLabel).font(.caption)
+                if let ids=repo.project_ids,!ids.isEmpty{
+                    ForEach(ids,id:\.self){pid in NavigationLink("对应工程 "+pid){ProjectDetailV2View(model:model,projectId:pid)}}
+                }
+                if repo.can_read==true {
                 NavigationLink("关联任务与对话") { WorkList(model:model,repo:repo) }
                 NavigationLink("工作流状态与构建产物") { NexusGitBuildsView(model:model,repo:repo) }
                 NavigationLink("分支与源码变更") { NexusGitAuditView(model:model,repo:repo,kind:.branches,heading:"分支与提交") }
@@ -204,14 +226,21 @@ struct RepoPage:View {
                     attached = true
                 }
                 Text("不会自动发送。返回普通对话，在“共享权限”中核对并明确选择接收模型后才发送。").font(.footnote).foregroundStyle(.secondary)
+                }else{Text("此仓库仅用于识别和归类，未读取内容或原始个人资料。").font(.caption)}
             }
-            Section("最近提交") {
+            if repo.can_read==true { Section("最近提交") {
                 if !error.isEmpty { Text(error).foregroundStyle(.secondary) }
-                ForEach(updates) { u in Link(destination:u.html_url) { Text(u.commit.message).lineLimit(3).font(.body) } }
-            }
+                ForEach(updates) { u in
+                    DisclosureGroup {
+                        Text(u.commit.message).textSelection(.enabled)
+                        Link("查看原始提交",destination:u.html_url)
+                    } label:{Text(u.commit.message_zh ?? u.commit.message).lineLimit(3).font(.body)}
+                }
+            }}
         }.navigationTitle(repo.name)
         .task {
-            do { updates = try await GitSource.read("repos/"+repo.full_name+"/commits?per_page=10",as:[RepoUpdate].self) }
+            guard repo.can_read == true else{return}
+            do { updates = try await GitSource.serverRead(model,"repos/"+repo.full_name+"/commits?per_page=10",as:[RepoUpdate].self) }
             catch { self.error = error.localizedDescription }
         }
     }

@@ -85,6 +85,9 @@ struct NexusGlassDock: View {
     @State private var dragAttempt=false
     @State private var dragSession:NexusDockDragSession?
     @State private var dragSlot:CGFloat?
+    @State private var dragStretch:CGFloat=0
+    @State private var lastDragPoint:CGPoint?
+    @State private var lastDragTime:Date?
     @GestureState private var trackingDrag=false
     @State private var suppressTap=false
     @State private var dragToken=UUID()
@@ -119,13 +122,9 @@ struct NexusGlassDock: View {
             }
             .onChange(of:voiceOverEnabled){enabled in if enabled && dragAttempt{cancelDrag()}}
             .onDisappear {cancelDrag()}
-            .padding(5)
-            .background {
-                Color.clear.nexusControlGlass(radius: 30, interactive: false)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
-            .padding(.horizontal, typeSize.isAccessibilitySize ? 10 : 20)
-            .padding(.vertical, 4)
+            .padding(.horizontal, typeSize.isAccessibilitySize ? 10 : 18)
+            .padding(.vertical, 5)
+            .background(Color.nexusBackground.opacity(0.96))
             .transaction { transaction in
                 if !policy.animated {
                     transaction.animation = nil
@@ -162,7 +161,7 @@ struct NexusGlassDock: View {
     }
 
     private var pose:NexusDockMotionPose {
-        NexusDockMotionPose.resolve(selection:selection,pressed:dragAttempt ? nil:pressedItem,animated:policy.animated,dragSlot:dragSlot)
+        NexusDockMotionPose.resolve(selection:selection,pressed:dragAttempt ? nil:pressedItem,animated:policy.animated,dragSlot:dragSlot,dragStretch:dragStretch)
     }
 
     private var dockDrag:some Gesture {
@@ -197,7 +196,15 @@ struct NexusGlassDock: View {
         // Do not start a spring for successive samples (that causes visible lag).
         if let slot {
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
-            withTransaction(transaction){dragSlot=slot}
+            withTransaction(transaction){
+                if let old=lastDragPoint, let stamp=lastDragTime {
+                    let dt=max(0.008,value.time.timeIntervalSince(stamp))
+                    let speed=abs(value.location.x-old.x)/CGFloat(dt)
+                    dragStretch=min(0.20,speed/2400)
+                }
+                lastDragPoint=value.location; lastDragTime=value.time
+                dragSlot=slot
+            }
         } else {
             dragSlot=nil
         }
@@ -207,7 +214,7 @@ struct NexusGlassDock: View {
         guard dragAttempt else{return}
         dragSession?.cancel()
         // Do not reopen Button routing until the recognised gesture ends.
-        dragSlot=nil;pressedItem=nil
+        dragSlot=nil;pressedItem=nil;dragStretch=0;lastDragPoint=nil;lastDragTime=nil
     }
 
     private func finishCancelledGesture() {
@@ -223,7 +230,7 @@ struct NexusGlassDock: View {
 
     private func settleGesture() {
         let token=UUID()
-        dragToken=token;dragAttempt=false;dragSession=nil;dragSlot=nil;pressedItem=nil
+        dragToken=token;dragAttempt=false;dragSession=nil;dragSlot=nil;pressedItem=nil;dragStretch=0;lastDragPoint=nil;lastDragTime=nil
         suppressTap=true
         // A high-priority recognised drag already cancels the child Button.
         // This brief guard also defeats late release callbacks. New presses
@@ -285,6 +292,8 @@ struct NexusGlassDock: View {
     private func itemLabel(_ item: NexusDockDestination, active: Bool) -> some View {
         VStack(spacing: 4) {
             NexusGlyph(symbol: item.rawValue, size: 20, selected: active)
+                .scaleEffect(policy.animated && pressedItem == item ? 0.88 : 1)
+                .animation(policy.animated ? .spring(response:0.25,dampingFraction:0.66) : nil,value:pressedItem)
             if showsLabels {
                 Text(item.title)
                     .font(NexusFont.caption2.weight(active ? .semibold : .medium))

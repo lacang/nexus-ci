@@ -252,6 +252,12 @@ final class NexusDictation: ObservableObject {
     private var retry: Task<Void, Never>?
     private var consecutiveFailures = 0
     private var composerFinalizing = false
+    private var continuousComposer = false
+    private var composerSegments = [String]()
+    private var composerPartial = ""
+    private var composerTokens: [NexusDictationToken] = []
+    private var composerStableTokens: [NexusDictationToken] = []
+    private var composerText: String { NexusDictationTranscript.join(composerSegments+[composerPartial]) }
     var level: Double { router.level }
     /// The published flag records ownership; it is not evidence that the
     /// system engine still runs after an asynchronous route reconfiguration.
@@ -288,7 +294,7 @@ final class NexusDictation: ObservableObject {
             "\n这是系统当前路径的读数，不是降噪量或插话延迟测量。"
     }
 
-    func start(duplex: Bool = false, route: NexusDuplexRoute = .automatic, ownerID: UUID? = nil) async {
+    func start(duplex: Bool = false, route: NexusDuplexRoute = .automatic, ownerID: UUID? = nil, continuousComposer:Bool = false) async {
         guard !starting, !active, audio == nil else { return }
         if duplex {
             guard let ownerID, NexusAudioLease.owns(ownerID) else { problem = "通话音频权限已失效。"; return }
@@ -305,6 +311,8 @@ final class NexusDictation: ObservableObject {
         event = nil
         text = ""
         composerFinalizing = false
+        self.continuousComposer = continuousComposer && !duplex
+        composerSegments=[];composerPartial="";composerTokens=[];composerStableTokens=[]
         permissionDenied = false
         let authorization = await withCheckedContinuation { (continuation: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
             SFSpeechRecognizer.requestAuthorization { status in continuation.resume(returning: status) }
@@ -353,7 +361,7 @@ final class NexusDictation: ObservableObject {
             } else {
                 try session.setCategory(.record, mode: .measurement, options: [])
             }
-            try session.setActive(true)
+            if !NexusAudioLease.isSystemManaged(boundAudioOwner) { try session.setActive(true) }
             ownsSession = true
             if duplex { try configureRoute(route, session: session) }
             let engine = AVAudioEngine()
@@ -426,12 +434,25 @@ final class NexusDictation: ObservableObject {
         buffer.shouldReportPartialResults = true
         request = buffer
         router.attach(buffer)
-        text = ""
+        composerPartial=""; composerTokens=[]; composerStableTokens=[]
+        text = continuousComposer ? composerText : ""
         recognition = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
             Task { @MainActor in
                 guard let self, self.segment == id, self.request === buffer else { return }
                 if let result {
-                    self.text = result.bestTranscription.formattedString
+                    let phrase=result.bestTranscription.formattedString
+                    if self.continuousComposer {
+                        let segments=result.bestTranscription.segments.map{NexusDictationToken(text:$0.substring,start:$0.timestamp,duration:$0.duration)}
+                        if let oldest=segments.first?.start,let previous=self.composerTokens.first?.start,oldest>previous+0.15 {
+                            self.composerStableTokens.append(contentsOf:self.composerTokens.filter{$0.start+$0.duration<=oldest+0.03})
+                        } else if let oldest=segments.first?.start {
+                            self.composerStableTokens.removeAll{$0.start>=oldest-0.03}
+                        }
+                        self.composerTokens=segments
+                        let prefix=NexusDictationTranscript.join(self.composerStableTokens.map(\.text))
+                        self.composerPartial=NexusDictationTranscript.join([prefix,phrase])
+                        self.text=self.composerText
+                    }else{self.text=phrase}
                     self.consecutiveFailures = 0
                 }
                 // An error carrying only Apple's last hypothesis is not a
@@ -466,6 +487,23 @@ final class NexusDictation: ObservableObject {
                         self.retry = nil
                         self.beginSegment()
                     }
+                } else if self.continuousComposer && !self.composerFinalizing {
+                    // Apple's task may end on pause or chunk limit. Preserve the
+                    // accumulated stable utterance, roll the recognition request,
+                    // and keep capturing microphone audio until the user stops.
+                    guard terminal else{return}
+                    if !self.composerPartial.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                        self.composerSegments.append(self.composerPartial)
+                    }
+                    self.composerPartial="";self.text=self.composerText
+                    let emptyFailure=error != nil && result==nil
+                    if emptyFailure{self.consecutiveFailures += 1}
+                    if self.consecutiveFailures>=4 {
+                        self.event=DuplexRecognitionEvent(segment:id,text:self.text,final:false,failed:true)
+                        self.stop();return
+                    }
+                    self.retireSegment(retainingGap:true)
+                    self.beginSegment()
                 } else {
                     if result != nil || terminal {
                         self.event = DuplexRecognitionEvent(segment:id,text:self.text,final:final,failed:error != nil)
@@ -519,7 +557,7 @@ final class NexusDictation: ObservableObject {
                 if duplex {
                     // The call owns the lease; only its matching dictation
                     // session may deactivate the engine. Call end releases lease.
-                    if ownsSession { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+                    if ownsSession && !NexusAudioLease.isSystemManaged(owner) { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
                 } else { NexusAudioLease.release(owner) }
             }
             ownsSession = false; boundAudioOwner = nil

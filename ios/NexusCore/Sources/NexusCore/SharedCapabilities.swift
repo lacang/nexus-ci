@@ -30,6 +30,12 @@ public struct SharedScope {
                 guard !app.repoContext.isEmpty,String(app.repoContext.prefix(5000))==item.preview else{return false}
             } else if item.id.hasPrefix("local.fact.") {
                 guard NexusOwnerFactStore.matches(item,server:app.serverURL) else{return false}
+            } else if item.id.hasPrefix("local.health.") {
+                #if os(iOS)
+                guard NexusHealthContext.shared.matches(item) else{return false}
+                #else
+                return false
+                #endif
             } else if item.id.hasPrefix("local.assistant.") {
                 guard NexusAssistantStore.read().contains(where:{$0.enabled && "local.assistant."+$0.id.uuidString==item.id && $0.instructions==item.preview && $0.name==item.label}) else {return false}
             } else if item.id.hasPrefix("local.document.") {
@@ -39,6 +45,16 @@ public struct SharedScope {
             }
         }
         return true
+    }
+    /// A fresh one-use server nonce for each request in the same authorized active conversation.
+    /// Destination and all local content are checked before reuse; server revalidates remote IDs.
+    var containsHealth:Bool {local.contains{$0.kind=="health"}}
+    @MainActor func renewed(in app:AppModel)->SharedScope? {
+        guard !containsHealth else{return nil}
+        guard matches(provider,model,baseURL,in:app) else{return nil}
+        let nonce=UUID().uuidString.lowercased(),fence=Self.fence(app,nonce:nonce)
+        guard !fence.isEmpty else{return nil}
+        return SharedScope(provider:provider,model:model,baseURL:baseURL,nonce:nonce,confirmedAt:Int(Date().timeIntervalSince1970),sessionFence:fence,ids:ids,local:local,labels:labels,connectorRevisions:connectorRevisions,scopeVersion:scopeVersion)
     }
     var payload: [String:Any] {
         let meta:[[String:String]]=local.map { item in
@@ -96,7 +112,16 @@ struct SharedCapabilitiesSheet: View {
     @State private var error: String?
     @State private var query = ""
     @State private var loading = true
+    @State private var individual = false
+    #if os(iOS)
+    @State private var healthItem:SharedItem?
+    @State private var healthSheet=false
+    #endif
     @State private var contextSession=""
+    init(app:AppModel,provider:String,modelID:String,prior:SharedScope?,initialSearch:String="",initialKind:String?=nil,apply:@escaping (SharedScope?)->Void){
+        self.app=app;self.provider=provider;self.modelID=modelID;self.prior=prior;self.initialSearch=initialSearch;self.initialKind=initialKind;self.apply=apply
+        _individual=State(initialValue:initialKind==nil && prior?.scopeVersion==1)
+    }
 
     private func shareable(_ text:String) -> Bool {
         let pattern = #"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|access[_ -]?token|secret|password|passphrase|credential|授权码|密码|密钥|令牌)\s*[:=]|\bbearer\s+\S{8,}|\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{8,})"#
@@ -104,6 +129,7 @@ struct SharedCapabilitiesSheet: View {
     }
     private var requestedKinds:Set<String>{
         if initialKind=="reference" {return ["memory","project","document","assistant","connector"]}
+        if initialKind=="health" {return []}
         if let kind=initialKind {return [kind]}
         return ["memory","project","document","skill","assistant","connector"]
     }
@@ -130,10 +156,13 @@ struct SharedCapabilitiesSheet: View {
         for doc in (requestedKinds.contains("document") ? ((try? NexusDocumentStore.readChecked(app.serverURL)) ?? []) : []) where shareable(doc.text) {
             list.append(SharedItem(id:NexusDocumentStore.sharedID(doc,server:app.serverURL),kind:"document",label:doc.title,preview:String(doc.text.prefix(5000))))
         }
+        #if os(iOS)
+        if initialKind==nil || initialKind=="reference" || initialKind=="health",let healthItem,NexusHealthContext.shared.matches(healthItem){list.append(healthItem)}
+        #endif
         return list
     }
-    private var all: [SharedItem] { (catalog?.categories ?? []) + local }
-    private let categoryOrder=["memory","project","document","skill","assistant","connector"]
+    private var all: [SharedItem] { (individual ? catalog?.items ?? [] : catalog?.categories ?? []) + local }
+    private let categoryOrder=["memory","project","document","skill","assistant","connector","health"]
     private var count: Int { Set(all.filter{selected.contains($0.id)}.map(\.kind)).count }
     private var localCount:Int { all.filter{selected.contains($0.id) && $0.id.hasPrefix("local.")}.count }
     private var serverCategoriesReady:Bool { catalog?.categories != nil }
@@ -155,7 +184,14 @@ struct SharedCapabilitiesSheet: View {
         let items=categoryItems(kind)
         let visible=query.isEmpty || title.localizedCaseInsensitiveContains(query) || items.contains{($0.label+" "+$0.preview).localizedCaseInsensitiveContains(query)}
         return Group {
-            if visible {
+            if visible && individual {
+                Section(title){
+                    ForEach(items.filter{query.isEmpty || ($0.label+" "+$0.preview).localizedCaseInsensitiveContains(query)}){item in
+                        SharedCapabilityRow(item:item,connector:kind=="connector",isSelected:selected.contains(item.id),toggle:{toggleItem(item)})
+                    }
+                    if items.isEmpty{emptySectionNotice(kind)}
+                }
+            } else if visible {
                 SharedCategoryRow(title:title,items:items,isSelected:categorySelected(kind),connector:kind=="connector",toggle:{toggleCategory(kind)})
             }
         }
@@ -166,7 +202,7 @@ struct SharedCapabilitiesSheet: View {
                 ForEach(observations.indices, id: \.self) { index in
                     sourceObservationRow(observations[index])
                 }
-                Text("这里只统计固定记忆文件及工程登记，不代查所有记忆/项目文件。工程状态是登记内容，路径存在不等于产物已通过验收。")
+                Text("只显示当前已接入来源和有界可选资料。")
                     .font(.caption2).foregroundStyle(.secondary)
             }
         }
@@ -193,7 +229,7 @@ struct SharedCapabilitiesSheet: View {
     }
     private func sourceState(_ state:String)->String{
         switch state{
-        case "observed":return "已读取"
+        case "observed","available":return "已读取"
         case "partial":return "部分记录无法读取"
         case "missing":return "来源未找到"
         case "unavailable":return "来源不可读"
@@ -215,10 +251,20 @@ struct SharedCapabilitiesSheet: View {
     private var lostSelection:Bool {
         Set(all.filter{selected.contains($0.id)}.map(\.id)) != selected ||
             all.contains{selected.contains($0.id) && $0.id.hasPrefix("local.") && localMarks[$0.id] != localMark($0)} ||
-            categoryOrder.contains{kind in
+            (!individual && categoryOrder.contains{kind in
                 let items=categoryItems(kind)
                 return items.contains{selected.contains($0.id)} && !categorySelected(kind)
-            }
+            }) || (individual && all.contains{selected.contains($0.id) && $0.kind=="connector" && connectorMarks[$0.id] != ($0.authorization_revision ?? 0)})
+    }
+    private func toggleItem(_ item:SharedItem){
+        if selected.contains(item.id){selected.remove(item.id);localMarks.removeValue(forKey:item.id);connectorMarks.removeValue(forKey:item.id)}
+        else{
+            guard selected.count<8 else{error="逐项最多选择八项。";return}
+            selected.insert(item.id)
+            if item.id.hasPrefix("local."){localMarks[item.id]=localMark(item)}
+            if item.kind=="connector"{connectorMarks[item.id]=item.authorization_revision ?? 0}
+        }
+        Haptics.tick()
     }
     private func toggleCategory(_ kind:String) {
         let items=categoryItems(kind)
@@ -241,9 +287,10 @@ struct SharedCapabilitiesSheet: View {
                     Text("接收方：\(app.providerName(provider)) · \(modelID)").font(.headline)
                     Text(baseURL).font(.caption).foregroundStyle(.secondary)
                     if !secureDestination { Text("此供应商未配置安全的 HTTPS 地址，不能共享资料。").foregroundStyle(.red).font(.caption) }
-                    Text("仅将选择的资料和实际工具结果发送给此模型。默认不共享个人记忆；只授权下一次请求（15 分钟内），切换模型须重新选择。当前聊天历史仍随上下文发送。").font(.footnote).foregroundStyle(.secondary)
+                    Text("仅将选择的资料和实际工具结果发送给此模型。默认不共享个人记忆；同一会话中的有效选择可供后续请求使用，每次重新验证；切换模型须重新选择。当前聊天历史仍随上下文发送。").font(.footnote).foregroundStyle(.secondary)
                     if initialKind != nil { Text("本次定向选择会替换之前的共享授权。").font(.caption).foregroundStyle(.secondary) }
-                    Text("一键授权能力类别，不必逐条勾选。展开可核对本轮冻结的资料范围；超过上限的服务器资料不会发送。连接器只允许已批准的固定参数读取；不含写入、发送或任意命令。授权内容或接收端变化后必须重新确认。Dot/Hermes 原生会话仍使用各自权限。").font(.footnote).foregroundStyle(.secondary)
+                    Picker("选择方式",selection:$individual){Text("按类别").tag(false);Text("按条目").tag(true)}.pickerStyle(.segmented)
+                    Text("按类别快速选择，或者精确勾选单项。源数据、授权或接收模型变化后需要重新确认。").font(.caption).foregroundStyle(.secondary)
                 }
                 if loading { ProgressView("读取可选共享资料") }
                 if lostSelection && !loading {
@@ -251,7 +298,7 @@ struct SharedCapabilitiesSheet: View {
                     Button("清除选择并重新授权"){selected=[];localMarks=[:];connectorMarks=[:]}
                 }
                 if let error { Text(error).foregroundStyle(.red).font(.footnote); Button("重试") { Task { await refresh() } } }
-                if !serverCategoriesReady && !loading { Text("服务器尚未支持类别快照；不会将旧逐条目录自动扩大授权。").font(.caption).foregroundStyle(.orange) }
+                if !individual && !serverCategoriesReady && !loading { Text("服务器尚未支持类别快照；不会将旧逐条目录自动扩大授权。").font(.caption).foregroundStyle(.orange) }
                 sourceObservations
                 if initialKind == nil || initialKind == "reference" || initialKind == "memory" { section("memory","个人偏好与记忆") }
                 if initialKind == nil || initialKind == "reference" || initialKind == "project" { section("project","工程上下文") }
@@ -259,13 +306,24 @@ struct SharedCapabilitiesSheet: View {
                 if initialKind == nil || initialKind == "skill" { section("skill","技能") }
                 if initialKind == nil || initialKind == "assistant" || initialKind == "reference" { section("assistant","自定义助手配置") }
                 if initialKind == nil || initialKind == "reference" || initialKind == "connector" { section("connector","连接器 · 已批准的只读能力") }
+                #if os(iOS)
+                if initialKind==nil || initialKind=="reference" || initialKind=="health" {
+                    Section("健康") {
+                        Button("选择健康数据"){healthSheet=true}
+                        if let healthItem,NexusHealthContext.shared.matches(healthItem){
+                            SharedCapabilityRow(item:healthItem,connector:false,isSelected:selected.contains(healthItem.id),toggle:{toggleItem(healthItem)})
+                            Text("健康数据仅授权一次发送，之后需重新选择。").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                #endif
                 Section("独立权限") {
                     Label("执行操作与写入 · 未授权",systemImage:"lock.shield")
                         .foregroundStyle(.secondary)
                     Text("此处不能授予发送消息、修改文件、设备操作或任意命令。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if selectedTextSize > 15000 || localCount > 64 {
+                if selectedTextSize > 15000 || localCount > (individual ? 8:64) || (individual && selected.count>8) {
                     Text("选择的类别总资料超过本轮上限，请减少类别；不会静默截断本机资料。").foregroundStyle(.orange).font(.footnote)
                 }
                 Section { NavigationLink("管理与导入本地技能") { NexusSkillsView(model:app) } }
@@ -285,15 +343,24 @@ struct SharedCapabilitiesSheet: View {
                         let local = chosen.filter { $0.id.hasPrefix("local.") }
                         let nonce=UUID().uuidString.lowercased(),fence=SharedScope.fence(app,nonce:nonce)
                         guard chosen.isEmpty || (!fence.isEmpty && contextSession==SharedScope.fence(app,nonce:"catalog")) else{error="登录会话已变化，请重新打开授权。";return}
-                        apply(chosen.isEmpty ? nil : SharedScope(provider:provider,model:modelID,baseURL:baseURL,nonce:nonce,confirmedAt:Int(Date().timeIntervalSince1970),sessionFence:fence,ids:ids,local:local,labels:categoryOrder.filter{kind in chosen.contains{$0.kind==kind}}.map{categoryLabel($0)},connectorRevisions:[:],scopeVersion:2))
+                        apply(chosen.isEmpty ? nil : SharedScope(provider:provider,model:modelID,baseURL:baseURL,nonce:nonce,confirmedAt:Int(Date().timeIntervalSince1970),sessionFence:fence,ids:ids,local:local,labels:categoryOrder.filter{kind in chosen.contains{$0.kind==kind}}.map{categoryLabel($0)},connectorRevisions:individual ? connectorMarks:[:],scopeVersion:individual ? 1:2))
                         dismiss()
-                    }.disabled(loading || modelID.isEmpty || selectedTextSize > 15000 || localCount > 64 || (count > 0 && (!secureDestination || !serverCategoriesReady)))
+                    }.disabled(loading || modelID.isEmpty || selectedTextSize > 15000 || localCount > (individual ? 8:64) || (individual && selected.count>8) || (count > 0 && (!secureDestination || (!individual && !serverCategoriesReady))))
                     .accessibilityIdentifier("shared.confirm")
                 }
             }
+            #if os(iOS)
+            .sheet(isPresented:$healthSheet){
+                NexusHealthContextPicker(onReady:{item in
+                    if let old=healthItem{selected.remove(old.id);localMarks.removeValue(forKey:old.id)}
+                    healthItem=item;selected.insert(item.id);localMarks[item.id]=localMark(item)
+                })
+            }
+            #endif
+            .onChange(of:individual){_ in selected=[];localMarks=[:];connectorMarks=[:]}
             .task(id:SharedScope.fence(app,nonce:"catalog")) {
                 selected=[];localMarks=[:];connectorMarks=[:];catalog=nil;query=initialSearch
-                if initialKind==nil, let prior, prior.matches(provider,modelID,baseURL,in:app) {
+                if initialKind==nil, let prior, !prior.containsHealth, prior.scopeVersion==(individual ? 1:2), prior.matches(provider,modelID,baseURL,in:app) {
                     selected = Set(prior.ids + prior.local.map(\.id))
                     localMarks=Dictionary(uniqueKeysWithValues:prior.local.map{($0.id,localMark($0))})
                     connectorMarks=prior.connectorRevisions
@@ -310,6 +377,7 @@ struct SharedCapabilitiesSheet: View {
         case "skill":return "技能"
         case "assistant":return "自定义助手"
         case "connector":return "只读连接器"
+        case "health":return "健康数据（仅本轮）"
         default:return kind
         }
     }
@@ -420,3 +488,43 @@ private struct SharedCategoryRow:View {
         }.padding(.vertical,5)
     }
 }
+
+#if os(iOS)
+private struct NexusHealthContextPicker:View{
+    @Environment(\.dismiss) private var dismiss
+    @State private var choices=Set<NexusHealthMetric>()
+    @State private var from=Calendar.current.date(byAdding:.day,value:-7,to:Date()) ?? Date()
+    @State private var to=Date()
+    @State private var raw=false
+    @State private var busy=false
+    @State private var failure:String?
+    let onReady:(SharedItem)->Void
+    var body:some View {
+        NavigationStack{
+            Form{
+                Section("数据范围"){
+                    DatePicker("开始",selection:$from,displayedComponents:.date)
+                    DatePicker("结束",selection:$to,displayedComponents:.date)
+                    Toggle("附最近原始样本",isOn:$raw)
+                    Text("所选数据先在本机读取并预览；只有确认接收模型后才发送一次。").font(.caption)
+                }
+                Section("已申请的指标"){
+                    ForEach(NexusHealthContext.shared.eligibleMetrics){metric in
+                        Button{
+                            if choices.contains(metric){choices.remove(metric)}else if choices.count<20{choices.insert(metric)}
+                        }label:{HStack{Text(metric.title).foregroundStyle(.primary);Spacer();Image(systemName:choices.contains(metric) ? "checkmark.circle.fill":"circle")}}
+                    }
+                }
+                if let failure{Text(failure).foregroundStyle(.red)}
+                Button("在本机读取选中数据"){
+                    Task{
+                        busy=true;defer{busy=false}
+                        do{let item=try await NexusHealthContext.shared.makeItem(metrics:choices,from:from,to:to,includeRecentRaw:raw);onReady(item);dismiss()}
+                        catch{failure=error.localizedDescription}
+                    }
+                }.disabled(busy || choices.isEmpty || from>=to)
+            }.navigationTitle("健康上下文").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(busy)}}
+        }.interactiveDismissDisabled(busy)
+    }
+}
+#endif

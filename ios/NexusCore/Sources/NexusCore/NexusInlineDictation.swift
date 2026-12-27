@@ -30,7 +30,7 @@ import SwiftUI
         job=Task { @MainActor [weak self] in
             guard let self else{return}
             guard self.valid(ticket.id) else{if self.fence?.id==ticket.id {self.invalidate()};return}
-            await self.speech.start()
+            await self.speech.start(continuousComposer:true)
             guard self.valid(ticket.id),!Task.isCancelled else{if self.fence?.id==ticket.id {self.invalidate()};return}
             if !self.speech.active {
                 self.problem=self.speech.problem ?? "未启动麦克风，可继续输入。"
@@ -100,7 +100,9 @@ import SwiftUI
         VStack(alignment:.leading,spacing:6) {
             if !state.base.isEmpty {Text(state.base).font(font).foregroundStyle(Color.nexusTextPrimary)}
             if !state.partial.isEmpty {
-                Text(state.partial).font(font).foregroundStyle(LinearGradient(colors:[Color.nexusAccent,Color.nexusTextPrimary],startPoint:.leading,endPoint:.trailing))
+                (Text(String(state.partial.dropLast(min(4,state.partial.count)))).foregroundColor(Color.nexusTextPrimary) + Text(String(state.partial.suffix(4))).foregroundColor(Color.nexusAccent))
+                    .font(font)
+                    .animation(.easeOut(duration:0.16),value:state.partial)
             } else {
                 Text(state.phase == .preparing ? "准备麦克风…" : state.phase == .finishing ? "确认转写中…" : "正在听…")
                     .font(.caption).foregroundStyle(.secondary)

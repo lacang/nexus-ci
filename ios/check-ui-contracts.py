@@ -22,6 +22,11 @@ project = source("ProjectsView.swift")
 models = source("ModelPanel.swift")
 shared = source("SharedViews.swift")
 glyph = source("NexusGlyph.swift")
+dock = source("NexusGlassDock.swift")
+route = source("NexusDockPolicy.swift")
+model = source("AppModel.swift")
+appearance = source("NexusAppearanceValues.swift")
+backdrop = source("Identity.swift")
 
 check("noninteractive glass background", "decorativeSurface\n                    .allowsHitTesting(false)" in glass)
 check("noninteractive outline", "shape.strokeBorder" in glass and glass.count(".allowsHitTesting(false)") >= 2)
@@ -32,7 +37,27 @@ check("native haptic press style", "NexusPressStyle: ButtonStyle" in design and 
 check("respect reduced motion and quiet taps", "reduceAppMotion" in design and "quietTaps" in design)
 check("44-point icon target", "let control: CGFloat = 44" in design and "minWidth: NexusRadius.control" in design)
 check("drawer isolates underlying hit area", ".allowsHitTesting(!model.drawerOpen)" in root)
-check("four dock routes", all(f'dockButton("{title}"' in root for title in ("首页", "智能体", "DSH", "功能中心")))
+# Follow the native Button -> enum -> root switch, not the removed inline labels.
+dock_routes = root.split("private var dock: some View",1)[1].split("private var pages: some View",1)[0]
+def action(case):
+    return dock_routes.split("case ."+case+":",1)[1].split("case .",1)[0]
+check("four dock routes in approved order",
+      all(f'case .{k}: return "{v}"' in route for k,v in
+          (("agent","Dot"),("home","短会话"),("dsh","Agent"),("features","功能中心"))) and
+      route.index("case agent =") < route.index("case home =") < route.index("case dsh =") < route.index("case features =") and
+      "ForEach(NexusDockDestination.allCases)" in dock and "return Button {" in dock and "select(item)" in dock and
+      "NexusGlassDock(selection: dockSelection" in dock_routes and
+      "model.openShortConversation()" in action("home") and "selectedTab = .dot; quick = true" in model and
+      "model.selectedTab = .dot" in action("agent") and
+      "didSet { quick = false; showNativeWorkbench = false }" in model and
+      "model.openNativeWorkbench()" in action("dsh") and
+      "model.showFeatureHub = true" in action("features") and "workbench: model.showNativeWorkbench" in root)
+check("one selected glass and integrated rail", "Color.clear.nexusControlGlass(radius: 30" not in dock and
+      "NexusDockGlassMotion" in dock and "dragStretch" in dock)
+check("short-only drawer and global search",
+      all(f'row("{label}"' in chat for label in ("首页","Dot","Agent","更多")) and
+      "model.chatSessions[" not in chat.split("struct ChatDrawer: View",1)[1].split("/// Native detail screens",1)[0] and
+      "NexusGlobalSearchNavigation.shared.presented=true" in chat and "NexusGlobalSearchView(model:model)" in root)
 check("dock text default off", '@AppStorage("nexus.dockLabels") private var dockLabels = false' in root)
 check("keyboard hides dock", "if !keyboardVisible { dock }" in root and "keyboardWillHideNotification" in root)
 check("native biometric unlock", "model.unlockWithBiometrics()" in root and '"unlock.faceid"' in root)
@@ -57,6 +82,12 @@ check("attachment animation honors Reduce Motion", ".animation((reduceMotion || 
 check("raw audio requires authenticated same-session server whitelist", "allowed_extensions?.contains" in chat and '$0.lowercased() == ".m4a"' in chat and "audioAllowedSession == sid" in chat)
 check("audio preview user-initiated and bounded", 'case "audio":' in shared and "AVAudioPlayer(data: data)" in shared and "size <= 10_000_000" in shared and "stopPlayback()" in shared)
 check("original core glyphs use normalized geometry", "NexusGlyphPath: Shape" in glyph and "min(rect.width, rect.height) / 24" in glyph and "lineCap: .round" in glyph)
-check("dock and reusable 44pt controls use original core glyphs", "NexusGlyph(symbol: symbol" in root and "NexusGlyph(symbol: symbol" in design)
+check("dock and reusable 44pt controls use original core glyphs", "NexusGlyph(symbol: item.rawValue" in dock and "NexusGlyph(symbol: symbol" in design and "minWidth: NexusRadius.control" in design)
 check("audio append must explicitly acknowledge acceptance", "audioReceiver: ((Data) -> Bool)?" in chat and "return false" in chat and "return true" in chat)
-print("36 static UI contracts checked; runtime acceptance still requires XCTest and device.")
+check("custom theme is validated and reversible", "text.utf8.count == 6" in appearance and
+      "color(hex) ?? NexusThemePalette.preset(preset).color" in appearance and "save(\"\")" in appearance and
+      "NexusThemePalette.controlAccent(preset:accentIndex,customHex:customAccent" in root and "hex:customAccent" in backdrop)
+check("motion intensity affects true dock and drawer controls", "NexusAppearanceValues.dockSeconds(navMotion)" in dock and
+      "policy.animated ?" in dock and "drawerMotionEnabled ?" in root and
+      "NexusAppearanceValues.drawerSeconds(navMotion) + 0.06" in root and ".disabled(reduceMotion || systemReducedMotion)" in settings)
+print("40 static UI contracts checked; runtime acceptance still requires XCTest and device.")

@@ -22,46 +22,108 @@ struct NexusKnowledgeStatus:Decodable {
 struct NexusKnowledgeView:View {
     @ObservedObject var model:AppModel
     @State private var data:NexusKnowledgeStatus?
+    @State private var index:Index?
     @State private var failure:String?
+    @State private var query=""
     @State private var busy=false
+    @State private var selection:Document?
+    @State private var generation=UUID()
+    private var origin:String {SharedScope.fence(model,nonce:"knowledge")}
+    struct Row:Decodable,Identifiable {let id:String;let title:String;let sha256:String;let updated_at:Int}
+    struct Index:Decodable {let items:[Row];let matched:Int;let scanned:Int;let bounded:Bool;let next_offset:Int?;let observed_at:Int}
+    struct Document:Decodable,Identifiable {let id:String;let title:String;var text:String;let sha256:String;let updated_at:Int}
     var body:some View {
         List {
-            Section("实际 Basic Memory 状态") {
-                if busy {ProgressView("读取已配置的实际状态")}
-                if let failure {Text(failure).foregroundStyle(.red)}
-                if let data {
-                    Text(data.status=="available" ? "服务器状态接口已返回":"状态未接通").font(.headline)
-                    Text(data.scope).font(.caption).foregroundStyle(.secondary)
-                    if data.status=="available" {
-                        KeyValueRow("索引文档",data.documents.map(String.init) ?? "未知",missingIfEmpty:false)
-                        KeyValueRow("索引分块",data.chunks.map(String.init) ?? "未知",missingIfEmpty:false)
-                        KeyValueRow("索引状态",data.state ?? "未知",missingIfEmpty:false)
-                        KeyValueRow("模型",data.model ?? "未知",missingIfEmpty:false)
-                        KeyValueRow("源端观察时间",date(data.observed_at),missingIfEmpty:false)
-                        KeyValueRow("最近同步",date(data.last_sync),missingIfEmpty:false)
-                    }
-                }
-                Button("重新读取状态"){Task{await refresh()}}.disabled(busy)
+            Section {
+                if index != nil {
+                    Label("知识库已连接",systemImage:"checkmark.circle.fill").foregroundStyle(.green).font(.headline)
+                    if let index {Text("\(index.matched) 份匹配资料").font(.subheadline)}
+                } else if !busy {Label("知识库暂不可读取",systemImage:"exclamationmark.circle").foregroundStyle(.secondary)}
+                if busy {ProgressView("同步中")}
+                if let failure {Text(failure).foregroundStyle(.red).font(.caption)}
+                Button("刷新"){Task{await refresh()}}.disabled(busy)
             }
-            if let sources=data?.sources {
-                Section("已授权的状态数据源"){
-                    if sources.isEmpty {Text("未返回数据源，具体来源未知。").foregroundStyle(.secondary)}
-                    ForEach(sources) {s in
-                        KeyValueRow(s.label,s.state ?? "未知",missingIfEmpty:false)
-                        KeyValueRow("文档",s.documents.map(String.init) ?? "未知",missingIfEmpty:false)
-                        KeyValueRow("最近同步",date(s.last_sync),missingIfEmpty:false)
+            if let index {
+                Section("资料") {
+                    ForEach(index.items){row in
+                        Button {Task{await open(row)}} label:{
+                            VStack(alignment:.leading){Text(row.title).font(.headline);Text(row.id).font(.caption).foregroundStyle(.secondary)}
+                        }
                     }
+                    if index.items.isEmpty {Text("未找到匹配资料").foregroundStyle(.secondary)}
+                    if index.next_offset != nil {Button("查看更多"){Task{await refresh(append:true)}}.disabled(busy)}
+                    if index.bounded {Text("搜索范围达到服务器上限。").font(.caption).foregroundStyle(.secondary)}
                 }
             }
-        }.navigationTitle("知识库状态").task{await refresh()}.refreshable{await refresh()}
+            if let data {
+                Section {
+                    DisclosureGroup("索引与同步详情") {
+                        KeyValueRow("索引状态",data.status=="available" ? data.state ?? "未知":"未接通",missingIfEmpty:false)
+                        KeyValueRow("文档",data.documents.map(String.init) ?? "未知",missingIfEmpty:false)
+                        KeyValueRow("分块",data.chunks.map(String.init) ?? "未知",missingIfEmpty:false)
+                        Text(data.scope).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }.navigationTitle("知识库").searchable(text:$query,prompt:"搜索 Markdown 正文")
+        .task(id:origin){index=nil;selection=nil;await refresh()}
+        .task(id:query){do{try await Task.sleep(nanoseconds:300_000_000)}catch{return};await refresh()}
+        .refreshable{await refresh()}
+        .sheet(item:$selection){ document in
+            NexusKnowledgeDocumentView(model:model,document:document,onSaved:{Task{await refresh()}})
+        }
     }
-    private func date(_ value:Int?)->String {
-        guard let value,value>0 else{return "未知"}
-        return Date(timeIntervalSince1970:Double(value)).formatted()
+    @MainActor private func refresh(append:Bool=false) async {
+        let fence=origin
+        let token=UUID();generation=token
+        guard !fence.isEmpty else{index=nil;return}
+        busy=true;failure=nil;defer{if generation==token{busy=false}}
+        let offset=append ? index?.next_offset ?? 0 : 0
+        let status=try? await model.client.decode(NexusKnowledgeStatus.self,path:"api/nexus/knowledge-status")
+        do{
+            let result=try await model.client.decode(Index.self,path:"api/nexus/knowledge/documents?query="+nexusQueryEncode(query)+"&offset="+String(offset))
+            guard generation==token,origin==fence else{return}
+            data=status
+            index=Index(items:(append ? index?.items ?? [] : [])+result.items,matched:result.matched,scanned:result.scanned,bounded:result.bounded,next_offset:result.next_offset,observed_at:result.observed_at)
+        }catch{guard generation==token,origin==fence else{return};data=status;index=nil;failure="知识库读取失败："+error.localizedDescription}
     }
-    @MainActor private func refresh() async {
-        busy=true;failure=nil;defer{busy=false}
-        do{data=try await model.client.decode(NexusKnowledgeStatus.self,path:"api/nexus/knowledge-status")}
-        catch{data=nil;failure="未取得真实知识库状态："+error.localizedDescription}
+    @MainActor private func open(_ row:Row) async {
+        let fence=origin
+        guard !fence.isEmpty else{return}
+        do{let doc=try await model.client.decode(Document.self,path:"api/nexus/knowledge/document?id="+nexusQueryEncode(row.id));if fence==origin{selection=doc}}
+        catch{if fence==origin{failure=error.localizedDescription}}
+    }
+}
+private struct NexusKnowledgeDocumentView:View {
+    @ObservedObject var model:AppModel
+    @Environment(\.dismiss) var dismiss
+    @State var document:NexusKnowledgeView.Document
+    let onSaved:()->Void
+    @State private var editing=false
+    @State private var failure:String?
+    @State private var busy=false
+    @State private var origin=""
+    var body:some View{
+        NavigationStack{
+            VStack{
+                if let failure{Text(failure).foregroundStyle(.red).padding()}
+                if editing{TextEditor(text:$document.text).padding()}
+                else{ScrollView{Text(document.text).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding()}}
+            }.navigationTitle(document.title)
+             .toolbar{
+                ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(busy)}
+                ToolbarItem(placement:.primaryAction){Button(editing ? "保存":"编辑"){if editing{Task{await save()}}else{editing=true}}.disabled(busy)}
+             }.task{origin=SharedScope.fence(model,nonce:"knowledge-edit")}
+        }.interactiveDismissDisabled(busy)
+    }
+    @MainActor private func save() async {
+        guard !origin.isEmpty,origin==SharedScope.fence(model,nonce:"knowledge-edit") else{failure="服务器已切换，保留草稿。";return}
+        busy=true;defer{busy=false}
+        do{
+            let body=try JSONSerialization.data(withJSONObject:["id":document.id,"text":document.text,"expected_sha256":document.sha256])
+            let updated=try await model.client.decode(NexusKnowledgeView.Document.self,path:"api/nexus/knowledge/document",method:"PUT",body:body)
+            guard origin==SharedScope.fence(model,nonce:"knowledge-edit") else{return}
+            document=updated;editing=false;failure=nil;onSaved()
+        }catch{failure=error.localizedDescription}
     }
 }

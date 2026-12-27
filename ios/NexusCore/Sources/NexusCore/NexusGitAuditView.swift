@@ -95,7 +95,7 @@ struct NexusGitAuditView:View {
             if commits.isEmpty {Text("该分支快照未返回提交。")}
             ForEach(commits){ item in
                 NavigationLink{NexusGitAuditView(model:model,repo:repo,kind:.files(item.sha),heading:"源码变更")}
-                label:{VStack(alignment:.leading){Text(item.commit.message).lineLimit(3);Text(String(item.sha.prefix(12))).font(.caption.monospaced())}}
+                label:{VStack(alignment:.leading){Text(item.commit.message_zh ?? item.commit.message).lineLimit(3);Text(String(item.sha.prefix(12))).font(.caption.monospaced())}}
             }
         case .files(let sha):
             Section("提交"){Text(sha).font(.caption.monospaced()).textSelection(.enabled)}
@@ -125,17 +125,17 @@ struct NexusGitAuditView:View {
             let count:Int
             switch kind {
             case .branches:
-                let batch=try await GitSource.read(path,as:[NexusGitBranch].self,maxBytes:3_000_000)
+                let batch=try await GitSource.serverRead(model,path,as:[NexusGitBranch].self,maxBytes:3_000_000)
                 guard valid() else{return}
                 guard batch.allSatisfy({!$0.name.isEmpty && NexusGitAuditPath.sha($0.commit.sha)}) else{throw URLError(.cannotParseResponse)}
                 var seen=Set(branches.map(\.id));branches+=batch.filter{seen.insert($0.id).inserted};count=batch.count
             case .commits:
-                let batch=try await GitSource.read(path,as:[RepoUpdate].self,maxBytes:3_000_000)
+                let batch=try await GitSource.serverRead(model,path,as:[RepoUpdate].self,maxBytes:3_000_000)
                 guard valid() else{return}
                 guard batch.allSatisfy({NexusGitAuditPath.sha($0.sha)}) else{throw URLError(.cannotParseResponse)}
                 var seen=Set(commits.map(\.id));commits+=batch.filter{seen.insert($0.id).inserted};count=batch.count
             case .files(let commit):
-                let checked=try await GitSource.read(path,as:NexusGitChangeSet.self,maxBytes:3_000_000)
+                let checked=try await GitSource.serverRead(model,path,as:NexusGitChangeSet.self,maxBytes:3_000_000)
                 guard valid() else{return}
                 guard checked.sha.caseInsensitiveCompare(commit) == .orderedSame, let batch=checked.files else{throw URLError(.cannotParseResponse)}
                 var seen=Set(files.map(\.id));files+=batch.filter{seen.insert($0.id).inserted}.map{$0.bounded()};count=batch.count

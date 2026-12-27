@@ -110,7 +110,7 @@ do {
 
 // MARK: Dot
 do {
-    let status = decode(DotStatus.self, "{\"online\":true,\"agent\":\"hermes\",\"session_id\":\"api_dot_1\",\"session_title\":\"Dot\",\"session_created_at\":1798000000000,\"memory\":{\"files\":[{\"name\":\"USER.md\",\"path\":\"/example/data/memories/USER.md\",\"updated_at\":1,\"facts\":[\"喜欢简洁\"]}],\"updated_at\":1},\"counts\":{\"active_tasks\":1,\"scheduled_tasks\":2,\"attention\":3},\"fetched_at\":1798000000000}")
+    let status = decode(DotStatus.self, "{\"online\":true,\"agent\":\"hermes\",\"session_id\":\"api_dot_1\",\"session_title\":\"Dot\",\"session_created_at\":1798000000000,\"memory\":{\"files\":[{\"name\":\"USER.md\",\"path\":\"/opt/data/memories/USER.md\",\"updated_at\":1,\"facts\":[\"喜欢简洁\"]}],\"updated_at\":1},\"counts\":{\"active_tasks\":1,\"scheduled_tasks\":2,\"attention\":3},\"fetched_at\":1798000000000}")
     check(status?.online == true && status?.session_id == "api_dot_1", "DotStatus 会话")
     check(status?.counts?.active_tasks == 1 && status?.counts?.attention == 3, "DotStatus counts")
     check(status?.memory?.files?.first?.facts?.first == "喜欢简洁", "DotStatus memory")
@@ -131,11 +131,11 @@ do {
 do {
     let st = decode(DshStatus.self, "{\"online\":true,\"version\":\"1.2.3\",\"plugin_version\":\"0.4.0\",\"workspaces_count\":2,\"sessions_count\":5,\"capabilities\":[\"files\",\"sessions\"],\"fetched_at\":1}")
     check(st?.online == true && st?.version == "1.2.3" && st?.capabilities?.count == 2, "DshStatus 解码")
-    let ws = decode(WorkspacesResponse.self, "{\"workspaces\":[{\"id\":\"w1\",\"path\":\"/example/data/nexus\",\"title\":\"Nexus\",\"session_ids\":[\"s1\"]}]}")
-    check(ws?.workspaces?.first?.path == "/example/data/nexus" && ws?.workspaces?.first?.session_ids?.count == 1, "DSH workspaces 解码")
-    let dir = decode(DirectoryListing.self, "{\"path\":\"/example/data\",\"parent\":\"/example\",\"dirs\":[{\"name\":\"nexus\",\"path\":\"/example/data/nexus\"}],\"files\":[{\"name\":\"a.txt\",\"path\":\"/example/data/a.txt\",\"size\":10,\"mtime_ms\":1,\"mime\":\"text/plain\"}]}")
-    check(dir?.dirs?.count == 1 && dir?.files?.first?.size == 10 && dir?.parent == "/example", "DSH 目录解码")
-    let file = decode(FileContent.self, "{\"path\":\"/example/data/a.txt\",\"name\":\"a.txt\",\"size\":5,\"mime\":\"text/plain\",\"content\":\"hello\",\"encoding\":\"utf-8\",\"truncated\":false}")
+    let ws = decode(WorkspacesResponse.self, "{\"workspaces\":[{\"id\":\"w1\",\"path\":\"/opt/data/nexus\",\"title\":\"Nexus\",\"session_ids\":[\"s1\"]}]}")
+    check(ws?.workspaces?.first?.path == "/opt/data/nexus" && ws?.workspaces?.first?.session_ids?.count == 1, "DSH workspaces 解码")
+    let dir = decode(DirectoryListing.self, "{\"path\":\"/opt/data\",\"parent\":\"/opt\",\"dirs\":[{\"name\":\"nexus\",\"path\":\"/opt/data/nexus\"}],\"files\":[{\"name\":\"a.txt\",\"path\":\"/opt/data/a.txt\",\"size\":10,\"mtime_ms\":1,\"mime\":\"text/plain\"}]}")
+    check(dir?.dirs?.count == 1 && dir?.files?.first?.size == 10 && dir?.parent == "/opt", "DSH 目录解码")
+    let file = decode(FileContent.self, "{\"path\":\"/opt/data/a.txt\",\"name\":\"a.txt\",\"size\":5,\"mime\":\"text/plain\",\"content\":\"hello\",\"encoding\":\"utf-8\",\"truncated\":false}")
     check(file?.content == "hello" && file?.truncated == false, "DSH 文件解码")
     let models = decode(DshModelsResponse.self, "{\"default\":{\"provider\":\"deepseek\",\"model\":\"deepseek-flash\",\"reasoning_effort\":\"high\"},\"groups\":[{\"provider\":\"deepseek\",\"models\":[{\"id\":\"deepseek-flash\",\"name\":\"Flash\",\"context_window\":64000}]}],\"count\":1}")
     check(models?.default?.model == "deepseek-flash" && models?.groups?.first?.models?.first?.context_window == 64000 && models?.count == 1, "DSH models 解码")
@@ -196,12 +196,12 @@ do {
 
 // MARK: 工程中心 v2
 do {
-    let raw = "{\"id\":\"DEMO-001\",\"name\":\"天枢 Nexus\",\"aliases\":[\"Nexus\"],\"status\":\"active\",\"stage\":\"开发\",\"priority\":\"P0\",\"updated\":\"2026-12-24\",\"goal\":\"统一控制中心\",\"capabilities\":[{\"name\":\"iOS\",\"detail\":\"原生客户端\",\"evidence\":\"/example/data/nexus/ios\"}],\"assets\":[{\"name\":\"仓库\",\"kind\":\"repo\",\"location\":\"/example/data/nexus\",\"evidence\":\"/example/data/nexus\"}],\"outcomes\":[{\"name\":\"v0.4\",\"evidence\":\"/example/data/nexus/docs/30\"}],\"issues\":[{\"title\":\"缺真机\",\"detail\":\"需 iPhone\",\"evidence\":\"/example/data/nexus/docs\"}],\"next_actions\":[{\"action\":\"真机验收\",\"evidence\":\"/example/data/nexus/docs\"}],\"evidence\":[{\"label\":\"仓库\",\"path\":\"/example/data/nexus\"}],\"secondary\":{\"docs\":[{\"title\":\"README\",\"path\":\"/example/data/nexus/README.md\"}],\"sessions\":[],\"git\":[{\"hash\":\"abc\",\"at\":1798000000000,\"subject\":\"v0.4\"}],\"updated_at\":1},\"source\":\"projects_v2\"}"
+    let raw = "{\"id\":\"PROJ-2026-123\",\"name\":\"天枢 Nexus\",\"aliases\":[\"Nexus\"],\"status\":\"active\",\"stage\":\"开发\",\"priority\":\"P0\",\"updated\":\"2026-12-24\",\"goal\":\"统一控制中心\",\"capabilities\":[{\"name\":\"iOS\",\"detail\":\"原生客户端\",\"evidence\":\"/opt/data/nexus/ios\"}],\"assets\":[{\"name\":\"仓库\",\"kind\":\"repo\",\"location\":\"/opt/data/nexus\",\"evidence\":\"/opt/data/nexus\"}],\"outcomes\":[{\"name\":\"v0.4\",\"evidence\":\"/opt/data/nexus/docs/30\"}],\"issues\":[{\"title\":\"缺真机\",\"detail\":\"需 iPhone\",\"evidence\":\"/opt/data/nexus/docs\"}],\"next_actions\":[{\"action\":\"真机验收\",\"evidence\":\"/opt/data/nexus/docs\"}],\"evidence\":[{\"label\":\"仓库\",\"path\":\"/opt/data/nexus\"}],\"secondary\":{\"docs\":[{\"title\":\"README\",\"path\":\"/opt/data/nexus/README.md\"}],\"sessions\":[],\"git\":[{\"hash\":\"abc\",\"at\":1798000000000,\"subject\":\"v0.4\"}],\"updated_at\":1},\"source\":\"projects_v2\"}"
     let p = decode(ProjectV2.self, raw)
     check(p?.goal == "统一控制中心" && p?.stage == "开发", "ProjectV2 目标/阶段")
-    check(p?.capabilities?.first?.evidence == "/example/data/nexus/ios" && p?.assets?.first?.location == "/example/data/nexus", "ProjectV2 能力/资产")
+    check(p?.capabilities?.first?.evidence == "/opt/data/nexus/ios" && p?.assets?.first?.location == "/opt/data/nexus", "ProjectV2 能力/资产")
     check(p?.outcomes?.first?.name == "v0.4" && p?.issues?.first?.title == "缺真机" && p?.next_actions?.first?.action == "真机验收", "ProjectV2 成果/问题/下一步")
-    check(p?.evidence?.first?.path == "/example/data/nexus" && p?.secondary?.git?.first?.hash == "abc" && p?.secondary?.docs?.first?.title == "README", "ProjectV2 证据/二级")
+    check(p?.evidence?.first?.path == "/opt/data/nexus" && p?.secondary?.git?.first?.hash == "abc" && p?.secondary?.docs?.first?.title == "README", "ProjectV2 证据/二级")
     check(ProjectV2Filter.filter([p].compactMap { $0 }, query: "原生", status: nil).count == 1, "工程搜索能力")
     check(ProjectV2Filter.filter([p].compactMap { $0 }, query: "", status: "paused").isEmpty, "工程状态筛选")
     let detail = decode(ProjectV2Detail.self, "{\"project\":{\"id\":\"P1\"},\"project_md\":\"# 标题\",\"related_sessions\":[{\"id\":\"s1\",\"agent\":\"hermes\",\"title\":\"会话\"}],\"related_tasks\":[{\"id\":\"t1\",\"agent\":\"dsh\",\"title\":\"任务\"}]}")
@@ -312,8 +312,8 @@ do {
     check(patch.value(forHTTPHeaderField: "X-Nexus-CSRF") == "csrf123", "PATCH 带 CSRF")
     check(c.makeRequest("api/agents").value(forHTTPHeaderField: "X-Nexus-CSRF") == nil, "GET 不带 CSRF")
     check(c.makeRequest("api/events/stream", lastEventID: "42").value(forHTTPHeaderField: "Last-Event-ID") == "42", "Last-Event-ID 头")
-    let url = c.url("api/dsh-server/directories", query: ["path": "/example/data/nexus"])
-    check(url.absoluteString.contains("path=/example/data/nexus"), "查询参数编码")
+    let url = c.url("api/dsh-server/directories", query: ["path": "/opt/data/nexus"])
+    check(url.absoluteString.contains("path=/opt/data/nexus"), "查询参数编码")
     check(nexusQueryEncode("a&b=c?") == "a%26b%3Dc%3F", "query 特殊字符编码")
     check(nexusTokens(12000) == "1.2 万" && nexusTokens(999) == "999" && nexusTokens(nil) == "未获取到", "Token 格式化")
     check(nexusClock(0) == "未获取到" && nexusTimeAgo(nil) == "未获取到", "时间缺失文案")

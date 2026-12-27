@@ -323,10 +323,14 @@ struct NexusSchedulesView: View {
         default: return "未知"
         }
     }
+    private var unknownCount: Int {
+        (model.tasksV2?.scheduled ?? []).filter { $0.schedule_scope == nil || $0.schedule_scope == "unknown" }.count
+    }
     private var results: [TaskV2] {
         let base = (model.tasksV2?.scheduled ?? []) + (model.tasksV2?.history ?? []).filter { ($0.kind ?? "").lowercased().contains("schedul") || ($0.kind ?? "").lowercased().contains("cron") }
         var seen = Set<String>()
         return base.filter {
+            $0.schedule_scope == "personal" &&
             seen.insert(($0.agent ?? "") + ":" + $0.id).inserted &&
             (filter == "全部" || category($0.status) == filter) &&
             (query.isEmpty || [$0.title, $0.goal, $0.agent, $0.id].compactMap { $0 }.joined(separator: " ").localizedCaseInsensitiveContains(query))
@@ -334,18 +338,27 @@ struct NexusSchedulesView: View {
     }
     var body: some View {
         List {
-            if let error = model.tasksV2Error { Text(error).foregroundStyle(.red) }
+            if model.tasksV2Error != nil { ErrorBanner("暂时无法读取定时任务。") { Task { await model.refreshTasksV2() } } }
             if let errors = model.tasksV2?.errors {
-                ForEach(errors.keys.sorted(), id: \.self) { key in Text(key + ": " + (errors[key] ?? "")).font(.caption).foregroundStyle(.secondary) }
+                if !errors.isEmpty { DisclosureGroup("部分来源读取不完整") {
+                    ForEach(errors.keys.sorted(), id: \.self) { key in Text(key + ": " + (errors[key] ?? "")).font(.caption).foregroundStyle(.secondary) }
+                } }
+
             }
             Picker("状态", selection: $filter) { ForEach(filters, id: \.self) { Text($0).tag($0) } }.pickerStyle(.segmented)
-            if results.isEmpty { Text("当前筛选无任务").foregroundStyle(.secondary) }
-            ForEach(results) { task in
-                NavigationLink { TaskDetailV2View(model: model, agent: task.agent ?? "hermes", taskId: task.id) } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        TaskV2Row(model: model, task: task)
-                        Text(category(task.status)).font(.caption).foregroundStyle(.secondary)
-                    }
+            if model.tasksV2 == nil && model.tasksV2Error == nil {
+                LoadingRow("正在读取定时任务…")
+            } else if results.isEmpty && model.tasksV2Error == nil {
+                Text("当前没有匹配的个人任务").foregroundStyle(.secondary)
+            }
+            if unknownCount > 0 {
+                Label("有 \(unknownCount) 项计划用途待确认，保留在运维计划详情。", systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(Array(results.enumerated()), id: \.offset) { _, task in
+                Group {
+                    if let agent = task.agent, !agent.isEmpty {
+                        NavigationLink { TaskDetailV2View(model: model, agent: agent, taskId: task.id) } label: { personalScheduleRow(task) }
+                    } else { personalScheduleRow(task) }
                 }
                 .contextMenu {
                     if task.agent == "hermes" {
@@ -358,8 +371,8 @@ struct NexusSchedulesView: View {
             }
             Section("管理") {
                 Text("长按 Dot 任务可编辑、暂停、恢复、立即执行或删除。").font(.caption)
-                Button { model.showFeatureHub = false; model.selectedTab = .tasks } label: { Label("完整任务中心", systemImage: "list.bullet.rectangle") }
-                Text("仅展示服务端返回的真实状态；未接入的来源不生成任务。").font(.caption).foregroundStyle(.secondary)
+                NavigationLink { TasksView(model:model) } label: { Label("工程执行任务", systemImage: "list.bullet.rectangle") }
+                NavigationLink { NexusTechnicalSchedulesView(model:model) } label: { Label("运维及待归类计划",systemImage:"gearshape") }
             }
         }
         .toolbar { Button { modifying = ScheduleChange(action:"create",job:"",title:"Dot") } label: { Image(systemName:"plus") }.accessibilityLabel("新增定时任务") }
@@ -367,6 +380,50 @@ struct NexusSchedulesView: View {
         .scrollContentBackground(.hidden).background(NexusBackdrop())
         .navigationTitle("定时任务").searchable(text: $query, prompt: "搜索任务")
         .refreshable { await model.refreshTasksV2() }.task { await model.refreshTasksV2() }
+    }
+    private func personalScheduleRow(_ task: TaskV2) -> some View {
+        HStack(spacing:12) {
+            Image(systemName:"calendar.badge.clock").font(.title2).foregroundStyle(Color.nexusAccent)
+            VStack(alignment:.leading, spacing:4) {
+                Text(task.title ?? "未命名任务").font(.headline)
+                Text("下次执行：" + (task.next_run_at.map { nexusClock($0) } ?? "时间待确认"))
+                    .font(.caption).foregroundStyle(.secondary)
+                if !(task.timestamp_warnings ?? []).isEmpty {
+                    Text("部分时间待核实").font(.caption2).foregroundStyle(Color.nexusWarning)
+                }
+            }
+            Spacer()
+            StatusPill(category(task.status),tone:category(task.status) == "已开启" ? .success : .neutral)
+        }
+        .padding(.vertical,6)
+    }
+
+}
+
+struct NexusTechnicalSchedulesView: View {
+    @ObservedObject var model: AppModel
+    private var entries: [TaskV2] {
+        (model.tasksV2?.scheduled ?? []).filter { $0.schedule_scope == "operations" || $0.schedule_scope == "unknown" || $0.schedule_scope == nil }
+    }
+    var body: some View {
+        List {
+            ForEach(["operations", "unknown"], id: \.self) { scope in
+                Section(scope == "operations" ? "系统运维计划" : "用途待确认") {
+                    let rows = entries.filter { ($0.schedule_scope ?? "unknown") == scope }
+                    if rows.isEmpty { Text("暂无返回记录").foregroundStyle(.secondary) }
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, task in
+                        if let agent = task.agent, !agent.isEmpty {
+                            NavigationLink { TaskDetailV2View(model:model,agent:agent,taskId:task.id) } label: {
+                                TaskV2Row(model:model,task:task)
+                            }
+                        } else { TaskV2Row(model:model,task:task) }
+                    }
+                }
+            }
+        }
+        .navigationTitle("运维计划")
+        .refreshable { await model.refreshTasksV2() }
+        .task { await model.refreshTasksV2() }
     }
 }
 
@@ -533,7 +590,11 @@ struct NexusSkillsView: View {
                     Text("自定义助手").tag("助手")
                 }.pickerStyle(.menu)
             }
-            if category=="技能" {localSkillSection;serverSkillSection}
+            if category=="技能" {
+                Section {NavigationLink{NexusSkillMarketView(model:model)}label:{Label("推荐技能与 GitHub 热榜",systemImage:"sparkles")}}
+                serverSkillSection
+                Section {DisclosureGroup("本机技能与高级导入"){localSkillSection}}
+            }
             if category=="连接器" {connectionSection}
             if category=="助手" {Section {NavigationLink("创建、导入与搜索自定义助手"){NexusAssistantsView()}}}
         }
@@ -572,20 +633,19 @@ struct NexusSkillsView: View {
     }
     private var connectionSection: some View {
         Section("连接") {
-            NavigationLink("自定义助手配置") { NexusAssistantsView() }
-            NavigationLink("真实连接器授权与测试") { ConnectorManagementView(model:model) }
-            NavigationLink("GitHub · 仓库与最近提交") { RepositoryHub(model:model) }
-            NavigationLink("浏览服务器工具和技能") { ToolDirectory(model:model) }
-            NavigationLink("Hermes 实际插件盘点") { NexusPluginInventoryView(model:model) }
-            NavigationLink("模型/API 供应商") { ProvidersView(model:model) }
-            #if os(iOS)
-            Button("DSH 工作区") { model.openDSHWebHub() }
-            #endif
+            NavigationLink{ConnectorManagementView(model:model)}label:{Label("连接器目录",systemImage:"link.circle")}
+            DisclosureGroup("高级管理"){
+                NavigationLink("自定义助手"){NexusAssistantsView()}
+                NavigationLink("GitHub 工程"){RepositoryHub(model:model)}
+                NavigationLink("服务器工具与技能"){ToolDirectory(model:model)}
+                NavigationLink("Hermes 已有插件"){NexusPluginInventoryView(model:model)}
+                NavigationLink("模型供应商"){ProvidersView(model:model)}
+            }
             if let problem { Text(problem).foregroundStyle(.red) }
         }
     }
     @ViewBuilder private var serverSkillSection: some View {
-        Section("服务器技能") {
+        Section("我的服务器技能") {
             if let registry {
                 ForEach(registry.skills.filter{query.isEmpty || $0.localizedCaseInsensitiveContains(query)},id:\.self) { item in serverSkillRow(item) }
                 if registry.skills.isEmpty { Text("服务端未发现可读取技能") }
@@ -594,7 +654,7 @@ struct NexusSkillsView: View {
         }
     }
     private func serverSkillRow(_ item:String) -> some View {
-        Button { Task { await importServer(item) } } label: { Label("导入 "+item,systemImage:"arrow.down.circle") }
+        Button { Task { await importServer(item) } } label: { Label(item,systemImage:"checkmark.seal") }
     }
     @MainActor private func importServer(_ item:String) async {
         do {

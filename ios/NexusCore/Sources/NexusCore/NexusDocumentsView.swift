@@ -73,7 +73,7 @@ enum NexusDocumentStore {
         return docs.contains{$0.id==id && $0.title==item.label && String($0.text.prefix(5000))==item.preview}
     }
 }
-struct NexusDocumentsView:View {
+struct NexusLocalDocumentsView:View {
     @ObservedObject var model:AppModel
     var projectScope:String?=nil
     @State private var docs:[NexusSavedDocument]=[]
@@ -89,12 +89,12 @@ struct NexusDocumentsView:View {
     var body:some View {
         List {
             Section {
-                Text("本机私有资料空间。仅保存明确选择的文字，不自动同步、读取历史或向模型发送。普通模型共享权限中可另行选择。").font(.caption).foregroundStyle(.secondary)
+                Text("离线旧资料与尚未上传的草稿。可在服务器资料空间一键迁移；迁移不会删除本机原件。").font(.caption).foregroundStyle(.secondary)
                 Button("新建文字资料"){editingOriginal=nil;draftServer=model.serverURL;draft=NexusSavedDocument(title:"",text:"",source:"本机新建",projectID:projectScope)}
                 Button("导入 UTF-8 文本"){importing=true}
                 if let error {Text(error).foregroundStyle(.red).font(.caption)}
             }
-            Section("服务器知识库") {NavigationLink("Basic Memory · 真实状态与同步"){NexusKnowledgeView(model:model)}}
+            Section("服务器知识库") {NavigationLink("Basic Memory 知识库"){NexusKnowledgeView(model:model)}}
             Section(projectScope == nil ? "已保存资料":"此工程的本机文字资料") {
                 ForEach(docs.filter{(projectScope==nil || $0.projectID==projectScope) && (query.isEmpty || ($0.title+" "+$0.text).localizedCaseInsensitiveContains(query))}) { doc in
                     Button {

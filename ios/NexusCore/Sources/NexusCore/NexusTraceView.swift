@@ -18,6 +18,18 @@ struct NexusTraceOperation: Codable, Identifiable, Equatable {
     var kindName:String {
         switch kind {case "command":return "终端命令";case "search":return "检索";default:return "工具"}
     }
+    var displayName:String {
+        let key=name.lowercased().replacingOccurrences(of:"-",with:"_")
+        switch key {
+        case "search_files","file_search","find","rg","grep":return "搜索文件"
+        case "read_file","read","cat":return "读取文件"
+        case "web_search","search_web","search_query","browser_search":return "搜索网页"
+        case "list_files","list_directory","ls":return "列出文件"
+        case "terminal","exec_command","run_command","shell","bash","command","execute":return "运行终端命令"
+        case "write_file","apply_patch","edit_file":return "修改文件"
+        default:return name
+        }
+    }
     var statusName:String {
         switch status {case "started":return "已发起 · 结果未确认";case "result_received":return "已收到结果";case "failed":return "执行失败";default:return "状态未确认"}
     }
@@ -52,6 +64,7 @@ struct NexusTraceDetailResponse: Decodable {
     let session:String
     var requestID:String?=nil
     var active:Bool=false
+    var compact:Bool=false
     @State private var snapshot:NexusTraceSummaryResponse?
     @State private var snapshotOwner:String?
     @State private var state="等待读取真实工具记录"
@@ -120,7 +133,8 @@ struct NexusTraceDetailResponse: Decodable {
         let commands=rows.filter{$0.kind=="command"}.count
         let searches=rows.filter{$0.kind=="search"}.count
         let other=rows.count-commands-searches
-        return "命令 \(commands) · 检索 \(searches) · 其他工具 \(other)"
+        let parts=[searches>0 ? "已搜索 \(searches) 次":nil,commands>0 ? "执行 \(commands) 条命令":nil,other>0 ? "其他工具 \(other) 次":nil].compactMap{$0}
+        return parts.joined(separator:" · ")
     }
     var body:some View {
         if permitted {
@@ -128,13 +142,14 @@ struct NexusTraceDetailResponse: Decodable {
                 details
             } label: {
                 VStack(alignment:.leading,spacing:4) {
-                    Label(requestID==nil ? "本会话工具记录":"本轮工具记录",systemImage:"list.bullet.rectangle")
-                        .font(.subheadline.weight(.semibold))
-                    Text(summary).font(.caption).foregroundStyle(.secondary)
-                    if let reason=visibleSnapshot?.reason {Text(reason).font(.caption2).foregroundStyle(.secondary).lineLimit(expanded ? nil : 2)}
+                    Label(compact ? summary:(requestID==nil ? "本会话工具记录":"本轮工具记录"),systemImage:"list.bullet.rectangle")
+                        .font(compact ? .caption:.subheadline.weight(.semibold))
+                        .foregroundStyle(compact ? Color.secondary:Color.primary)
+                    if !compact {Text(summary).font(.caption).foregroundStyle(.secondary)}
+                    if !compact || expanded,let reason=visibleSnapshot?.reason {Text(reason).font(.caption2).foregroundStyle(.secondary).lineLimit(expanded ? nil : 2)}
                 }.frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
             }
-            .padding(12).nexusGlass(radius:20)
+            .padding(compact ? 6:12).background(compact ? Color.clear:Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:20))
             .task(id:key) {await load()}
             .onChange(of:key) { _ in if !permitted {clear()} }
             .onChange(of:scopeIdentity) { _ in clear() }
@@ -227,7 +242,7 @@ struct NexusTraceDetailResponse: Decodable {
                 }
             } label:{
                 VStack(alignment:.leading,spacing:3) {
-                    Text(summary.kindName+" · "+summary.name).font(.subheadline.weight(.medium))
+                    Text(summary.displayName).font(.subheadline.weight(.medium))
                     Text(summary.statusName+(summary.durationLabel.map{" · "+$0} ?? "")).font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
             }
@@ -241,6 +256,7 @@ struct NexusTraceDetailResponse: Decodable {
     }
     @ViewBuilder private var rawContent:some View {
         if let raw,allowed,rawOwner==rawIdentity {
+            rawField("原始工具名称",raw.name)
             if let value=raw.command {rawField("Shell 命令",value)}
             if let value=raw.arguments {rawField("原始输入",value)}
             if let value=raw.output {rawField("完整可得输出",value)}

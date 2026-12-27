@@ -76,7 +76,11 @@ public final class AppModel: ObservableObject {
     @Published var repos = [SourceRepo]()
     @Published var repoContext = ""
     @Published var quick = false
-    @Published var showNativeWorkbench = !UserDefaults.standard.bool(forKey:"startDot")
+    @Published var showNativeWorkbench = false
+    func openShortConversation() {
+        drawerOpen = false; showFeatureHub = false; showDSHWebHub = false
+        selectedTab = .dot; quick = true
+    }
     func openNativeWorkbench() {
         drawerOpen=false; showFeatureHub=false; showDSHWebHub=false; selectedTab = .dot; showNativeWorkbench=true
     }
@@ -167,8 +171,12 @@ public final class AppModel: ObservableObject {
     @Published public var selectedTab: NexusTab = .dot { didSet { quick = false; showNativeWorkbench = false } }
     public func openDSHWebHub() {
         drawerOpen = false; showFeatureHub = false
-        selectedTab = .chat; selectedEngine = .dsh; showDSHWebHub = true
-        Haptics.tick()
+        #if os(iOS)
+        showDSHWebHub=false
+        openWeb(MobileWorkspaceLastSite.last)
+        #else
+        selectedTab = .chat; selectedEngine = .dsh; showDSHWebHub = false
+        #endif
     }
     func openNode(_ node: ChatEngine) {
         showDSHWebHub = false
@@ -387,14 +395,14 @@ public final class AppModel: ObservableObject {
         case .home: quick = true
         case .dot: break
         case .hermes: selectedTab = .chat; selectedEngine = .hermes
-        case .dsh: selectedTab = .chat; selectedEngine = .dsh; showDSHWebHub = true
+        case .dsh: selectedTab = .chat; selectedEngine = .dsh; showNativeWorkbench = true
         case .dshMac: selectedTab = .chat; selectedEngine = .dshmac
         case .codex: selectedTab = .chat; selectedEngine = .codex
         case .provider(let id): selectedTab = .chat; selectedEngine = .provider(id)
         case .lastEngine:
             if let saved = defaults.string(forKey: "nexus.selectedEngine"), let value = ChatEngine(storageKey: saved) {
                 selectedTab = .chat; selectedEngine = value
-                showDSHWebHub = (value == .dsh)
+                showNativeWorkbench = (value == .dsh || value == .dshmac || value == .codex || value == .hermes)
             }
         case .tasks: selectedTab = .tasks
         case .projects: selectedTab = .projects
@@ -490,6 +498,7 @@ public final class AppModel: ObservableObject {
     }
 
     public func clearCredentials() {
+        NexusRemoteConfigStore.shared.reset()
         relockNativeChats()
         NexusChatPrivacy.shared.clearDrafts()
         #if os(iOS)
@@ -584,6 +593,15 @@ public final class AppModel: ObservableObject {
 
     // MARK: 全局刷新
     public func refreshAll() async {
+        if authenticated && cookie != nil { NexusRemoteConfigStore.shared.start(client: client) }
+        #if os(iOS)
+        if authenticated && !locked {
+            NexusUIResponsivenessMonitor.shared.start { [weak self] in
+                guard let self, self.authenticated, !self.locked else { return nil }
+                return self.client
+            }
+        }
+        #endif
         let versionServer = serverURL, versionCookie = cookie
         async let a = fetchAgents()
         async let d = fetchDevicesLegacy()
@@ -785,6 +803,11 @@ public final class AppModel: ObservableObject {
 
     // MARK: 实时任务事件（SSE，断线续接 + 去重）
     private func invalidateEventIdentity() {
+        NexusRemoteConfigStore.shared.reset()
+        #if os(iOS)
+        NexusUIResponsivenessMonitor.shared.stop()
+        #endif
+        Task { await NexusRemoteDiagnostics.shared.clearSession() }
         eventTask?.cancel(); eventTask = nil
         eventStreamGeneration = UUID()
         eventAuthorizedServer = nil; eventAuthorizedCookie = nil

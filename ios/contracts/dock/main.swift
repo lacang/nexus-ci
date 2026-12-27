@@ -11,10 +11,11 @@ func require(_ condition: @autoclosure () -> Bool, _ name: String) {
 
 require(NexusDockDestination.allCases.count == 4, "four fixed routes")
 require(Set(NexusDockDestination.allCases.map(\.rawValue)).count == 4, "unique stable IDs")
-for bits in 0..<16 {
-    let feature = bits & 1 != 0, aux = bits & 2 != 0, quick = bits & 4 != 0, dsh = bits & 8 != 0
-    let route = NexusDockDestination.resolve(featureHub: feature, auxiliaryTab: aux, quick: quick, dshChat: dsh)
-    let expected: NexusDockDestination = feature || aux ? .features : (dsh ? .dsh : (quick ? .home : .agent))
+require(NexusDockDestination.allCases == [.agent,.home,.dsh,.features],"Dot, short chat, Agent, More order")
+for bits in 0..<32 {
+    let feature = bits & 1 != 0, aux = bits & 2 != 0, quick = bits & 4 != 0, dsh = bits & 8 != 0, workbench = bits & 16 != 0
+    let route = NexusDockDestination.resolve(featureHub: feature, auxiliaryTab: aux, quick: quick, dshChat: dsh, workbench:workbench)
+    let expected: NexusDockDestination = feature || aux ? .features : (dsh || workbench ? .dsh : (quick ? .home : .agent))
     require(route == expected, "authoritative selection \(bits)")
     require(NexusDockDestination.allCases.filter { $0 == route }.count == 1, "one glass shape \(bits)")
 }
@@ -114,26 +115,26 @@ for origin in 0..<4 {
     }
 }
 let start=center(0),move=CGPoint(x:start.x+12,y:25)
-require(NexusDockDragPolicy.begin(selection:.agent,start:start,current:move,size:rail)==nil,"non-selected start does not grab glass")
-require(NexusDockDragPolicy.begin(selection:.home,start:start,current:CGPoint(x:start.x+3,y:45),size:rail)==nil,"vertical or diagonal drag rejected")
-require(NexusDockDragPolicy.begin(selection:.home,start:CGPoint(x:slotWidth+2,y:25),current:CGPoint(x:stride+14,y:25),size:rail)==nil,"start in gap does not grab glass")
-if var drag=NexusDockDragPolicy.begin(selection:.home,start:start,current:move,size:rail) {
+require(NexusDockDragPolicy.begin(selection:.home,start:start,current:move,size:rail)==nil,"non-selected start does not grab glass")
+require(NexusDockDragPolicy.begin(selection:.agent,start:start,current:CGPoint(x:start.x+3,y:45),size:rail)==nil,"vertical or diagonal drag rejected")
+require(NexusDockDragPolicy.begin(selection:.agent,start:CGPoint(x:slotWidth+2,y:25),current:CGPoint(x:stride+14,y:25),size:rail)==nil,"start in gap does not grab glass")
+if var drag=NexusDockDragPolicy.begin(selection:.agent,start:start,current:move,size:rail) {
     require(drag.update(CGPoint(x:start.x+stride*1.4,y:25),railSize:rail)!>1.39,"forward follows")
     require(drag.update(CGPoint(x:start.x+stride*0.3,y:25),railSize:rail)!<0.31,"reverse follows without snapping")
-    require(drag.release(start,railSize:rail,selection:.home)==nil,"return to origin cancels")
-    require(drag.release(center(2),railSize:rail,selection:.home)==nil,"cancelled release cannot later commit")
+    require(drag.release(start,railSize:rail,selection:.agent)==nil,"return to origin cancels")
+    require(drag.release(center(2),railSize:rail,selection:.agent)==nil,"cancelled release cannot later commit")
 } else {fatalError("expected drag")}
 for invalid in [CGPoint(x:slotWidth+2,y:25),CGPoint(x:341,y:25),CGPoint(x:20,y:54)] {
-    var drag=NexusDockDragPolicy.begin(selection:.home,start:start,current:move,size:rail)!
-    require(drag.release(invalid,railSize:rail,selection:.home)==nil,"release in gap/outside cancels")
-    require(drag.release(center(2),railSize:rail,selection:.home)==nil,"invalid release cannot later commit")
+    var drag=NexusDockDragPolicy.begin(selection:.agent,start:start,current:move,size:rail)!
+    require(drag.release(invalid,railSize:rail,selection:.agent)==nil,"release in gap/outside cancels")
+    require(drag.release(center(2),railSize:rail,selection:.agent)==nil,"invalid release cannot later commit")
 }
-var left=NexusDockDragPolicy.begin(selection:.home,start:start,current:move,size:rail)!
+var left=NexusDockDragPolicy.begin(selection:.agent,start:start,current:move,size:rail)!
 require(left.update(CGPoint(x:100,y:100),railSize:rail)==nil,"vertical departure cancels immediately")
 require(left.update(center(2),railSize:rail)==nil,"re-entry after vertical cancellation not armed")
-require(left.release(center(2),railSize:rail,selection:.home)==nil,"no route after vertical departure")
-var resized=NexusDockDragPolicy.begin(selection:.home,start:start,current:move,size:rail)!
-require(resized.release(center(2),railSize:CGSize(width:400,height:50),selection:.home)==nil,"rail resize cancels")
-var changed=NexusDockDragPolicy.begin(selection:.home,start:start,current:move,size:rail)!
-require(changed.release(center(2),railSize:rail,selection:.agent)==nil,"external selected route change cancels")
+require(left.release(center(2),railSize:rail,selection:.agent)==nil,"no route after vertical departure")
+var resized=NexusDockDragPolicy.begin(selection:.agent,start:start,current:move,size:rail)!
+require(resized.release(center(2),railSize:CGSize(width:400,height:50),selection:.agent)==nil,"rail resize cancels")
+var changed=NexusDockDragPolicy.begin(selection:.agent,start:start,current:move,size:rail)!
+require(changed.release(center(2),railSize:rail,selection:.home)==nil,"external selected route change cancels")
 print("Dock glass contracts: \(checked)/\(checked)")

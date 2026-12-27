@@ -24,7 +24,7 @@ struct QuickThread: Identifiable {
         guard enabled,let text=rows.first(where:{$0.role=="user" && !$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty})?.text else {return "新对话"}
         let sensitive = #"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:password|密码|密钥|secret|api[_ -]?key|token)\s*[:=]|\b(?:sk-|ghp_|github_pat_)\S+)"#
         if text.range(of:sensitive,options:.regularExpression) != nil {return "新对话"}
-        return String(text.split(whereSeparator:{$0.isWhitespace}).joined(separator:" ").prefix(30))
+        return NexusQuickTitle.make(text)
     }
 }
 /// This is a local gateway receipt, not a promise about provider-side execution or billing.
@@ -71,6 +71,7 @@ struct QuickStopWatch:Identifiable {
     @Published var error: String?
     @Published var skills = [NexusLocalSkill]()
     @Published var sharedScope: SharedScope?
+    private var scopeByThread=[UUID:SharedScope]()
     private var imageSlotIDs:[UUID]=[]
     @Published var images = [Data]() { didSet {
         imageSlotIDs=NexusDraftImageSlot.keys(old:oldValue,oldKeys:imageSlotIDs,new:images)
@@ -95,20 +96,41 @@ struct QuickStopWatch:Identifiable {
     func ownsSyncArchive(_ server:String)->Bool{archiveServer==server && archiveURL != nil}
     private var restoring = false
     private var saveJob: Task<Void,Never>?
-    func activateHistory(_ server: String) {
-        guard archiveServer != server, !busy else { return }
-        saveJob?.cancel()
-        restoring = true; defer { restoring = false }
-        archiveServer = server; archiveURL = nil
-        current = QuickThread();history = [];images = [];failed = nil;failedImages = [];sharedScope = nil
-        do {
-            let url = try QuickArchive.url(for:server)
-            if let snapshot = try QuickArchive.load(url) {
-                current = snapshot.current;history = snapshot.history;images = snapshot.images
-                failed = snapshot.failed;failedImages = snapshot.failedImages
+    @Published private(set) var historyLoading=false
+    private var historyLoadToken=UUID()
+    private var requestedArchiveServer:String?
+    func activateHistory(_ server: String) async {
+        if archiveServer == server{return}
+        if historyLoading && requestedArchiveServer==server {
+            while historyLoading && requestedArchiveServer==server && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds:30_000_000)
             }
-            archiveURL = url; archiveWarning = nil
-        } catch { archiveWarning = "本机历史读取失败，旧档案未覆盖。" }
+            return
+        }
+        guard !busy else{return}
+        saveJob?.cancel();restoring=true
+        let token=UUID();historyLoadToken=token;requestedArchiveServer=server;historyLoading=true
+        archiveServer=nil;archiveURL=nil;scopeByThread.removeAll()
+        current=QuickThread();history=[];images=[];failed=nil;failedImages=[];sharedScope=nil
+        defer {
+            if historyLoadToken==token {restoring=false;historyLoading=false;requestedArchiveServer=nil}
+        }
+        do {
+            // Read/decode the potentially 64MB local archive away from the UI actor.
+            let loaded=try await Task.detached(priority:.utility){
+                let url=try QuickArchive.url(for:server)
+                return (url,try QuickArchive.load(url))
+            }.value
+            guard historyLoadToken==token,requestedArchiveServer==server else{return}
+            if let snapshot=loaded.1 {
+                current=snapshot.current;history=snapshot.history;images=snapshot.images
+                failed=snapshot.failed;failedImages=snapshot.failedImages
+            }
+            archiveServer=server;archiveURL=loaded.0;archiveWarning=nil
+        } catch {
+            guard historyLoadToken==token,requestedArchiveServer==server else{return}
+            archiveServer=server;archiveWarning="本机历史读取失败，旧档案未覆盖。"
+        }
     }
     func scheduleSave() {
         guard !restoring, let url = archiveURL else { return }
@@ -123,14 +145,14 @@ struct QuickStopWatch:Identifiable {
         }
     }
     func clearHistory() {
-        guard !busy, !([current] + history).contains(where: { !privacyPermits($0) }) else { archiveWarning = "先解锁受保护的对话，再清除本机历史。"; return }
+        guard !historyLoading,!busy, !([current] + history).contains(where: { !privacyPermits($0) }) else { archiveWarning = "先解锁受保护的对话，再清除本机历史。"; return }
         saveJob?.cancel()
         restoring = true; defer { restoring = false }
         if let url = archiveURL {
             do { if FileManager.default.fileExists(atPath:url.path) { try FileManager.default.removeItem(at:url) } }
             catch { archiveWarning = "删除本机历史失败"; return }
         }
-        current = QuickThread();history = [];images = [];failed = nil;failedImages = [];sharedScope = nil;archiveWarning = nil
+        current = QuickThread();history = [];images = [];failed = nil;failedImages = [];sharedScope = nil;scopeByThread.removeAll();archiveWarning = nil
     }
     func hasHistory(for server: String) -> Bool { archiveServer == server }
     func privacyKey(_ thread: QuickThread) -> String? {
@@ -147,7 +169,10 @@ struct QuickStopWatch:Identifiable {
     }
 
     func change(_ thread:QuickThread) {
-        guard !busy else { return }
+        guard !historyLoading,!busy else { return }
+        if let scope=sharedScope,!scope.containsHealth{scopeByThread[current.id]=scope}
+        else{scopeByThread.removeValue(forKey:current.id)}
+        if scopeByThread.count>64{scopeByThread.removeAll()}
         history.removeAll { $0.id == thread.id }
         if !current.temporary && (!current.rows.isEmpty || !current.draft.isEmpty || !images.isEmpty || failed != nil) {
             var old = current
@@ -157,7 +182,7 @@ struct QuickStopWatch:Identifiable {
         current = thread
         current.attachedImages = []; current.failedText = nil; current.failedAttachments = []
         failed = thread.failedText; failedImages = thread.failedAttachments; error = nil; skills = []
-        images = thread.attachedImages; sharedScope = nil
+        images = thread.attachedImages; sharedScope = scopeByThread[thread.id]
     }
     func visibleStops(_ app:AppModel)->[QuickStopWatch] {
         guard app.authenticated,!app.locked,let cookie=app.client.cookie,app.chatPrivacyPermits("quick",current.id.uuidString) else{return []}
@@ -270,13 +295,18 @@ struct QuickStopWatch:Identifiable {
         if !effort.isEmpty && !(caps[provider]?[model] ?? []).contains(effort) {
             error="此模型没有声明支持所选推理档位。请重新选择，或改为自动；消息尚未发送。";return
         }
-        if usesComposer, let scope = sharedScope, !scope.matches(provider, model, app.provider(provider)?.base_url ?? "",in:app) {
-            sharedScope = nil
-            error = "模型已切换，原共享授权失效，请重新选择。"
-            return
+        // A selected scope belongs only to the active short conversation. Both text and
+        // explicitly connected voice use a fresh one-use nonce; unsent attachments remain composer-only.
+        var scope:SharedScope?
+        if !voiceChatOnly,let prior=sharedScope {
+            guard prior.matches(provider,model,app.provider(provider)?.base_url ?? "",in:app) else {
+                sharedScope=nil;error="共享授权已变化，请重新选择。";return
+            }
+            if prior.containsHealth {scope=prior;sharedScope=nil}
+            else if let renewed=prior.renewed(in:app){scope=renewed;sharedScope=renewed}
+            else{sharedScope=nil;error="共享授权已变化，请重新选择。";return}
         }
-        let scope = usesComposer ? sharedScope : nil
-        if usesComposer { sharedScope = nil; failed = nil; failedImages = [] }
+        if usesComposer { failed = nil; failedImages = [] }
         let token = requestID ?? UUID(); run = token
         busy = true; error = nil; status = "正在思考…"
         defer { if run == token { busy = false; pending = ""; status = ""; sid = nil; activeClient=nil } }
@@ -336,7 +366,7 @@ struct QuickStopWatch:Identifiable {
             if let scope, !scope.matches(route,selection,app.provider(route)?.base_url ?? "",in:app) { throw URLError(.userAuthenticationRequired) }
             var body:[String:Any] = ["text":question,"request_id":token.uuidString,"expected_route":target.request]
             if voiceChatOnly {body["voice_chat_only"]=true;body["max_tokens"]=480}
-            if let scope { body["shared_scope"] = scope.payload }
+            if let scope { body["shared_scope"] = scope.payload; body["allow_text_tool_fallback"] = true }
             if !instructions.isEmpty { body["system"] = instructions }
             // Context permissions do not depend on model-metadata discovery. Keep the
             // question distinct and send only correctly attributed, bounded text rows.
@@ -404,6 +434,9 @@ struct QuickStopWatch:Identifiable {
     }
 }
 struct QuickChat: View {
+    @ObservedObject private var remoteConfig=NexusRemoteConfigStore.shared
+    @ObservedObject private var globalSearch=NexusGlobalSearchNavigation.shared
+    @State private var showHandoff=false
     @ObservedObject var model:AppModel
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     @ObservedObject var q:QuickStore
@@ -531,11 +564,10 @@ struct QuickChat: View {
             savedReply=NexusSavedDocument(title:String(text.prefix(48)),text:text,source:"普通短对话回复")
         }
     }
-    private func saveReply(_ doc:NexusSavedDocument)->Bool {
+    private func saveReplyAllowed()->Bool {
         guard savedReplySession==q.current.id,savedReplyServer==model.serverURL,currentPermits,
               let key=currentKey,!privacy.isProtected(key),!q.current.temporary else {return false}
-        do{try NexusDocumentStore.add(doc,server:savedReplyServer);return true}
-        catch{q.error="资料保存失败："+error.localizedDescription;return false}
+        return true
     }
     private func relockCurrent(_ key: String) {
         guard privacy.protect(key) else { q.error = privacy.lastError; return }
@@ -568,10 +600,12 @@ struct QuickChat: View {
     private var quickContent: some View {
         VStack(spacing:0) {
             header.zIndex(2)
-            if let key = currentKey, !currentPermits {
+            if q.historyLoading {
+                ProgressView().frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else if let key = currentKey, !currentPermits {
                 NexusChatPrivacyGate(key: key, onUnlocked: {})
             } else if currentPermits {
-                ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,conversationKey:"quick:"+q.current.id.uuidString,receiptModel:model,receiptContext:q.sid.map{NexusReceiptContext(scope:"quick",session:$0,provider:true,privacySession:q.current.id.uuidString)},scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction)
+                ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,conversationKey:"quick:"+q.current.id.uuidString,receiptModel:model,receiptContext:q.sid.map{NexusReceiptContext(scope:"quick",session:$0,provider:true,privacySession:q.current.id.uuidString)},scrollTarget:findTarget ?? globalSearch.quickAnchor(server:model.serverURL,owner:model.cookie,thread:q.current.id),openingText:remoteConfig.shortWelcome,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction)
                     .id(q.current.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped().contentShape(Rectangle())
                 composer.zIndex(1)
             } else { Text("无法确认会话身份，暂不可访问。").foregroundStyle(.secondary) }
@@ -608,8 +642,9 @@ struct QuickChat: View {
             .sheet(isPresented:$archive) { threads }
             .sheet(isPresented:$compareModels) { ModelComparisonView(app:model) }
             .sheet(item:$reanswer){value in ModelReanswerView(app:model,sourceProvider:value.provider,sourceModel:value.model,question:value.question,originalAnswer:value.original,permits:{canReanswer(value)})}
-            .sheet(item:$savedReply) { reply in NexusDocumentEditor(draft:reply,model:model,onSave:saveReply) }
+            .sheet(item:$savedReply) { reply in NexusRemoteDocumentSaveView(document:reply,model:model,allowed:saveReplyAllowed) }
             .sheet(isPresented:$syncHistory) { QuickHistorySyncView(app:model,q:q) }
+            .sheet(isPresented:$showHandoff) { NexusWorkbenchHandoffView(model:model,q:q) }
 
     }
     private var quickSharing: some View {
@@ -673,7 +708,7 @@ struct QuickChat: View {
             }
             .task {
                 guard model.authenticated else { return }
-                q.activateHistory(model.serverURL)
+                await q.activateHistory(model.serverURL)
                 await model.refreshProviders()
                 if q.model.isEmpty {
                     let prefs = ModelPreferences.load()
@@ -693,7 +728,7 @@ struct QuickChat: View {
     var header:some View {
         NexusGlassControlGroup(spacing: 8) {
         HStack {
-            Button { archive = true } label: { Image(systemName:"line.3.horizontal").frame(width:44,height:44).contentShape(Rectangle()).nexusControlGlass() }.accessibilityLabel("短对话记录").accessibilityIdentifier("home.history")
+            Button { model.drawerOpen=true } label: { Image(systemName:"line.3.horizontal").frame(width:44,height:44).contentShape(Rectangle()).nexusControlGlass() }.accessibilityLabel("短对话记录").accessibilityIdentifier("home.history")
             if currentPermits {
                 Text(q.current.temporary ? "临时对话" : (q.provider.isEmpty ? "天枢" : model.providerName(q.provider)))
                     .font(.headline).lineLimit(1).truncationMode(.tail)
@@ -726,6 +761,7 @@ struct QuickChat: View {
                     }
                     if let value=alternateQuestion {Button("其他模型重新回答"){reanswer=value}.disabled(q.busy)}
                     if currentPermits {
+                        Button("转为长任务"){showHandoff=true}.disabled(!canExportChat || q.busy || q.current.rows.isEmpty)
                         Button("导出本机会话") { exportOrigin = actionOrigin; showConversationExport = canExportChat }
                             .disabled(!canExportChat || q.current.rows.isEmpty)
                         Button("在会话中查找") {
@@ -827,7 +863,7 @@ struct QuickChat: View {
             ChatInput(text:$q.current.draft,streaming:q.busy,hasFiles:!q.images.isEmpty,image:{photoTicket=ticket();album=photoTicket != nil},file:{fileTicket=ticket();importing=fileTicket != nil},camera:{
                 guard let t = ticket() else { return }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) { cameraTicket=t;camera=true } else { q.error="相机不可用" }
-            },skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},microphone:{speechTicket=ticket();dictating=speechTicket != nil},dictationScope:inlineScope,pasteImage:{ guard let t=ticket() else {return}; if let image = UIPasteboard.general.image { add(image,origin:t) } else { q.error = "剪贴板没有图片" } },submit:submit)
+            },skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},microphone:{speechTicket=ticket();dictating=speechTicket != nil},dictationScope:inlineScope,promptText:remoteConfig.chatPlaceholder,pasteImage:{ guard let t=ticket() else {return}; if let image = UIPasteboard.general.image { add(image,origin:t) } else { q.error = "剪贴板没有图片" } },submit:submit)
                 .photosPicker(isPresented:$album,selection:$photo,matching:.images)
                 .onChange(of:photo) { item in
                     guard let item, let origin = photoTicket, accepts(origin) else { return }
@@ -847,7 +883,7 @@ struct QuickChat: View {
                 .sheet(isPresented:$camera) { [origin=cameraTicket] in NexusCameraPicker { image in guard origin == cameraTicket, accepts(origin) else { return }; add(image,origin:origin); cameraTicket=nil } }
                 .sheet(isPresented:$dictating) { [origin=speechTicket] in NexusDictationSheet(startInRawMode:true) { words in guard origin == speechTicket, accepts(origin) else { return }; speechTicket=nil; q.current.draft += words } }
             #else
-            ChatInput(text:$q.current.draft,streaming:q.busy,skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},submit:submit)
+            ChatInput(text:$q.current.draft,streaming:q.busy,skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},promptText:remoteConfig.chatPlaceholder,submit:submit)
             #endif
             composerTools
         }.padding(.top,5).nexusControlGlass(radius:28, interactive:false).padding(.horizontal,12).padding(.bottom,5)

@@ -21,6 +21,11 @@ struct OpsCenterView: View {
         let incidentIDs = Set(model.incidents.map(\.id))
         return model.attention.filter { item in
             guard item.resolved != true else { return false }
+            guard ["incident","alert","task"].contains(item.kind ?? "") || item.need_user == true && ["approval","question"].contains(item.kind ?? "") else { return false }
+            // Legacy servers mislabeled unread completion messages as attention.
+            if item.source == "dsh" || item.source == "hermes" {
+                if item.kind == "message" { return false }
+            }
             return !(item.source == "taiyi" && item.kind == "incident" && incidentIDs.contains(item.target?.id ?? item.id))
         }
     }
@@ -47,7 +52,9 @@ struct OpsCenterView: View {
                     }
                     if section == .attention {
                         attentionContent
-                        Section {
+                        Section("高级") {
+                            NavigationLink { NexusTechnicalSchedulesView(model:model) } label: { Label("运维及待确认计划",systemImage:"calendar.badge.clock") }
+                            NavigationLink { NexusDiagnosticsView(model:model) } label: { Label("远程诊断",systemImage:"waveform.path.ecg") }
                             NavigationLink {
                                 DeviceOperationReceiptsView(model: model, scope: "ops")
                             } label: {
@@ -165,8 +172,18 @@ struct OpsCenterView: View {
     // MARK: 待处理
     @ViewBuilder
     private var attentionContent: some View {
-        if let err = model.opsError {
-            Section { ErrorBanner(err) { Task { await model.refreshOpsCenter() } } }
+        if model.opsError != nil {
+            Section { ErrorBanner("运维状态暂时无法核实") { Task { await model.refreshOpsCenter() } } }
+        }
+        Section {
+            HStack(spacing:12) {
+                Image(systemName: didInit && model.opsError == nil && model.oppsAllQuiet ? "checkmark.shield.fill" : attentionTotal > 0 ? "exclamationmark.triangle.fill" : "questionmark.circle")
+                    .font(.system(size:34)).foregroundStyle(attentionTotal > 0 ? Color.nexusWarning : model.oppsAllQuiet && didInit ? Color.nexusSuccess : Color.secondary)
+                VStack(alignment:.leading,spacing:5) {
+                    Text(attentionTotal>0 ? "有 \(attentionTotal) 项关注" : didInit && model.oppsAllQuiet ? "一切正常" : "状态核实中").font(.title2.bold())
+                    Text("未解决异常 \(openIncidents) · 需要你处理 \(model.incidents.filter {$0.resolved != true && $0.need_user == true}.count + additionalAttention.filter {$0.need_user == true}.count)").font(.caption).foregroundStyle(.secondary)
+                }
+            }.padding(.vertical,8)
         }
         if !didInit && model.opsError == nil {
             Section { LoadingRow("正在核实运维状态…") }
@@ -177,7 +194,7 @@ struct OpsCenterView: View {
         }
         if didInit && model.opsError == nil && model.oppsAllQuiet {
             Section {
-                EmptyStateView("当前安静", systemImage: "checkmark.circle", description: "没有需要处理的异常或提醒。")
+                Text("已接入来源没有需处理的异常或提醒。").font(.caption).foregroundStyle(.secondary)
             }
         }
         let incidents = model.incidents.sorted { a, b in
@@ -188,7 +205,7 @@ struct OpsCenterView: View {
         }
         if !incidents.isEmpty {
             Section(openIncidents == 0 ? "已处理的太医记录" : "太医异常") {
-                ForEach(incidents) { inc in
+                ForEach(incidents.filter { $0.resolved != true }) { inc in
                     IncidentRow(model: model, incident: inc) { t in
                         handleTarget(t)
                     } onResolve: {
@@ -198,6 +215,14 @@ struct OpsCenterView: View {
                     }
                 }
             }
+        }
+        let resolved = incidents.filter { $0.resolved == true }
+        if !resolved.isEmpty {
+            Section { DisclosureGroup("已解决记录（\(resolved.count)）") {
+                ForEach(resolved) { inc in
+                    IncidentRow(model:model,incident:inc,onTarget:{ t in handleTarget(t) },onResolve:{})
+                }
+            } }
         }
         if !additionalAttention.isEmpty {
             Section("关注项") {
@@ -314,8 +339,9 @@ struct IncidentRow: View {
                     Text(nexusTimeAgo(ts)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
                 }
             }
-            ForEach(nexusIncidentAnswers(incident)) { pair in
-                QARow(pair: pair)
+            if let summary = incident.what_happened, !summary.isEmpty { Text(summary).font(.subheadline) }
+            DisclosureGroup("诊断详情") {
+                ForEach(nexusIncidentAnswers(incident)) { pair in QARow(pair: pair) }
             }
             let related = nexusIncidentRelatedTargets(incident)
             if !related.isEmpty {
@@ -375,7 +401,10 @@ struct AttentionRow: View {
                 if let ts = item.ts { Text(nexusTimeAgo(ts)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
             }
             if permitted {
-                ForEach(nexusAttentionAnswers(item)) { pair in QARow(pair: pair) }
+                if let summary=item.what, !summary.isEmpty { Text(summary).font(.subheadline) }
+                DisclosureGroup("处理详情") {
+                    ForEach(nexusAttentionAnswers(item)) { pair in QARow(pair: pair) }
+                }
             }
             if item.target != nil {
                 Button {

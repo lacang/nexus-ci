@@ -704,6 +704,13 @@ public struct TaskV2: Codable, Identifiable, Equatable {
     public var deliverables: [TaskResultV2]?
     public var can_stop: Bool?
     public var source: String?
+    public var schedule_scope: String?
+    public var schedule_scope_source: String?
+    public var schedule: String?
+    public var next_run_at: Int?
+    public var last_run_at: Int?
+    public var enabled: Bool?
+    public var timestamp_warnings: [String]?
 }
 public struct TasksV2Response: Codable {
     public var tasks: [TaskV2]?
@@ -712,6 +719,116 @@ public struct TasksV2Response: Codable {
     public var errors: [String: String]?
     public var fetched_at: Int?
 }
+// Decode old server string dates and new normalized millisecond epochs without hiding rows.
+private extension KeyedDecodingContainer {
+    func taskTimestamp(_ key: Key, warnings: inout [String]) -> Int? {
+        guard contains(key), (try? decodeNil(forKey: key)) != true else { return nil }
+        let value = (try? decode(JSONValue.self, forKey: key))
+        if let result = value.flatMap(nexusTaskEpochMilliseconds) { return result }
+        warnings.append(key.stringValue)
+        return nil
+    }
+}
+private func nexusTaskEpochMilliseconds(_ value: JSONValue) -> Int? {
+    let n: Double?
+    if case .string(let text) = value {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let x = Double(s) { n = x }
+        else {
+            let f = ISO8601DateFormatter()
+            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            var date = f.date(from: s)
+            if date == nil {
+                f.formatOptions = [.withInternetDateTime]
+                date = f.date(from: s)
+            }
+            n = date?.timeIntervalSince1970
+        }
+    } else {
+        n = value.doubleValue
+    }
+    guard let n, n.isFinite, n > 0 else { return nil }
+    let ms = n > 100_000_000_000 ? n : n * 1000
+    guard ms < 253_402_300_799_000 else { return nil }
+    return Int(ms.rounded())
+}
+extension TaskV2 {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var warnings = (try? c.decode([String].self, forKey: .timestamp_warnings)) ?? []
+        id = try c.decode(String.self, forKey: .id)
+        session_id = try c.decodeIfPresent(String.self, forKey: .session_id)
+        session_agent = try c.decodeIfPresent(String.self, forKey: .session_agent)
+        agent = try c.decodeIfPresent(String.self, forKey: .agent)
+        device = try c.decodeIfPresent(String.self, forKey: .device)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        goal = try c.decodeIfPresent(String.self, forKey: .goal)
+        stage = try c.decodeIfPresent(String.self, forKey: .stage)
+        status = try c.decodeIfPresent(String.self, forKey: .status)
+        started_at = c.taskTimestamp( .started_at, warnings: &warnings)
+        updated_at = c.taskTimestamp( .updated_at, warnings: &warnings)
+        finished_at = c.taskTimestamp( .finished_at, warnings: &warnings)
+        elapsed_sec = try c.decodeIfPresent(Int.self, forKey: .elapsed_sec)
+        actions = try c.decodeIfPresent([TaskActionV2].self, forKey: .actions)
+        completed = try c.decodeIfPresent([String].self, forKey: .completed)
+        results = try c.decodeIfPresent([TaskResultV2].self, forKey: .results)
+        blockers = try c.decodeIfPresent([String].self, forKey: .blockers)
+        consumption = try c.decodeIfPresent(TaskConsumption.self, forKey: .consumption)
+        next_plan = try c.decodeIfPresent(String.self, forKey: .next_plan)
+        deliverables = try c.decodeIfPresent([TaskResultV2].self, forKey: .deliverables)
+        can_stop = try c.decodeIfPresent(Bool.self, forKey: .can_stop)
+        source = try c.decodeIfPresent(String.self, forKey: .source)
+        schedule_scope = try c.decodeIfPresent(String.self, forKey: .schedule_scope)
+        schedule_scope_source = try c.decodeIfPresent(String.self, forKey: .schedule_scope_source)
+        schedule = try c.decodeIfPresent(String.self, forKey: .schedule)
+        next_run_at = c.taskTimestamp( .next_run_at, warnings: &warnings)
+        last_run_at = c.taskTimestamp( .last_run_at, warnings: &warnings)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled)
+        timestamp_warnings = warnings.isEmpty ? nil : Array(Set(warnings)).sorted()
+    }
+}
+extension TasksV2Response {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var warnings = (try? c.decode([String: String].self, forKey: .errors)) ?? [:]
+        func rows(_ key: CodingKeys) throws -> [TaskV2]? {
+            guard c.contains(key), (try? c.decodeNil(forKey: key)) != true else { return nil }
+            guard var a = try? c.nestedUnkeyedContainer(forKey: key) else {
+                warnings[key.stringValue] = "列表格式异常"
+                return nil
+            }
+            var result: [TaskV2] = []
+            var invalid = 0
+            while !a.isAtEnd {
+                let item = try a.superDecoder()
+                if let task = try? TaskV2(from: item) { result.append(task) } else { invalid += 1 }
+            }
+            if invalid > 0 {
+                warnings["decode_" + key.stringValue] = "\(invalid) 项任务格式异常，其他任务仍可查看"
+            }
+            return result
+        }
+        tasks = try rows(.tasks)
+        scheduled = try rows(.scheduled)
+        history = try rows(.history)
+        var timestampWarnings: [String] = []
+        fetched_at = c.taskTimestamp(.fetched_at, warnings: &timestampWarnings)
+        if !timestampWarnings.isEmpty { warnings["decode_time"] = "更新时间格式异常" }
+        errors = warnings.isEmpty ? nil : warnings
+    }
+}
+extension TaskActionV2 {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var warnings: [String] = []
+        ts = c.taskTimestamp(.ts, warnings: &warnings)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        detail = try c.decodeIfPresent(String.self, forKey: .detail)
+        status = try c.decodeIfPresent(String.self, forKey: .status)
+    }
+}
+
 public struct TaskV2Event: Codable, Equatable {
     public var seq: Int?
     public var ts: Int?

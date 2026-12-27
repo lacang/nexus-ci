@@ -7,20 +7,27 @@ extension AppModel {
 
     // MARK: 任务中心 v2
     public func fetchTasksV2() async -> (value: TasksV2Response?, error: String?) {
+        let server=serverURL,login=cookie
+        func current()->Bool { authenticated && !locked && serverURL==server && cookie==login }
         do {
             let r: TasksV2Response = try await client.decode(TasksV2Response.self, path: "api/tasks/v2")
+            guard current() else {return (nil,"任务来源已变化")}
             return (r, nil)
         } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() }
-            return (tasksV2, e.errorDescription ?? "任务读取失败")
+            guard current() else{return (nil,"任务来源已变化")}
+            if e.statusCode == 401 { handleUnauthorized();return (nil,"登录已失效") }
+            return (tasksV2, "暂时无法读取任务，之前的记录仍可查看。")
         } catch {
+            guard current() else{return (nil,"任务来源已变化")}
             return (tasksV2, "任务读取失败")
         }
     }
 
     public func refreshTasksV2() async {
         guard authenticated, !locked else { return }
+        let server=serverURL,login=cookie
         let r = await fetchTasksV2()
+        guard authenticated, !locked, serverURL==server, cookie==login else{return}
         if let v = r.value { tasksV2 = v }
         tasksV2Error = r.error
     }

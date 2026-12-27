@@ -24,271 +24,106 @@ struct ChatDrawer: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var privacy = NexusChatPrivacy.shared
     @ObservedObject private var quickHistory: QuickStore
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @AppStorage("nexus.displayDensity") private var densityValue = 1
-    @State private var search = ""
-    @FocusState private var searchFocused: Bool
-    @State private var includeArchived = false
-    @AppStorage("nexus.drawer.pinnedNative.v1") private var pinnedNative = ""
-    // The root's reference gate arbitrates a horizontal drag and a Button's
-    // release synchronously, even when SwiftUI retains an old closure.
-    private let allowAction: () -> Bool
-    init(model: AppModel, allowAction: (() -> Bool)? = nil) {
-        self.model = model; self.quickHistory = model.quickStore
-        self.allowAction = allowAction ?? { model.drawerOpen }
+    @State private var includeArchived=false
+    @State private var historyKey=UUID()
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private let allowAction:()->Bool
+    init(model:AppModel,allowAction:(()->Bool)?=nil) {
+        self.model=model;self.quickHistory=model.quickStore
+        self.allowAction=allowAction ?? {model.drawerOpen}
     }
-    private var density: NexusDisplayDensity { .resolve(densityValue, accessibility: dynamicTypeSize.isAccessibilitySize) }
-    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private func row(_ title: String, _ symbol: String, active: Bool = false,
-                     subtitle: String? = nil, action: @escaping () -> Void) -> some View {
-        Button {
-            guard allowAction() else { return }
-            model.drawerOpen = false
-            model.showFeatureHub = false
-            action()
-        } label: {
-            HStack(spacing: 13) {
-                NexusGlyph(symbol: symbol, size: 20, selected: active).frame(width: 23)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    if let subtitle {
-                        Text(subtitle).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 0)
+    private func route(_ action:()->Void) {
+        guard allowAction() else{return}
+        model.drawerOpen=false;action()
+    }
+    private func row(_ title:String,_ symbol:String,active:Bool=false,action:@escaping ()->Void)->some View {
+        Button {route(action)} label:{
+            HStack(spacing:14){
+                NexusGlyph(symbol:symbol,size:23,selected:active).frame(width:28)
+                Text(title).font(NexusFont.body).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                Spacer(minLength:0)
+            }.padding(.horizontal,12).frame(minHeight:48)
+             .background(RoundedRectangle(cornerRadius:12).fill(active ? Color.chatFill:.clear))
+             .contentShape(Rectangle())
+        }.buttonStyle(NexusPressStyle()).accessibilityAddTraits(active ? .isSelected:[])
+    }
+    private var threads:[QuickThread] {
+        guard model.authenticated,!model.locked,quickHistory.hasHistory(for:model.serverURL) else{return []}
+        return ([quickHistory.current]+quickHistory.history.filter{$0.id != quickHistory.current.id}).filter{
+            !$0.temporary && (includeArchived || !$0.archived) &&
+                (!$0.rows.isEmpty || !$0.draft.isEmpty || !$0.attachedImages.isEmpty || $0.failedText != nil ||
+                 ($0.id == quickHistory.current.id && (!quickHistory.images.isEmpty || quickHistory.failed != nil)))
+        }.enumerated().sorted { a,b in
+            let ap=quickHistory.privacyPermits(a.element),bp=quickHistory.privacyPermits(b.element)
+            let pinA=ap && a.element.pinned && !a.element.archived, pinB=bp && b.element.pinned && !b.element.archived
+            if pinA != pinB{return pinA}
+            let at=ap ? (a.element.rows.last?.ts ?? 0):0,bt=bp ? (b.element.rows.last?.ts ?? 0):0
+            return at==bt ? a.offset<b.offset:at>bt
+        }.map(\.element)
+    }
+    var body:some View {
+        VStack(spacing:5) {
+            HStack {
+                Spacer()
+                Button { if allowAction(){model.drawerOpen=false} } label:{NexusControlIcon(symbol:"xmark",size:17).nexusControlGlass(radius:22)}
+                    .buttonStyle(NexusPressStyle()).accessibilityLabel("关闭侧栏").keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, 12).padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 4 : 0).frame(minHeight: density.rowHeight)
-            .background(RoundedRectangle(cornerRadius: 13).fill(active ? Color.chatFill : .clear))
-            .contentShape(Rectangle())
-        }.buttonStyle(NexusPressStyle()).accessibilityAddTraits(active ? .isSelected : [])
-            .accessibilityLabel(subtitle.map { title + "，" + $0 } ?? title)
-    }
-
-    var body: some View {
-        VStack(spacing: 6) {
-            drawerSearchControls
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    if query.isEmpty {
-                        row("Dot", "sparkles", active: model.selectedTab == .dot && !model.quick && !model.showNativeWorkbench) { model.selectedTab = .dot }
-                        row("工作台", "rectangle.stack", active: model.showNativeWorkbench) { model.openNativeWorkbench() }
-                        #if os(iOS)
-                        row("Hermes 原版网页", "globe", subtitle: "不受本机隐私锁保护") { model.openWeb(.hermes) }
-                        row("DSH", "laptopcomputer") { model.openDSHWebHub() }
-                        #endif
-                        row("任务", "checklist", active: model.selectedTab == .tasks) { model.selectedTab = .tasks }
-                        row("工程", "folder", active: model.selectedTab == .projects) { model.selectedTab = .projects }
-                        row("设备", "desktopcomputer", active: model.selectedTab == .devices) { model.selectedTab = .devices }
-                        Divider().padding(.vertical, 10)
-                    } else {
-                        Text("搜索已加载的原生短对话、Hermes 与普通模型会话；独立原版网页不在此范围。")
-                            .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).padding(12)
+                LazyVStack(alignment:.leading,spacing:3) {
+                    row("首页","house",active:model.quick){model.openShortConversation()}
+                    row("Dot","sparkles",active:model.selectedTab == .dot && !model.quick && !model.showNativeWorkbench && !model.showFeatureHub){
+                        model.showFeatureHub=false;model.showDSHWebHub=false;model.selectedTab = .dot
                     }
-                    recent
+                    row("Agent","terminal",active:model.showNativeWorkbench){model.openNativeWorkbench()}
+                    row("更多","circle.grid.2x2.fill",active:model.showFeatureHub){model.showFeatureHub=true}
+                    HStack {
+                        Text("聊天").font(.headline).padding(.leading,12)
+                        Spacer()
+                        Button { if allowAction(){includeArchived.toggle()} } label:{Image(systemName:includeArchived ? "archivebox.fill":"archivebox").frame(width:44,height:44)}
+                            .buttonStyle(NexusPressStyle()).accessibilityLabel(includeArchived ? "隐藏归档":"包含归档")
+                    }.padding(.top,20)
+                    if quickHistory.historyLoading {ProgressView().padding(.leading,12)}
+                    else if threads.isEmpty {Text("暂无短会话").font(.caption).foregroundStyle(.secondary).padding(12)}
+                    ForEach(threads){thread in
+                        let readable=quickHistory.privacyPermits(thread)
+                        let title=readable ? thread.name:"受保护会话"
+                        row(title,readable ? (thread.pinned ? "pin.fill":"bubble.left"):"lock",
+                            active:model.quick && thread.id==quickHistory.current.id) {
+                            guard quickHistory.hasHistory(for:model.serverURL),!quickHistory.busy else{return}
+                            if quickHistory.current.id != thread.id {quickHistory.change(thread)}
+                            model.openShortConversation()
+                        }.disabled(quickHistory.busy)
+                        .contextMenu {
+                            if readable && !thread.archived {
+                                Button(thread.pinned ? "取消置顶":"置顶"){
+                                    guard allowAction(),quickHistory.hasHistory(for:model.serverURL),!quickHistory.busy,quickHistory.privacyPermits(thread) else{return}
+                                    if quickHistory.current.id==thread.id {quickHistory.current.pinned.toggle()}
+                                    else if let i=quickHistory.history.firstIndex(where:{$0.id==thread.id}){quickHistory.history[i].pinned.toggle()}
+                                }
+                            }
+                        }
+                    }
                 }
             }.scrollDismissesKeyboard(.interactively)
-            Divider()
             HStack {
-                VStack(alignment: .leading, spacing: 0) {
-                    row("设置", "gearshape") { model.showSettings = true }
-                    if model.authenticated { Text("本机已登录").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).padding(.leading, 48) }
-                }
-                Button {
-                    guard allowAction() else { return }
-                    model.drawerOpen = false
-                    model.presentOps(.attention)
-                } label: {
-                    NexusControlIcon(symbol: model.unread > 0 ? "bell.badge" : "bell").nexusControlGlass(radius: 22)
-                }.buttonStyle(NexusPressStyle()).accessibilityLabel(model.unread > 0 ? "运维消息，未读 \(model.unread) 条" : "运维消息，无未读")
-            }
+                Button { route {
+                    guard !quickHistory.busy,!quickHistory.historyLoading else{return}
+                    quickHistory.change(QuickThread());model.openShortConversation()
+                } } label: {Label("新建",systemImage:"square.and.pencil").padding(.vertical,12).padding(.horizontal,18).foregroundStyle(Color.nexusOnAccent).background(Color.nexusAccent,in:Capsule())}
+                    .buttonStyle(NexusPressStyle()).disabled(quickHistory.busy || quickHistory.historyLoading)
+                Spacer()
+                HStack(spacing:8) {
+                    Button { route {NexusGlobalSearchNavigation.shared.presented=true} } label:{NexusControlIcon(symbol:"magnifyingglass")}.accessibilityLabel("全局搜索")
+                    Button { route {model.showSettings=true} } label:{NexusControlIcon(symbol:"person.crop.circle")}.accessibilityLabel("账户与设置")
+                }.padding(.horizontal,8).nexusControlGlass(radius:25)
+            }.padding(.top,6).padding(.bottom,4)
         }
-        .padding(.horizontal, 14).padding(.top, 10)
+        .padding(.horizontal,14).padding(.top,10)
         .foregroundStyle(Color.primary)
-        .accessibilityAction(.escape) { searchFocused = false; model.drawerOpen = false }
-        .onChange(of:model.drawerOpen) { open in
-            if !open { searchFocused = false }
-        }
-        .onDisappear { searchFocused = false }
-        .task(id: model.drawerOpen) {
-            // A canceled partial edge reveal must not load sessions or make
-            // new network calls. Fetch only once the logical drawer opens.
-            guard model.drawerOpen, model.authenticated, !model.locked else { return }
-            quickHistory.activateHistory(model.serverURL)
-            if model.chatSessions["hermes"] == nil { await model.loadSessions("hermes") }
-        }
-    }
-
-    private var drawerSearchControls: some View {
-        NexusGlassControlGroup(spacing: 6) {
-            HStack(spacing: 5) {
-                HStack(spacing: 6) {
-                    NexusGlyph(symbol: "magnifyingglass", size: 18).foregroundStyle(Color.nexusTextSecondary)
-                    TextField("搜索对话", text: $search,
-                              prompt: Text("搜索对话").foregroundColor(Color.nexusTextSecondary))
-                        .textFieldStyle(.plain).focused($searchFocused).accessibilityLabel("搜索已加载的原生对话")
-                    if !search.isEmpty {
-                        Button { if allowAction() { search = "" } } label: { NexusControlIcon(symbol: "xmark.circle.fill", size: 15) }
-                            .buttonStyle(NexusPressStyle()).accessibilityLabel("清空对话搜索")
-                    }
-                }
-                .padding(.leading, 12).padding(.trailing, 4).frame(minHeight: 44)
-                .nexusControlGlass(radius: 24, interactive: false)
-                Button { if allowAction() { model.drawerOpen = false } } label: {
-                    NexusControlIcon(symbol: "xmark", size: 17).nexusControlGlass(radius: 22)
-                }.buttonStyle(NexusPressStyle()).accessibilityLabel("关闭侧栏")
-                    .accessibilityIdentifier("drawer.close").keyboardShortcut(.cancelAction)
-            }
-        }
-    }
-
-    private func periodLabel(_ title: String) -> some View {
-        Text(title).font(NexusFont.caption.weight(.medium)).foregroundStyle(Color.nexusTextSecondary)
-            .padding(.leading, 12).padding(.top, NexusSpace.sm)
-            .accessibilityAddTraits(.isHeader)
-    }
-    private func matched(_ text: String) -> Bool { text.localizedCaseInsensitiveContains(query) }
-    private var historyItems: [NexusDrawerHistoryItem] {
-        guard model.authenticated, !model.locked else { return [] }
-        let pins = Set(pinnedNative.split(separator:"\n").map(String.init))
-        var items = [NexusDrawerHistoryItem]()
-        if quickHistory.hasHistory(for:model.serverURL) {
-            let unique = [quickHistory.current] + quickHistory.history.filter { $0.id != quickHistory.current.id }
-            for t in unique where !t.temporary {
-                let current = t.id == quickHistory.current.id
-                guard !t.rows.isEmpty || !t.draft.isEmpty || !t.attachedImages.isEmpty || t.failedText != nil ||
-                        (current && (!quickHistory.images.isEmpty || quickHistory.failed != nil)) else { continue }
-                if t.archived && !includeArchived { continue }
-                let ok = quickHistory.privacyPermits(t)
-                guard query.isEmpty || (ok && (matched(t.name) || t.rows.contains { matched($0.text) })) else { continue }
-                items.append(.init(id:.quick(t.id),title:ok ? t.name : "受保护会话",source:"自由对话",
-                                   stamp:ok ? t.rows.last?.ts : nil,pinned:ok && t.pinned,archived:ok && t.archived,permitted:ok))
-            }
-        }
-        for p in model.providerSessions.keys.sorted() {
-            for sess in model.providerSessions[p] ?? [] {
-                let ok = model.chatPrivacyPermits("provider:" + p, sess.id)
-                guard query.isEmpty || (ok && matched(sess.title ?? "")) else { continue }
-                items.append(.init(id:.provider(p,sess.id),title:ok ? (sess.title ?? "新对话") : "受保护会话",
-                                   source:model.providerName(p),stamp:ok ? (sess.updated_at ?? sess.created_at) : nil,
-                                   pinned:ok && !pins.isEmpty && nativePinKey(.provider(p,sess.id),server:model.serverURL).map(pins.contains) == true,archived:false,permitted:ok))
-            }
-        }
-        for sess in model.chatSessions["hermes"] ?? [] {
-            let archived = model.sessionArchived("hermes",sess)
-            if archived && !includeArchived { continue }
-            let ok = model.chatPrivacyPermits("hermes",sess.id)
-            guard query.isEmpty || (ok && (matched(model.sessionTitle("hermes",sess)) || matched(sess.preview ?? ""))) else { continue }
-            items.append(.init(id:.hermes(sess.id),title:ok ? model.sessionTitle("hermes",sess) : "受保护会话",source:"Hermes",
-                               stamp:ok ? (sess.updated_at ?? sess.created_at) : nil,pinned:ok && !pins.isEmpty && nativePinKey(.hermes(sess.id),server:model.serverURL).map(pins.contains) == true,archived:ok && archived,permitted:ok))
-        }
-        return items
-    }
-
-    private func selected(_ id: NexusHistoryRoute) -> Bool {
-        switch id {
-        case .quick(let q): return model.quick && quickHistory.current.id == q
-        case .hermes(let s): return model.selectedTab == .chat && !model.showDSHWebHub && model.selectedEngine == .hermes && model.currentSessionId["hermes"] == s
-        case .provider(let p,let s): return model.selectedTab == .chat && !model.showDSHWebHub && model.selectedEngine == .provider(p) && model.providerCurrentSession[p] == s
-        }
-    }
-    private func busy(_ route: NexusHistoryRoute) -> Bool {
-        switch route {
-        case .quick: return quickHistory.busy
-        case .hermes: return model.streaming["hermes"] == true
-        case .provider(let p,_): return model.providerStreaming[p] == true
-        }
-    }
-    private func open(_ id: NexusHistoryRoute, server: String, login: String?) {
-        guard model.cookie == login, model.authenticated, !model.locked, server == model.serverURL, !busy(id) else { return }
-        switch id {
-        case .quick(let q):
-            guard quickHistory.hasHistory(for:server), let t = ([quickHistory.current] + quickHistory.history).first(where:{ $0.id == q && !$0.temporary }) else { return }
-            if quickHistory.current.id != q { quickHistory.change(t) }
-            model.selectedTab = .dot; model.quick = true
-        case .hermes(let sid):
-            guard (model.chatSessions["hermes"] ?? []).contains(where:{ $0.id == sid }) else { return }
-            model.selectedTab = .chat; model.showDSHWebHub = false; model.selectedEngine = .hermes; model.chatError = nil
-            UserDefaults.standard.set(ChatEngine.hermes.storageKey,forKey:"nexus.selectedEngine")
-            Task { guard model.cookie == login, model.authenticated, !model.locked, model.serverURL == server, model.selectedEngine == .hermes else { return }
-                await model.selectSession("hermes",sid) }
-        case .provider(let p,let sid):
-            guard (model.providerSessions[p] ?? []).contains(where:{ $0.id == sid }) else { return }
-            model.selectedTab = .chat; model.showDSHWebHub = false; model.selectedEngine = .provider(p); model.providerError = nil
-            UserDefaults.standard.set(ChatEngine.provider(p).storageKey,forKey:"nexus.selectedEngine")
-            Task { guard model.cookie == login, model.authenticated, !model.locked, model.serverURL == server, model.selectedEngine == .provider(p) else { return }
-                await model.selectProviderSession(p,sid) }
-        }
-    }
-    private func nativePinKey(_ route: NexusHistoryRoute, server: String) -> String? {
-        switch route {
-        case .quick: return nil // QuickArchive already owns this state; don't duplicate it.
-        case .hermes(let sid): return NexusChatPrivacyKey.make(server:server,scope:"hermes",session:sid)
-        case .provider(let p,let sid): return NexusChatPrivacyKey.make(server:server,scope:"provider:" + p,session:sid)
-        }
-    }
-    private func setPin(_ value: Bool, for id: NexusHistoryRoute, server: String, login: String?) {
-        guard allowAction(), model.cookie == login, model.authenticated, !model.locked, model.serverURL == server, !busy(id) else { return }
-        switch id {
-        case .quick(let q):
-            guard quickHistory.hasHistory(for:server) else { return }
-            if quickHistory.current.id == q {
-                guard !quickHistory.current.temporary, !quickHistory.current.archived, quickHistory.privacyPermits(quickHistory.current) else { return }
-                quickHistory.current.pinned = value
-            } else if let i = quickHistory.history.firstIndex(where:{ $0.id == q }) {
-                let t = quickHistory.history[i]
-                guard !t.temporary, !t.archived, quickHistory.privacyPermits(t) else { return }
-                quickHistory.history[i].pinned = value
-            }
-            return
-        case .hermes(let sid):
-            guard let s = (model.chatSessions["hermes"] ?? []).first(where:{ $0.id == sid }),
-                  !model.sessionArchived("hermes",s), model.chatPrivacyPermits("hermes",sid) else { return }
-        case .provider(let p,let sid):
-            guard (model.providerSessions[p] ?? []).contains(where:{ $0.id == sid }), model.chatPrivacyPermits("provider:" + p,sid) else { return }
-        }
-        guard let key = nativePinKey(id,server:server) else { return }
-        var saved = Set(pinnedNative.split(separator:"\n").map(String.init))
-        if value { saved.insert(key) } else { saved.remove(key) }
-        pinnedNative = saved.sorted().joined(separator:"\n")
-    }
-    @ViewBuilder private func historyRow(_ item:NexusDrawerHistoryItem, server:String) -> some View {
-        let login = model.cookie
-        let control = row(item.title,item.permitted ? (item.pinned ? "pin.fill":"bubble.left") : "lock",
-                          active:selected(item.id),subtitle:item.source) { open(item.id,server:server,login:login) }
-        if item.permitted && !item.archived {
-            let label = item.pinned ? "取消置顶" : "在本机置顶"
-            control.contextMenu {
-                Button { setPin(!item.pinned,for:item.id,server:server,login:login) } label: {
-                    Label(label,systemImage:item.pinned ? "pin.slash" : "pin")
-                }
-            }.accessibilityAction(named:Text(label)) { setPin(!item.pinned,for:item.id,server:server,login:login) }
-                .disabled(busy(item.id))
-        } else { control.disabled(busy(item.id)) }
-    }
-    @ViewBuilder private var recent: some View {
-        let groups = NexusDrawerHistoryItem.groups(historyItems)
-        let server = model.serverURL
-        let buckets = NexusDrawerHistoryItem.Bucket.allCases
-        HStack {
-            periodLabel(query.isEmpty ? "最近对话" : "搜索结果")
-            Spacer()
-            Button { guard allowAction() else { return }; includeArchived.toggle() } label: {
-                Image(systemName:includeArchived ? "archivebox.fill" : "archivebox").frame(width:44,height:44)
-            }.buttonStyle(NexusPressStyle()).accessibilityLabel(includeArchived ? "隐藏归档" : "包含归档")
-                .accessibilityAddTraits(includeArchived ? .isSelected : [])
-        }
-        if groups.isEmpty {
-            Text(query.isEmpty ? "暂无已加载的原生对话" : "已加载的对话中没有匹配项")
-                .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).padding(12)
-        }
-        ForEach(buckets,id:\.self) { bucket in
-            if let entries = groups[bucket], !entries.isEmpty {
-                periodLabel(bucket.rawValue)
-                ForEach(entries) { item in
-                    historyRow(item,server:server)
-                }
-            }
+        .accessibilityAction(.escape){model.drawerOpen=false}
+        .task(id:model.drawerOpen){
+            guard model.drawerOpen,model.authenticated,!model.locked else{return}
+            await quickHistory.activateHistory(model.serverURL)
         }
     }
 }
@@ -544,6 +379,7 @@ struct ChatRootView: View {
                     DotFace(active:model.dotStreaming || model.dotPreparing,mood:model.currentDotMood,
                             toolPose:DotToolPose.resolve(status:model.dotPendingStatus),connectionOnline:model.dotStatus?.online)
                         .frame(maxWidth:.infinity,maxHeight:.infinity).allowsHitTesting(false)
+                        .overlay(alignment:.top) { if model.dotStreaming || model.dotPreparing {NexusHeaderTypingDots().offset(y:-7)} }
                 }.accessibilityLabel("编辑 Dot 形象").accessibilityIdentifier("chat.avatar")
             } else {Image(systemName:"lock.shield").font(.title2).foregroundStyle(Color.nexusTextSecondary).accessibilityHidden(true)}
         } name:{
@@ -587,6 +423,7 @@ struct ChatRootView: View {
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(NexusFont.headline).lineLimit(1).minimumScaleFactor(0.8)
+                    if model.selectedEngine == .hermes && busy && !dot { NexusHeaderTypingDots() }
                     if dot && busy {
                         Text(model.dotPreparing ? "准备中" : "处理中")
                             .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
@@ -628,7 +465,7 @@ struct ChatRootView: View {
         if dot && currentPermits {
             Button {
                 if model.liveCall != nil { model.resumeLiveCall() }
-                else { classicVoiceContext=nil;showDotVoiceEntry=true }
+                else { model.beginLiveCall(mode:"dot") }
             } label: { NexusControlIcon(symbol: "waveform") }
                 // This voice conversation has an isolated direct-model route. The
                 // original agent may continue an explicitly handed-off task.
@@ -826,11 +663,7 @@ struct DotChat: View {
         .sheet(item: $selected) { AttachmentPreviewSheet(model: model, selection: $0) }
         .sheet(item: $saveRequest) { request in
             if sameAllowedSession(request.session, request.server) {
-                NexusDocumentEditor(draft: request.document,model:model) { document in
-                    guard sameAllowedSession(request.session, request.server) else { return false }
-                    do { try NexusDocumentStore.add(document, server: request.server); return true }
-                    catch { saveError = "本机资料空间写入失败。"; return false }
-                }
+                NexusRemoteDocumentSaveView(document:request.document,model:model,allowed:{sameAllowedSession(request.session,request.server)})
             }
         }
         .alert("保存未完成", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
@@ -919,6 +752,7 @@ struct ConversationFeed: View {
     var bannerText: String? = nil
     var bannerRetry: (() -> Void)? = nil
     var scrollTarget: UUID? = nil
+    var openingText: String = "有什么可以帮忙的？"
     var onEditUserMessage: ((String) -> Void)? = nil
     var onSaveReply: ((String) -> Void)? = nil
     var attachment: ((AttachmentItem) -> Void)? = nil
@@ -1074,7 +908,7 @@ struct ConversationFeed: View {
             })
             .overlay {
                 if messages.isEmpty && !streaming && pending.isEmpty && status.isEmpty {
-                    Text("有什么可以帮忙的？").font(.title2.weight(.semibold)).padding(.bottom, 52)
+                    Text(openingText).font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal,24).padding(.bottom,52)
                         .allowsHitTesting(false)
                 }
             }
@@ -1090,7 +924,12 @@ struct ConversationFeed: View {
                     }.buttonStyle(NexusPressStyle()).accessibilityLabel("回到最新消息").accessibilityIdentifier("chat.latest").padding(.bottom, 10)
                 }
             }
-            .onAppear { restore(proxy) }
+            .onAppear {
+                restore(proxy)
+                if let target=scrollTarget,let index=messages.firstIndex(where:{$0.id==target}) {
+                    following=false;proxy.scrollTo(visualID(index),anchor:.center)
+                }
+            }
             .onChange(of: conversationKey) { _ in
                 restorationPending = true; following = true; previousTail = ""; previousCount = 0
                 restore(proxy)
@@ -1139,6 +978,8 @@ struct ConversationFeed: View {
     var connectors: (() -> Void)? = nil
     var microphone: (() -> Void)? = nil // explicit raw recording only
     var dictationScope: (() -> NexusComposerScope?)? = nil
+    var promptText: String = "有问题随便问"
+    @FocusState private var inputFocused:Bool
     #if os(iOS)
     @StateObject private var inlineDictation=NexusInlineDictation()
     @State private var rawRecording=false
@@ -1166,7 +1007,7 @@ struct ConversationFeed: View {
         return false
         #endif
     }
-    private var composerExpanded:Bool {lineBucket>1 || dynamicTypeSize.isAccessibilitySize || voiceInputActive}
+    private var composerExpanded:Bool {inputFocused || lineBucket>1 || dynamicTypeSize.isAccessibilitySize || voiceInputActive}
     private var showInlineMicrophone:Bool {
         #if os(iOS)
         return !inlineDictation.engaged && !streaming && dictationScope?() != nil
@@ -1209,7 +1050,7 @@ struct ConversationFeed: View {
             }
         }
         .buttonStyle(NexusPressStyle())
-        .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.15), value: lineBucket)
+        .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.15), value: composerExpanded)
         #if os(iOS)
         .onChange(of:dictationScope?()) { _ in if inlineDictation.engaged {inlineDictation.invalidate()} }
         .onChange(of:streaming) { value in if value {inlineDictation.invalidate()} }
@@ -1297,7 +1138,8 @@ struct ConversationFeed: View {
     }
 
     private var editableField:some View {
-        TextField("发消息", text: $text, prompt: Text("发消息").foregroundColor(Color.nexusTextSecondary), axis:.vertical)
+        TextField(promptText, text: $text, prompt: Text(promptText).foregroundColor(Color.nexusTextSecondary), axis:.vertical)
+            .focused($inputFocused)
             .textFieldStyle(.plain).font(draftFont).lineLimit(1...7)
             .padding(.horizontal,composerExpanded ? 12:2).padding(.vertical,10).accessibilityIdentifier("composer.text")
     }
@@ -1522,3 +1364,15 @@ private struct DotInput: View {
     #endif
 }
 
+
+private struct NexusHeaderTypingDots:View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body:some View {
+        TimelineView(.animation(minimumInterval:0.12,paused:reduceMotion)){context in
+            HStack(spacing:3){ForEach(0..<3){index in
+                Circle().fill(Color.nexusAccent).frame(width:4,height:4)
+                    .opacity(reduceMotion ? 1 : 0.35+0.65*(sin(context.date.timeIntervalSinceReferenceDate*5-Double(index)*1.2)+1)/2)
+            }}
+        }.accessibilityLabel("正在回复")
+    }
+}

@@ -7,7 +7,7 @@ struct TasksView: View {
     @State private var readingTasks = false
 
     private var agents:[String] {
-        let rows=(model.tasksV2?.tasks ?? [])+(model.tasksV2?.scheduled ?? [])+(model.tasksV2?.history ?? [])
+        let rows=((model.tasksV2?.tasks ?? []) + (model.tasksV2?.history ?? [])).filter { $0.schedule_scope == "engineering" || $0.schedule_scope == nil && !["cron","scheduled","job"].contains($0.kind ?? "") }
         return Set(rows.compactMap(\.agent).filter{!$0.isEmpty}).union(agentFilter=="all" ? [] : [agentFilter]).sorted()
     }
     private struct RowKey:Hashable { let source:String; let task:String }
@@ -21,9 +21,9 @@ struct TasksView: View {
         }
     }
     private var filter: TaskV2Filter { TaskV2Filter(query: query, agent: agentFilter) }
-    private var running: [TaskV2] { filter.apply(model.tasksV2?.tasks ?? []) }
-    private var scheduled: [TaskV2] { filter.apply(model.tasksV2?.scheduled ?? []) }
-    private var history: [TaskV2] { filter.apply(model.tasksV2?.history ?? []) }
+    private var running: [TaskV2] { filter.apply((model.tasksV2?.tasks ?? []).filter { $0.schedule_scope == "engineering" || $0.schedule_scope == nil && !["cron","scheduled","job"].contains($0.kind ?? "") }) }
+    private var scheduled: [TaskV2] { filter.apply((model.tasksV2?.scheduled ?? []).filter { $0.schedule_scope == "engineering" }) }
+    private var history: [TaskV2] { filter.apply((model.tasksV2?.history ?? []).filter { $0.schedule_scope == "engineering" || $0.schedule_scope == nil && !["cron","scheduled","job"].contains($0.kind ?? "") }) }
 
     var body: some View {
         NavigationStack {
@@ -157,6 +157,7 @@ struct TaskV2Row: View {
                 }
                 Spacer()
                 Text(nexusTimeAgo(task.updated_at ?? task.started_at)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
+                if !(task.timestamp_warnings ?? []).isEmpty { Image(systemName:"clock.badge.exclamationmark").accessibilityLabel("部分时间不可读取").foregroundStyle(Color.nexusWarning) }
             }
             if let goal = task.goal, !goal.isEmpty, let title = task.title, !title.isEmpty, goal != title {
                 Text(goal).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).lineLimit(2)

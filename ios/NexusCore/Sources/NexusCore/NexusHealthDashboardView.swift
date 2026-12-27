@@ -40,21 +40,40 @@ enum NexusHealthWindow:Int,CaseIterable,Identifiable {
         bounds.lowerBound.formatted(.dateTime.year().month().day())+" – "+calendar.startOfDay(for:ending).formatted(.dateTime.month().day())
     }
     func authorize(categories:Set<String>) async {
-        let chosen=Set(NexusHealthMetric.allCases.filter{categories.contains($0.category)})
+        await authorizeMetrics(Set(NexusHealthMetric.allCases.filter{categories.contains($0.category)}))
+    }
+    /// A minimal diagnostic is an explicit owner action, never an automatic
+    /// second system permission prompt following a refusal.
+    func authorizeSleepOnly() async {
+        await authorizeMetrics([.sleep])
+    }
+    private func authorizeMetrics(_ chosen:Set<NexusHealthMetric>) async {
         guard available,!requesting,!chosen.isEmpty else{return}
         requesting=true;authorizationMessage=nil;defer{requesting=false}
         do {
-            try await store.requestRead(chosen)
-            scope=chosen;UserDefaults.standard.set(chosen.map(\.id).sorted(),forKey:"nexus.health.requested-types.v1")
-            authorizationMessage="已完成系统授权流程。Apple 不向应用透露每一项读取权限是否拒绝；以实际返回记录为准。"
+            let result = try await store.requestRead(chosen)
+            // Merge the minimal diagnostic into the prior requested scope,
+            // while full category selection replaces the old scope.
+            scope = chosen == [.sleep] ? scope.union(result.requested):result.requested
+            UserDefaults.standard.set(scope.map(\.id).sorted(),forKey:"nexus.health.requested-types.v1")
+            authorizationMessage = result.noNewPromptExpected
+                ? "系统判断不需要新的授权弹窗。可在健康 App 管理数据访问；实际返回记录才代表可读。"
+                : "系统读取授权请求已结束；Apple 不返回逐项读取许可，请查看实际记录。"
+            if !result.unavailable.isEmpty {authorizationMessage! += " 本机不支持 \(result.unavailable.count) 项，已单独跳过。"}
             await refresh()
-        }catch{authorizationMessage="系统授权流程未完成。未读取或上传健康记录，可重试或前往系统健康权限。"}
+        } catch {
+            // Only a safe error domain/code goes to technical detail; raw
+            // user-health content is never attached to diagnostics.
+            let e=error as NSError
+            authorizationMessage="健康读取授权未能完成。可试一次仅睡眠，或在健康 App 检查权限。诊断：\(e.domain) #\(e.code)"
+        }
     }
     func clearMemory() {
         generation=UUID();loadTask?.cancel();loadTask=nil;activeQuery=nil;loadedQuery=nil
         readouts=[:];failures=[];dailyReadouts=[:];dailyFailures=[];summaries=[];completed=false;loading=false
     }
     func stopDisplaying() {
+        NexusHealthContext.shared.clear()
         clearMemory()
         scope=[]
         UserDefaults.standard.removeObject(forKey:"nexus.health.requested-types.v1")
@@ -341,15 +360,19 @@ struct NexusHealthDashboardView:View {
                                         if on{scopeDraft.insert(category)}else{scopeDraft.remove(category)}
                                     }))
                             }
-                            Button{Task{await data.authorize(categories:scopeDraft);showPrivacy=false}}label:{
+                            Button{scopeDraft=Set(data.categories)}label:{Label("选择全部可用类别",systemImage:"checklist")}
+                            Button{Task{await data.authorizeSleepOnly()}}label:{Label("先连接睡眠（单项排查）",systemImage:"bed.double")}
+                                .disabled(data.requesting)
+                            Button{Task{await data.authorize(categories:scopeDraft);if data.requested {showPrivacy=false}}}label:{
                                 Label(data.requesting ? "正在处理系统授权":"向 Apple 健康发起读取授权",systemImage:"lock.open")
                             }.buttonStyle(.borderedProminent).tint(healthAccent)
                              .disabled(data.requesting || scopeDraft.isEmpty).accessibilityIdentifier("health.requestSystemPermission")
                             Text("只查询你在此选择并明确请求的类别；未选择的扩展类别不读取。").font(.caption).foregroundStyle(.secondary)
+                            if let result=data.authorizationMessage {Text(result).font(.caption).foregroundStyle(.secondary)}
                         }.padding(14).nexusHealthCard()
                     }
-                    Text("本机显示：数据用于此健康看板与本机趋势分析，不自动传给服务器、普通模型、Dot、工程或资料空间。")
-                    Text("权限状态：Apple 不向应用报告你是否拒绝每项读取权限。没有可读数据可能是未授权，也可能尚无记录。")
+                    Text("数据用于本机显示和分析。只有在会话中明确选择数据、接收模型并确认共享后，才发送所选内容。")
+                    Text("权限状态：Apple 不向应用透露每一项读取权限是否拒绝。没有可读数据可能是未授权，也可能尚无记录。")
                     Text("停止读取：本应用只保存你明确选择并请求过的读取范围；健康数据只在当前内存视图使用。停止后清空本次显示。系统权限由你在 iPhone 健康 App 的头像 → App／数据访问与设备，或系统设置中管理。")
                     Text("数据来源：详情根据系统实际返回的来源及设备显示；不同设备或手动记录可能不一致。")
                     Button("关闭"){showPrivacy=false}.buttonStyle(.borderedProminent).tint(healthAccent)

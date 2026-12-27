@@ -79,6 +79,27 @@ enum MobileSite:String,CaseIterable,Identifiable {
     }
 }
 
+enum MobileWorkspaceLastSite {
+    static var last:MobileSite {MobileSite(rawValue:UserDefaults.standard.string(forKey:"nexus.web.lastSite") ?? "") ?? .server}
+    static func remember(_ site:MobileSite){UserDefaults.standard.set(site.rawValue,forKey:"nexus.web.lastSite")}
+}
+/// Hermes official dashboard v0.23+ uses this non-secret UI preference.
+/// Source: NousResearch/hermes-agent c39168453d019e758faab7fbe67cd939f8b56d0b
+/// web/src/i18n/context.tsx. The script does not inspect page text, auth or other storage.
+enum HermesOfficialLocale {
+    static func initializationScript(home:URL)->String? {
+        guard let host=home.host,home.scheme=="https" else{return nil}
+        let port=home.port ?? 443
+        let origin="https://"+host+(port==443 ? "":":\(port)")
+        guard let data=try? JSONEncoder().encode(origin),let quoted=String(data:data,encoding:.utf8) else{return nil}
+        return "(function(){if(location.origin!=="+quoted+")return;try{if(!localStorage.getItem('hermes-locale'))localStorage.setItem('hermes-locale','zh');}catch(_){}})();"
+    }
+    static func setScript(_ locale:String)->String? {
+        guard ["zh","en"].contains(locale) else{return nil}
+        return "try {localStorage.setItem('hermes-locale','"+locale+"');true;}catch(_){false;}"
+    }
+}
+
 #if os(iOS)
 import SwiftUI
 import WebKit
@@ -140,6 +161,9 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
         config.websiteDataStore = store
         config.defaultWebpagePreferences.preferredContentMode = .mobile
         config.allowsInlineMediaPlayback = true
+        if site == .hermes,let script=HermesOfficialLocale.initializationScript(home:home) {
+            config.userContentController.addUserScript(WKUserScript(source:script,injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        }
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -162,6 +186,16 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
         activeNavigation = view.load(URLRequest(url: url, timeoutInterval: 28))
     }
 
+    func setOfficialLocale(_ locale:String) async -> Bool {
+        guard site == .hermes,let web=view,let url=web.url,permits(url),
+              let script=HermesOfficialLocale.setScript(locale) else{return false}
+        do {
+            let result=try await web.evaluateJavaScript(script)
+            guard view === web,web.url.map(permits)==true,(result as? Bool)==true else{return false}
+            refreshWithoutReplay()
+            return true
+        }catch{return false}
+    }
     // Never ask WebKit to replay its previous request (which may be a POST).
     // URLs with query/fragment or pairing paths may contain one-time credentials.
     func refreshWithoutReplay() {
@@ -474,57 +508,13 @@ private enum MobileDirectoryError: Error {
 
 struct MobileWorkspace: View {
     @ObservedObject var model:AppModel
-    @State private var editor:MobileSite?
-    @State private var additionalNodes = false
+    @State private var opened=false
     var body:some View {
-        VStack(spacing:0) {
-            HStack {
-                DrawerButton(model:model)
-                Spacer()
-                Text("DSH").font(.headline)
-                Spacer()
-                Menu {
-                    Button("服务器网址") { editor = .server }
-                    Button("家中 Mac 网址") { editor = .mac }
-                } label: { NexusGlyph(symbol:"ellipsis", size: 20).frame(width:44,height:44).nexusGlass().contentShape(Rectangle()) }
-                .accessibilityIdentifier("dsh.connections")
-            }.padding(.horizontal)
-            ScrollView {
-                VStack(spacing:14) {
-                    ForEach([MobileSite.server,.mac]) { site in
-                        Button { model.openWeb(site) } label: {
-                            HStack(spacing:17) {
-                                NexusGlyph(symbol:site == .mac ? "laptopcomputer":"server.rack", size: 25).frame(width:56,height:56)
-                                    .background(Color.accentColor.opacity(0.09),in:RoundedRectangle(cornerRadius:17))
-                                    .foregroundStyle(Color.accentColor)
-                                VStack(alignment:.leading,spacing:4) {
-                                    Text(site.name).font(.title3.weight(.semibold))
-                                    if let page = model.mobile.pages[site] { WebPageHint(browser: page) }
-                                }
-                                Spacer()
-                                NexusGlyph(symbol:"chevron.right", size: 16).foregroundStyle(.secondary)
-                            }.padding(20).frame(maxWidth:.infinity).nexusGlass(radius:28).contentShape(Rectangle())
-                        }.buttonStyle(NexusPressStyle()).accessibilityIdentifier("web."+site.rawValue)
-                    }
-                    Button { additionalNodes = true } label: {
-                        HStack(spacing: NexusSpace.md) {
-                            NexusGlyph(symbol: "network", size: 25)
-                                .frame(width:56,height:56).foregroundStyle(Color.nexusAccent)
-                            VStack(alignment: .leading) {
-                                Text("其他 DSH 节点").font(NexusFont.headline)
-                                Text("服务器登记 · 独立登录").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(Color.nexusTextSecondary)
-                        }.padding(20).frame(maxWidth:.infinity).nexusGlass(radius:28).contentShape(Rectangle())
-                    }.buttonStyle(NexusPressStyle()).accessibilityIdentifier("dsh.dynamicNodes")
-                }.padding(22)
-            }
-        }.sheet(isPresented: $additionalNodes) {
-            NavigationStack { NexusDSHNodesView(model: model).toolbar { Button("完成") { additionalNodes = false } } }
-        }.sheet(item:$editor) { site in
-            if let page = model.mobile.pages[site] { WebAddress(browser:page) }
-        }
+        VStack(spacing:12) {
+            Button("打开网页工作区") {model.openWeb(MobileWorkspaceLastSite.last)}
+                .buttonStyle(.borderedProminent)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+         .task {if !opened {opened=true;model.openWeb(MobileWorkspaceLastSite.last)}}
     }
 }
 
@@ -577,7 +567,8 @@ struct MobileWebScreen:View {
     @State private var selected:MobileSite?
     var body:some View {
         let page = model.mobile.pages[selected ?? browser.site] ?? browser
-        ActiveMobilePage(model:model, browser:page, select:{ selected = $0 }).id(page.site)
+        ActiveMobilePage(model:model, browser:page, select:{ selected = $0;MobileWorkspaceLastSite.remember($0) }).id(page.site)
+            .onAppear {MobileWorkspaceLastSite.remember(page.site)}
     }
 }
 
@@ -596,6 +587,9 @@ private struct ActiveMobilePage:View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var editing = false
+    @State private var additionalNodes=false
+    @State private var requestedLocale:String?
+    @State private var localeFailure=false
     @State private var reset = false
     @State private var discoveryToken: UUID?
     @State private var discoveryAttempt = 0
@@ -651,6 +645,13 @@ private struct ActiveMobilePage:View {
                         Button("在 Safari 中打开首页") { openURL(home) }
                     }
                     Button("编辑网址") { editing = true }
+                    Button("其他 DSH 节点") {additionalNodes=true}
+                    if browser.site == .hermes {
+                        Menu("网页语言") {
+                            Button("简体中文") {requestedLocale="zh"}
+                            Button("English") {requestedLocale="en"}
+                        }.disabled(browser.view==nil)
+                    }
                     Button("重新读取服务器登记") {
                         registryRequest = true
                         discoveryMessage = nil
@@ -723,6 +724,16 @@ private struct ActiveMobilePage:View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }.background(Color.chatPaper)
         .sheet(isPresented:$editing) { WebAddress(browser:browser) }
+        .sheet(isPresented:$additionalNodes) {
+            NavigationStack { NexusDSHNodesView(model:model).toolbar {Button("完成"){additionalNodes=false}} }
+        }
+        .confirmationDialog("切换原站网页语言",isPresented:Binding(get:{requestedLocale != nil},set:{if !$0 {requestedLocale=nil}}),titleVisibility:.visible,presenting:requestedLocale) {locale in
+            Button("切换并安全刷新") {
+                requestedLocale=nil;Task{localeFailure = !(await browser.setOfficialLocale(locale))}
+            }
+            Button("取消",role:.cancel){requestedLocale=nil}
+        }message:{_ in Text("会安全重新打开页面，请先保存网页中的输入内容。只使用原站官方语言设置，不翻译命令或日志。")}
+        .alert("未能设置原站语言",isPresented:$localeFailure){Button("知道了",role:.cancel){}}message:{Text("请核对 Hermes 原网页版本和语言支持。")}
         .task(id: MobileDiscoveryIdentity(server: model.serverURL, cookie: model.cookie,
                 authenticated: model.authenticated, locked: model.locked, attempt: discoveryAttempt)) {
             guard !Task.isCancelled, model.authenticated, !model.locked else {

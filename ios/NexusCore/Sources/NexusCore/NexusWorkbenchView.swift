@@ -16,15 +16,21 @@ struct NexusWorkbenchView:View {
     @State private var choice=""
     @State private var stopConfirm=false
     @State private var pollID=UUID()
+    @State private var filterAgent:String?
+    @State private var launchAgent:String?
+    @State private var newTask=""
+    @State private var initialScroll=false
+    @State private var wantedMessage:String?
+    @State private var pinnedOpen=true
+    @ObservedObject private var searchNavigation=NexusGlobalSearchNavigation.shared
     var body:some View {
         VStack(spacing:0) {
             HStack {
                 if work.activeSession != nil {Button{work.selectSession(nil)}label:{Image(systemName:"chevron.left")}.accessibilityLabel("返回会话列表")}
-                else if work.activeAgent != nil {Button{work.reset();Task{await work.refreshAgents(model)}}label:{Image(systemName:"chevron.left")}.accessibilityLabel("返回智能体")}
                 else {Button{model.drawerOpen=true}label:{Image(systemName:"sidebar.left")}.accessibilityLabel("打开侧边栏")}
                 VStack(alignment:.leading,spacing:2) {
-                    Text(work.activeSession == nil ? (work.agent?.name ?? "工作台") : (work.state?.session?.title ?? work.sessions.first(where:{$0.id==work.activeSession})?.title ?? "会话")).font(.headline).lineLimit(1)
-                    if let a=work.agent {Text(a.source ?? "来源未提供").font(.caption2).foregroundStyle(.secondary).lineLimit(1)}
+                    Text(work.activeSession == nil ? "Agent" : (work.state?.session?.title ?? work.sessions.first(where:{$0.id==work.activeSession})?.title ?? "会话")).font(.headline).lineLimit(1)
+                    if work.activeSession != nil,let a=work.agent {Text(a.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}
                 }
                 Spacer()
                 Button {Task{await refresh()}}label:{Image(systemName:"arrow.clockwise")}.accessibilityLabel("刷新工作台").disabled(work.loading)
@@ -34,15 +40,15 @@ struct NexusWorkbenchView:View {
                 }
             }.padding(.horizontal,18).padding(.vertical,12)
             .background(.ultraThinMaterial)
-            if let n=work.notice {Text(n).font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,18).padding(.vertical,5)}
-            if let a=work.agent {
-                if let sid=work.activeSession {
-                    if work.visible(model,agent:a.id,session:sid) {detail(a,sid)}
-                    else {protectedView(a,sid)}
-                }else{sessionList(a)}
-            }else{agentList}
+            if let n=work.notice,work.activeSession != nil || work.agents.isEmpty {Text(n).font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,18).padding(.vertical,5)}
+            if let a=work.agent,let sid=work.activeSession {
+                if work.visible(model,agent:a.id,session:sid) {detail(a,sid)}
+                else {protectedView(a,sid)}
+            } else {workbenchList}
         }
-        .task(id:pollID){guard phase == .active else{return};await work.refreshAgents(model)}
+        .task(id:pollID){guard phase == .active else{return};await work.refreshAgents(model);await work.refreshInventory(model);applySearchTarget()}
+        .onChange(of:searchNavigation.target?.session){_ in applySearchTarget()}
+        .onChange(of:searchNavigation.target?.messageID){_ in applySearchTarget()}
         .task(id:work.activeAgent){if work.activeAgent != nil,phase == .active {await work.refreshSessions(model)}}
         .task(id:work.activeSession){
             guard work.activeSession != nil else{return}
@@ -60,7 +66,7 @@ struct NexusWorkbenchView:View {
             stagedApproval=nil
         }){permissions}
         .onChange(of:work.activeAgent){_ in clearApprovals()}
-        .onChange(of:work.activeSession){_ in clearApprovals()}
+        .onChange(of:work.activeSession){_ in clearApprovals();initialScroll=false}
         .sheet(isPresented:$createSheet){
             NavigationStack{
                 Form {
@@ -88,62 +94,154 @@ struct NexusWorkbenchView:View {
     private func reset(){work.reset();clearApprovals();createSheet=false;pollID=UUID()}
     private func refresh() async {
         await work.refreshAgents(model)
+        await work.refreshInventory(model)
         if work.activeAgent != nil{await work.refreshSessions(model)}
         if work.activeSession != nil{await work.refreshState(model)}
     }
-    private var agentList:some View {
-        ScrollView{
-            VStack(alignment:.leading,spacing:14){
-                Text("选择执行位置").font(.title2.bold()).padding(.top,12)
-                Text("在同一处查看云端、Mac 和已登记的智能体连接器。状态由各自接口提供。").font(.footnote).foregroundStyle(.secondary)
-                if work.agents.isEmpty{empty("暂无可读取的智能体", "如果服务端尚未部署原生接口，请继续使用原版 DSH 工作区。")}
-                ForEach(work.agents){ a in
-                    Button{work.selectAgent(a.id)}label:{
-                        HStack(spacing:12){
-                            Image(systemName:icon(a.kind)).font(.title2).frame(width:38)
-                            VStack(alignment:.leading,spacing:4){Text(a.name).font(.headline);Text((a.source ?? a.kind)+(a.device_id.map{" · "+$0} ?? "")).font(.caption).foregroundStyle(.secondary);if let reason=a.reason,!reason.isEmpty{Text(reason).font(.caption2).foregroundStyle(.secondary)}}
-                            Spacer();Text(a.statusLabel).font(.caption).foregroundStyle(.secondary)
-                            Image(systemName:"chevron.right").font(.caption)
-                        }.frame(maxWidth:.infinity,alignment:.leading).padding(14).nexusControlGlass(radius:18,interactive:true)
-                    }.buttonStyle(.plain)
-                }
-                Button{model.openDSHWebHub()}label:{
-                    Label("DSH 原版网页工作区（独立）",systemImage:"globe").frame(maxWidth:.infinity,alignment:.leading).padding(14).nexusControlGlass(radius:18,interactive:true)
-                }.buttonStyle(.plain)
-                Text("新连接器及 Super Agent 仅在服务端正式登记并声明实际能力后出现；未接入不视为在线。").font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal,18).padding(.bottom,28)
-        }.refreshable{await refresh()}
+    private var availableLaunch:[NexusWorkbenchAgent] {
+        work.agents.filter{$0.permits("create_session") && $0.permits("continue_session")}
+    }
+    private var workbenchList:some View {
+        VStack(spacing:0) {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:8) {
+                    filterChip(nil)
+                    ForEach(work.agents.filter{$0.id != "super-agent" || $0.status_known==true}){a in filterChip(a)}
+                }.padding(.horizontal,16).padding(.vertical,10)
+            }
+            Divider()
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:4) {
+                    let inventory=work.rows(filterAgent)
+                    let all=inventory.filter{$0.session.internal_session != true}
+                    let workers=inventory.filter{$0.session.internal_session==true}
+                    let pins=work.pinned(all)
+                    let recent=all.filter{!work.isPinned($0)}
+                    if work.fetchingInventory && all.isEmpty {ProgressView().frame(maxWidth:.infinity).padding(16)}
+                    if !pins.isEmpty {
+                        Button {withAnimation(.easeOut(duration:0.15)){pinnedOpen.toggle()}} label:{
+                            Label("置顶",systemImage:pinnedOpen ? "chevron.down":"chevron.right").font(.headline)
+                        }.buttonStyle(.plain).padding(.top,14).padding(.bottom,8)
+                        if pinnedOpen {ForEach(pins){row($0)}}
+                    }
+                    if !recent.isEmpty {
+                        let grouped=Dictionary(grouping:recent.filter{$0.session.project_id != nil && !($0.session.project_title ?? "").isEmpty},by:{$0.session.project_id ?? ""})
+                        if !grouped.isEmpty {
+                            Text("项目").font(.headline).padding(.top,14).padding(.bottom,8)
+                            ForEach(grouped.keys.sorted(),id:\.self){id in
+                                DisclosureGroup {ForEach(grouped[id] ?? []){row($0)}} label:{
+                                    Label(grouped[id]?.first?.session.project_title ?? "工程",systemImage:"folder").font(.body)
+                                }.padding(.vertical,10)
+                            }
+                        }
+                        Text("最近").font(.headline).padding(.top,14).padding(.bottom,8)
+                        ForEach(recent.filter{$0.session.project_id==nil || ($0.session.project_title ?? "").isEmpty}){row($0)}
+                    }
+                    if all.isEmpty && !work.fetchingInventory {
+                        if let agent=work.agents.first(where:{$0.id==filterAgent}),!agent.permits("list_sessions"){
+                            empty("会话暂不可读取","可以使用原工作区，或等待连接恢复。")
+                        }else{empty("暂无可见会话","创建新工作，或下拉刷新。")}
+                    }
+                    if work.listErrors[filterAgent ?? ""] != nil || (filterAgent==nil && !work.listErrors.isEmpty) {
+                        Text("部分来源暂不可读取").font(.caption).foregroundStyle(.secondary).padding(.vertical,8)
+                    }
+                    if !workers.isEmpty {
+                        DisclosureGroup("关联的内部工作会话") {ForEach(workers){row($0)}}.font(.caption).foregroundStyle(.secondary).padding(.vertical,10)
+                    }
+                    if !all.isEmpty || !workers.isEmpty {
+                        DisclosureGroup("历史范围与连接详情") {
+                            Text("显示各原代理当前提供的最近会话。置顶保存在当前登录的设备，各来源独立。").font(.caption)
+                            ForEach(work.agents.filter{filterAgent==nil || $0.id==filterAgent}){a in
+                                Text(a.name+" · "+a.statusLabel+(a.reason.map{" · "+$0} ?? "")).font(.caption)
+                            }
+                        }.font(.caption).foregroundStyle(.secondary).padding(.vertical,16)
+                    }
+                }.padding(.horizontal,20).padding(.bottom,14)
+            }.refreshable{await refresh()}
+            newComposer
+        }
+    }
+    private func filterChip(_ a:NexusWorkbenchAgent?)->some View {
+        let active=filterAgent==a?.id
+        return Button {
+            filterAgent=a?.id
+            work.selectAgent(a?.id)
+            launchAgent=a?.id
+        }label:{
+            HStack(spacing:6) {
+                if let a {Circle().fill(statusColor(a.status_known==true ? a.status:nil)).frame(width:7,height:7);Image(systemName:icon(a.device_id ?? a.kind))}
+                Text(a?.name ?? "全部").font(.subheadline.weight(active ? .semibold:.regular))
+            }.padding(.horizontal,13).padding(.vertical,9)
+            .background(active ? Color.primary.opacity(0.08):Color.clear,in:Capsule())
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
+    }
+    private func statusColor(_ status:String?)->Color{
+        switch status?.lowercased() {
+        case "running","active","streaming","working","online","connected":return .green
+        case "queued","pending","blocked","awaiting_approval":return .orange
+        case "offline","failed","error":return .red
+        default:return .secondary
+        }
     }
     private func icon(_ kind:String)->String{
-        switch kind.lowercased(){case "mac","local","dsh-mac":return "laptopcomputer";case "device","zero":return "cpu";case "cloud","dsh","hermes","codex":return "cloud";default:return "link"}
+        switch kind.lowercased(){case "mac","local","dsh-mac":return "laptopcomputer";case "device","zero":return "cpu";case "server","cloud","dsh","hermes","codex":return "cloud";default:return "link"}
     }
     private func empty(_ t:String,_ subt:String)->some View{
         VStack(alignment:.leading,spacing:8){Text(t).font(.headline);Text(subt).font(.footnote).foregroundStyle(.secondary)}
-            .frame(maxWidth:.infinity,alignment:.leading).padding(14).nexusControlGlass(radius:18,interactive:false)
+            .frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,18)
     }
-    private func sessionList(_ a:NexusWorkbenchAgent)->some View{
-        ScrollView{
-            VStack(alignment:.leading,spacing:12){
-                Text(a.name).font(.title2.bold());Text(a.statusLabel).font(.footnote).foregroundStyle(.secondary)
-                if let reason=a.reason{Text(reason).font(.footnote).foregroundStyle(.secondary)}
-                if work.loading {ProgressView()}
-                if let n=work.listNote{Text(n).font(.footnote).foregroundStyle(.secondary)}
-                if !a.permits("list_sessions"){empty("尚未接入会话读取","此连接器未声明真实原生会话读取能力。")}
-                else if work.sessions.isEmpty && !work.loading {empty("没有可展示的会话","可能暂无历史或上游未返回可见会话。")}
-                ForEach(work.sessions){ s in
-                    Button{work.selectSession(s.id)}label:{
-                        HStack{
-                            VStack(alignment:.leading,spacing:4){
-                                Text(work.visible(model,agent:a.id,session:s.id) ? (s.title ?? "未命名会话") : "受保护会话").font(.headline).lineLimit(2)
-                                Text(s.statusLabel).font(.caption).foregroundStyle(.secondary)
-                                if work.visible(model,agent:a.id,session:s.id),let date=s.updated_at {Text(date.displayText).font(.caption2).foregroundStyle(.secondary)}
-                            }
-                            Spacer();Image(systemName:"chevron.right")
-                        }.frame(maxWidth:.infinity,alignment:.leading).padding(14).nexusControlGlass(radius:16,interactive:true)
-                    }.buttonStyle(.plain)
+    private func row(_ r:NexusWorkbenchRow)->some View{
+        let permitted=work.visible(model,agent:r.agent.id,session:r.session.id)
+        return Button{
+            wantedMessage=nil;work.selectAgent(r.agent.id);work.selectSession(r.session.id)
+        }label:{
+            HStack(alignment:.center,spacing:10) {
+                VStack(alignment:.leading,spacing:6) {
+                    Text(permitted ? (r.session.title ?? "未命名会话"):"受保护会话").font(.body).lineLimit(2).foregroundStyle(.primary)
+                    HStack(spacing:8) {
+                        if filterAgent==nil {Text(r.agent.name)}
+                        if r.session.status_known==true {Circle().fill(statusColor(r.session.status)).frame(width:6,height:6);Text(r.session.statusLabel)}
+                        if permitted,let time=NexusWorkbenchDate.label(r.session.updated_at ?? r.session.created_at){Text(time)}
+                    }.font(.caption).foregroundStyle(.secondary)
                 }
-            }.padding(18)
-        }.refreshable{await refresh()}
+                Spacer()
+                if work.isPinned(r){Image(systemName:"pin.fill").font(.caption).foregroundStyle(.secondary)}
+            }.frame(maxWidth:.infinity,minHeight:60,alignment:.leading).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .contextMenu{
+            if permitted {Button{work.togglePin(r,root:model)}label:{Label(work.isPinned(r) ? "取消置顶":"置顶",systemImage:work.isPinned(r) ? "pin.slash":"pin")}}
+        }
+        .accessibilityAddTraits(work.isPinned(r) ? .isSelected:[])
+    }
+    private var targetForLaunch:NexusWorkbenchAgent?{
+        if let filterAgent{return availableLaunch.first{$0.id==filterAgent}}
+        if let launchAgent{return availableLaunch.first{$0.id==launchAgent}}
+        return availableLaunch.first
+    }
+    private var newComposer:some View{
+        VStack(alignment:.leading,spacing:6){
+            if filterAgent==nil && !availableLaunch.isEmpty {
+                Menu {
+                    ForEach(availableLaunch){a in Button(a.name){launchAgent=a.id}}
+                }label:{Label(targetForLaunch?.name ?? "选择智能体",systemImage:"chevron.down").font(.caption)}
+            }
+            HStack(alignment:.bottom,spacing:10){
+                TextField(targetForLaunch.map{"在 "+$0.name+" 上工作"} ?? "等待可创建会话的智能体",text:$newTask,axis:.vertical).lineLimit(1...5)
+                Button {
+                    guard let a=targetForLaunch else{return}
+                    let original=newTask
+                    Task {await work.startNewTask(model,agent:a.id,text:original);if work.activeSession != nil && newTask==original{newTask=""}}
+                }label:{Image(systemName:"arrow.up.circle.fill").font(.title2)}
+                .disabled(work.writing || targetForLaunch==nil || newTask.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("创建并执行任务")
+            }
+        }.padding(14).nexusControlGlass(radius:23,interactive:false).padding(.horizontal,14).padding(.vertical,8)
+    }
+    private func applySearchTarget() {
+        guard let target=searchNavigation.target,target.server==model.serverURL,target.owner==model.cookie,
+              let a=work.agents.first(where:{$0.id==target.agent}),work.visible(model,agent:a.id,session:target.session) else{return}
+        filterAgent=a.id;work.selectAgent(a.id);wantedMessage=target.messageID;initialScroll=false;work.selectSession(target.session)
+        searchNavigation.target=nil
     }
     private func protectedView(_ a:NexusWorkbenchAgent,_ sid:String)->some View {
         VStack(spacing:12){
@@ -160,49 +258,105 @@ struct NexusWorkbenchView:View {
     }
     private func detail(_ a:NexusWorkbenchAgent,_ sid:String)->some View{
         VStack(spacing:0){
-            ScrollView{
-                VStack(alignment:.leading,spacing:12){
-                    HStack{Text(work.state?.session?.statusLabel ?? "状态待核对").font(.headline);Spacer();if a.permits("stop_session"){Button(role:.destructive){stopConfirm=true}label:{Label("停止",systemImage:"stop.circle")}.disabled(work.stopping || (a.id=="dsh-mac" && work.taskID==nil))}}
-                    if work.state?.complete != true{Text(work.state?.reason ?? "仅展示收到的记录，未知部分不能视为已完成。").font(.caption).foregroundStyle(.secondary)}
-                    if work.approvals.contains(where:\.pending){
-                        Button{permissionSheet=true}label:{Label("有待确认的审批",systemImage:"shield.lefthalf.filled").foregroundStyle(.orange).frame(maxWidth:.infinity,alignment:.leading)}.padding(12).nexusControlGlass(radius:16,interactive:true)
-                    }
-                    if let n=work.historyNote {Text(n).font(.caption).foregroundStyle(.secondary)}
-                    if !work.messages.isEmpty {
-                        Text("对话历史").font(.headline)
+            ScrollViewReader {proxy in
+                ScrollView {
+                    LazyVStack(alignment:.leading,spacing:18){
+                        if work.approvals.contains(where:\.pending){
+                            Button{permissionSheet=true}label:{Label("有待确认的审批",systemImage:"shield.lefthalf.filled").foregroundStyle(.orange).frame(maxWidth:.infinity,alignment:.leading)}
+                                .padding(.vertical,10)
+                        }
+                        if work.messages.isEmpty && work.state==nil {ProgressView().frame(maxWidth:.infinity).padding(24)}
                         ForEach(Array(work.messages.enumerated()),id:\.offset){item in
                             let message=item.element
-                            VStack(alignment:.leading,spacing:5){Text(message.role=="user" ? "我" : message.role=="assistant" ? "智能体" : (message.role ?? "未标明角色")).font(.caption.bold());if let content=message.body {Text(content).textSelection(.enabled)}else{Text("非文本记录或无正文").font(.caption).foregroundStyle(.secondary)}}
-                                .frame(maxWidth:.infinity,alignment:.leading).padding(12).nexusControlGlass(radius:16,interactive:false)
+                            if let body=message.body {
+                                messageRow(message,body:body,a:a,sid:sid)
+                                    .id(message.identity ?? "message-offset-"+String(item.offset))
+                            }
                         }
-                    }
-                    if work.state != nil {
-                        Text("执行轨迹").font(.headline)
-                        if let note=work.eventNote {Text(note).font(.caption).foregroundStyle(.secondary)}
-                        let rows=Array(work.events.enumerated())
-                        ForEach(rows,id:\.offset){ item in
-                            VStack(alignment:.leading,spacing:6){
-                                HStack{Text(item.element.title).font(.caption.bold());Spacer();if let ts=item.element.ts{Text(ts.displayText).font(.caption2).foregroundStyle(.secondary)}}
-                                if let line=item.element.preview{Text(line).font(.body).textSelection(.enabled)}
-                            }.frame(maxWidth:.infinity,alignment:.leading).padding(12).nexusControlGlass(radius:16,interactive:false)
+                        let unresolvedStream=(!work.streamedText.isEmpty && !work.messages.contains{$0.role=="assistant" && $0.request_id != nil && $0.request_id==work.requestID})
+                        if work.writing || unresolvedStream {
+                            VStack(alignment:.leading,spacing:8){
+                                if work.writing {Label(work.streamStage,systemImage:"ellipsis").font(.caption).foregroundStyle(.secondary)}
+                                if let request=work.requestID,work.writing,a.permits("tool_trace"),["hermes","dsh"].contains(a.id) {
+                                    NexusTracePanel(model:model,scope:a.id,session:sid,requestID:request,active:true,compact:true)
+                                }
+                                if unresolvedStream {MarkdownText(work.streamedText)}
+                            }
                         }
-                        if rows.isEmpty{empty("没有收到执行记录","可刷新核对状态；没有记录不等于执行完毕。")}
-                    }else{empty("等待会话记录","读取状态中或上游无法响应。")}
-                    if a.permits("tool_trace") && ["hermes","dsh"].contains(a.id) {
-                        NexusTracePanel(model:model,scope:a.id,session:sid,requestID:work.requestID,active:work.writing)
-                    }
-                    if !work.streamStage.isEmpty || !work.streamedText.isEmpty {
-                        VStack(alignment:.leading,spacing:6){Text("实时回执 · "+work.streamStage).font(.caption.bold());if !work.streamedText.isEmpty{Text(work.streamedText).textSelection(.enabled)}}.frame(maxWidth:.infinity,alignment:.leading).padding(12).nexusControlGlass(radius:16,interactive:false)
-                    }
-                }.padding(18)
-            }.refreshable{await work.refreshState(model)}
+                        if work.state != nil {
+                            DisclosureGroup("会话级执行历史（不计入单轮统计）") {
+                                if a.permits("tool_trace"),["hermes","dsh"].contains(a.id) {NexusTracePanel(model:model,scope:a.id,session:sid,requestID:nil,compact:true)}
+                                if let note=work.eventNote {Text(note).font(.caption).foregroundStyle(.secondary)}
+                                ForEach(work.events){event in
+                                    VStack(alignment:.leading,spacing:4){
+                                        HStack{Text(event.title).font(.caption.weight(.semibold));Spacer();if let ts=NexusWorkbenchDate.label(event.ts){Text(ts).font(.caption2).foregroundStyle(.secondary)}}
+                                        if let line=event.preview{Text(line).font(.caption).textSelection(.enabled)}
+                                    }.padding(.vertical,5)
+                                }
+                            }.font(.caption).foregroundStyle(.secondary)
+                            DisclosureGroup("历史范围与状态") {
+                                Text(work.state?.session?.statusLabel ?? "状态未知")
+                                if let n=work.historyNote {Text(n)}
+                                if let n=work.state?.reason {Text(n)}
+                            }.font(.caption).foregroundStyle(.secondary)
+                        }
+                        Color.clear.frame(height:1).id("workbench-end")
+                    }.padding(.horizontal,18).padding(.vertical,12)
+                }.refreshable{await work.refreshState(model)}
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of:work.messages.count){_ in position(proxy)}
+                .onChange(of:wantedMessage){_ in position(proxy)}
+                .onAppear{position(proxy)}
+                .overlay(alignment:.bottomTrailing){
+                    Button {withAnimation{proxy.scrollTo("workbench-end",anchor:.bottom)}}label:{
+                        Image(systemName:"arrow.down").font(.body.weight(.semibold)).frame(width:40,height:40).nexusControlGlass(radius:20,interactive:true)
+                    }.buttonStyle(.plain).accessibilityLabel("跳到最新回复").padding(10)
+                }
+            }
             if a.permits("continue_session"){
                 HStack(alignment:.bottom){
-                    TextField("跟进任务或继续对话",text:$work.draft,axis:.vertical).lineLimit(1...5)
-                    Button{Task{await work.write(model,operation:"continue_session")}}label:{Image(systemName:"arrow.up.circle.fill").font(.title2)}
-                        .accessibilityLabel("发送跟进").disabled(work.writing || work.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    TextField("在 "+a.name+" 上工作",text:$work.draft,axis:.vertical).lineLimit(1...5)
+                    if work.writing && a.permits("stop_session"){
+                        Button{stopConfirm=true}label:{Image(systemName:"stop.circle.fill").font(.title2)}
+                            .disabled(work.stopping || (a.id=="dsh-mac" && work.taskID==nil))
+                            .accessibilityLabel("停止当前执行")
+                    } else {
+                        Button{Task{await work.write(model,operation:"continue_session")}}label:{Image(systemName:"arrow.up.circle.fill").font(.title2)}
+                            .accessibilityLabel("发送跟进").disabled(work.writing || work.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    }
                 }.padding(13).nexusControlGlass(radius:23,interactive:false).padding(.horizontal,12).padding(.vertical,8)
-            }else{Text("该会话不支持原生继续发送。").font(.footnote).foregroundStyle(.secondary).padding(12)}
+            }else{Text("暂不支持在这里继续发送").font(.footnote).foregroundStyle(.secondary).padding(12)}
+        }
+    }
+    private func position(_ proxy:ScrollViewProxy){
+        if let wantedMessage {
+            if let match=work.messages.first(where:{$0.identity==wantedMessage || $0.id?.stringValue==wantedMessage}),let id=match.identity {
+                proxy.scrollTo(id,anchor:.center);initialScroll=true;self.wantedMessage=nil
+            }
+            return
+        }
+        guard !initialScroll,!work.messages.isEmpty else{return}
+        initialScroll=true;proxy.scrollTo("workbench-end",anchor:.bottom)
+    }
+    private func messageRow(_ m:NexusWorkbenchMessage,body:String,a:NexusWorkbenchAgent,sid:String)->some View {
+        VStack(alignment:m.role=="user" ? .trailing:.leading,spacing:8){
+            if m.role=="user" {
+                Text(body).textSelection(.enabled).padding(12)
+                    .background(Color.accentColor.opacity(0.09),in:RoundedRectangle(cornerRadius:20))
+                    .frame(maxWidth:.infinity,alignment:.trailing)
+            }else{
+                if let duration=NexusWorkbenchPresentation.timeLabel(m.duration_ms) {
+                    Text(duration).font(.caption).foregroundStyle(.secondary)
+                }
+                if m.role=="assistant",let request=m.request_id,!request.isEmpty,a.permits("tool_trace"),["hermes","dsh"].contains(a.id) {
+                    NexusTracePanel(model:model,scope:a.id,session:sid,requestID:request,active:false,compact:true)
+                }
+                MarkdownText(body).frame(maxWidth:.infinity,alignment:.leading)
+            }
+            HStack(spacing:14){
+                Button{NexusPlatform.copy(body)}label:{Image(systemName:"doc.on.doc")}.buttonStyle(.plain).accessibilityLabel("复制消息")
+                if let date=m.date {Text(date.formatted(.dateTime.hour().minute()))}
+            }.font(.caption).foregroundStyle(.secondary)
         }
     }
     private var permissions:some View{

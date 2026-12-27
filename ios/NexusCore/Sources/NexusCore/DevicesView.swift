@@ -86,6 +86,7 @@ private struct ServerActionRequest: Identifiable {
 struct ServerPanelView: View {
     @ObservedObject var model: AppModel
     @State private var panel: ServerPanel?
+    @State private var cpuSamples: [Double] = []
     @State private var error: String?
     @State private var latestRequest = UUID()
     @State private var loading = true
@@ -113,20 +114,28 @@ struct ServerPanelView: View {
                 }
             }
             if let p = panel {
-                DeviceHistoryLink(model: model, deviceId: "server")
+                Section {
+                    NexusRuntimeSignal(online:p.online,fetched:p.fetched_at,values:[
+                        ("CPU",p.metrics?.cpu?.usage_pct),
+                        ("内存",nexusUsagePercent(used:p.metrics?.memory?.used,total:p.metrics?.memory?.total)),
+                        ("系统盘",p.metrics?.disk?.pct)
+                    ] + (p.storage ?? []).filter { $0.mount != "/" }.prefix(3).map { ($0.mount ?? "数据盘",$0.pct) },
+                    receive:p.metrics?.network?.rx_rate,send:p.metrics?.network?.tx_rate,samples:cpuSamples)
+                }
+                agentsSection(p)
+                servicesSection(p)
+                healthSection(p)
+                containersSection(p)
+                storageSection(p)
                 if !p.decodeWarnings.isEmpty {
                     Section { Text("部分数据暂不可读：\(p.decodeWarnings.map(nexusDeviceWarningLabel).joined(separator: "、"))。其余数据仍可查看。").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary) }
                 }
-                overviewSection(p)
                 metricsSection(p)
-                containersSection(p)
-                imagesSection(p)
-                servicesSection(p)
-                cronSection(p)
-                agentsSection(p)
-                healthSection(p)
-                storageSection(p)
                 backupsSection(p)
+                cronSection(p)
+                imagesSection(p)
+                Section("诊断") { DeviceHistoryLink(model:model,deviceId:"server") }
+                overviewSection(p)
             }
         }
         .listStyle(.plain)
@@ -190,6 +199,10 @@ struct ServerPanelView: View {
         do {
             let r: ServerPanel = try await model.client.decode(ServerPanel.self, path: "api/devices/server/panel" + (force ? "?force=true" : ""))
             guard latestRequest == request, !Task.isCancelled else { return }
+            if r.online == true, r.fetched_at != panel?.fetched_at,
+               let cpu = r.metrics?.cpu?.usage_pct, cpu.isFinite, cpu >= 0, cpu <= 100 {
+                cpuSamples = Array((cpuSamples + [cpu]).suffix(24))
+            }
             panel = r
             error = r.error
         } catch {
@@ -537,6 +550,7 @@ private struct MacActionRequest: Identifiable {
 struct MacPanelView: View {
     @ObservedObject var model: AppModel
     @State private var panel: MacPanel?
+    @State private var cpuSamples: [Double] = []
     @State private var error: String?
     @State private var latestRequest = UUID()
     @State private var loading = true
@@ -563,19 +577,26 @@ struct MacPanelView: View {
                 }
             }
             if let p = panel {
-                DeviceHistoryLink(model: model, deviceId: "mac")
+                Section {
+                    NexusRuntimeSignal(online:p.online,fetched:p.fetched_at,values:[
+                        ("CPU",p.metrics?["cpu_usage_pct"]?.doubleValue),
+                        ("内存",nexusUsagePercent(used:p.metrics?["memory"]?["used"]?.doubleValue,total:p.metrics?["memory"]?["total"]?.doubleValue)),
+                        ("磁盘",p.metrics?["disk"]?["pct"]?.doubleValue)
+                    ], receive:p.metrics?["network"]?["rx_rate"]?.doubleValue,send:p.metrics?["network"]?["tx_rate"]?.doubleValue,samples:cpuSamples)
+                }
+                runtimeSection(p)
+                projectsSection(p)
+                processesSection(p)
                 if !p.decodeWarnings.isEmpty {
                     Section { Text("部分数据暂不可读：\(p.decodeWarnings.map(nexusDeviceWarningLabel).joined(separator: "、"))。其余数据仍可查看。").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary) }
                 }
-                overviewSection(p)
                 metricsSection(p)
-                projectsSection(p)
-                runtimeSection(p)
-                processesSection(p)
                 servicesSection(p)
-                capabilitiesSection(p)
-                filesSection(p)
                 actionsSection(p)
+                filesSection(p)
+                capabilitiesSection(p)
+                Section("诊断") { DeviceHistoryLink(model:model,deviceId:"mac") }
+                overviewSection(p)
             }
         }
         .listStyle(.plain)
@@ -623,6 +644,10 @@ struct MacPanelView: View {
         do {
             let r: MacPanel = try await model.client.decode(MacPanel.self, path: "api/devices/mac/panel" + (force ? "?force=true" : ""))
             guard latestRequest == request, !Task.isCancelled else { return }
+            if r.online == true, r.fetched_at != panel?.fetched_at,
+               let cpu = r.metrics?["cpu_usage_pct"]?.doubleValue, cpu.isFinite, cpu >= 0, cpu <= 100 {
+                cpuSamples = Array((cpuSamples + [cpu]).suffix(24))
+            }
             panel = r
             error = r.error
         } catch {
@@ -894,8 +919,19 @@ struct GenericDevicePanelView: View {
                         Spacer()
                         StatusPill(d.online == true ? "在线" : (d.status == "offline" ? "离线" : "状态未知"), tone: d.online == true ? .success : .neutral)
                     }
-                    KeyValueRow("状态", d.status)
-                    KeyValueRow("摘要", d.summary)
+                    if deviceId == "mitv" {
+                        let result = d.detail?["result"]
+                        Text(d.online == true ? "电视实际在线" : (d.online == false ? "电视离线" : "电视连接待确认"))
+                            .font(.title2.weight(.semibold))
+                        if d.online == true {
+                            KeyValueRow("音量", result?["volume"]?.displayText)
+                            KeyValueRow("播放状态", result?["playback"]?.displayText ?? result?["playing"]?.displayText)
+                        }
+                        if d.online != true, d.detail?["control_bridge_reachable"]?.boolValue == true {
+                            Text("云桥可达，尚未取得电视自身在线状态。").font(.caption).foregroundStyle(.secondary)
+                        }
+                    } else { KeyValueRow("摘要", d.summary) }
+                    DisclosureGroup("技术详情") {
                     if let detail = d.detail, let feed = detail["device_telemetry"] {
                         DeviceTelemetryFields(feed: feed)
                     }
@@ -905,7 +941,9 @@ struct GenericDevicePanelView: View {
                     }
                     KeyValueRow("来源", d.source)
                     KeyValueRow("读取时间", nexusClock(d.fetched_at))
+                    }
                 }
+                if deviceId == "mitv" { MiTVControlsView(model:model,device:d,onRefresh:{ await load(force:true) }) }
                 DeviceHistoryLink(model: model, deviceId: deviceId)
                 Section("能力") {
                     let caps = d.capabilities ?? []
@@ -972,7 +1010,8 @@ private struct DevicePanelRefresh: ViewModifier {
                 guard phase == .active else { return }
                 await read(false)
                 while !Task.isCancelled {
-                    do { try await Task.sleep(nanoseconds: 45_000_000_000) } catch { return }
+                    let refreshSeconds = await MainActor.run { min(max(NexusRemoteConfigStore.shared.dashboardRefreshSeconds,5),120) }
+                    do { try await Task.sleep(nanoseconds: UInt64(refreshSeconds) * 1_000_000_000) } catch { return }
                     guard !Task.isCancelled else { return }
                     await read(false)
                 }

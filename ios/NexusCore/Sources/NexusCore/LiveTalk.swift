@@ -21,6 +21,7 @@ struct LiveTalk: View {
     @State private var showCapturePath = false
     @State private var showTiming = false
     @State private var showVoiceChoices=false
+    @State private var consentCloudVoice:String?
     @State private var capturePathMessage = ""
     @AppStorage("dot.face") private var storedPersona = Data()
     @AppStorage("accentIndex") private var voiceThemeIndex=0
@@ -54,28 +55,20 @@ struct LiveTalk: View {
                     .lineLimit(1).frame(minWidth: 44, minHeight: 44)
             }.buttonStyle(.plain).accessibilityLabel("最小化通话，不挂断")
             Spacer(minLength: 2)
-            Text(call.mode=="dot" ? call.pureChatLabel:call.modelLabel).font(.title3.bold()).lineLimit(1)
-                .accessibilityLabel(call.mode=="dot" ? call.pureChatLabel:call.modelLabel)
+            Text(call.modelLabel).font(.title3.bold()).lineLimit(1)
+                .accessibilityLabel(call.modelLabel)
             Spacer(minLength: 2)
             Menu {
                 if call.mode=="dot" {
                     Button("交给后台") {showAgentHandoff=true}
-                    if !call.pureProviderReady {Button("使用已经选定的短对话模型（不带历史）"){call.chooseQuickVoiceProvider()}}
                 }
                 Button("音色 · "+call.displayedVoice) {showVoiceChoices=true}
-                Menu("下一轮回复的朗读方式") {
-                    Button { call.selectNextSpeechOutput(cloud: false) } label: {
-                        Label("本机系统朗读", systemImage: !call.nextTurnUsesCloud ? "checkmark" : "iphone")
-                    }
-                    Button { call.selectNextSpeechOutput(cloud: true) } label: {
-                        Label("豆包云朗读（按字符计费）", systemImage: call.nextTurnUsesCloud ? "checkmark" : "cloud")
-                    }.disabled(!call.cloudSpeechAllowed)
-                    Text("只改下一轮声音，不重播当前回复，也不切换聊天模型。")
-                }
+                Menu("高级诊断") {
                 Button("通话响应时间") { showTiming = true }
                 Button("查看当前音频路径") {
                     capturePathMessage = input.capturePathReadback()
                     showCapturePath = true
+                }
                 }
                 Button("观察已运行的任务（只读）") { showActivityObserver = true }
                     .disabled(!call.canObserveActivity)
@@ -186,7 +179,6 @@ struct LiveTalk: View {
             Text(call.phase).font(.footnote).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             if call.mode=="dot" {
-                if !call.pureChatNotice.isEmpty {Text(call.pureChatNotice).font(.footnote).foregroundStyle(.secondary)}
                 if agentHandoff.proposal != nil {
                     Button("后台任务待确认 · 继续通话") {showAgentHandoff=true}
                         .accessibilityHint("可说确认后台任务，或点开检查草稿。")
@@ -376,32 +368,37 @@ struct LiveTalk: View {
                 List {
                     Section("下一轮音色") {
                         Text(call.displayedVoice).font(.headline)
-                        Text("本轮继续播放；换音色不清空对话，不关闭麦克风。")
+                        Text(call.voiceReadback).font(.footnote).foregroundStyle(.secondary)
+                        Text("本轮继续播放；所选模型和音色下轮生效。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Section("已授权豆包音色") {
+                    Section("豆包语音模型与音色") {
+                        ForEach(call.cloudModelChoices) {model in
+                            Button {call.chooseCloudModel(model.id)} label: {
+                                Label(model.name,systemImage:call.cloudVoiceModel == model.id ? "checkmark.circle.fill":"waveform")
+                            }
+                        }
+                        if !call.cloudSpeechAllowed {Text("选择豆包音色后可在本页确认按量语音合成权限。").font(.footnote).foregroundStyle(.secondary)}
                         ForEach(call.cloudVoices) { voice in
-                            Button {call.chooseCloudVoice(voice.id)} label: {
+                            Button {if call.cloudSpeechAllowed {call.chooseCloudVoice(voice.id)}else{consentCloudVoice=voice.id}} label: {
                                 VStack(alignment:.leading) {
                                     Text(voice.name)
                                     Text(voice.id).font(.caption2).foregroundStyle(.secondary)
                                 }
-                            }.disabled(!call.cloudSpeechAllowed)
+                            }
                         }
                         if call.cloudVoices.isEmpty {Text("当前服务器未提供可选择的云端音色。").font(.footnote)}
                         Button("重新读取服务器音色") {Task {await call.loadVoiceChoices()}}
-                            .disabled(!call.cloudSpeechAllowed)
-                    }
-                    Section("本机声音（明确切换）") {
-                        ForEach(AVSpeechSynthesisVoice.speechVoices().filter{$0.language.hasPrefix("zh")}.sorted{$0.name<$1.name},id:\.identifier) {voice in
-                            Button(voice.name) {call.chooseLocalVoice(voice.identifier)}
-                        }
                     }
                     if !call.voiceChoicesNote.isEmpty {Text(call.voiceChoicesNote).font(.footnote)}
                 }
                 .navigationTitle("通话音色")
                 .toolbar {ToolbarItem(placement:.confirmationAction){Button("完成"){showVoiceChoices=false}}}
                 .task {await call.loadVoiceChoices()}
+                .confirmationDialog("允许豆包语音合成？",isPresented:Binding(get:{consentCloudVoice != nil},set:{if !$0{consentCloudVoice=nil}}),titleVisibility:.visible) {
+                    Button("允许并选择音色") {if let id=consentCloudVoice {call.grantCloudSpeechConsent(id)};consentCloudVoice=nil}
+                    Button("取消",role:.cancel){consentCloudVoice=nil}
+                }message:{Text("后续语音回复的文字将经服务器交给豆包合成，可能按量计费。聊天模型保持不变。")}
             }
         }
         .sheet(isPresented: $showTiming) { timingPanel.presentationDetents([.medium,.large]) }

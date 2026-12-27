@@ -64,6 +64,7 @@ struct NexusGitBuildsView:View {
                                 Text(item.expired.map{$0 ? "已过期" : "清单标记为未过期"} ?? "过期状态未返回").font(.caption)
                                 if let expiry=item.expires_at {Text(expiry).font(.caption)}
                                 if let digest=item.digest {Text(digest).font(.caption.monospaced()).textSelection(.enabled)}
+                                if item.expired == false {NexusGitArtifactDownload(model:model,repository:repo.full_name,kind:"workflow",artifactID:item.id,name:item.name)}
                             }
                         }
                     }
@@ -102,17 +103,17 @@ struct NexusGitBuildsView:View {
             if let run {
                 guard run.id>0 else{throw URLError(.badURL)}
                 if next==1 {
-                    let live=try await GitSource.read(base+"/actions/runs/"+String(run.id),as:NexusGitBuild.self,maxBytes:2_000_000)
+                    let live=try await GitSource.serverRead(model,base+"/actions/runs/"+String(run.id),as:NexusGitBuild.self,maxBytes:2_000_000)
                     guard current() else{return}
                     guard live.id==run.id,live.head_sha.caseInsensitiveCompare(run.head_sha) == .orderedSame else {throw URLError(.cannotParseResponse)}
                     freshRun=live
                 }
-                let response=try await GitSource.read(base+"/actions/runs/"+String(run.id)+"/artifacts"+suffix,as:NexusGitArtifacts.self,maxBytes:2_000_000)
+                let response=try await GitSource.serverRead(model,base+"/actions/runs/"+String(run.id)+"/artifacts"+suffix,as:NexusGitArtifacts.self,maxBytes:2_000_000)
                 guard current() else{return}
                 guard response.artifacts.allSatisfy({$0.id>0 && ($0.workflow_run==nil || $0.workflow_run?.id==run.id)}) else{throw URLError(.cannotParseResponse)}
                 var seen=Set(artifacts.map(\.id));artifacts+=response.artifacts.filter{seen.insert($0.id).inserted};n=response.artifacts.count
             }else{
-                let response=try await GitSource.read(base+"/actions/runs"+suffix,as:NexusGitBuilds.self,maxBytes:2_000_000)
+                let response=try await GitSource.serverRead(model,base+"/actions/runs"+suffix,as:NexusGitBuilds.self,maxBytes:2_000_000)
                 guard current() else{return}
                 guard response.workflow_runs.allSatisfy({$0.id>0 && NexusGitAuditPath.sha($0.head_sha)}) else{throw URLError(.cannotParseResponse)}
                 var seen=Set(rows.map(\.id));rows+=response.workflow_runs.filter{seen.insert($0.id).inserted};n=response.workflow_runs.count

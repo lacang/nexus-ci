@@ -95,10 +95,12 @@ func pathSegment(_ value:String)->String {
     }
     var body:some View {
         HStack(spacing:8) {
-            fact("已发送",known:effective?.initiated==true,symbol:"paperplane")
-            fact("已送达",known:effective?.accepted==true,symbol:"checkmark")
-            fact("已读",known:effective?.consumed==true,symbol:"checkmark.circle.fill")
-            if live,model != nil,context != nil,evidence != nil,effective?.accepted != true {
+            if let confirmed=effective {
+                if confirmed.consumed { fact("已读",known:true,symbol:"checkmark.circle.fill") }
+                else if confirmed.accepted { fact("已送达",known:true,symbol:"checkmark") }
+                else if confirmed.initiated { fact("已发送",known:true,symbol:"paperplane") }
+            }
+            if live,model != nil,context != nil,evidence != nil,effective?.accepted != true,effective?.consumed != true {
                 Button {cycle += 1} label:{Image(systemName:"arrow.clockwise").font(.caption2).padding(6)}
                     .disabled(checking).accessibilityLabel("重新核对本条服务器回执")
             }

@@ -26,6 +26,7 @@ enum NexusWorkbenchStatus {
 }
 struct NexusWorkbenchSession: Decodable, Identifiable {
     let id:String, title:String?, status:String?,status_known:Bool?,updated_at:JSONValue?,created_at:JSONValue?,task_id:String?
+    let project_id:String?, project_title:String?, internal_session:Bool?
     var statusLabel:String {status_known == true ? NexusWorkbenchStatus.label(status) : "状态未知"}
 }
 struct NexusWorkbenchEvent: Decodable,Identifiable {
@@ -35,6 +36,9 @@ struct NexusWorkbenchEvent: Decodable,Identifiable {
         switch type {
         case "tool_call","tool.call","tool.started","task.tool":return "工具调用"
         case "tool_result","tool.result","tool.completed":return "工具返回"
+        case "task.status","task.stage":return "进度更新"
+        case "task.failed","tool.failed":return "执行失败"
+        case "task.cancelled","task.stop_requested":return "停止请求"
         case "task.started","session.started","task.created":return "开始执行"
         case "task.completed","session.completed":return "执行结束"
         case "message","assistant.message","user.message","assistant.delta":return "对话"
@@ -60,7 +64,10 @@ struct NexusWorkbenchAgentsResponse: Decodable {let agents:[NexusWorkbenchAgent]
 struct NexusWorkbenchSessionsResponse: Decodable {let sessions:[NexusWorkbenchSession];let complete:Bool?;let reason:String?}
 struct NexusWorkbenchState: Decodable {let session:NexusWorkbenchSession?;let events:[NexusWorkbenchEvent];let complete:Bool?;let reason:String?;let next_after:Int?;let has_more:Bool?;let available_from:Int?;let cursor_reset:JSONValue?}
 struct NexusWorkbenchMessage:Decodable {
-    let id:JSONValue?,role:String?,text:String?,content:JSONValue?,created_at:JSONValue?
+    let id:JSONValue?,role:String?,text:String?,content:JSONValue?,created_at:JSONValue?,ts:JSONValue?
+    let request_id:String?, duration_ms:Int?, scoped_id:String?
+    var identity:String? { scoped_id ?? id?.stringValue }
+    var date:Date? { NexusWorkbenchDate.parse(ts ?? created_at) }
     var body:String? {
         if let text,!text.isEmpty{return text}
         if case .string(let s)? = content {return s}
@@ -77,6 +84,51 @@ struct NexusWorkbenchMessage:Decodable {
 struct NexusWorkbenchMessagesResponse:Decodable {let messages:[NexusWorkbenchMessage];let complete:Bool?;let reason:String?}
 struct NexusWorkbenchApprovalsResponse: Decodable {let requests:[NexusWorkbenchApproval];let complete:Bool?;let reason:String?}
 struct NexusWorkbenchReceipt:Decodable {let accepted:Bool?;let ok:Bool?;let session:NexusWorkbenchSession?;let message:String?;let status:String?;let task_id:String?}
+/// Original adapters return ISO dates, numeric seconds or epoch milliseconds.
+enum NexusWorkbenchDate {
+    static func parse(_ value:JSONValue?) -> Date? {
+        guard let value else{return nil}
+        if let raw=value.doubleValue, raw.isFinite, raw>0 {
+            let seconds = raw>=100_000_000_000 ? raw/1000 : raw
+            guard seconds>=946684800,seconds<=4102444800 else{return nil}
+            return Date(timeIntervalSince1970:seconds)
+        }
+        guard case .string(let stamp)=value else{return nil}
+        let fractional=ISO8601DateFormatter()
+        fractional.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
+        return fractional.date(from:stamp) ?? ISO8601DateFormatter().date(from:stamp)
+    }
+    static func label(_ value:JSONValue?) -> String? {
+        parse(value)?.formatted(.dateTime.month().day().hour().minute())
+    }
+}
+struct NexusWorkbenchRow: Identifiable {
+    let agent:NexusWorkbenchAgent
+    let session:NexusWorkbenchSession
+    var id:String { "\(agent.id.count):\(agent.id)\(session.id)" }
+    var date:Date? { NexusWorkbenchDate.parse(session.updated_at ?? session.created_at) }
+}
+/// Preserve the upstream order on unknown timestamps instead of guessing a reverse chronology.
+enum NexusWorkbenchPresentation {
+    static func recent(_ rows:[NexusWorkbenchRow]) -> [NexusWorkbenchRow] {
+        rows.enumerated().sorted {
+            let lhs=$0.element.date ?? .distantPast, rhs=$1.element.date ?? .distantPast
+            return lhs==rhs ? $0.offset<$1.offset : lhs>rhs
+        }.map(\.element)
+    }
+    static func chronological(_ rows:[NexusWorkbenchMessage]) -> [NexusWorkbenchMessage] {
+        guard rows.allSatisfy({$0.date != nil}) else{return rows}
+        return rows.enumerated().sorted {
+            let lhs=$0.element.date ?? .distantPast,rhs=$1.element.date ?? .distantPast
+            return lhs==rhs ? $0.offset<$1.offset:lhs<rhs
+        }.map(\.element)
+    }
+    static func timeLabel(_ ms:Int?) -> String? {
+        guard let ms,ms>=0 else{return nil}
+        let seconds=ms/1000
+        return seconds>=60 ? "用时 \(seconds/60) 分 \(seconds%60) 秒" : "用时 \(seconds) 秒"
+    }
+}
 enum NexusWorkbenchContract {
     static let root="api/workbench/v1/agents"
     // Encoded path segments must never be interpreted as separators, traversal, query, or fragment.
@@ -101,6 +153,54 @@ enum NexusWorkbenchContract {
 @MainActor final class NexusWorkbenchModel:ObservableObject {
     @Published private(set) var agents=[NexusWorkbenchAgent]()
     @Published private(set) var sessions=[NexusWorkbenchSession]()
+    @Published private(set) var sessionInventory:[String:[NexusWorkbenchSession]]=[:]
+    @Published private(set) var listErrors:[String:String]=[:]
+    @Published private(set) var fetchingInventory=false
+    @Published private(set) var pinIDs:[String]=[]
+    private var inventoryEpoch=UUID()
+    private var pinOwner:String?
+    private var pinKey:String? { pinOwner.map {"nexus.workbench.pins.v1."+$0} }
+    func rows(_ filter:String?) -> [NexusWorkbenchRow] {
+        let rows=agents.filter {filter == nil || $0.id==filter}.flatMap {a in
+            (sessionInventory[a.id] ?? []).map {NexusWorkbenchRow(agent:a,session:$0)}
+        }
+        return NexusWorkbenchPresentation.recent(rows)
+    }
+    func isPinned(_ row:NexusWorkbenchRow)->Bool {pinIDs.contains(row.id)}
+    func pinned(_ rows:[NexusWorkbenchRow])->[NexusWorkbenchRow] {
+        pinIDs.compactMap {id in rows.first{$0.id==id}}
+    }
+    func togglePin(_ row:NexusWorkbenchRow, root:AppModel) {
+        guard let saved=scope(root),visible(root,agent:row.agent.id,session:row.session.id) else{return}
+        loadPins(saved)
+        if let i=pinIDs.firstIndex(of:row.id) {pinIDs.remove(at:i)}
+        else {pinIDs.insert(row.id,at:0)}
+        if let key=pinKey {UserDefaults.standard.set(pinIDs,forKey:key)}
+    }
+    private func loadPins(_ owner:String) {
+        guard owner != pinOwner else{return}
+        pinOwner=owner
+        pinIDs=pinKey.flatMap{UserDefaults.standard.stringArray(forKey:$0)} ?? []
+    }
+    func refreshInventory(_ root:AppModel) async {
+        guard let saved=scope(root),!fetchingInventory else{return}
+        loadPins(saved)
+        let token=UUID();inventoryEpoch=token;fetchingInventory=true
+        defer {if inventoryEpoch==token {fetchingInventory=false}}
+        for a in agents where a.permits("list_sessions") {
+            guard inventoryEpoch==token,scope(root)==saved,!Task.isCancelled else{return}
+            do {
+                let p=try NexusWorkbenchContract.path(agent:a.id)
+                let r=try await root.client.decode(NexusWorkbenchSessionsResponse.self,path:p+"?limit=100")
+                guard inventoryEpoch==token,scope(root)==saved,!Task.isCancelled else{return}
+                var seen=Set<String>()
+                sessionInventory[a.id]=r.sessions.filter{seen.insert($0.id).inserted}
+                listErrors[a.id]=nil
+            }catch{
+                if inventoryEpoch==token,scope(root)==saved,!Task.isCancelled {listErrors[a.id]="暂时不能读取，保留上次记录"}
+            }
+        }
+    }
     @Published private(set) var state:NexusWorkbenchState?
     @Published private(set) var approvals=[NexusWorkbenchApproval]()
     @Published private(set) var messages=[NexusWorkbenchMessage]()
@@ -127,12 +227,13 @@ enum NexusWorkbenchContract {
     var agent:NexusWorkbenchAgent?{agents.first{$0.id==activeAgent}}
     func reset() {
         epoch=UUID();busyEpoch=nil;stateEpoch=nil;loading=false;writing=false;stopping=false;streamedText="";streamStage="";taskID=nil;requestID=nil
+        inventoryEpoch=UUID();fetchingInventory=false;sessionInventory=[:];listErrors=[:];pinOwner=nil;pinIDs=[]
         agents=[];sessions=[];state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[];notice=nil;activeAgent=nil;activeSession=nil;draft="";listNote=nil;approvalNote=nil
     }
-    func selectAgent(_ id:String) {
+    func selectAgent(_ id:String?) {
         guard activeAgent != id else{return}
         epoch=UUID();busyEpoch=nil;stateEpoch=nil;loading=false;writing=false;stopping=false;streamedText="";streamStage="";taskID=nil;requestID=nil
-        activeAgent=id;activeSession=nil;sessions=[];approvals=[];state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;draft="";notice=nil;listNote=nil;approvalNote=nil
+        activeAgent=id;activeSession=nil;sessions=id.flatMap{sessionInventory[$0]} ?? [];approvals=[];state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;draft="";notice=nil;listNote=nil;approvalNote=nil
     }
     func selectSession(_ id:String?) {
         guard activeSession != id else{return}
@@ -156,11 +257,12 @@ enum NexusWorkbenchContract {
             guard valid(root,saved,token) else{return}
             var seen=Set<String>()
             agents=r.agents.filter{seen.insert($0.id).inserted}
+            loadPins(saved)
             if let selected=activeAgent,!agents.contains(where:{$0.id==selected}) {activeAgent=nil;sessions=[];activeSession=nil;state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[]}
             notice=nil
         }catch {
             guard valid(root,saved,token) else{return}
-            agents=[];sessions=[];activeSession=nil;activeAgent=nil;state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[];notice="不能读取原生工作台："+error.localizedDescription
+            agents=[];sessions=[];activeSession=nil;activeAgent=nil;state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[];notice="暂时无法读取工作台，请刷新。"
         }
     }
     func refreshSessions(_ root:AppModel) async {
@@ -171,10 +273,10 @@ enum NexusWorkbenchContract {
             let p=try NexusWorkbenchContract.path(agent:a.id)
             let r=try await root.client.decode(NexusWorkbenchSessionsResponse.self,path:p+"?limit=60")
             guard valid(root,saved,token) else{return}
-            var seen=Set<String>();sessions=r.sessions.filter{seen.insert($0.id).inserted}
+            var seen=Set<String>();sessions=r.sessions.filter{seen.insert($0.id).inserted};sessionInventory[a.id]=sessions;listErrors[a.id]=nil
             listNote=r.complete == true ? nil : (r.reason ?? "这里只显示服务端已提供的会话，不代表完整历史。")
         }catch{
-            if valid(root,saved,token){sessions=[];listNote=error.localizedDescription}
+            if valid(root,saved,token){listNote="暂时不能读取会话，保留上次记录";listErrors[a.id]=listNote}
         }
     }
     func refreshState(_ root:AppModel) async {
@@ -210,8 +312,8 @@ enum NexusWorkbenchContract {
                 do {
                     let h=try await root.client.decode(NexusWorkbenchMessagesResponse.self,path:path+"/messages")
                     guard valid(root,saved,token),visible(root,agent:a.id,session:sid) else{return}
-                    messages=h.messages;historyNote=h.complete==true ? nil : h.reason ?? "只显示上游提供的历史范围。"
-                }catch{if valid(root,saved,token){messages=[];historyNote="历史读取失败："+error.localizedDescription}}
+                    messages=NexusWorkbenchPresentation.chronological(h.messages);historyNote=h.complete==true ? nil : h.reason ?? "只显示上游提供的历史范围。"
+                }catch{if valid(root,saved,token){historyNote="历史暂不可读取；保留本会话上次记录。"}}
             }else{messages=[];historyNote="此连接器未开放原生消息历史。"}
             if a.permits("approval_request") {
                 do {
@@ -221,7 +323,20 @@ enum NexusWorkbenchContract {
                     approvalNote=approvalsResult.complete == true ? nil : approvalsResult.reason ?? "审批读取不完整"
                 }catch{guard valid(root,saved,token) else{return};approvals=[];approvalNote=error.localizedDescription}
             }else{approvals=[];approvalNote="此智能体未接入原生审批接口。"}
-        }catch{if valid(root,saved,token){state=nil;events=[];after=0;eventNote=nil;notice="无法核对当前执行状态："+error.localizedDescription}}
+        }catch{if valid(root,saved,token){notice="无法核对当前执行状态，请刷新。"}}
+    }
+    func startNewTask(_ root:AppModel, agent:String, text:String) async {
+        let trimmed=text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !trimmed.isEmpty,trimmed.count<=20_000,activeSession==nil,!writing,
+              let selected=agents.first(where:{$0.id==agent}),selected.permits("create_session"),selected.permits("continue_session") else{return}
+        selectAgent(agent)
+        let before=scope(root)
+        let sensitive = #"(?i)(password|密码|密钥|secret|api[_ -]?key|token)\s*[:=]|\b(?:sk-|ghp_|github_pat_)\S+"#
+        let title = trimmed.range(of:sensitive,options:.regularExpression)==nil ? String(trimmed.split(separator:"\n").first?.prefix(60) ?? "新任务"):"新任务"
+        await write(root,operation:"create_session",title:title)
+        guard before != nil,before==scope(root),activeAgent==agent,activeSession != nil,!Task.isCancelled else{return}
+        draft=trimmed
+        await write(root,operation:"continue_session")
     }
     func write(_ root:AppModel,operation:String,approval:NexusWorkbenchApproval?=nil,decision:String?=nil,title:String?=nil) async {
         guard let a=agent,a.permits(operation),let saved=scope(root),((operation=="stop_session") ? !stopping : !writing),let csrf=root.csrf,!csrf.isEmpty,root.client.baseURL.scheme=="https" else{
@@ -292,6 +407,7 @@ enum NexusWorkbenchContract {
                 if let id=receipt.task_id,id != taskID{taskID=id;after=0;events=[];eventNote=nil}
                 if operation=="create_session",let new=receipt.session {
                     if !sessions.contains(where:{$0.id==new.id}) {sessions.insert(new,at:0)}
+                    sessionInventory[a.id]=sessions
                     selectSession(new.id)
                 }
             }else{
