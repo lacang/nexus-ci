@@ -97,6 +97,7 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
     func appear() { visible = true }
 
     func leave() {
+        guard visible else { return }
         visible = false
         view?.endEditing(true)
         view?.pauseAllMediaPlayback(completionHandler:nil)
@@ -339,7 +340,41 @@ private struct MobilePage: UIViewRepresentable {
 
 @MainActor final class MobileLibrary {
     let pages = Dictionary(uniqueKeysWithValues:MobileSite.allCases.map { ($0,MobileBrowser($0)) })
-    func clear() { for browser in pages.values { browser.reset() } }
+    private var pending: Task<[String:String],Never>?
+    private var source: URL?
+    private var login: String?
+    private var generation = UUID()
+    private var entries = [String:String]()
+    private var until = Date.distantPast
+
+    func home(_ site:MobileSite, using client:APIClient) async -> URL? {
+        guard let credential = client.cookie, !credential.isEmpty else { return nil }
+        if source != client.baseURL || login != credential {
+            forget()
+            source = client.baseURL; login = credential
+        }
+        if Date() < until, let raw = entries[site.rawValue] { return MobileSite.configuredHome(raw) }
+        if pending == nil {
+            generation = UUID()
+            pending = Task {
+                guard let reply = try? await client.raw("mobile-sites.json",timeout:5),
+                      !Task.isCancelled, (200..<300).contains(reply.1.statusCode),
+                      let value = try? JSONDecoder().decode([String:String].self,from:reply.0) else { return [:] }
+                return value.filter { MobileSite(rawValue:$0.key) != nil && MobileSite.configuredHome($0.value) != nil }
+            }
+        }
+        let ticket = generation
+        guard let values = await pending?.value, ticket == generation else { return nil }
+        pending = nil; entries = values; until = Date().addingTimeInterval(30)
+        guard !Task.isCancelled, let raw = values[site.rawValue] else { return nil }
+        return MobileSite.configuredHome(raw)
+    }
+    private func forget() {
+        generation = UUID()
+        pending?.cancel(); pending = nil
+        entries.removeAll(); source = nil; login = nil; until = .distantPast
+    }
+    func clear() { forget(); for browser in pages.values { browser.reset() } }
 }
 
 struct MobileWorkspace: View {
@@ -459,6 +494,22 @@ private struct ActiveMobilePage:View {
     @State private var editing = false
     @State private var reset = false
     @State private var resolving = false
+    @State private var pendingAction: WebExit?
+    private enum WebExit:String,Identifiable {
+        case refresh = "刷新", home = "回到首页", pair = "重新配对"
+        var id:String { rawValue }
+    }
+    private func perform(_ intent:WebExit) {
+        guard model.authenticated, !model.locked, let home = browser.home else { return }
+        switch intent {
+        case .refresh: browser.view?.reload()
+        case .home: browser.load(home)
+        case .pair: browser.load(home.appendingPathComponent("mobile-access/pair"))
+        }
+    }
+    private func request(_ intent:WebExit) {
+        if browser.hasPage { pendingAction = intent } else { perform(intent) }
+    }
     let select: (MobileSite) -> Void
     private func siteButton(_ site:MobileSite) -> some View {
         let current = browser.site == site
@@ -490,11 +541,11 @@ private struct ActiveMobilePage:View {
                     Button("收起键盘") { browser.view?.endEditing(true) }
                     Button("后退") { browser.view?.goBack() }.disabled(browser.view?.canGoBack != true)
                     Button("前进") { browser.view?.goForward() }.disabled(browser.view?.canGoForward != true)
-                    Button("刷新") { browser.view?.reload() }
+                    Button("刷新") { request(.refresh) }
                     if let home = browser.home {
-                        Button("回到首页") { browser.load(home) }
+                        Button("回到首页") { request(.home) }
                         if browser.site != .hermes {
-                            Button("重新配对") { browser.load(home.appendingPathComponent("mobile-access/pair")) }
+                            Button("重新配对") { request(.pair) }
                         }
                         Button("在 Safari 中打开首页") { openURL(home) }
                     }
@@ -548,9 +599,7 @@ private struct ActiveMobilePage:View {
             if browser.home == nil && model.authenticated {
                 resolving = true
                 defer { resolving = false }
-                if let reply = try? await model.client.raw("mobile-sites.json",timeout:5),
-                   let entries = try? JSONDecoder().decode([String:String].self,from:reply.0),
-                   let raw = entries[browser.site.rawValue], let url = MobileSite.configuredHome(raw),
+                if let url = await model.mobile.home(browser.site,using:model.client),
                    !Task.isCancelled, model.authenticated, !model.locked, model.serverURL == server, model.cookie == cookie, browser.home == nil {
                     browser.configure(url)
                 }
@@ -558,6 +607,11 @@ private struct ActiveMobilePage:View {
             if model.authenticated && !model.locked && model.cookie == cookie && model.serverURL == server && !Task.isCancelled { browser.start() }
         }
         .onDisappear { browser.leave() }
+        .alert(item:$pendingAction) { intent in
+            Alert(title:Text(intent.rawValue+"？"),message:Text("页面会重新加载，未发送的内容可能丢失。切换顶部站点可以保留当前页面。"),
+                  primaryButton:.destructive(Text(intent.rawValue)) { perform(intent) },
+                  secondaryButton:.cancel(Text("留在当前页")))
+        }
         .onChange(of:browser.clearing) { if !$0 && model.authenticated && !model.locked { browser.start() } }
         .confirmationDialog("清除这个入口的网页数据？下次需重新登录。",isPresented:$reset,titleVisibility:.visible) {
             Button("清除",role:.destructive) { browser.reset() }

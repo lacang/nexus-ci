@@ -14,6 +14,23 @@ private final class NexusTestTapReceiver: NexusLivePCMReceiver {
 #endif
 
 func runVoiceDuplexChecks(_ check: (Bool, String) -> Void) {
+    var screen = DuplexDisplay()
+    screen.apply(#"{"speaker":"user","turn":1,"text":"早上好"}"#)
+    screen.apply(#"{"speaker":"assistant","turn":1,"text":"你好"}"#)
+    check(screen.user == "早上好" && screen.assistant == "你好","双向字幕分别展示")
+    screen.interrupt()
+    screen.apply(#"{"speaker":"assistant","turn":1,"text":"过期"}"#)
+    check(screen.assistant.isEmpty && screen.user == "早上好","打断后旧字幕被拒收")
+    screen.apply(#"{"speaker":"assistant","turn":2,"text":"尚未确认"}"#,blocked:true)
+    check(screen.assistant.isEmpty,"打断确认前不显示新回答")
+    screen.apply(#"{"speaker":"assistant","turn":2,"text":"下一轮"}"#)
+    screen.apply(#"{"speaker":"user","turn":0,"text":"旧的"}"#)
+    screen.apply("malformed")
+    check(screen.assistant == "下一轮" && screen.user == "早上好","新轮开始后拒收旧转写和损坏帧")
+    check(DuplexProbe.address(URL(string:"https://voice.example:8082/nexus/")!,probe:true)?.absoluteString == "wss://voice.example:8082/nexus/api/voice/duplex/probe","语音检查保留端口和服务前缀")
+    check(DuplexProbe.address(URL(string:"http://voice.example")!,probe:false) == nil,"语音拒绝明文地址")
+    check(DuplexProbe.address(URL(string:"https://voice.example/?token=private")!,probe:true) == nil,"语音检查拒绝带查询的地址")
+    check(DuplexProbe.failure(NSURLErrorServerCertificateUntrusted,http:nil) == .certificate && DuplexProbe.failure(-1,http:403) == .authentication,"区分证书和登录异常")
     #if os(iOS)
     // Synthetic in-memory tap blocks only. No recognition, microphone or network.
     if let fmt = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1),
