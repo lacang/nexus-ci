@@ -149,7 +149,7 @@ struct NexusDiagnosticsView:View {
     @State private var cursor=0
     @State private var failure:String?
     @State private var unlock=false
-    @State private var feature="all"
+    @State private var reading = false
     private struct Entry:Decodable,Identifiable {
         let seq:Int
         let id:String
@@ -163,46 +163,119 @@ struct NexusDiagnosticsView:View {
         let received_at:Int
     }
     private struct Response:Decodable {let events:[Entry];let cursor:Int}
-    var body:some View {
-        List {
-            Section {
-                Text("诊断只记录功能、状态、耗时和关联编号，不含聊天正文、健康记录、密钥或音频。").font(.caption).foregroundStyle(.secondary)
-                if let failure {Text(failure).foregroundStyle(Color.nexusWarning)}
-                if model.elevatedRemaining<=0 {Button("解锁诊断") {unlock=true}}
-                if model.elevatedRemaining>0 {Button("刷新日志") {Task {await read()}}}
+    private var orderedRows: [Entry] { Array(rows.reversed()) }
+
+    var body: some View {
+        diagnosticList
+            .navigationTitle("远程诊断")
+            .sheet(isPresented: $unlock) { unlockSheet }
+            .task { await poll() }
+            .onChange(of: model.cookie) { _ in clearRows() }
+            .onChange(of: model.serverURL) { _ in clearRows() }
+            .onChange(of: model.locked) { locked in
+                if locked { clearRows() }
             }
-            ForEach(rows.reversed()) {row in
-                VStack(alignment:.leading,spacing:6) {
-                    HStack {
-                        Text(row.service+" · "+row.feature).font(.headline)
-                        Spacer();Text(row.level).font(.caption)
-                    }
-                    Text(row.event+(row.code.map{" · "+String($0)} ?? "")+(row.duration_ms.map{" · "+String($0)+"ms"} ?? "")).font(.caption)
-                    DisclosureGroup("关联详情") {
-                        Text(row.trace ?? "无关联编号").font(.caption2).textSelection(.enabled)
-                        Text(nexusClock(row.received_at)).font(.caption2)
-                    }
-                }
-            }
-        }.navigationTitle("远程诊断")
-            .sheet(isPresented:$unlock) {UnlockSheet(model:model) {Task {await read()}}}
-            .task {
-                while !Task.isCancelled {
-                    if model.elevatedRemaining<=0 {rows=[];cursor=0}
-                    else {await read()}
-                    do {try await Task.sleep(nanoseconds:5_000_000_000)}catch{return}
-                }
-            }
-            .onChange(of:model.cookie) {_ in rows=[]; cursor=0}
     }
+
+    private var diagnosticList: some View {
+        List {
+            diagnosticHeader
+            ForEach(orderedRows) { entry in
+                DiagnosticRow(entry: entry)
+            }
+        }
+    }
+
+    private var diagnosticHeader: some View {
+        Section {
+            Text("诊断只记录功能、状态、耗时和关联编号，不含聊天正文、健康记录、密钥或音频。")
+                .font(.caption)
+                .foregroundStyle(Color.secondary)
+            if let failure {
+                Text(failure).foregroundStyle(Color.nexusWarning)
+            }
+            if model.elevatedRemaining <= 0 {
+                Button("解锁诊断") { unlock = true }
+            } else {
+                Button("刷新日志") {
+                    Task { await read() }
+                }
+            }
+        }
+    }
+
+    private var unlockSheet: some View {
+        UnlockSheet(model: model) {
+            Task { await read() }
+        }
+    }
+
+    private struct DiagnosticRow: View {
+        let entry: Entry
+
+        private var title: String { entry.service + " · " + entry.feature }
+
+        private var summary: String {
+            var parts: [String] = [entry.event]
+            if let code = entry.code { parts.append(String(code)) }
+            if let duration = entry.duration_ms { parts.append(String(duration) + "ms") }
+            return parts.joined(separator: " · ")
+        }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(title).font(.headline)
+                    Spacer()
+                    Text(entry.level).font(.caption)
+                }
+                Text(summary).font(.caption)
+                DisclosureGroup("关联详情") {
+                    Text(entry.trace ?? "无关联编号")
+                        .font(.caption2)
+                        .textSelection(.enabled)
+                    Text(nexusClock(entry.received_at)).font(.caption2)
+                }
+            }
+        }
+    }
+
+    @MainActor private func clearRows() {
+        rows = []
+        cursor = 0
+        failure = nil
+    }
+
+    @MainActor private func poll() async {
+        while !Task.isCancelled {
+            if model.elevatedRemaining <= 0 || model.locked || !model.authenticated {
+                clearRows()
+            } else {
+                await read()
+            }
+            do {
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+            } catch {
+                return
+            }
+        }
+    }
+
     @MainActor private func read() async {
-        guard model.authenticated,!model.locked,model.elevatedRemaining>0 else{return}
+        guard model.authenticated, !model.locked, model.elevatedRemaining > 0, !reading else { return }
+        reading = true
+        defer { reading = false }
         let login=model.cookie,server=model.serverURL
         do {
             let reply:Response=try await model.client.decode(Response.self,path:"api/diagnostics/events?after=\(cursor)&limit=100")
-            guard login==model.cookie,server==model.serverURL,!model.locked,model.elevatedRemaining>0 else{return}
+            guard login == model.cookie, server == model.serverURL, model.authenticated,
+                  !model.locked, model.elevatedRemaining > 0 else { return }
             rows=Array((rows+reply.events).suffix(300));cursor=reply.cursor;failure=nil
-        }catch{failure="暂时无法读取远程诊断"}
+        } catch {
+            guard login == model.cookie, server == model.serverURL, model.authenticated,
+                  !model.locked, model.elevatedRemaining > 0 else { return }
+            failure = "暂时无法读取远程诊断"
+        }
     }
 }
 #endif

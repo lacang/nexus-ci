@@ -63,16 +63,30 @@ struct NexusGlobalSearchView: View {
     private let filters=[("all","全部"),("short","短会话"),("hermes","Hermes"),("dsh","云端 DSH"),("dsh-mac","Mac DSH"),("codex","Codex"),("projects","工程")]
     private var local:[NexusGlobalSearchHit] {
         let needle=query.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard allowed,!needle.isEmpty,["short","all"].contains(scope),model.quickStore.hasHistory(for:model.serverURL) else{return []}
-        let q=model.quickStore
-        return ([q.current]+q.history.filter{$0.id != q.current.id}).filter{!$0.temporary && q.privacyPermits($0)}.flatMap{thread in
-            let hits=thread.rows.filter{$0.text.localizedCaseInsensitiveContains(needle)}.prefix(20).map{row in
-                NexusGlobalSearchHit(kind:"message",title:thread.name,snippet:NexusMessageFinder.excerpt(row.text,around:needle),agent:"short",session_id:thread.id.uuidString,message_id:row.id.uuidString,project_id:nil,task_id:nil,timestamp_ms:row.ts)
+        guard allowed,!needle.isEmpty,["short","all"].contains(scope),quickStore.hasHistory(for:model.serverURL) else{return []}
+        var threads:[QuickThread]=[quickStore.current]
+        threads.append(contentsOf:quickStore.history.filter {$0.id != quickStore.current.id})
+        var output:[NexusGlobalSearchHit]=[]
+        for thread in threads {
+            guard !thread.temporary,quickStore.privacyPermits(thread) else{continue}
+            var count=0
+            for row in thread.rows where row.text.localizedCaseInsensitiveContains(needle) {
+                let hit=NexusGlobalSearchHit(kind:"message",title:thread.name,
+                    snippet:NexusMessageFinder.excerpt(row.text,around:needle),agent:"short",
+                    session_id:thread.id.uuidString,message_id:row.id.uuidString,
+                    project_id:nil,task_id:nil,timestamp_ms:row.ts)
+                output.append(hit);count += 1
+                if output.count==50{return output}
+                if count==20{break}
             }
-            if hits.isEmpty,thread.name.localizedCaseInsensitiveContains(needle) {
-                return [NexusGlobalSearchHit(kind:"conversation",title:thread.name,snippet:nil,agent:"short",session_id:thread.id.uuidString,message_id:nil,project_id:nil,task_id:nil,timestamp_ms:nil)]
-            };return Array(hits)
-        }.prefix(50).map{$0}
+            if count==0 && thread.name.localizedCaseInsensitiveContains(needle) {
+                let hit=NexusGlobalSearchHit(kind:"conversation",title:thread.name,snippet:nil,agent:"short",
+                    session_id:thread.id.uuidString,message_id:nil,project_id:nil,task_id:nil,timestamp_ms:nil)
+                output.append(hit)
+                if output.count==50{return output}
+            }
+        }
+        return output
     }
     private func visible(_ row:NexusGlobalSearchHit)->Bool {
         guard allowed else{return false}
@@ -101,52 +115,104 @@ struct NexusGlobalSearchView: View {
     }
     var body:some View {
         NavigationStack {
-            List {
-                if !allowed {Text("会话已锁定")}
-                else {
-                    ScrollView(.horizontal,showsIndicators:false) {
-                        HStack {ForEach(filters,id:\.0){item in
-                            Button(item.1){scope=item.0}.buttonStyle(.bordered).tint(item.0==scope ? Color.nexusAccent:.secondary)
-                        }}
-                    }.listRowSeparator(.hidden)
-                    if loading {ProgressView("搜索中")}
-                    if let error {Text(error).font(.caption).foregroundStyle(.secondary)}
-                    if results.isEmpty && !loading && searched==query && !query.isEmpty{Text("当前已检索范围没有匹配项").foregroundStyle(.secondary)}
-                    ForEach(["message","conversation","task","project"],id:\.self){kind in
-                        let group=results.filter{$0.kind==kind}
-                        if !group.isEmpty {
-                            Section(kind=="message" ? "消息正文":kind=="conversation" ? "对话":kind=="task" ? "任务":"工程"){
-                                ForEach(group,id:\.self){item in
-                                    Button {Task{await open(item)}} label:{
-                                        VStack(alignment:.leading,spacing:5){
-                                            Text(item.title).font(.headline).lineLimit(2)
-                                            if let snippet=item.snippet,!snippet.isEmpty {Text(snippet).font(.callout).lineLimit(3)}
-                                            if let agent=item.agent {Text(filters.first(where:{$0.0==agent})?.1 ?? model.agentName(agent)).font(.caption).foregroundStyle(.secondary)}
-                                        }.frame(maxWidth:.infinity,alignment:.leading)
-                                    }.disabled(opening)
-                                }
-                            }
-                        }
-                    }
-                    if !coverage.isEmpty {
-                        DisclosureGroup("搜索范围") {
-                            ForEach(coverage,id:\.self){entry in
-                                Text((filters.first(where:{$0.0==entry.source})?.1 ?? entry.source)+" · "+(entry.state=="complete" ? "已覆盖":entry.state=="partial" ? "部分覆盖":"未接通")).font(.caption)
-                                if let detail=entry.detail {Text(detail).font(.caption2).foregroundStyle(.secondary)}
-                                if let offset=entry.next_session_offset,entry.state=="partial",filters.contains(where:{$0.0==entry.source}) {
-                                    Button("继续搜索 "+(filters.first(where:{$0.0==entry.source})?.1 ?? entry.source)) {Task{await searchMore(source:entry.source,offset:offset)}}.disabled(loading || opening)
-                                }
-                            }
-                        }
-                    }
-                }
-            }.nexusNavigationSurface().navigationTitle("全局搜索")
+            searchList
+                .nexusNavigationSurface()
+                .navigationTitle("全局搜索")
                 .searchable(text:$query,prompt:"搜索聊天正文、工程")
                 .scrollDismissesKeyboard(.interactively)
-                .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){navigation.presented=false}}}
-                .task(id:identity){serverHits=[];coverage=[];query="" ; if !allowed {navigation.presented=false}}
-                .task(id:query+"|"+scope+"|"+identity){await search()}
-                .task{if allowed {await model.quickStore.activateHistory(model.serverURL)}}
+                .toolbar { ToolbarItem(placement:.cancellationAction) { closeButton } }
+                .task(id:identity) { resetSearch() }
+                .task(id:searchIdentity) { await search() }
+                .task { if allowed {await quickStore.activateHistory(model.serverURL)} }
+        }
+    }
+    private var searchIdentity:String { [query,scope,identity].joined(separator:"|") }
+    private var closeButton:some View {
+        Button("关闭") { navigation.presented=false }
+    }
+    private func resetSearch() {
+        serverHits=[];coverage=[];query=""
+        if !allowed {navigation.presented=false}
+    }
+    private var searchList:some View {
+        List {
+            if allowed { availableContent }
+            else { Text("会话已锁定") }
+        }
+    }
+    @ViewBuilder private var availableContent:some View {
+        filterBar
+        searchStatus
+        resultSection(kind:"message",title:"消息正文")
+        resultSection(kind:"conversation",title:"对话")
+        resultSection(kind:"task",title:"任务")
+        resultSection(kind:"project",title:"工程")
+        coverageSection
+    }
+    private var filterBar:some View {
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack {
+                ForEach(filters.indices,id:\.self){index in
+                    filterButton(id:filters[index].0,title:filters[index].1)
+                }
+            }
+        }.listRowSeparator(.hidden)
+    }
+    private func filterButton(id:String,title:String)->some View {
+        let tint:Color = id==scope ? Color.nexusAccent : Color.secondary
+        return Button(title) {scope=id}
+            .buttonStyle(.bordered).tint(tint)
+    }
+    @ViewBuilder private var searchStatus:some View {
+        if loading {ProgressView("搜索中")}
+        if let error {Text(error).font(.caption).foregroundStyle(.secondary)}
+        if results.isEmpty && !loading && searched==query && !query.isEmpty {
+            Text("当前已检索范围没有匹配项").foregroundStyle(.secondary)
+        }
+    }
+    @ViewBuilder private func resultSection(kind:String,title:String)->some View {
+        let group:[NexusGlobalSearchHit]=results.filter{$0.kind==kind}
+        if !group.isEmpty {
+            Section(title) {
+                ForEach(group,id:\.self){item in resultRow(item)}
+            }
+        }
+    }
+    private func resultRow(_ item:NexusGlobalSearchHit)->some View {
+        Button {Task{await open(item)}} label:{
+            VStack(alignment:.leading,spacing:5) {
+                Text(item.title).font(.headline).lineLimit(2)
+                if let snippet=item.snippet,!snippet.isEmpty {
+                    Text(snippet).font(.callout).lineLimit(3)
+                }
+                if let agent=item.agent {
+                    Text(sourceTitle(agent)).font(.caption).foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }.disabled(opening)
+    }
+    private func sourceTitle(_ source:String)->String {
+        for entry in filters where entry.0==source {return entry.1}
+        return model.agentName(source)
+    }
+    @ViewBuilder private var coverageSection:some View {
+        if !coverage.isEmpty {
+            DisclosureGroup("搜索范围") {
+                ForEach(coverage,id:\.self){entry in coverageRow(entry)}
+            }
+        }
+    }
+    private func coverageState(_ state:String)->String {
+        switch state {case "complete":return "已覆盖";case "partial":return "部分覆盖";default:return "未接通"}
+    }
+    @ViewBuilder private func coverageRow(_ entry:NexusGlobalSearchCoverage)->some View {
+        let title=sourceTitle(entry.source)
+        let status=coverageState(entry.state)
+        Text(title+" · "+status).font(.caption)
+        if let detail=entry.detail {Text(detail).font(.caption2).foregroundStyle(.secondary)}
+        if let offset=entry.next_session_offset,entry.state=="partial",filters.contains(where:{$0.0==entry.source}) {
+            Button("继续搜索 "+title) {Task{await searchMore(source:entry.source,offset:offset)}}
+                .disabled(loading || opening)
         }
     }
     @MainActor private func search() async {

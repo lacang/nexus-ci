@@ -101,65 +101,134 @@ struct NexusWorkbenchView:View {
     private var availableLaunch:[NexusWorkbenchAgent] {
         work.agents.filter{$0.permits("create_session") && $0.permits("continue_session")}
     }
+    // Keep the list's independent sections outside a single result-builder
+    // expression. This lets the Swift compiler check each composition alone.
+    private struct WorkbenchInventory {
+        let rows:[NexusWorkbenchRow]
+        let pinned:[NexusWorkbenchRow]
+        let recent:[NexusWorkbenchRow]
+        let workers:[NexusWorkbenchRow]
+        let grouped:[String:[NexusWorkbenchRow]]
+        let ungrouped:[NexusWorkbenchRow]
+    }
+    private var inventory:WorkbenchInventory {
+        let source:[NexusWorkbenchRow]=work.rows(filterAgent)
+        let rows:[NexusWorkbenchRow]=source.filter{$0.session.internal_session != true}
+        let workers:[NexusWorkbenchRow]=source.filter{$0.session.internal_session==true}
+        let pinned:[NexusWorkbenchRow]=work.pinned(rows)
+        let recent:[NexusWorkbenchRow]=rows.filter{!work.isPinned($0)}
+        let projectRows:[NexusWorkbenchRow]=recent.filter { row in
+            row.session.project_id != nil && !(row.session.project_title ?? "").isEmpty
+        }
+        let grouped:[String:[NexusWorkbenchRow]]=Dictionary(grouping:projectRows,by:{$0.session.project_id ?? ""})
+        let ungrouped:[NexusWorkbenchRow]=recent.filter { row in
+            row.session.project_id==nil || (row.session.project_title ?? "").isEmpty
+        }
+        return WorkbenchInventory(rows:rows,pinned:pinned,recent:recent,workers:workers,grouped:grouped,ungrouped:ungrouped)
+    }
     private var workbenchList:some View {
-        VStack(spacing:0) {
-            ScrollView(.horizontal,showsIndicators:false) {
-                HStack(spacing:8) {
-                    filterChip(nil)
-                    ForEach(work.agents.filter{$0.id != "super-agent" || $0.status_known==true}){a in filterChip(a)}
-                }.padding(.horizontal,16).padding(.vertical,10)
-            }
+        let snapshot=inventory
+        return VStack(spacing:0) {
+            filterStrip
             Divider()
-            ScrollView {
-                LazyVStack(alignment:.leading,spacing:4) {
-                    let inventory=work.rows(filterAgent)
-                    let all=inventory.filter{$0.session.internal_session != true}
-                    let workers=inventory.filter{$0.session.internal_session==true}
-                    let pins=work.pinned(all)
-                    let recent=all.filter{!work.isPinned($0)}
-                    if work.fetchingInventory && all.isEmpty {ProgressView().frame(maxWidth:.infinity).padding(16)}
-                    if !pins.isEmpty {
-                        Button {withAnimation(.easeOut(duration:0.15)){pinnedOpen.toggle()}} label:{
-                            Label("置顶",systemImage:pinnedOpen ? "chevron.down":"chevron.right").font(.headline)
-                        }.buttonStyle(.plain).padding(.top,14).padding(.bottom,8)
-                        if pinnedOpen {ForEach(pins){row($0)}}
-                    }
-                    if !recent.isEmpty {
-                        let grouped=Dictionary(grouping:recent.filter{$0.session.project_id != nil && !($0.session.project_title ?? "").isEmpty},by:{$0.session.project_id ?? ""})
-                        if !grouped.isEmpty {
-                            Text("项目").font(.headline).padding(.top,14).padding(.bottom,8)
-                            ForEach(grouped.keys.sorted(),id:\.self){id in
-                                DisclosureGroup {ForEach(grouped[id] ?? []){row($0)}} label:{
-                                    Label(grouped[id]?.first?.session.project_title ?? "工程",systemImage:"folder").font(.body)
-                                }.padding(.vertical,10)
-                            }
-                        }
-                        Text("最近").font(.headline).padding(.top,14).padding(.bottom,8)
-                        ForEach(recent.filter{$0.session.project_id==nil || ($0.session.project_title ?? "").isEmpty}){row($0)}
-                    }
-                    if all.isEmpty && !work.fetchingInventory {
-                        if let agent=work.agents.first(where:{$0.id==filterAgent}),!agent.permits("list_sessions"){
-                            empty("会话暂不可读取","可以使用原工作区，或等待连接恢复。")
-                        }else{empty("暂无可见会话","创建新工作，或下拉刷新。")}
-                    }
-                    if work.listErrors[filterAgent ?? ""] != nil || (filterAgent==nil && !work.listErrors.isEmpty) {
-                        Text("部分来源暂不可读取").font(.caption).foregroundStyle(.secondary).padding(.vertical,8)
-                    }
-                    if !workers.isEmpty {
-                        DisclosureGroup("关联的内部工作会话") {ForEach(workers){row($0)}}.font(.caption).foregroundStyle(.secondary).padding(.vertical,10)
-                    }
-                    if !all.isEmpty || !workers.isEmpty {
-                        DisclosureGroup("历史范围与连接详情") {
-                            Text("显示各原代理当前提供的最近会话。置顶保存在当前登录的设备，各来源独立。").font(.caption)
-                            ForEach(work.agents.filter{filterAgent==nil || $0.id==filterAgent}){a in
-                                Text(a.name+" · "+a.statusLabel+(a.reason.map{" · "+$0} ?? "")).font(.caption)
-                            }
-                        }.font(.caption).foregroundStyle(.secondary).padding(.vertical,16)
-                    }
-                }.padding(.horizontal,20).padding(.bottom,14)
-            }.refreshable{await refresh()}
+            inventoryScroll(snapshot)
             newComposer
         }
+    }
+    private var filterStrip:some View {
+        let agents:[NexusWorkbenchAgent]=work.agents.filter{$0.id != "super-agent" || $0.status_known==true}
+        return ScrollView(.horizontal,showsIndicators:false) {
+            HStack(spacing:8) {
+                filterChip(nil)
+                ForEach(agents){a in filterChip(a)}
+            }.padding(.horizontal,16).padding(.vertical,10)
+        }
+    }
+    private func inventoryScroll(_ snapshot:WorkbenchInventory)->some View {
+        ScrollView {
+            LazyVStack(alignment:.leading,spacing:4) {
+                inventoryLoading(snapshot)
+                pinnedSection(snapshot.pinned)
+                recentSection(snapshot)
+                emptyInventorySection(snapshot)
+                listErrorSection
+                workersSection(snapshot.workers)
+                connectionSection(snapshot)
+            }.padding(.horizontal,20).padding(.bottom,14)
+        }.refreshable{await refresh()}
+    }
+    @ViewBuilder private func inventoryLoading(_ snapshot:WorkbenchInventory)->some View {
+        if work.fetchingInventory && snapshot.rows.isEmpty {
+            ProgressView().frame(maxWidth:.infinity).padding(16)
+        }
+    }
+    @ViewBuilder private func pinnedSection(_ pins:[NexusWorkbenchRow])->some View {
+        if !pins.isEmpty {
+            Button {withAnimation(.easeOut(duration:0.15)){pinnedOpen.toggle()}} label:{
+                Label("置顶",systemImage:pinnedOpen ? "chevron.down":"chevron.right").font(.headline)
+            }.buttonStyle(.plain).padding(.top,14).padding(.bottom,8)
+            if pinnedOpen {ForEach(pins){item in row(item)}}
+        }
+    }
+    @ViewBuilder private func recentSection(_ snapshot:WorkbenchInventory)->some View {
+        if !snapshot.recent.isEmpty {
+            projectSection(snapshot.grouped)
+            Text("最近").font(.headline).padding(.top,14).padding(.bottom,8)
+            ForEach(snapshot.ungrouped){item in row(item)}
+        }
+    }
+    @ViewBuilder private func projectSection(_ groups:[String:[NexusWorkbenchRow]])->some View {
+        if !groups.isEmpty {
+            Text("项目").font(.headline).padding(.top,14).padding(.bottom,8)
+            ForEach(groups.keys.sorted(),id:\.self){key in
+                projectGroup(groups[key] ?? [])
+            }
+        }
+    }
+    private func projectGroup(_ items:[NexusWorkbenchRow])->some View {
+        let title:String=items.first?.session.project_title ?? "工程"
+        return DisclosureGroup {
+            ForEach(items){item in row(item)}
+        } label:{
+            Label(title,systemImage:"folder").font(.body)
+        }.padding(.vertical,10)
+    }
+    @ViewBuilder private func emptyInventorySection(_ snapshot:WorkbenchInventory)->some View {
+        if snapshot.rows.isEmpty && !work.fetchingInventory {
+            if let agent=work.agents.first(where:{$0.id==filterAgent}),!agent.permits("list_sessions") {
+                empty("会话暂不可读取","可以使用原工作区，或等待连接恢复。")
+            } else {
+                empty("暂无可见会话","创建新工作，或下拉刷新。")
+            }
+        }
+    }
+    @ViewBuilder private var listErrorSection:some View {
+        if work.listErrors[filterAgent ?? ""] != nil || (filterAgent==nil && !work.listErrors.isEmpty) {
+            Text("部分来源暂不可读取").font(.caption).foregroundStyle(.secondary).padding(.vertical,8)
+        }
+    }
+    @ViewBuilder private func workersSection(_ workers:[NexusWorkbenchRow])->some View {
+        if !workers.isEmpty {
+            DisclosureGroup("关联的内部工作会话") {
+                ForEach(workers){item in row(item)}
+            }.font(.caption).foregroundStyle(.secondary).padding(.vertical,10)
+        }
+    }
+    @ViewBuilder private func connectionSection(_ snapshot:WorkbenchInventory)->some View {
+        if !snapshot.rows.isEmpty || !snapshot.workers.isEmpty {
+            DisclosureGroup("历史范围与连接详情") {
+                Text("显示各原代理当前提供的最近会话。置顶保存在当前登录的设备，各来源独立。").font(.caption)
+                connectionRows
+            }.font(.caption).foregroundStyle(.secondary).padding(.vertical,16)
+        }
+    }
+    private var connectionRows:some View {
+        let agents:[NexusWorkbenchAgent]=work.agents.filter{filterAgent==nil || $0.id==filterAgent}
+        return ForEach(agents){agent in connectionRow(agent)}
+    }
+    private func connectionRow(_ agent:NexusWorkbenchAgent)->some View {
+        let detail:String=agent.reason.map{" · "+$0} ?? ""
+        return Text(agent.name+" · "+agent.statusLabel+detail).font(.caption)
     }
     private func filterChip(_ a:NexusWorkbenchAgent?)->some View {
         let active=filterAgent==a?.id
