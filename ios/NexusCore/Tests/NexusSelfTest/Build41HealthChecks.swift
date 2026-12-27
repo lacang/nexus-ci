@@ -9,9 +9,17 @@ func runBuild41HealthChecks(_ check:(Bool,String)->Void) {
     func row(_ id:String,_ metric:NexusHealthMetric,_ a:Double,_ b:Double,_ label:String?=nil,_ source:String="fixture",_ value:Double?=nil)->NexusHealthRecord {
         .init(id:id,metric:metric,start:d.addingTimeInterval(a),end:d.addingTimeInterval(b),value:value,label:label,source:source)
     }
-    let catalog=NexusHealthMetric.allCases
-    check(catalog.count==127 && Set(catalog.map(\.id)).count==127 && catalog.allSatisfy{!$0.title.isEmpty && !$0.unit.isEmpty && !$0.category.isEmpty},"Health 127 unique typed catalog entries")
-    check(!NexusHealthMetric.ecg.supportsDailySummary && !NexusHealthMetric.audiogram.supportsDailySummary && !NexusHealthMetric.atrialFibrillationBurden.supportsDailySummary,"Health ECG/audiogram/burden not fabricated as daily totals")
+    let catalog: [NexusHealthMetric] = NexusHealthMetric.allCases
+    let uniqueIDs = Set(catalog.map(\.id))
+    let catalogCountOK: Bool = catalog.count == 127 && uniqueIDs.count == 127
+    let catalogLabelsOK: Bool = catalog.allSatisfy { metric in
+        !metric.title.isEmpty && !metric.unit.isEmpty && !metric.category.isEmpty
+    }
+    check(catalogCountOK && catalogLabelsOK,"Health 127 unique typed catalog entries")
+    let noECGDaily: Bool = !NexusHealthMetric.ecg.supportsDailySummary
+    let noAudiogramDaily: Bool = !NexusHealthMetric.audiogram.supportsDailySummary
+    let noBurdenDaily: Bool = !NexusHealthMetric.atrialFibrillationBurden.supportsDailySummary
+    check(noECGDaily && noAudiogramDaily && noBurdenDaily,"Health ECG/audiogram/burden not fabricated as daily totals")
     let a=row("a",.sleep,-7200,0,"core"),b=row("b",.sleep,0,3600,"REM")
     let rows=[a,a,b,row("another",.sleep,-10800,4000,"asleepUnspecified","other-source"),row("bed",.sleep,-14000,8000,"inBed")]
     let days=NexusHealthAnalytics.durationDays(.sleep,records:rows,calendar:calendar,from:d,to:d.addingTimeInterval(86400))
@@ -29,10 +37,41 @@ func runBuild41HealthChecks(_ check:(Bool,String)->Void) {
     check(index.newestFirst.count==1 && index.newestFirst.first?.value==3,"Health anchored page replay and deletion")
     index.apply(records:[],deletedIDs:["one","two"])
     check(index.newestFirst.isEmpty,"Health deleted sample no longer shown")
-    let waveform=(0..<1000).map{i in NexusECGPoint(seconds:Double(i)*0.005,millivolts:i==211 ? 9:(i==499 ? -8:sin(Double(i)*0.1)))}
-    let plotted=NexusHealthECGDisplay.samples(waveform,from:0,to:5,limit:20)
-    check(plotted.count<=20 && plotted.first?.seconds==waveform.first?.seconds && plotted.last?.seconds==waveform.last?.seconds && plotted.contains(where:{$0.millivolts==9}) && plotted.contains(where:{$0.millivolts == -8}),"Health ECG downsampling keeps real extrema and endpoints")
-    check(plotted.allSatisfy{p in waveform.contains(where:{$0.seconds==p.seconds && $0.millivolts==p.millivolts})},"Health ECG display never invents a sample")
+    var waveform: [NexusECGPoint] = []
+    waveform.reserveCapacity(1000)
+    for i in 0..<1000 {
+        let seconds: Double = Double(i) * 0.005
+        let oscillation: Double = sin(Double(i) * 0.1)
+        let millivolts: Double
+        if i == 211 {
+            millivolts = 9
+        } else if i == 499 {
+            millivolts = -8
+        } else {
+            millivolts = oscillation
+        }
+        let point = NexusECGPoint(seconds:seconds,millivolts:millivolts)
+        waveform.append(point)
+    }
+    let plotted: [NexusECGPoint] = NexusHealthECGDisplay.samples(waveform,from:0,to:5,limit:20)
+    let withinLimit: Bool = plotted.count <= 20
+    let retainsFirst: Bool = plotted.first?.seconds == waveform.first?.seconds
+    let retainsLast: Bool = plotted.last?.seconds == waveform.last?.seconds
+    let retainsMax: Bool = plotted.contains { point in point.millivolts == 9 }
+    let retainsMin: Bool = plotted.contains { point in point.millivolts == -8 }
+    let preservesRange: Bool = withinLimit && retainsFirst && retainsLast
+    let preservesExtrema: Bool = retainsMax && retainsMin
+    check(preservesRange && preservesExtrema,"Health ECG downsampling keeps real extrema and endpoints")
+    var allOriginal: Bool = true
+    for point in plotted {
+        let original: Bool = waveform.contains { candidate in
+            let sameTime: Bool = candidate.seconds == point.seconds
+            let sameVoltage: Bool = candidate.millivolts == point.millivolts
+            return sameTime && sameVoltage
+        }
+        if !original { allOriginal = false; break }
+    }
+    check(allOriginal,"Health ECG display never invents a sample")
     #if !os(iOS)
     check(!NexusHealthStore().isAvailable,"Health unsupported host is explicitly unavailable")
     #endif
