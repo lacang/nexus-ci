@@ -1,6 +1,7 @@
 #if os(iOS)
 import SwiftUI
 import UIKit
+import AVFoundation
 
 /// This sheet presents a model-owned call. Its disappearance/minimization
 /// never owns microphone or network task lifetime.
@@ -17,6 +18,7 @@ struct LiveTalk: View {
     @State private var loadingActivity = false
     @State private var showCapturePath = false
     @State private var showTiming = false
+    @State private var showVoiceChoices=false
     @State private var capturePathMessage = ""
     @AppStorage("dot.face") private var storedPersona = Data()
     // Meter updates redraw the call several times per second; decoding the
@@ -32,13 +34,6 @@ struct LiveTalk: View {
         self.q = call.q
         self.input = call.input
         self.cloud = call.cloud
-    }
-
-    private var avatarScale: CGFloat {
-        let amplitude = call.speaking ? call.playbackMeter :
-            (input.active && !call.paused ? call.microphoneMeter : 0)
-        return CGFloat(DuplexMeter.avatarScale(level: amplitude,
-            reduceMotion: reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled))
     }
 
     @Environment(\.openURL) private var openURL
@@ -57,6 +52,7 @@ struct LiveTalk: View {
                 .accessibilityLabel(call.modelLabel)
             Spacer(minLength: 2)
             Menu {
+                Button("音色 · "+call.displayedVoice) {showVoiceChoices=true}
                 Menu("下一轮回复的朗读方式") {
                     Button { call.selectNextSpeechOutput(cloud: false) } label: {
                         Label("本机系统朗读", systemImage: !call.nextTurnUsesCloud ? "checkmark" : "iphone")
@@ -96,22 +92,10 @@ struct LiveTalk: View {
         }
     }
 
-    private func avatarRegion(_ layout: VoiceCallLayout) -> some View {
-        DotFace(active: call.streaming || call.speaking || !call.capturedPhrase.isEmpty, mood: call.avatarMood,
-                speechLevel: call.speaking && !cloud.audibleText.isEmpty ? call.playbackMeter : nil,
-                listeningLevel: input.active && !call.paused ? call.microphoneMeter : nil)
-            .frame(height: CGFloat(layout.avatarHeight))
-            .frame(maxWidth: .infinity)
-            .overlay(alignment: .bottom) {
-                // An opaque accent keeps the persona color visible without
-                // reintroducing a tinted/translucent background.
-                if reduceTransparency, let hue = backgroundHue, Persona.palette.indices.contains(hue) {
-                    Capsule().fill(Persona.palette[hue]).frame(width: 24, height: 3)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
-            }
-            .scaleEffect(avatarScale)
-            .animation(reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeOut(duration: 0.10), value: avatarScale)
+    private var avatarRegion: some View {
+        let tint = backgroundHue.flatMap { Persona.palette.indices.contains($0) ? Persona.palette[$0]:nil } ?? Color.nexusAccent
+        return NexusPhoneFlowOrb(tint:tint, level:call.speaking ? call.playbackMeter:(input.active && !call.paused ? call.microphoneMeter:0))
+            .frame(maxWidth:230).aspectRatio(1,contentMode:.fit)
     }
 
     private var activityObserverPanel: some View {
@@ -184,60 +168,32 @@ struct LiveTalk: View {
 
     private var statusRegion: some View {
         VStack(spacing: 6) {
-            Text(call.phase).font(.headline).foregroundStyle(.secondary)
+            if let start=call.connectedAt { Text(start,style:.timer).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+            Text(call.phase).font(.footnote).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
             if input.permissionDenied, let settings = URL(string: UIApplication.openSettingsURLString) {
-                Button("打开系统设置，检查语音权限") { openURL(settings) }
-                    .frame(minHeight: 44)
-                    .accessibilityHint("跳转到本应用的系统设置；回来后需手动打开麦克风。")
+                Button("打开系统设置，检查语音权限") { openURL(settings) }.frame(minHeight:44)
             }
             if call.backgroundAllowed {
-                Label("本次允许后台/锁屏 · 可说“挂断通话”", systemImage: "mic.fill")
-                    .font(.caption).foregroundStyle(.orange)
-            } else {
-                Text("离开应用时结束通话").font(.caption).foregroundStyle(.secondary)
+                Label("允许后台通话", systemImage:"mic.fill").font(.caption).foregroundStyle(.orange)
             }
-            if input.active && !call.paused {
-                ProgressView(value: call.microphoneMeter).padding(.horizontal, 48)
-                    .accessibilityLabel("麦克风实测音量")
+            if let issue=call.problem { Text(issue).font(.footnote).foregroundStyle(.red) }
+            if let issue=cloud.problem { Text(issue).font(.footnote).foregroundStyle(.red) }
+            if !call.provisionalReview.isEmpty || !call.failedPhrase.isEmpty || call.heldForStop || call.canRestorePreviousDraft {
+                Button("有待确认的文字或任务") { transcriptExpanded=true }
+                    .font(.footnote).frame(minHeight:44)
             }
-            if call.speaking && !cloud.audibleText.isEmpty {
-                ProgressView(value: call.playbackMeter).padding(.horizontal, 48)
-                    .accessibilityLabel("豆包音频实测音量")
-                if transcriptExpanded && !call.cloudPlaybackTime.isEmpty {
-                    Text("本段已播放 " + call.cloudPlaybackTime)
-                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                }
-            }
-            if transcriptExpanded && !call.currentRoute.isEmpty {
-                Text(call.currentRoute).font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-        }.frame(maxWidth: .infinity)
+        }.frame(maxWidth:.infinity)
     }
 
     private var transcriptRegion: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button {
-                if reduceMotion { transcriptExpanded.toggle() }
-                else { withAnimation(.easeInOut(duration: 0.18)) { transcriptExpanded.toggle() } }
-            } label: {
-                HStack {
-                    Label(transcriptExpanded ? "收起字幕和详情" : "实时字幕和详情", systemImage: "captions.bubble")
-                    Spacer()
-                    Image(systemName: transcriptExpanded ? "chevron.up" : "chevron.down")
-                }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-            }.buttonStyle(.plain)
             let heard = call.capturedPhrase.isEmpty ? call.queuedPhrase : call.capturedPhrase
             let answer = call.output.isEmpty ? call.reply : call.output
             if !heard.isEmpty {
                 Text(heard).foregroundStyle(.secondary)
                     .lineLimit(transcriptExpanded ? nil : 2)
                     .accessibilityLabel("识别文字：" + heard)
-            }
-            if transcriptExpanded, !call.currentSpokenWord.isEmpty {
-                Text("正在朗读：" + call.currentSpokenWord)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
             }
             if !answer.isEmpty {
                 Text(transcriptExpanded ? answer : String(answer.suffix(200))).lineLimit(transcriptExpanded ? nil : 3).truncationMode(.head)
@@ -312,7 +268,7 @@ struct LiveTalk: View {
 
     private func controls(_ layout: VoiceCallLayout) -> some View {
         let size = CGFloat(layout.controlSize)
-        let columns = Array(repeating: GridItem(.flexible(minimum: 44), spacing: 12), count: layout.controlColumns)
+        let columns = Array(repeating: GridItem(.flexible(minimum: 44), spacing: 12), count: 3)
         return LazyVGrid(columns: columns, spacing: 8) {
             Menu {
                 ForEach(NexusDuplexRoute.allCases) { choice in
@@ -322,21 +278,18 @@ struct LiveTalk: View {
                 }
                 Text(call.paused ? "麦克风保持关闭；下次打开时使用所选路线" : "切换路线会停止当前回复")
             } label: {
-                Image(systemName: "speaker.wave.2").frame(width: size, height: size).nexusGlass(radius: size / 2).contentShape(Rectangle())
+                Image(systemName: "speaker.wave.2").frame(width: size, height: size).nexusControlGlass(radius: size / 2).contentShape(Rectangle())
             }.accessibilityLabel("音频路线").accessibilityValue(call.route.name)
             Button { call.toggleMicrophone() } label: {
                 Image(systemName: call.paused ? "mic.slash.fill" : "mic.fill")
-                    .frame(width: size, height: size).nexusGlass(radius: size / 2).contentShape(Rectangle())
+                    .frame(width: size, height: size).nexusControlGlass(radius: size / 2).contentShape(Rectangle())
             }.accessibilityLabel(call.paused ? "打开麦克风" : "关闭麦克风")
                 .accessibilityValue(input.active && !call.paused ? "正在收音" : "未收音")
-            Button { call.interruptTurn() } label: {
-                Image(systemName: "stop.fill").frame(width: size, height: size).nexusGlass(radius: size / 2).contentShape(Rectangle())
-            }.accessibilityLabel("停止本轮回复").disabled(!call.canInterrupt)
             Button { model.endLiveCall() } label: {
                 Image(systemName: "phone.down.fill").foregroundStyle(.white)
                     .frame(width: size, height: size).background(.red, in: Circle()).contentShape(Rectangle())
             }.accessibilityLabel("挂断")
-        }.font(.title2).buttonStyle(.plain)
+        }.font(.title2).buttonStyle(NexusPressStyle())
     }
 
     var body: some View {
@@ -346,35 +299,73 @@ struct LiveTalk: View {
                 accessibility: dynamicTypeSize.isAccessibilitySize)
             VStack(spacing: 12) {
                 header
-                // Geometry follows safe-area/keyboard changes. The avatar
-                // expands on larger displays and yields to scrollable captions
-                // and typed input instead of covering the fixed call controls.
                 ScrollView {
-                    VStack(spacing: 12) {
-                        avatarRegion(layout)
+                    VStack(spacing:16) {
                         statusRegion
-                        transcriptRegion.padding(.horizontal, 14).padding(.vertical,8).nexusGlass(radius:22)
-                        inputRegion
-                    }.frame(maxWidth: .infinity)
+                        if transcriptExpanded {
+                            transcriptRegion
+                            inputRegion
+                        } else {
+                            Spacer(minLength:20)
+                            avatarRegion.padding(.vertical,16)
+                            Spacer(minLength:24)
+                        }
+                    }.frame(maxWidth:.infinity,minHeight:transcriptExpanded ? 0:max(0,geometry.size.height-210))
                 }.scrollDismissesKeyboard(.interactively)
+                HStack {
+                    if call.canInterrupt {
+                        Button { call.interruptTurn() } label: {
+                            Label("停止回复",systemImage:"stop.fill").font(.subheadline)
+                                .frame(minHeight:44).padding(.horizontal,12)
+                        }.buttonStyle(NexusPressStyle())
+                    }
+                    Spacer()
+                    Button { transcriptExpanded.toggle() } label: {
+                        Image(systemName:transcriptExpanded ? "chevron.down":"keyboard")
+                            .font(.title3).frame(width:44,height:44)
+                            .nexusControlGlass(radius:22,interactive:true)
+                    }.buttonStyle(NexusPressStyle()).accessibilityLabel(transcriptExpanded ? "收起文字与详情":"文字与详情")
+                }
                 controls(layout)
             }.padding(.horizontal, 16).padding(.vertical, 6)
-        }.background {
-            if reduceTransparency {
-                Color(uiColor: .systemBackground).ignoresSafeArea().allowsHitTesting(false)
-            } else {
-                NexusBackdrop().overlay {
-                    if let hue = backgroundHue, Persona.palette.indices.contains(hue) {
-                        RadialGradient(colors: [Persona.palette[hue].opacity(contrast == .increased ? 0.08 : 0.18), .clear],
-                                       center: .center, startRadius: 30, endRadius: 430)
-                    }
-                }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
-            }
-        }
+        }.background { Color.chatPaper.ignoresSafeArea() }
         .onChange(of: storedPersona, initial: true) { _, data in
             backgroundHue = Persona.read(data).hue
         }
         .interactiveDismissDisabled(true)
+        .sheet(isPresented:$showVoiceChoices) {
+            NavigationStack {
+                List {
+                    Section("下一轮音色") {
+                        Text(call.displayedVoice).font(.headline)
+                        Text("本轮继续播放；换音色不清空对话，不关闭麦克风。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Section("已授权豆包音色") {
+                        ForEach(call.cloudVoices) { voice in
+                            Button {call.chooseCloudVoice(voice.id)} label: {
+                                VStack(alignment:.leading) {
+                                    Text(voice.name)
+                                    Text(voice.id).font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }.disabled(!call.cloudSpeechAllowed)
+                        }
+                        if call.cloudVoices.isEmpty {Text("当前服务器未提供可选择的云端音色。").font(.footnote)}
+                        Button("重新读取服务器音色") {Task {await call.loadVoiceChoices()}}
+                            .disabled(!call.cloudSpeechAllowed)
+                    }
+                    Section("本机声音（明确切换）") {
+                        ForEach(AVSpeechSynthesisVoice.speechVoices().filter{$0.language.hasPrefix("zh")}.sorted{$0.name<$1.name},id:\.identifier) {voice in
+                            Button(voice.name) {call.chooseLocalVoice(voice.identifier)}
+                        }
+                    }
+                    if !call.voiceChoicesNote.isEmpty {Text(call.voiceChoicesNote).font(.footnote)}
+                }
+                .navigationTitle("通话音色")
+                .toolbar {ToolbarItem(placement:.confirmationAction){Button("完成"){showVoiceChoices=false}}}
+                .task {await call.loadVoiceChoices()}
+            }
+        }
         .sheet(isPresented: $showTiming) { timingPanel.presentationDetents([.medium,.large]) }
         .sheet(isPresented: $showActivityObserver) { activityObserverPanel }
         .onChange(of: model.eventHistoryGeneration) { _, _ in showActivityObserver = false; activityChoices = [] }
@@ -393,6 +384,41 @@ struct LiveTalk: View {
         } message: {
             Text("保留原草稿与附件，不会发送消息。尚未确认是否送达的语音需先核对历史，再手动恢复。")
         }
+    }
+}
+
+/// A native fluid-color orb; no face, procedural fake waveform or synthetic
+/// peak values. With no actual amplitude it is a still, quiet illustration.
+struct NexusPhoneFlowOrb: View {
+    var tint:Color
+    var level:Double
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AppStorage("nexus.reduceMotion") private var appReduceMotion=false
+    private var energy:CGFloat {
+        guard level.isFinite,!systemReduceMotion,!appReduceMotion,!ProcessInfo.processInfo.isLowPowerModeEnabled else {return 0}
+        return CGFloat(min(1,max(0,level)))
+    }
+    var body:some View {
+        GeometryReader { g in
+            let s=min(g.size.width,g.size.height)
+            ZStack {
+                Circle().fill(tint.opacity(reduceTransparency ? 0.60:0.33))
+                Circle().fill(RadialGradient(colors:[tint,.white.opacity(0.85),.clear],
+                    center:UnitPoint(x:0.12+Double(energy)*0.18,y:0.08),startRadius:0,endRadius:s*0.9))
+                Ellipse().fill(.white.opacity(0.78))
+                    .frame(width:s*1.34,height:s*0.45)
+                    .rotationEffect(.degrees(-20+Double(energy)*14)).offset(y:s*(0.22-energy*0.16))
+                    .blur(radius:reduceTransparency ? 0:s*0.08)
+                Ellipse().fill(tint.opacity(0.6)).frame(width:s*1.1,height:s*0.30)
+                    .rotationEffect(.degrees(-26-Double(energy)*12)).offset(x:s*0.14,y:s*(-0.16+energy*0.10))
+                    .blur(radius:reduceTransparency ? 0:s*0.10)
+            }.frame(width:s,height:s).clipShape(Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.38),lineWidth:1))
+                .scaleEffect(1+energy*0.025)
+                .animation(systemReduceMotion || appReduceMotion ? nil:.easeOut(duration:0.16),value:energy)
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+        }.accessibilityHidden(true).allowsHitTesting(false)
     }
 }
 

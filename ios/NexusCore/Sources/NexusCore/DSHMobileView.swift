@@ -76,7 +76,7 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
     init(_ site:MobileSite) {
         self.site = site
         home = MobileSite.configuredHome(UserDefaults.standard.string(forKey:site.key) ?? "")
-            ?? (site == .mac ? MobileSite.configuredHome(DSHMobileSite.home.absoluteString) : nil)
+
         super.init()
     }
     func configure(_ url:URL) {
@@ -86,9 +86,15 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
         home = url
         if changed { reset() } else if view != nil { load(url) } else if visible { start() }
     }
+    func clearRegisteredHome() {
+        UserDefaults.standard.removeObject(forKey:site.key)
+        home=nil
+        reset()
+    }
     private func permits(_ url:URL) -> Bool { home.map { MobileSite.permits(url,home:$0) } ?? false }
     @Published private(set) var view: WKWebView?
     @Published var failure: String?
+    @Published var loginNotice: String?
     @Published var loading = false
     @Published private(set) var hasPage = false
     private var activeNavigation: WKNavigation?
@@ -138,6 +144,7 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
     func load(_ url: URL) {
         guard permits(url), let view else { return }
         failure = nil
+        loginNotice = nil
         loading = true
         activeNavigation = view.load(URLRequest(url: url, timeoutInterval: 28))
     }
@@ -173,6 +180,7 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
         for folder in folders { try? FileManager.default.removeItem(at: folder) }
         folders.removeAll()
         failure = nil
+        loginNotice = nil
         external = nil
         exported = nil
         hasPage = false
@@ -216,6 +224,10 @@ final class MobileBrowser: NSObject, ObservableObject, WKNavigationDelegate, WKU
             return
         }
         if let http = response.response as? HTTPURLResponse {
+            if response.isForMainFrame {
+                loginNotice = http.statusCode == 401 ? "原站要求登录。Nexus 登录不代表原站已登录，请使用原站自己的登录或设备配对流程。" :
+                    (http.statusCode == 403 ? "原站拒绝访问。请核对该站账号、权限和地址。" : nil)
+            }
             if response.isForMainFrame && (http.statusCode >= 500 || (http.statusCode >= 400 && !response.canShowMIMEType)) {
                 loading = false
                 failure = "网页请求失败（HTTP \(http.statusCode)）"
@@ -410,6 +422,7 @@ private struct MobilePage: UIViewRepresentable {
         guard !Task.isCancelled, let raw = values[site.rawValue] else { return nil }
         return MobileSite.configuredHome(raw)
     }
+    func refreshRegistration() { forget() }
     private func forget() {
         generation = UUID()
         pending?.cancel(); pending = nil
@@ -485,7 +498,7 @@ struct WebAddress:View {
                     TextField("https://",text:$value,axis:.vertical)
                         .autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL)
                         .accessibilityIdentifier("web.address")
-                } header: { Text(browser.site.name + " · 手机网页") } footer: { Text("填写 Safari 中的 HTTPS 首页地址，可带端口和路径。不要填写口令、配对链接或 API 地址。更换站点会清除这个入口的登录数据。") }
+                } header: { Text(browser.site.name + " · 手机网页") } footer: { Text("填写原站 HTTPS 首页地址，可带端口和路径。原站必须单独登录；不要填写口令、配对链接或 API 地址。换站点会清除该入口的登录数据。") }
             }.navigationTitle("网页地址").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("取消") { dismiss() } }
@@ -550,6 +563,7 @@ private struct ActiveMobilePage:View {
     @State private var confirmHome = false
     @State private var confirmRefresh = false
     @State private var confirmPair = false
+    @State private var confirmRegistration = false
     let select: (MobileSite) -> Void
     private func siteButton(_ site:MobileSite) -> some View {
         let current = browser.site == site
@@ -577,6 +591,7 @@ private struct ActiveMobilePage:View {
                     }
                 }.padding(.horizontal,3).nexusControlGlass(radius:24,interactive:false)
                 Menu {
+                    Text("原站独立登录 · 不共用 Nexus 会话")
                     if let host = browser.home?.host { Text(host) }
                     Button("收起键盘") { browser.view?.endEditing(true) }
                     Button("后退") { browser.view?.goBack() }.disabled(browser.view?.canGoBack != true)
@@ -590,10 +605,18 @@ private struct ActiveMobilePage:View {
                         Button("在 Safari 中打开首页") { openURL(home) }
                     }
                     Button("编辑网址") { editing = true }
+                    Button("重新读取服务器登记") { confirmRegistration = true }
                     Button("清除本站登录数据",role:.destructive) { reset = true }
                 } label: { NexusGlyph(symbol:"ellipsis", size: 20).frame(width:44,height:44).nexusGlass().contentShape(Rectangle()) }
                 .accessibilityLabel("网页选项").accessibilityIdentifier("web.options")
             }.padding(.horizontal,10).padding(.vertical,4)
+            if let notice=browser.loginNotice {
+                HStack {
+                    Text(notice).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("关闭提示") { browser.loginNotice=nil }.font(.caption)
+                }.padding(.horizontal,12).padding(.vertical,6)
+            }
             if let file = browser.exported {
                 HStack {
                     ShareLink(item:file) { Label(file.lastPathComponent,systemImage:"square.and.arrow.up").lineLimit(1) }
@@ -634,7 +657,7 @@ private struct ActiveMobilePage:View {
                     } description: {
                         Text(discoveryMessage ?? "可从服务器登记获取，也可以手动填写原版 HTTPS 首页。")
                     } actions: {
-                        Button("重新获取网址") { discoveryAttempt += 1 }
+                        Button("重新获取网址") { discoveryAttempt += 1; model.mobile.refreshRegistration() }
                             .buttonStyle(.borderedProminent).accessibilityIdentifier("web.address.retry")
                         Button("填写网址") { editing = true }
                     }
@@ -693,6 +716,15 @@ private struct ActiveMobilePage:View {
             Button("重新配对") {
                 guard model.authenticated, !model.locked, let home = browser.home else { return }
                 browser.load(home.appendingPathComponent("mobile-access/pair"))
+            }
+            Button("留在当前页",role:.cancel) {}
+        }
+        .confirmationDialog("重新读取服务器登记？当前站点登录数据将清除，需重新登录。",isPresented:$confirmRegistration,titleVisibility:.visible) {
+            Button("读取登记",role:.destructive) {
+                guard model.authenticated,!model.locked else{return}
+                browser.clearRegisteredHome()
+                model.mobile.refreshRegistration()
+                discoveryAttempt += 1
             }
             Button("留在当前页",role:.cancel) {}
         }

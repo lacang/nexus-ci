@@ -97,17 +97,14 @@ extension AppModel {
             return
         }
         restoreHermesDraft(agent, sid)
+        let bound=client
+        guard historyLoginMatches(bound) else {return}
         do {
-            let r: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/\(agent)/sessions/\(enc(sid))/messages")
-            guard currentSessionId[agent] == sid, streaming[agent] != true, chatPrivacyPermits(agent, sid) else { return }
-            messages[agent] = (r.messages ?? []).compactMap { row in
-                guard let role = row.role else { return nil }
-                let text = row.text ?? ""
-                if text.isEmpty && role != "user" { return nil }
-                return ChatMessage(role: role, text: text, ts: row.ts ?? 0)
-            }
+            let r: MessagesResponse = try await bound.decode(MessagesResponse.self, path: "api/agents/\(agent)/sessions/\(enc(sid))/messages")
+            guard historyLoginMatches(bound),r.agent==agent,r.session_id==sid,currentSessionId[agent] == sid, streaming[agent] != true, chatPrivacyPermits(agent, sid) else { return }
+            messages[agent] = (r.messages ?? []).compactMap { $0.presentedMessage }
         } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() }
+            if historyLoginMatches(bound), e.statusCode == 401 { handleUnauthorized() }
         } catch {}
     }
 
@@ -291,7 +288,8 @@ extension AppModel {
         pendingStatus[agent] = "正在思考…"
         Haptics.impact()
         await loadAttachments(agent, sid)
-        var payload: [String: Any] = ["text": sendText]
+        let requestID=UUID().uuidString
+        var payload: [String: Any] = ["text": sendText,"request_id":requestID,"retain_history_images":!chatPrivacyProtected(agent,sid)]
         if !images.isEmpty {
             payload["images"] = images.enumerated().map { idx, data in
                 ["data": data.base64EncodedString(), "mediaType": "image/jpeg", "name": "image-\(idx + 1).jpg"]
@@ -329,14 +327,13 @@ extension AppModel {
                 }
             }
         } catch {
-            streamError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            streamError = nexusStreamTransportError(error)
             if let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
         }
         guard authenticated, currentSessionId[agent] == sid else { return }
-        if !finished, let streamError { chatError = streamError }
-        else if !finished {
+        if !finished {
             pendingStatus[agent] = "正在核对本轮回复…"
-            if let recovered = await recoverReply(agent: agent, sid: sid, sent: sendText, baseline: baseline,
+            if let recovered = await recoverReply(agent: agent, sid: sid, sent: sendText, baseline: baseline, requestID:requestID,
                                                    stillCurrent: { self.authenticated && self.currentSessionId[agent] == sid && self.streaming[agent] == true }) {
                 messages[agent] = recovered
                 finished = true

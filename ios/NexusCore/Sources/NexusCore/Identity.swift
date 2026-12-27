@@ -83,7 +83,7 @@ struct Persona: Codable, Equatable {
         p.eyeHue=(-1..<Self.palette.count).contains(eyeHue) ? eyeHue : -1
         p.material=AvatarGeometry.index(material,3); p.light=AvatarGeometry.index(light,3)
         p.expression=AvatarGeometry.index(expression,3); p.motion=AvatarGeometry.index(motion,4)
-        p.mode=AvatarGeometry.index(mode,6); p.customAssetID=UUID(uuidString:customAssetID)?.uuidString ?? ""
+        p.mode=AvatarGeometry.index(mode,7); p.customAssetID=UUID(uuidString:customAssetID)?.uuidString ?? ""
         p.name=String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(40))
         if p.name.isEmpty { p.name="Dot" }
         p.temperament=String(temperament.prefix(160))
@@ -116,7 +116,7 @@ struct AvatarProfileEnvelope: Codable, Equatable {
         var portable=normalized
         portable.customAssetID="" // UUID is only meaningful on this device
         portable.localVoiceID=nil; portable.localRate=nil; portable.localPitch=nil
-        self.schemaVersion=normalized.mode==5 ? 2:1;self.revision=revision;self.profile=portable
+        self.schemaVersion=normalized.mode==6 ? 3:(normalized.mode==5 ? 2:1);self.revision=revision;self.profile=portable
         self.asset=normalized.mode==4 ? AvatarAssetStore.descriptor(normalized.customAssetID):nil
     }
 }
@@ -148,7 +148,7 @@ struct AvatarProfileArchive:Codable,Equatable {
             guard envelope.asset?.sha256 != nil else {throw AvatarTransferError.asset}
         } else {obj=nil}
     }
-    var supportsCurrentApp:Bool { schemaVersion==envelope.schemaVersion && ((schemaVersion==1 && envelope.profile.mode<5) || (schemaVersion==2 && envelope.profile.mode==5)) }
+    var supportsCurrentApp:Bool { schemaVersion==envelope.schemaVersion && ((schemaVersion==1 && envelope.profile.mode<5) || (schemaVersion==2 && envelope.profile.mode==5) || (schemaVersion==3 && envelope.profile.mode==6)) }
     func validatedProfile() throws -> (Persona,String?) {
         guard supportsCurrentApp else {throw AvatarTransferError.version}
         var p=envelope.profile.normalized
@@ -197,6 +197,11 @@ public enum NexusAvatarProfileCheck {
         let decoded=try JSONDecoder().decode(AvatarProfileArchive.self,from:data)
         let (profile,id)=try decoded.validatedProfile()
         precondition(profile.mode==3 && profile.name==original.name && profile.customAssetID.isEmpty && id==nil)
+        var star=Persona();star.mode=6
+        let starArchive=try AvatarProfileArchive(profile:star)
+        let (starRead,starID)=try starArchive.validatedProfile()
+        precondition(starArchive.schemaVersion==3 && starRead.mode==6 && starID==nil)
+        precondition(AvatarRenderManifest(starRead).modeID=="nexus-star-core")
         var human=Persona();human.mode=5
         precondition(AvatarRenderTier.resolve(0,quiet:false,desktop:true) == .economy)
         precondition(AvatarRenderTier.resolve(1,quiet:true,desktop:false) == .frozen)
@@ -260,7 +265,7 @@ struct AvatarRenderManifest:Codable {
     init(_ profile:Persona) {
         let p=profile.normalized
         schemaVersion=1;rigVersion=1
-        modeID=["sprite","orb","animal","robot","obj-geometry-v1","human"][p.mode]
+        modeID=["sprite","orb","animal","robot","obj-geometry-v1","human","nexus-star-core"][p.mode]
         body=p.body;eyes=p.eyes;glasses=p.glasses;ornament=p.ornament;material=p.material;texture=p.texture;motion=p.motion
         let base=Self.colorHex[p.hue],iris=p.eyeHue<0 ? "#171A20":Self.colorHex[p.eyeHue],metal=Self.colorHex[p.metal]
         bodyColor=base;eyeColor=iris;ornamentColor=metal
@@ -318,6 +323,10 @@ struct AvatarRenderManifest:Codable {
                 }
                 shapes+="<path d=\"\(paths)\" fill=\"none\" stroke=\"\(c)\" stroke-width=\"0.65\" opacity=\"0.8\"/>"
             }
+        case 6:
+            shapes+=ellipse(100,100,74,74,c)+ellipse(77,89,10,16,"#182137")+ellipse(123,89,10,16,"#182137")
+            shapes+=ellipse(74,83,3,4,"#FFFFFF")+ellipse(120,83,3,4,"#FFFFFF")
+            shapes+="<path d=\"M42 136 L64 143 L88 146 L112 146 L136 143 L158 136 L136 146 L112 149 L88 149 L64 146 Z\" fill=\"#B8E1DB\"/>"
         default:
             shapes+=rect(65,123,70,48,15,c)+ellipse(100,73,58,60,"#382023")+ellipse(100,78,50,50,"#FAC9AD")
             shapes+=ellipse(79,78,9,12,eye)+ellipse(121,78,9,12,eye)+ellipse(100,102,6,3,"#82414D")
@@ -513,8 +522,9 @@ struct DotFace: View {
     var speechLevel:Double?=nil
     var listeningLevel:Double?=nil
     var replayToken=0
-    init(active: Bool=false, preview: Persona?=nil, mood: DotMood?=nil, thumbnail: Bool=false, tapToken: Int=0,toolPose:DotToolPose = .generic,connectionOnline:Bool?=nil,speechLevel:Double?=nil,listeningLevel:Double?=nil,replayToken:Int=0) {
-        self.active=active; self.preview=preview; self.mood=mood; self.thumbnail=thumbnail; self.tapToken=tapToken;self.toolPose=toolPose;self.connectionOnline=connectionOnline;self.speechLevel=speechLevel;self.listeningLevel=listeningLevel;self.replayToken=replayToken
+    var look=CGSize.zero
+    init(active: Bool=false, preview: Persona?=nil, mood: DotMood?=nil, thumbnail: Bool=false, tapToken: Int=0,toolPose:DotToolPose = .generic,connectionOnline:Bool?=nil,speechLevel:Double?=nil,listeningLevel:Double?=nil,replayToken:Int=0,look:CGSize = .zero) {
+        self.active=active; self.preview=preview; self.mood=mood; self.thumbnail=thumbnail; self.tapToken=tapToken;self.toolPose=toolPose;self.connectionOnline=connectionOnline;self.speechLevel=speechLevel;self.listeningLevel=listeningLevel;self.replayToken=replayToken;self.look=look
     }
     private var appearance: Persona { (preview ?? Persona.read(stored)).normalized }
     private var state: DotMood { mood ?? (active ? .thinking : .idle) }
@@ -548,7 +558,7 @@ struct DotFace: View {
                 if appearance.mode == 0 {portrait(appearance,0)}
                 else {modeThumbnail(appearance)}
             }
-            else { Sculpture(style:appearance,mood:visibleState,still:still,feedback:tapToken,detail:renderTier,toolPose:toolPose,connectionOnline:connectionOnline,speechLevel:speechLevel,listeningLevel:listeningLevel,replayToken:replayToken) }
+            else { Sculpture(style:appearance,mood:visibleState,still:still,feedback:tapToken,detail:renderTier,toolPose:toolPose,connectionOnline:connectionOnline,speechLevel:speechLevel,listeningLevel:listeningLevel,replayToken:replayToken,look:look) }
             #else
             TimelineView(.animation(minimumInterval:1/24,paused:still)) { context in
                 let t=still ? 0:context.date.timeIntervalSinceReferenceDate
@@ -607,6 +617,16 @@ struct DotFace: View {
                     HStack(spacing:size*0.095){ForEach(0..<2,id:\.self){_ in NexusAvatarEyeSwatch(index:p.eyes,tint:eyeColor,side:size*0.15)}}.offset(y:-size*0.055)
                     Capsule().fill(color).frame(width:size*0.045,height:size*0.17).offset(y:-size*0.37)
                     Circle().fill(eyeColor).frame(width:size*0.1,height:size*0.1).offset(y:-size*0.47)
+                case 6:
+                    ZStack {
+                        Circle().fill(RadialGradient(colors:[.white,color,.black.opacity(0.90)],center:.topLeading,startRadius:0,endRadius:size*1.02))
+                        HStack(spacing:size*0.14) {
+                            ForEach(0..<2,id:\.self) { _ in
+                                Capsule().fill(Color(red:0.06,green:0.10,blue:0.18)).frame(width:size*0.09,height:size*0.16)
+                                    .overlay(alignment:.topLeading) { Circle().fill(.white.opacity(0.84)).frame(width:size*0.029).padding(size*0.012) }
+                            }
+                        }
+                    }.frame(width:size*0.81,height:size*0.81)
                 case 5:
                     Capsule().fill(color).frame(width:size*0.42,height:size*0.35).offset(y:size*0.24)
                     Ellipse().fill(Color(red:0.22,green:0.12,blue:0.11)).frame(width:size*0.63,height:size*0.61).offset(y:-size*0.12)
@@ -704,13 +724,14 @@ struct FaceStudio: View {
     private var tint: Color { Persona.palette[draft.normalized.hue] }
     private var presets:[Persona] { (try? JSONDecoder().decode([Persona].self,from:storedPresets)) ?? [] }
     private var dirty:Bool { draft != initial }
-    private let modeLabels=["精灵","极简","动物伙伴","机器人","导入模型","二次元人形"]
+    private let modeLabels=["精灵","极简","动物伙伴","机器人","导入模型","二次元人形","星核"]
     private var availableParts:[Int] {
         switch draft.mode {
         case 1:return [0,5,6,8]
         case 2:return [0,1,4,5,6,7,8]
         case 3:return [0,1,5,6,7,8]
         case 4:return [0,4,5,6,8]
+        case 6:return [0,5,6,8]
         case 5:return [0,1,4,5,6,7,8]
         default:return Array(groups.indices)
         }
@@ -721,6 +742,7 @@ struct FaceStudio: View {
         case 2:return "原创柔软动物伙伴，耳朵、尾巴和眼睛参与动作。"
         case 3:return "原创圆角机器人，发光眼睛和天线随状态变化。"
         case 4:return "纯几何 OBJ：本机材质与整体悬浮/转动；不读取外部纹理、骨骼或脚本。"
+        case 6:return "原创三维球体；眼睛沿球面转向，声音光纹只跟随真实音量。拖动预览可以转头。"
         case 5:return "原创立体 Q 版人物，眼部视线、手脚关节和说话状态嘴部动作；未接音素级口型。"
         default:return "自由组合身形、眼部和三维配饰。"
         }
@@ -898,12 +920,12 @@ struct FaceStudio: View {
     }
     private var preview: some View {
         VStack(spacing:3) {
-            DotFace(active:play,preview:draft,mood:previewMood,tapToken:taps,toolPose:previewToolPose,replayToken:replayToken)
+            DotFace(active:play,preview:draft,mood:previewMood,tapToken:taps,toolPose:previewToolPose,replayToken:replayToken,look:draft.mode==6 ? drag:.zero)
                 .frame(maxWidth:240,maxHeight:240)
                 .frame(height:240)
-                .scaleEffect(x:reduced ? 1:1+min(abs(drag.width),60)/900,y:reduced ? 1:1-min(abs(drag.width),60)/1200)
-                .rotationEffect(.degrees(reduced ? 0:Double(drag.width/14)))
-                .offset(x:reduced ? 0:drag.width/3,y:reduced ? 0:drag.height/3)
+                .scaleEffect(x:reduced || draft.mode==6 ? 1:1+min(abs(drag.width),60)/900,y:reduced || draft.mode==6 ? 1:1-min(abs(drag.width),60)/1200)
+                .rotationEffect(.degrees(reduced || draft.mode==6 ? 0:Double(drag.width/14)))
+                .offset(x:reduced || draft.mode==6 ? 0:drag.width/3,y:reduced || draft.mode==6 ? 0:drag.height/3)
                 .frame(maxWidth:.infinity).contentShape(Rectangle())
                 .onTapGesture {
                     Haptics.tick(); taps+=1

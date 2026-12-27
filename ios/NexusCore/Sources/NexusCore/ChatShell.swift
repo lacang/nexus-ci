@@ -720,16 +720,21 @@ struct DotChat: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            if let err = model.dotError { ErrorBanner(err) { Task { await model.refreshDot() } } }
+            if let err = model.dotError { ErrorBanner(err,retryLabel:"刷新会话") { Task { await model.refreshVisibleDotHistory() } } }
             ConversationFeed(messages: model.dotMessages, pending: model.dotPendingText,
                              status: model.dotPendingStatus, streaming: model.dotStreaming || model.dotPreparing,
                              conversationKey: model.dotSessionId.map { "dot:" + $0 },
                              liveToolRecords:model.dotStreaming ? model.dotSteps : [],
                              scrollTarget: findTarget, onEditUserMessage:draftEditAction, onSaveReply: saveReply) { item in
-                selected = SelectedAttachment(item: item, agent: "hermes", sid: model.dotSessionId ?? "")
-            }.id(model.dotSessionId)
+                guard let sid=model.dotSessionId,item.agent=="hermes",item.session_id==sid,model.chatPrivacyPermits("hermes",sid) else{return}
+                selected = SelectedAttachment(item:item,agent:"hermes",sid:sid,loginScope:NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie))
+            }.environment(\.historyImageLoader,model.historyImageLoader(agent:"hermes",sid:model.dotSessionId,dot:true))
+            .id([model.dotSessionId ?? "",NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie) ?? "",String(model.locked)])
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                DotInput(model: model).disabled(!model.dotLoaded && !model.dotPreparing && !model.dotStreaming)
+                VStack(spacing:6) {
+                    NexusDotSettingsChatCard(model:model)
+                    DotInput(model: model).disabled(!model.dotLoaded && !model.dotPreparing && !model.dotStreaming)
+                }
             }
         }
         .sheet(item: $selected) { AttachmentPreviewSheet(model: model, selection: $0) }
@@ -745,9 +750,11 @@ struct DotChat: View {
         .alert("保存未完成", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
             Button("知道了") { saveError = nil }
         } message: { Text(saveError ?? "") }
-        .onChange(of: model.dotSessionId) { _ in saveRequest = nil }
-        .onChange(of: model.locked) { locked in if locked { saveRequest = nil } }
-        .onChange(of: model.authenticated) { signedIn in if !signedIn { saveRequest = nil } }
+        .onChange(of: model.dotSessionId) { _ in saveRequest = nil; NexusDotSettingsInbox.shared.discard() }
+        .onChange(of: model.locked) { locked in if locked { saveRequest = nil; NexusDotSettingsInbox.shared.discard() } }
+        .onChange(of: model.authenticated) { signedIn in if !signedIn { saveRequest = nil; NexusDotSettingsInbox.shared.discard() } }
+        .onChange(of:model.serverURL) { _ in NexusDotSettingsInbox.shared.discard() }
+        .onChange(of:model.cookie) { _ in NexusDotSettingsInbox.shared.discard() }
         .onChange(of: privacy.policy.epoch) { _ in
             if let request = saveRequest, !sameAllowedSession(request.session, request.server) { saveRequest = nil }
         }

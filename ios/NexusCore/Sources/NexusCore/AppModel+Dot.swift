@@ -66,29 +66,34 @@ extension AppModel {
         }
     }
 
-    public func loadDotMessages(_ sid: String) async {
+    public func refreshVisibleDotHistory() async {
+        guard authenticated,!locked,!dotStreaming else{return}
+        if let sid=dotSessionId { await loadDotMessages(sid,manual:true) }
+        else { await refreshDot() }
+    }
+    public func loadDotMessages(_ sid: String, manual:Bool=false) async {
         guard !sid.isEmpty, dotSessionId == sid else { return }
         guard chatPrivacyPermits("hermes", sid) else { if !dotStreaming { dotMessages = [] }; return }
         restoreDotDraft(sid)
+        let bound=client
+        guard historyLoginMatches(bound) else {return}
         do {
-            let r: MessagesResponse = try await client.decode(MessagesResponse.self, path: "api/agents/hermes/sessions/\(enc(sid))/messages")
-            guard dotSessionId == sid, !dotStreaming, chatPrivacyPermits("hermes", sid) else { return }
-            let incoming: [ChatMessage] = (r.messages ?? []).compactMap { row in
-                guard let role = row.role else { return nil }
-                let text = row.text ?? ""
-                if text.isEmpty && role != "user" { return nil }
-                return ChatMessage(role: role, text: text, ts: row.ts ?? 0)
-            }
+            let r: MessagesResponse = try await bound.decode(MessagesResponse.self, path: "api/agents/hermes/sessions/\(enc(sid))/messages")
+            guard historyLoginMatches(bound),r.agent=="hermes",r.session_id==sid,dotSessionId == sid, !dotStreaming, chatPrivacyPermits("hermes", sid) else { return }
+            let incoming: [ChatMessage] = (r.messages ?? []).compactMap { $0.presentedMessage }
             // Do not rebuild identical rows or erase a just-sent optimistic turn while storage catches up.
             guard incoming.count >= dotMessages.count || dotMessages.isEmpty else { return }
             let previous = dotMessages
             dotMessages = incoming.enumerated().map { idx, row in
-                if previous.indices.contains(idx), previous[idx].role == row.role, previous[idx].text == row.text { return previous[idx] }
+                if previous.indices.contains(idx), previous[idx].role == row.role, previous[idx].text == row.text,
+                   previous[idx].attachments == row.attachments, previous[idx].unavailableImage == row.unavailableImage,
+                   (previous[idx].id == row.id || !previous[idx].localImages.isEmpty) { return previous[idx] }
                 return row
             }
-            if incoming.last?.role == "assistant", incoming.count > previous.count { dotError = nil }
+            if incoming.last?.role == "assistant", manual || incoming.count > previous.count { dotError = nil }
+            else if manual { dotError="已刷新会话，暂未看到新的回复。没有重新发送。" }
         } catch let e as APIError {
-            if e.statusCode == 401 { handleUnauthorized() }
+            if historyLoginMatches(bound), e.statusCode == 401 { handleUnauthorized() }
         } catch {}
     }
 
@@ -119,18 +124,49 @@ extension AppModel {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard chatPrivacyPermits("hermes", dotSessionId) else { return }
         guard !Task.isCancelled, !dotStreaming, !dotPreparing, !trimmed.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
+        if authenticated,!locked,consumeComposer,requestID==nil,photos.isEmpty,files.isEmpty {
+            if ["查看模型供应商","查看供应商设置","查看已配置供应商"].contains(trimmed) {
+                let rows=providers.map{p in p.name+"："+(p.isConfigured && p.isEnabled ? "已配置并启用（连接状态未在此验证）":"未启用或未配置")}
+                NexusDotSettingsInbox.shared.notice=rows.isEmpty ? "当前服务器没有返回可确认的供应商目录。":rows.joined(separator:"\n")
+                if dotDraft.trimmingCharacters(in:.whitespacesAndNewlines)==trimmed{dotDraft=""}
+                return
+            }
+            if ["确认设置","应用设置","确认应用设置","取消设置","拒绝设置"].contains(trimmed) {
+                let inbox=NexusDotSettingsInbox.shared
+                if ["取消设置","拒绝设置"].contains(trimmed) {inbox.discard();inbox.notice="本次设置提案已取消，没有更改。"}
+                else if !inbox.hasPending {inbox.notice="没有等待确认的设置提案。"}
+                else {await inbox.approve(self)}
+                if dotDraft.trimmingCharacters(in:.whitespacesAndNewlines)==trimmed {dotDraft=""}
+                return
+            }
+        }
+        // Only direct owner input enters this typed local settings command path.
+        // No assistant message, recovered history, or incoming tool text can execute a write.
+        if authenticated,!locked,photos.isEmpty,files.isEmpty,consumeComposer,requestID==nil,
+           let receipt=NexusDotSettings.direct(trimmed) {
+            NexusDotSettingsInbox.shared.discard()
+            NexusDotSettingsInbox.shared.notice=receipt
+            if dotDraft.trimmingCharacters(in:.whitespacesAndNewlines)==trimmed{dotDraft=""}
+            return
+        }
+        if !consumeComposer && requestID != nil && NexusDotSettings.proposalIntent(trimmed) != nil {
+            // Voice/session-generated turns are ordinary chat; settings writes require direct owner UI input.
+        } else if NexusDotSettings.proposalIntent(trimmed) != nil {
+            NexusDotSettingsInbox.shared.discard()
+            guard authenticated,!locked,photos.isEmpty,files.isEmpty else{return}
+        }
         let run = requestID ?? UUID()
         dotRun = run
         dotCompletionStamp = nil
         dotPreparing = true
         dotError = nil
         let route = dotRoute
-        let job = Task { await performDot(trimmed, photos:photos, files:files, run:run, route:route, consumeComposer:consumeComposer, onToolDispatch:onToolDispatch) }
+        let job = Task { await performDot(trimmed, photos:photos, files:files, run:run, route:route, consumeComposer:consumeComposer, allowSettingsProposal:requestID==nil, onToolDispatch:onToolDispatch) }
         dotJob = job
         await job.value
     }
 
-    private func performDot(_ trimmed:String, photos:[Data], files:[PendingAttachment], run:UUID, route:RouteChoice, consumeComposer:Bool, onToolDispatch:((String) -> Void)?) async {
+    private func performDot(_ trimmed:String, photos:[Data], files:[PendingAttachment], run:UUID, route:RouteChoice, consumeComposer:Bool, allowSettingsProposal:Bool, onToolDispatch:((String) -> Void)?) async {
         defer {
             if run == dotRun {
                 dotPreparing = false; dotStreaming = false; dotJob = nil
@@ -165,7 +201,30 @@ extension AppModel {
         }
         guard run == dotRun, authenticated, dotSessionId == sid else { return }
         let refs = uploaded.compactMap { $0.ref }
-        let content = ([trimmed] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let settingIntent=allowSettingsProposal ? NexusDotSettings.proposalIntent(trimmed):nil
+        let settingFence=settingIntent != nil ? NexusDotSettingsInbox.shared.bind(self):nil
+        let instruction:String
+        var notificationPolicy:NexusDotNotificationPolicy?
+        if let intent=settingIntent {
+            if NexusDotNotificationPolicy.wanted(intent) {
+                do {
+                    let policy=try await client.decode(NexusDotNotificationPolicy.self,path:"api/nexus/notification-policy")
+                    guard settingFence==NexusDotSettingsInbox.shared.bind(self),run==dotRun,
+                          authenticated,!locked,dotSessionId==sid else{return}
+                    guard policy.error==nil,policy.compare_and_swap==true else {
+                        NexusDotSettingsInbox.shared.notice="服务器通知策略未启用可核实的原值校验，只能读取；未修改。"
+                        return
+                    }
+                    notificationPolicy=policy
+                } catch {
+                    guard settingFence==NexusDotSettingsInbox.shared.bind(self),run==dotRun else{return}
+                    NexusDotSettingsInbox.shared.notice="当前服务器通知策略无法读取；未修改。"
+                    return
+                }
+            }
+            instruction = #"用户明确请求本机设置提案，不要调用外部工具，不要改变服务器或权限。只返回 JSON 对象 {"nexus_settings_proposal":[{"key":"注册项 key","value":"合法字符串值"}]}，至多8项；不能执行。"# + "\n用户目标：" + intent + "\n当前允许提案的注册项及实际读取值（仅此范围）：" + (notificationPolicy?.schema ?? NexusDotSettings.schema())
+        } else {instruction=trimmed}
+        let content = ([instruction] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
         let baseline = dotMessages.count
         dotMessages.append(ChatMessage(role: "user", text: trimmed, attachments: uploaded, localImages: photos))
         if consumeComposer {
@@ -185,7 +244,7 @@ extension AppModel {
         var finished = false
         var streamError: String?
         let images = photos.map { ["data": $0.base64EncodedString(), "mediaType": "image/jpeg"] }
-        var data:[String:Any] = ["text":content,"images":images,"request_id":run.uuidString]
+        var data:[String:Any] = ["text":content,"images":images,"request_id":run.uuidString,"retain_history_images":!chatPrivacyProtected("hermes",sid)]
         if !route.model.isEmpty {
             data["provider"] = route.provider; data["model"] = route.model; data["effort"] = route.effort
         }
@@ -247,8 +306,8 @@ extension AppModel {
                     }
                 }
             } else if let network = error as? URLError {
-                streamError = network.code == .timedOut ? "服务器响应超时，未重复发送。" : network.localizedDescription
-            } else { streamError = error.localizedDescription }
+                streamError = nexusStreamTransportError(network)
+            } else { streamError = nexusStreamTransportError(error) }
         }
         guard authenticated, dotSessionId == sid, dotRun == run else { return }
         if !finished && definitelyRejected {
@@ -256,7 +315,7 @@ extension AppModel {
         } else if !finished {
             // Reconcile even when a timeout occurs before the first SSE event.
             dotPendingStatus = "正在核对本轮回复…"
-            if let recovered = await recoverReply(agent: "hermes", sid: sid, sent: content, baseline: baseline,
+            if let recovered = await recoverReply(agent: "hermes", sid: sid, sent: content, baseline: baseline, requestID:run.uuidString,
                                                    stillCurrent: { self.authenticated && self.dotSessionId == sid && self.dotStreaming && self.dotRun == run }) {
                 dotMessages = recovered
                 finished = true
@@ -272,6 +331,10 @@ extension AppModel {
         dotStreaming = false
         if finished { Haptics.success() } else { Haptics.warning() }
         if finished && streamError == nil {
+            if settingIntent != nil, let settingFence, settingFence==NexusDotSettingsInbox.shared.bind(self), !locked, chatPrivacyPermits("hermes",sid),
+               let reply=dotMessages.last,reply.role=="assistant" {
+                NexusDotSettingsInbox.shared.receive(reply.text,model:self,notificationPolicy:notificationPolicy)
+            }
             let stamp = Date()
             dotCompletionStamp = stamp
             Task { [weak self] in

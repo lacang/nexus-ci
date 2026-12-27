@@ -29,6 +29,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Dot 管理设置") {
+                    NavigationLink("Dot 设置助手 · 读写与确认") { NexusDotSettingsView(model:model) }
+                }
                 Section("普通模型共享背景") {
                     TextField("我的称呼和偏好",text:$about,axis:.vertical).lineLimit(2...6)
                     NavigationLink("能力注册表 · 来源与权限") { NexusCapabilityRegistryView(model:model) }

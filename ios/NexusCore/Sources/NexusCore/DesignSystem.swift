@@ -277,10 +277,11 @@ public struct ErrorBanner: View {
     public let message: String
     public var retry: (() -> Void)?
     public var retrying: Bool
+    public var retryLabel: String
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    public init(_ message: String, retrying:Bool = false, retry: (() -> Void)? = nil) {
-        self.message = message; self.retrying = retrying; self.retry = retry
+    public init(_ message: String, retrying:Bool = false, retryLabel:String = "重试", retry: (() -> Void)? = nil) {
+        self.message = message; self.retrying = retrying; self.retryLabel = retryLabel; self.retry = retry
     }
     private var messageContent: some View {
         HStack(alignment:.top,spacing:NexusSpace.sm) {
@@ -294,7 +295,7 @@ public struct ErrorBanner: View {
             Button(action:retry) {
                 Group {
                     if retrying { Label("正在重试",systemImage:"hourglass") }
-                    else { Label("重试",systemImage:"arrow.clockwise") }
+                    else { Label(retryLabel,systemImage:"arrow.clockwise") }
                 }.font(NexusFont.footnote.weight(.semibold))
                     .padding(.horizontal,8).frame(minWidth:44,minHeight:44)
                     .contentShape(Rectangle())
@@ -302,7 +303,7 @@ public struct ErrorBanner: View {
             }
             .buttonStyle(NexusPressStyle())
             .disabled(retrying)
-            .accessibilityLabel(retrying ? "正在重试" : "重试")
+            .accessibilityLabel(retrying ? "正在重试" : retryLabel)
         }
     }
     private var stacked: some View {

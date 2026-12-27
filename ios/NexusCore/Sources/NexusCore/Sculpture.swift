@@ -30,6 +30,7 @@ struct Sculpture {
     let speechLevel:Double?
     let listeningLevel:Double?
     let replayToken:Int
+    var look:CGSize = .zero
 
     final class Coordinator {
         var key = ""
@@ -75,6 +76,11 @@ struct Sculpture {
             view.scene=rig.scene;view.pointOfView=rig.camera
         }
         let frozen=still || p.motion == 3 || detail == .frozen
+        if p.mode==6 {
+            let yaw = frozen ? 0:min(0.78,max(-0.78,look.width/100))
+            let pitch = frozen ? 0:min(0.42,max(-0.42,-look.height/140))
+            c.rig?.doll.eulerAngles=SCNVector3(SCNFloat(pitch),SCNFloat(yaw),0)
+        }
         let pose=mood == .tool ? toolPose:.generic
         let refresh=c.mood != mood || c.still != frozen || c.motion != p.motion || c.toolPose != pose || c.replay != replayToken
         if refresh {
@@ -156,6 +162,7 @@ fileprivate final class AvatarRig {
     var gazes=[SCNNode]()
     private var orbital:SCNNode?
     private var moodProp:SCNNode?
+    private var starSeam:SCNNode?
     private var humanMouth:SCNNode?
     private var humanBrows:[SCNNode]=[]
     private var celebration:SCNNode?
@@ -163,7 +170,7 @@ fileprivate final class AvatarRig {
     private var audioBarsActive=false
     private var statusBars=[SCNNode]()
     private var articulated=[(node:SCNNode,rest:SCNVector3,kind:Int)]()
-    private let ink=AvatarColor(red:0.026,green:0.028,blue:0.035,alpha:1)
+    private let ink=AvatarColor(red:0.055,green:0.071,blue:0.108,alpha:1)
     private let p: Persona
     private let detail:AvatarRenderTier
     private static let studio: AvatarImage = {
@@ -173,7 +180,7 @@ fileprivate final class AvatarRig {
         let format=UIGraphicsImageRendererFormat()
         format.opaque=true; format.scale=1
         return UIGraphicsImageRenderer(size:CGSize(width:512,height:256),format:format).image { ctx in
-            AvatarColor(white:0.14,alpha:1).setFill()
+            AvatarColor(white:0.27,alpha:1).setFill()
             ctx.fill(CGRect(x:0,y:0,width:512,height:256))
             let cg=ctx.cgContext, cs=CGColorSpaceCreateDeviceRGB()
             func box(_ x:CGFloat,_ y:CGFloat,_ r:CGFloat,_ color:AvatarColor) {
@@ -188,7 +195,7 @@ fileprivate final class AvatarRig {
         #else
         let width=512,height=256,cs=CGColorSpaceCreateDeviceRGB()
         guard let ctx=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:cs,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {return NSImage(size:CGSize(width:CGFloat(width),height:CGFloat(height)))}
-        ctx.setFillColor(AvatarColor(white:0.14,alpha:1).cgColor)
+        ctx.setFillColor(AvatarColor(white:0.27,alpha:1).cgColor)
         ctx.fill(CGRect(x:0,y:0,width:CGFloat(width),height:CGFloat(height)))
         func box(_ x:CGFloat,_ y:CGFloat,_ r:CGFloat,_ color:AvatarColor) {
             guard let gradient=CGGradient(colorsSpace:cs,colors:[color.cgColor,color.withAlphaComponent(0).cgColor] as CFArray,locations:[0,1]) else{return}
@@ -225,19 +232,29 @@ fileprivate final class AvatarRig {
         p=style;self.detail=detail
         let root=scene.rootNode
         scene.lightingEnvironment.contents=Self.studio
-        scene.lightingEnvironment.intensity=0.9
+        scene.lightingEnvironment.intensity=1.12
         camera.camera=SCNCamera()
         camera.camera?.usesOrthographicProjection=true
         camera.camera?.orthographicScale=1.39
         camera.camera?.zNear=0.1; camera.camera?.zFar=30
+        // Preserve highlight detail on glossy enamel while lifting the face.
+        // Fixed exposure is important: turning the head should not pump exposure.
+        camera.camera?.wantsHDR=true
+        camera.camera?.wantsExposureAdaptation=false
+        camera.camera?.exposureOffset=0.32
+        camera.camera?.whitePoint=1.3
         camera.position=SCNVector3(0,0.22,6)
         root.addChildNode(camera)
         let keyColor: AvatarColor = p.light == 1 ? AvatarColor(red:1,green:0.86,blue:0.73,alpha:1) : .white
         let rimColor: AvatarColor = p.light == 2 ? AvatarColor(red:0.51,green:0.77,blue:1,alpha:1) : AvatarColor(red:0.83,green:0.89,blue:1,alpha:1)
-        addLight(.directional, at:SCNVector3(-3,5,5), power:780, color:keyColor)
-        addLight(.directional, at:SCNVector3(4,1,5), power:215, color:.white)
-        addLight(.directional, at:SCNVector3(1,3,-4), power:540, color:rimColor)
-        addLight(.ambient, at:SCNVector3Zero, power:95, color:.white)
+        // Soft portrait lighting. Neutral frontal fill is deliberately stronger
+        // than the old side fill; keep a different key angle and soft rim so
+        // the sphere does not become a flat bright disk. No palette mutation.
+        addLight(.directional, at:SCNVector3(-3,5,5), power:760, color:keyColor)
+        addLight(.directional, at:SCNVector3(4,1,5), power:395, color:.white)
+        addLight(.directional, at:SCNVector3(0,-1,6), power:230, color:.white)
+        addLight(.directional, at:SCNVector3(1,3,-4), power:470, color:rimColor)
+        addLight(.ambient, at:SCNVector3Zero, power:185, color:.white)
         root.addChildNode(motionRoot)
         motionRoot.addChildNode(responseRoot)
         responseRoot.addChildNode(doll)
@@ -258,6 +275,7 @@ fileprivate final class AvatarRig {
         case 1: makeMinimal(pigment: pigment, finish: material)
         case 2: makeAnimal(pigment: pigment, finish: material)
         case 3: makeRobot(pigment: pigment, finish: material)
+        case 6: makeStarCore(material)
         case 5: makeHuman(clothing:material)
         case 4:
             if let mesh=AvatarAssetStore.load(p.customAssetID) {
@@ -344,6 +362,40 @@ fileprivate final class AvatarRig {
         let shape=SCNShape(path:path,extrusionDepth:thickness); shape.chamferRadius=bevel
         return add(shape,mat,at,parent)
     }
+    /// Original ceramic sphere. Eye anchors are placed on the outward normal,
+    /// not billboards: at an oblique angle a far eye shortens and self-occludes.
+    private func makeStarCore(_ ceramic:SCNMaterial) {
+        doll.name="avatar.mode.starCore"
+        let radius:SCNFloat=0.86,cy:SCNFloat=0.13
+        ellipsoid(radius,radius,radius,SCNVector3(0,cy,0),ceramic,doll).name="star.body"
+        let iris=surface(AvatarColor(red:0.037,green:0.063,blue:0.112,alpha:1),roughness:0.22)
+        let glint=SCNMaterial()
+        glint.lightingModel = .constant
+        glint.diffuse.contents=AvatarColor(white:0.98,alpha:1)
+        for side:SCNFloat in [-1,1] {
+            let lon=side*0.35, lat:SCNFloat=0.105
+            let anchor=SCNNode()
+            anchor.position=SCNVector3(radius*cos(lat)*sin(lon),cy+radius*sin(lat),radius*cos(lat)*cos(lon))
+            anchor.eulerAngles=SCNVector3(-lat,lon,side*0.045)
+            doll.addChildNode(anchor)
+            let lid=SCNNode();anchor.addChildNode(lid);eyes.append(lid)
+            let gaze=SCNNode();lid.addChildNode(gaze);gazes.append(gaze)
+            ellipsoid(0.104,0.161,0.037,SCNVector3Zero,iris,gaze)
+            ellipsoid(0.029,0.038,0.009,SCNVector3(-0.025,0.058,0.040),glint,gaze)
+        }
+        // A restrained ceramic inlay: visible passively only as a fine seam;
+        // illuminated exclusively by measured PCM. Never a looping waveform.
+        let band=SCNNode();band.name="star.measuredSeam";doll.addChildNode(band)
+        let pearl=luminous(AvatarColor(red:0.77,green:0.97,blue:0.94,alpha:1),strength:0.48)
+        let latitude:SCNFloat = -0.40
+        let arc=(0...18).map { i -> SCNVector3 in
+            let lon=(SCNFloat(i)/18-0.5)*1.85, r=radius+0.006
+            return SCNVector3(r*cos(latitude)*sin(lon),cy+r*sin(latitude),r*cos(latitude)*cos(lon))
+        }
+        line(arc,r:0.018,mat:pearl,parent:band)
+        band.opacity=0.14;starSeam=band
+    }
+
     private func makeSprite(_ material:SCNMaterial) {
         doll.name="avatar.mode.sprite"
         let body=geometry(AvatarGeometry.body(p.body,rings:detail == .full ? 48:28,steps:detail == .full ? 96:56))
@@ -566,6 +618,10 @@ fileprivate final class AvatarRig {
             sculptedBadge(starPath(points:4,outer:0.092,inner:0.036),thickness:0.008,bevel:0.002,mat:glint,at:SCNVector3(-0.02,0.065,0.070),parent:gaze)
         } else if p.eyes != 1 {
             ellipsoid(w*0.40,w*0.40,0.011,SCNVector3(-w*0.12,h*0.41,p.eyeHue >= 0 || p.eyes == 6 ? 0.092:0.062),glint,gaze)
+        } else {
+            // The smallest "bean" eye still needs a readable specular point
+            // against dark body colors at conversation-header size.
+            ellipsoid(w*0.24,w*0.24,0.008,SCNVector3(-w*0.15,h*0.37,0.066),glint,gaze)
         }
         if p.eyes == 4 {
             for i in 0..<3 {
@@ -825,6 +881,7 @@ fileprivate final class AvatarRig {
     }
     func stop() {
         clearCelebration()
+        starSeam?.opacity=0.14
         audioSpeechActive=false;audioBarsActive=false
         moodProp?.enumerateChildNodes{node,_ in node.removeAllActions()}
         moodProp?.removeAllActions();moodProp?.removeFromParentNode();moodProp=nil
@@ -964,6 +1021,11 @@ fileprivate final class AvatarRig {
         },forKey:key)
     }
     func updateAudioEnvelope(speech:Double?,listening:Double?,mood:DotMood) {
+        if let seam=starSeam {
+            let level=mood == .speaking ? DotAudioEnvelope.normalized(speech):mood == .listening ? DotAudioEnvelope.normalized(listening):nil
+            seam.opacity=CGFloat(0.14+0.86*(level ?? 0))
+            return
+        }
         // Never drive a mouth from microphone input. Both channels remain
         // nil unless a real controller supplies its measured 0..1 level.
         if mood == .speaking,let actual=DotAudioEnvelope.normalized(speech) {
@@ -1037,6 +1099,15 @@ public enum NexusAvatarMoodCheck {
     public static func run() {
         let rig=AvatarRig(Persona())
         let reduced=AvatarRig(Persona(),detail:.economy)
+        for mode in 0...6 {
+            var sample=Persona();sample.mode=mode
+            let portrait=AvatarRig(sample,detail:.economy)
+            precondition(portrait.camera.camera?.wantsHDR==true)
+            precondition(portrait.camera.camera?.wantsExposureAdaptation==false)
+            precondition((portrait.camera.camera?.exposureOffset ?? 0)>0)
+            precondition(portrait.scene.lightingEnvironment.intensity>1)
+            portrait.stop()
+        }
         let fullGeometry=rig.scene.rootNode.childNode(withName:"avatar.body",recursively:true)?.geometry
         let reducedGeometry=reduced.scene.rootNode.childNode(withName:"avatar.body",recursively:true)?.geometry
         let fullCount=fullGeometry?.sources(for:.vertex).first?.vectorCount ?? 0
@@ -1051,6 +1122,21 @@ public enum NexusAvatarMoodCheck {
             precondition(rig.scene.rootNode.childNode(withName:"avatar.mood."+mood.rawValue,recursively:true)==nil)
         }
         rig.stop()
+        var star=Persona();star.mode=6
+        let starRig=AvatarRig(star,detail:.economy)
+        precondition(starRig.eyes.count==2 && starRig.gazes.count==2)
+        precondition(starRig.doll.childNode(withName:"star.body",recursively:true)?.geometry is SCNSphere)
+        let band=starRig.doll.childNode(withName:"star.measuredSeam",recursively:true)!
+        starRig.animate(mood:.speaking,still:false,style:0)
+        starRig.updateAudioEnvelope(speech:nil,listening:1,mood:.speaking)
+        precondition(abs(band.opacity-0.14)<0.001)
+        starRig.updateAudioEnvelope(speech:1,listening:0,mood:.speaking)
+        precondition(abs(band.opacity-1)<0.001)
+        starRig.animate(mood:.listening,still:true,style:0)
+        precondition(abs(band.opacity-0.14)<0.001)
+        starRig.updateAudioEnvelope(speech:1,listening:nil,mood:.listening)
+        precondition(abs(band.opacity-0.14)<0.001)
+        starRig.stop()
         var human=Persona();human.mode=5
         let humanRig=AvatarRig(human)
         for pose in DotToolPose.allCases {

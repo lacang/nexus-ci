@@ -346,6 +346,7 @@ let releaseFixture = try JSONDecoder().decode(VersionInfo.self, from: Data("{\"l
 check(releaseFixture.build == "29", "兼容数字构建回执")
 let legacyReleaseFixture = try JSONDecoder().decode(VersionInfo.self, from: Data("{\"latest\":\"0.9.1\"}".utf8))
 check(legacyReleaseFixture.build == nil, "旧版本源没有build时保持未知")
+runDotSettingsChecks(check)
 print("NexusSelfTest: \(checks - failures)/\(checks) checks passed, failures=\(failures)")
 
 // Verify the catalog has unique, actionable templates and no fabricated preview URLs.

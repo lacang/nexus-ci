@@ -7,6 +7,7 @@ struct SelectedAttachment: Identifiable {
     let item: AttachmentItem
     let agent: String
     let sid: String
+    var loginScope: String? = nil
     var id: String { "\(agent):\(sid):\(item.id)" }
 }
 
@@ -114,7 +115,11 @@ struct AttachmentPreviewSheet: View {
     @State private var audioGeneration = UUID()
     @Environment(\.scenePhase) private var scenePhase
 
-    private var permitted: Bool { model.chatPrivacyPermits(selection.agent, selection.sid) }
+    private var permitted: Bool {
+        model.authenticated && !model.locked &&
+        (selection.loginScope == nil || selection.loginScope == NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie)) &&
+        model.chatPrivacyPermits(selection.agent, selection.sid)
+    }
     var body: some View {
         NavigationStack {
             Group {

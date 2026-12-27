@@ -39,6 +39,33 @@ struct NexusDockGlassPolicy: Equatable {
     }
 }
 
+/// Continuous rail coordinates are shared by layout, glass animation and the
+/// executable geometry contract. Fractional indices are real in-flight positions.
+struct NexusDockMotionPose:Equatable {
+    var slot:CGFloat
+    var scaleX:CGFloat
+    var scaleY:CGFloat
+
+    static func resolve(selection:NexusDockDestination,pressed:NexusDockDestination?,animated:Bool)->Self {
+        let destination=animated ? (pressed ?? selection):selection
+        let slot=CGFloat(NexusDockDestination.allCases.firstIndex(of:destination) ?? 0)
+        let compress=animated && pressed != nil
+        return Self(slot:slot,scaleX:compress ? 1.08:1,scaleY:compress ? 0.82:1)
+    }
+}
+enum NexusDockRailGeometry {
+    static func slotWidth(_ width:CGFloat,count:Int,spacing:CGFloat)->CGFloat {
+        guard count>0,width.isFinite,spacing.isFinite else{return 0}
+        return max(0,(width-CGFloat(count-1)*spacing)/CGFloat(count))
+    }
+    static func offset(_ fractionalSlot:CGFloat,width:CGFloat,count:Int,spacing:CGFloat)->CGFloat {
+        guard fractionalSlot.isFinite,count>0 else{return 0}
+        // Bound spring overshoot to the extent of the single glass rail.
+        let slot=min(CGFloat(count-1),max(0,fractionalSlot))
+        return slot*(slotWidth(width,count:count,spacing:spacing)+spacing)
+    }
+}
+
 /// A floating/split keyboard above the bottom rail shouldn't hide navigation.
 /// Use end frame in the active window's own coordinates, not event name alone.
 enum NexusDockKeyboardPolicy {

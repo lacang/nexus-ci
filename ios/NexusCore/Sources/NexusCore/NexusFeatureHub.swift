@@ -67,7 +67,7 @@ struct NexusFeatureHub: View {
 
     // One authoritative registry for discovery, search, favourites and ordering.
     // IDs remain stable when labels change; new tools append automatically.
-    private enum Tool: String, CaseIterable, Identifiable {
+    enum Tool: String, CaseIterable, Identifiable {
         case images, schedules, skills, hermes, projects, documents, search, devices, ops, providers, settings
         var id: String { rawValue }
         var title: String {

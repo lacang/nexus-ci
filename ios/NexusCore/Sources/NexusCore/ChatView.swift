@@ -643,15 +643,16 @@ struct HermesChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let err = model.chatError {
-                ErrorBanner(err) { Task { await model.loadSessions(agent) } }
+                ErrorBanner(err,retryLabel:"刷新会话") { Task { await model.loadSessions(agent) } }
                     .padding(.horizontal, NexusSpace.md)
                     .padding(.bottom, NexusSpace.sm)
             }
             ConversationFeed(messages: messages, pending: model.pendingText[agent] ?? "",
                              status: model.pendingStatus[agent] ?? "", streaming: streaming, conversationKey:model.currentSessionId[agent].map { "hermes:"+$0 },scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction) { item in
-                let sid = item.session_id ?? model.currentSessionId[agent] ?? ""
-                selectedAttachment = SelectedAttachment(item: item, agent: item.agent ?? agent, sid: sid)
-            }.id(model.currentSessionId[agent])
+                guard let sid=model.currentSessionId[agent],item.session_id==sid,item.agent==agent else{return}
+                selectedAttachment = SelectedAttachment(item:item,agent:agent,sid:sid,loginScope:NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie))
+            }.environment(\.historyImageLoader,model.historyImageLoader(agent:agent,sid:model.currentSessionId[agent],dot:false))
+            .id([model.currentSessionId[agent] ?? "",NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie) ?? "",String(model.locked)])
             composer
         }
         .onAppear { movePicker(to: model.currentSessionId[agent]) }

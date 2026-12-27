@@ -10,7 +10,7 @@ struct DotView: View {
     var body: some View {
         List {
             if let err = model.dotError {
-                ErrorBanner(err) { Task { await model.refreshDot() } }
+                ErrorBanner(err,retryLabel:"刷新会话") { Task { await model.refreshVisibleDotHistory() } }
             }
             NavigationLink { FaceStudio(model: model) } label: {
                 VStack {

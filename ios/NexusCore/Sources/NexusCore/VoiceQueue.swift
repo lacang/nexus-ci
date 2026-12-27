@@ -40,12 +40,14 @@ import AVFoundation
     var fallback: ((String) -> Void)?
     var unauthorized: (() -> Void)?
     var canPlay: (() -> Bool)?
+    // Immutable for a started turn, selected explicitly by its owning call.
+    var explicitSpeaker:String?
 
     func append(_ text: String, client: APIClient) {
         let chunks = DuplexText.ttsChunks(text)
         guard !chunks.isEmpty, canPlay?() != false else { return }
         if failed {
-            if let fallback { chunks.forEach { fallback($0) } }
+            if let fallback, explicitSpeaker == nil { chunks.forEach { fallback($0) } }
             else { finished?() }
             return
         }
@@ -62,7 +64,9 @@ import AVFoundation
         let task = Task<Data, Error> {
             try Task.checkCancellation()
             guard self.canPlay?() != false else { throw CancellationError() }
-            let body = try JSONEncoder().encode(["text": value])
+            var speechRequest=["text":value]
+            if let speaker=self.explicitSpeaker {speechRequest["speaker"]=speaker}
+            let body = try JSONEncoder().encode(speechRequest)
             // Unicode scalar count matches this server's Python len(text)
             // better than Swift grapheme count. This is observed client-side
             // request input, not guaranteed billed characters.
@@ -164,11 +168,11 @@ import AVFoundation
                 return
             }
             guard canPlay?() != false else { return }
-            if let fallback {
+            if let fallback, explicitSpeaker == nil {
                 problem = "豆包语音暂不可用，已切换本机朗读。"
                 outstanding.filter { !$0.isEmpty }.forEach { fallback($0) }
             } else {
-                problem = "豆包朗读失败，请在设置里检查语音服务。"
+                problem = explicitSpeaker == nil ? "豆包朗读失败，请在设置里检查语音服务。" : "所选豆包音色不可用，未自动切换声音；请重新选择。"
             }
         }
     }

@@ -212,6 +212,7 @@ public struct ChatMessage: Identifiable, Equatable {
     public var interrupted: Bool
     public var attachments: [AttachmentItem]
     public var localImages: [Data]
+    public var unavailableImage = false
     public var model: String?
     public var publicReceipt:ProviderPublicReceipt? = nil
     public init(id: UUID = UUID(), role: String, text: String, ts: Int = Int(Date().timeIntervalSince1970 * 1000), interrupted: Bool = false, attachments: [AttachmentItem] = [], localImages: [Data] = [], model: String? = nil, publicReceipt:ProviderPublicReceipt? = nil) {
@@ -262,6 +263,10 @@ public struct SessionItem: Codable, Identifiable, Equatable {
 }
 
 public struct MessageRow: Codable, Equatable {
+    public var scoped_id: String?
+    public var request_id: String?
+    public var attachments: [AttachmentItem]?
+    public var unavailable_image: Bool?
     public var id: String?
     public var role: String?
     public var text: String?

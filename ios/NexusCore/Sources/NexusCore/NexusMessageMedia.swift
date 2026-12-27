@@ -14,7 +14,7 @@ struct NexusMessageMedia: View {
         let content: Content
     }
     @ViewBuilder var body: some View {
-        if !message.localImages.isEmpty || !message.attachments.isEmpty {
+        if !message.localImages.isEmpty || !message.attachments.isEmpty || message.unavailableImage {
             VStack(alignment:.leading, spacing:4) {
                 ForEach(Array(message.localImages.enumerated()),id:\.offset) { index, data in
                     if let image = nexusImageFromData(data) {
@@ -28,12 +28,19 @@ struct NexusMessageMedia: View {
                         Label("本机图片无法读取",systemImage:"photo").font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                if message.unavailableImage && message.localImages.isEmpty {
+                    Label("图片暂不可预览，未取得原图",systemImage:"photo").font(.caption).foregroundStyle(.secondary)
+                }
                 ForEach(message.attachments) { file in
                     Button {
                         if let onAttachment { onAttachment(file) }
                         else { selection = Selection(messageID:message.id,content:.info(file.id)) }
                     } label: {
-                        Label(Self.name(file),systemImage:onAttachment == nil ? "info.circle" : "paperclip")
+                        Group {
+                            if file.kind == "image" && onAttachment != nil {
+                                NexusHistoryThumbnail(file:file)
+                            } else { Label(Self.name(file),systemImage:onAttachment == nil ? "info.circle" : "paperclip") }
+                        }
                             .font(NexusFont.caption2).foregroundStyle(Color.nexusAccent).lineLimit(2)
                             .padding(.horizontal,NexusSpace.sm).padding(.vertical,NexusSpace.xs)
                             .frame(minHeight:NexusRadius.control).contentShape(Rectangle())

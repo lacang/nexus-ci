@@ -54,12 +54,75 @@ private final class RealtimePhone: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var ready = false
     @Published private(set) var speaking = false
+    // Values are quantized RMS from the live capture or rendered player bus.
+    // Nil means unavailable; never invent a meter from text/packet arrival.
+    @Published private(set) var inputBin: Int?
+    @Published private(set) var outputBin: Int?
+    private var visualMeterEnabled=false
+    private var nextInputMeter = ContinuousClock.now
+    private var outputTap = false
+    private var meterTask: Task<Void,Never>?
+    private var meterSink: AsyncStream<Int>.Continuation?
+    nonisolated static func meterBin(sum:Double,count:Int) -> Int {
+        guard count>0,sum.isFinite,sum>=0 else { return 0 }
+        return Int((16*min(1,sqrt(sum/Double(count))*4)).rounded())
+    }
+    nonisolated private static func renderedBin(_ buffer:AVAudioPCMBuffer) -> Int {
+        guard let samples=buffer.floatChannelData?[0], buffer.frameLength>0 else { return 0 }
+        var sum=0.0,count=0
+        for i in stride(from:0,to:Int(buffer.frameLength),by:4) {
+            let value=Double(samples[i]);sum+=value*value;count+=1
+        }
+        return meterBin(sum:sum,count:count)
+    }
+    private func meterInput(_ packet:Data) {
+        guard ContinuousClock.now >= nextInputMeter else { return }
+        nextInputMeter=ContinuousClock.now.advanced(by:.milliseconds(80))
+        let bin=packet.withUnsafeBytes { (raw:UnsafeRawBufferPointer) -> Int in
+            let n=raw.count/2
+            var sum=0.0,count=0
+            for i in stride(from:0,to:n,by:4) {
+                let v=Double(Int16(littleEndian:raw.loadUnaligned(fromByteOffset:i*2,as:Int16.self)))/32768
+                sum+=v*v;count+=1
+            }
+            return Self.meterBin(sum:sum,count:count)
+        }
+        if inputBin != bin {inputBin=bin}
+    }
+    nonisolated private static func installRenderedMeter(_ player:AVAudioPlayerNode,_ sink:AsyncStream<Int>.Continuation) {
+        player.installTap(onBus:0,bufferSize:1024,format:nil) { buffer,_ in
+            sink.yield(RealtimePhone.renderedBin(buffer))
+        }
+    }
+    private func startOutputMeter(_ player:AVAudioPlayerNode) {
+        guard !outputTap else {return}
+        let generation=epoch
+        let (stream,sink)=AsyncStream<Int>.makeStream(bufferingPolicy:.bufferingNewest(1))
+        meterSink=sink
+        Self.installRenderedMeter(player,sink)
+        outputTap=true
+        meterTask=Task { [weak self] in
+            for await bin in stream {
+                guard !Task.isCancelled,let self,self.epoch==generation else {return}
+                if self.speaking && self.queued>0 && self.outputBin != bin {self.outputBin=bin}
+                try? await Task.sleep(for:.milliseconds(65))
+            }
+        }
+    }
     @Published private(set) var message = ""
     @Published private(set) var muted = false
     @Published private(set) var probe = DuplexProbe.checking
     @Published private(set) var captions = DuplexDisplay()
     @Published private(set) var connectedAt: Date?
     @Published private(set) var captionsSupported = false
+    @Published private(set) var routeSpeaker=true
+    private var greetingSupported=false
+    struct VoiceChoice:Decodable,Identifiable {let id:String;let name:String}
+    private struct VoiceList:Decodable {let configured:Bool;let voices:[VoiceChoice]}
+    @Published private(set) var voiceChoices=[VoiceChoice]()
+    @Published var nextVoice:String?
+    @Published private(set) var callVoice:String?
+    private var actualRequestedVoice:String?
     private var pendingProbe: UUID?
     private var checkingSocket: URLSessionWebSocketTask?
     private var token: UUID?
@@ -81,8 +144,9 @@ private final class RealtimePhone: ObservableObject {
         request.setValue(cookie,forHTTPHeaderField:"Cookie")
         request.setValue("probe."+csrf,forHTTPHeaderField:"X-Nexus-CSRF")
         request.setValue("1",forHTTPHeaderField:"X-Nexus-Duplex-Probe")
+        request.setValue("1",forHTTPHeaderField:"X-Nexus-Voice-List")
         let probeTask = probeSession.webSocketTask(with:request)
-        probeTask.maximumMessageSize = 256
+        probeTask.maximumMessageSize = 8192
         checkingSocket = probeTask
         let timeout = Task {
             try? await Task.sleep(for:.seconds(8))
@@ -98,8 +162,13 @@ private final class RealtimePhone: ObservableObject {
             let event = try await probeTask.receive()
             guard pendingProbe == id, !Task.isCancelled else { return }
             switch event {
-            case .string("configured"): probe = .available
-            case .string("disabled"): probe = .disabled
+            case .string("configured"): probe = .available; voiceChoices=[];nextVoice=nil
+            case .string("disabled"): probe = .disabled; voiceChoices=[]
+            case .string(let json) where json.hasPrefix("{"):
+                let value=try JSONDecoder().decode(VoiceList.self,from:Data(json.utf8))
+                guard value.configured else {probe = .disabled;return}
+                voiceChoices=value.voices;probe = .available
+                if let nextVoice,!voiceChoices.contains(where:{$0.id==nextVoice}) {self.nextVoice=nil}
             default: probe = .unavailable
             }
         } catch {
@@ -127,7 +196,7 @@ private final class RealtimePhone: ObservableObject {
     private var mutedThrough = ContinuousClock.now
     private var lastPacket = ContinuousClock.now
 
-    func start(_ client: APIClient) {
+    func start(_ client: APIClient,visualMeter:Bool=false) {
         guard !busy, probe == .available else { return }
         guard let cookie = client.cookie, !cookie.isEmpty, let csrf = client.csrf, !csrf.isEmpty,
               let url = DuplexProbe.address(client.baseURL,probe:false) else {
@@ -135,7 +204,7 @@ private final class RealtimePhone: ObservableObject {
         }
         let id = UUID()
         guard NexusAudioLease.claim(id) else { message = "请先结束其他录音或通话"; return }
-        token = id; busy = true; message = "等待麦克风授权"
+        visualMeterEnabled=visualMeter;actualRequestedVoice=nextVoice.flatMap { selected in voiceChoices.contains(where:{$0.id==selected}) ? selected:nil };token = id; busy = true; message = "等待麦克风授权"
         reader = Task { [weak self] in
             let granted = await AVAudioApplication.requestRecordPermission()
             guard let self, self.token == id else { return }
@@ -149,6 +218,8 @@ private final class RealtimePhone: ObservableObject {
             request.setValue(cookie,forHTTPHeaderField:"Cookie")
             request.setValue(csrf,forHTTPHeaderField:"X-Nexus-CSRF")
             request.setValue("1",forHTTPHeaderField:"X-Nexus-Captions")
+            request.setValue("1",forHTTPHeaderField:"X-Nexus-Greeting")
+            if let voice=self.actualRequestedVoice {request.setValue(voice,forHTTPHeaderField:"X-Nexus-Voice")}
             let session = URLSession(configuration:configuration,delegate:NoVoiceRedirect(),delegateQueue:nil)
             let task = session.webSocketTask(with:request)
             task.maximumMessageSize = 196608
@@ -169,9 +240,11 @@ private final class RealtimePhone: ObservableObject {
                     guard self.token == id else { return }
                     self.lastPacket = .now
                     switch event {
+                    case .string("greeting-v1") where !self.ready: self.greetingSupported=true
                     case .string("ready") where !self.ready:
                         do { try self.capture(id,task) }
                         catch { self.stop("音频设备不可用，请检查耳机和麦克风"); return }
+                    case .string("voice_unavailable"): self.stop("此音色未获当前服务授权，请重新选择。"); return
                     case .string("disabled"): self.probe = .disabled; self.stop("服务器尚未启用豆包全双工"); return
                     case .string("busy"): self.stop("已有通话，请稍后再试"); return
                     case .string("limit"): self.stop("已到单次通话时限"); return
@@ -217,7 +290,15 @@ private final class RealtimePhone: ObservableObject {
         engine.prepare()
         try engine.start()
         ready = true; message = ""; connectedAt = Date()
+        callVoice=actualRequestedVoice ?? voiceChoices.first?.id
+        routeSpeaker=session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
         writer = Task { [weak self] in
+            // The negotiated server capability may request a first utterance.
+            // Send before the first PCM frame; the server allows one per session.
+            do {
+                guard let self,self.token==id,!Task.isCancelled,engine.isRunning,NexusAudioLease.owns(id) else {return}
+                if self.greetingSupported {try await task.send(.string("greet"))}
+            } catch {if let self,self.token==id {self.stop("语音连接中断")};return}
             var next = ContinuousClock.now
             let silence = Data(count:640)
             for await frame in stream {
@@ -225,6 +306,7 @@ private final class RealtimePhone: ObservableObject {
                 guard let self, self.token == id, !Task.isCancelled else { return }
                 if !engine.isRunning || !NexusAudioLease.owns(id) { self.stop("音频已中断"); return }
                 let data = self.muted || self.mutedThrough > .now ? silence : frame
+                if self.visualMeterEnabled && !self.muted {self.meterInput(data)}
                 next = max(next.advanced(by:.milliseconds(20)), ContinuousClock.now.advanced(by:.milliseconds(10)))
                 do { try await task.send(.data(data)) }
                 catch { if self.token == id { self.stop("上传中断，已停止录音") }; return }
@@ -232,8 +314,20 @@ private final class RealtimePhone: ObservableObject {
             if let self, self.token == id { self.stop("麦克风已停止") }
         }
     }
+    func toggleSpeaker() {
+        guard ready else {return}
+        interrupt()
+        do {
+            try AVAudioSession.sharedInstance().overrideOutputAudioPort(routeSpeaker ? .none:.speaker)
+            updateRoute()
+        } catch {stop("音频设备不可用，通话已结束")}
+    }
+    func updateRoute() {
+        routeSpeaker=AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+    }
     func toggleMute() {
         muted.toggle()
+        inputBin=nil
         if !muted { mutedThrough = ContinuousClock.now.advanced(by:.milliseconds(350)) }
     }
     func interrupt() {
@@ -255,18 +349,21 @@ private final class RealtimePhone: ObservableObject {
         }
         let generation = epoch
         queued += n
+        if visualMeterEnabled {startOutputMeter(player)}
         player.scheduleBuffer(buf,completionCallbackType:.dataPlayedBack) { [weak self] _ in
             Task { @MainActor in
                 guard let self, generation == self.epoch else { return }
                 self.queued -= n
-                if self.queued == 0 { self.speaking = false }
+                if self.queued == 0 { self.speaking = false; self.outputBin=nil }
             }
         }
         if !player.isPlaying { player.play() }
         if !speaking { speaking = true }
     }
     private func flush() {
-        epoch = UUID(); queued = 0; speaking = false
+        epoch = UUID(); queued = 0; speaking = false; outputBin=nil
+        if outputTap {player?.removeTap(onBus:0);outputTap=false}
+        meterSink?.finish();meterSink=nil;meterTask?.cancel();meterTask=nil
         player?.stop()
     }
     func stop(_ reason:String = "") {
@@ -281,7 +378,7 @@ private final class RealtimePhone: ObservableObject {
         session?.invalidateAndCancel(); session = nil
         NexusAudioLease.release(id)
         connectedAt = nil; captions = DuplexDisplay(); captionsSupported = false
-        busy = false; ready = false; muted = false; blocked = false; message = reason
+        visualMeterEnabled=false;greetingSupported=false;inputBin=nil;busy = false;callVoice=nil;actualRequestedVoice=nil; ready = false; muted = false; blocked = false; message = reason
     }
 }
 
@@ -290,8 +387,9 @@ struct NexusRealtimeVoice: View {
     @StateObject private var phone = RealtimePhone()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
-    @State private var showCaptions = true
+    @State private var showCaptions = false
     @State private var checkID = UUID()
+    @AppStorage("dot.face") private var face=Data()
     private func close() { phone.cancelCheck(); phone.stop(); dismiss() }
     private var connection: some View {
         HStack(spacing:8) {
@@ -329,24 +427,30 @@ struct NexusRealtimeVoice: View {
             HStack {
                 Text("豆包全双工").font(.headline)
                 Spacer()
+                Menu {
+                    if phone.ready {Text("本次音色："+(phone.callVoice.map{id in phone.voiceChoices.first(where:{$0.id==id})?.name ?? id} ?? "服务器默认"))}
+                    Text("所选音色在下一次通话生效；不会自动重连。")
+                    ForEach(phone.voiceChoices) {voice in
+                        Button {phone.nextVoice=voice.id} label: {Label(voice.name,systemImage:phone.nextVoice==voice.id ? "checkmark":"waveform")}
+                    }
+                    if phone.voiceChoices.isEmpty {Text("服务器未提供其他已授权音色")}
+                } label: {
+                    Image(systemName:"ellipsis").frame(width:44,height:44).nexusControlGlass(radius:22)
+                }.accessibilityLabel("通话音色")
                 if phone.ready {
                     Button { showCaptions.toggle() } label: {
                         Image(systemName:showCaptions ? "captions.bubble.fill" : "captions.bubble")
-                            .frame(width:44,height:44).background(.thinMaterial,in:Circle())
+                            .frame(width:44,height:44).nexusControlGlass(radius:22)
                     }.accessibilityLabel(showCaptions ? "隐藏字幕" : "显示字幕")
                 }
-                Button(action:close) { Image(systemName:"xmark").frame(width:44,height:44).background(.thinMaterial,in:Circle()) }.accessibilityLabel("关闭通话")
+                Button(action:close) { Image(systemName:"xmark").frame(width:44,height:44).nexusControlGlass(radius:22) }.accessibilityLabel("关闭通话")
             }
             Spacer()
-            ZStack {
-                Circle().fill(.ultraThinMaterial)
-                Circle().stroke(.white.opacity(0.28),lineWidth:1)
-                Image(systemName:phone.muted ? "mic.slash.fill" : "waveform")
-                    .font(.system(size:52,weight:.medium,design:.rounded))
-                    .symbolEffect(.variableColor.iterative,isActive:phone.speaking)
-            }.frame(width:phone.ready ? 110 : 136,height:phone.ready ? 110 : 136)
+            let hue=Persona.read(face).hue
+            NexusPhoneFlowOrb(tint:Persona.palette[hue],level:phone.speaking ? Double(phone.outputBin ?? 0)/16:(phone.muted ? 0:Double(phone.inputBin ?? 0)/16))
+                .frame(width:190,height:190)
             Text(phone.ready ? (phone.muted ? "麦克风已静音" : phone.speaking ? "正在回答，随时插话" : "正在听") : "独立语音通话")
-                .font(.title2.bold())
+                .font(.subheadline).foregroundStyle(.secondary)
             if let start = phone.connectedAt {
                 Text(start,style:.timer).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                     .frame(maxWidth:.infinity,alignment:.center).multilineTextAlignment(.center)
@@ -355,16 +459,21 @@ struct NexusRealtimeVoice: View {
             if !phone.message.isEmpty { Text(phone.message).foregroundStyle(.secondary).multilineTextAlignment(.center) }
             Spacer()
             if phone.ready {
+                if phone.speaking {
+                    Button(action:phone.interrupt) {Label("停止回复",systemImage:"stop.fill").font(.subheadline).frame(minHeight:44)}
+                        .buttonStyle(NexusPressStyle())
+                }
                 HStack(spacing:36) {
                     Button(action:phone.toggleMute) {
-                        Image(systemName:phone.muted ? "mic.slash.fill" : "mic.fill").frame(width:58,height:58).background(.regularMaterial,in:Circle())
+                        Image(systemName:phone.muted ? "mic.slash.fill" : "mic.fill").frame(width:58,height:58).nexusControlGlass(radius:29)
                     }.accessibilityLabel(phone.muted ? "取消静音" : "静音")
                     Button { phone.stop("通话已结束") } label: {
                         Image(systemName:"phone.down.fill").foregroundStyle(.white).frame(width:68,height:68).background(Color.red,in:Circle())
                     }.accessibilityLabel("挂断")
-                    Button(action:phone.interrupt) {
-                        Image(systemName:"stop.fill").frame(width:58,height:58).background(.regularMaterial,in:Circle())
-                    }.accessibilityLabel("打断回答").disabled(!phone.speaking)
+                    Button(action:phone.toggleSpeaker) {
+                        Image(systemName:phone.routeSpeaker ? "speaker.wave.2.fill" : "speaker")
+                            .frame(width:58,height:58).nexusControlGlass(radius:29)
+                    }.accessibilityLabel("扬声器").accessibilityValue(phone.routeSpeaker ? "开启":"关闭")
                 }.font(.title2)
             } else if phone.busy {
                 Button("取消连接") { phone.stop("已取消") }.buttonStyle(.bordered)
@@ -372,7 +481,7 @@ struct NexusRealtimeVoice: View {
                 Text("开始后，麦克风音频将经你的服务器发送给豆包，可能按量计费。不会附带当前聊天、记忆或工具。字幕仅在通话期间显示，退到后台即挂断。每次最长 10 分钟。")
                     .foregroundStyle(.secondary).font(.subheadline).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 Button {
-                    if phase == .active && model.authenticated && !model.locked { phone.start(model.client) }
+                    if phase == .active && model.authenticated && !model.locked { phone.start(model.client,visualMeter:true) }
                 } label: {
                     Label("同意并开始通话",systemImage:"phone.fill").font(.headline).frame(maxWidth:340).padding(.vertical,9)
                 }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
@@ -381,7 +490,7 @@ struct NexusRealtimeVoice: View {
             }
         }
         .padding(24)
-        .background { NexusSharedBackdrop() }
+        .background { Color.chatPaper.ignoresSafeArea() }
         .task(id:checkID) {
             if model.authenticated && !model.locked { await phone.check(model.client) }
         }
@@ -395,6 +504,7 @@ struct NexusRealtimeVoice: View {
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.routeChangeNotification)) { note in
             if let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                AVAudioSession.RouteChangeReason(rawValue:raw) == .oldDeviceUnavailable { phone.stop("播放设备已断开") }
+            else {phone.updateRoute()}
         }
     }
 }

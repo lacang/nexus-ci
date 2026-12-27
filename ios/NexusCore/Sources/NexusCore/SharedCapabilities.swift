@@ -13,6 +13,7 @@ public struct SharedScope {
     let local: [SharedItem]
     let labels: [String]
     var connectorRevisions:[String:Int]=[:]
+    var scopeVersion:Int=1
     @MainActor static func fence(_ app:AppModel,nonce:String)->String {
         guard app.authenticated,!app.locked,let cookie=app.cookie,!cookie.isEmpty else{return ""}
         // Local in-memory equality guard only. Never included in payload, logs, history or telemetry.
@@ -45,7 +46,7 @@ public struct SharedScope {
             let digest=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
             return ["kind":item.kind,"digest":digest]
         }
-        return ["confirmed":true, "provider":provider, "model":model, "base_url":baseURL, "nonce":nonce, "confirmed_at":confirmedAt, "ids":ids,"local_items":meta,"connector_revisions":connectorRevisions]
+        return ["scope_version":scopeVersion, "confirmed":true, "provider":provider, "model":model, "base_url":baseURL, "nonce":nonce, "confirmed_at":confirmedAt, "ids":ids,"local_items":meta,"connector_revisions":connectorRevisions]
     }
     var instructions: String {
         guard !local.isEmpty else { return "" }
@@ -65,9 +66,13 @@ struct SharedItem: Decodable, Identifiable {
     var authorization_revision:Int?=nil
     var source_updated_at:Int?=nil
     var excerpt:Bool?=nil
+    var member_count:Int?=nil
+    var available_count:Int?=nil
+    var context_size:Int?=nil
 }
 struct SharedCatalog: Decodable {
     let items: [SharedItem]
+    let categories: [SharedItem]?
     let configured_connectors: Int
     struct Observation:Decodable {
         let kind:String;let source:String;let state:String
@@ -127,27 +132,31 @@ struct SharedCapabilitiesSheet: View {
         }
         return list
     }
-    private var all: [SharedItem] { (catalog?.items ?? []) + local }
-    private var count: Int { selected.count }
+    private var all: [SharedItem] { (catalog?.categories ?? []) + local }
+    private let categoryOrder=["memory","project","document","skill","assistant","connector"]
+    private var count: Int { Set(all.filter{selected.contains($0.id)}.map(\.kind)).count }
+    private var localCount:Int { all.filter{selected.contains($0.id) && $0.id.hasPrefix("local.")}.count }
+    private var serverCategoriesReady:Bool { catalog?.categories != nil }
+    private func categoryItems(_ kind:String)->[SharedItem] { all.filter{$0.kind==kind} }
+    private func categorySelected(_ kind:String)->Bool {
+        let items=categoryItems(kind)
+        return !items.isEmpty && items.allSatisfy{selected.contains($0.id)}
+    }
     private var baseURL: String { app.provider(provider)?.base_url ?? "" }
     private var secureDestination: Bool {
         guard let url = URL(string:baseURL), let host = url.host, let scheme = url.scheme,
               url.user==nil,url.password==nil,url.query==nil,url.fragment==nil else { return false }
         return scheme == "https" || (scheme == "http" && ["localhost","127.0.0.1","::1"].contains(host))
     }
-    private func rows(_ kind: String) -> [SharedItem] {
-        all.filter { $0.kind == kind && (query.isEmpty || ($0.label+" "+$0.preview).localizedCaseInsensitiveContains(query)) }
-    }
     private var selectedTextSize: Int {
-        all.filter { selected.contains($0.id) }.reduce(0) { $0 + $1.preview.count }
+        all.filter { selected.contains($0.id) }.reduce(0) { $0 + ($1.context_size ?? $1.preview.count) }
     }
     private func section(_ kind: String, _ title: String) -> some View {
-        let items:[SharedItem]=rows(kind)
-        return Section(title) {
-            if items.isEmpty { emptySectionNotice(kind) }
-            ForEach(items) { item in
-                SharedCapabilityRow(item:item,connector:kind=="connector",
-                                    isSelected:selected.contains(item.id),toggle:{toggleSelection(item.id)})
+        let items=categoryItems(kind)
+        let visible=query.isEmpty || title.localizedCaseInsensitiveContains(query) || items.contains{($0.label+" "+$0.preview).localizedCaseInsensitiveContains(query)}
+        return Group {
+            if visible {
+                SharedCategoryRow(title:title,items:items,isSelected:categorySelected(kind),connector:kind=="connector",toggle:{toggleCategory(kind)})
             }
         }
     }
@@ -206,16 +215,24 @@ struct SharedCapabilitiesSheet: View {
     private var lostSelection:Bool {
         Set(all.filter{selected.contains($0.id)}.map(\.id)) != selected ||
             all.contains{selected.contains($0.id) && $0.id.hasPrefix("local.") && localMarks[$0.id] != localMark($0)} ||
-            all.contains{selected.contains($0.id) && $0.kind=="connector" && connectorMarks[$0.id] != ($0.authorization_revision ?? 0)}
+            categoryOrder.contains{kind in
+                let items=categoryItems(kind)
+                return items.contains{selected.contains($0.id)} && !categorySelected(kind)
+            }
     }
-    private func toggleSelection(_ id:String) {
-        if selected.contains(id) {selected.remove(id);localMarks.removeValue(forKey:id);connectorMarks.removeValue(forKey:id)}
-        else if selected.count<8,let item=all.first(where:{$0.id==id}) {
-            selected.insert(id)
-            if id.hasPrefix("local."){localMarks[id]=localMark(item)}
-            if item.kind=="connector"{connectorMarks[id]=item.authorization_revision ?? 0}
-            Haptics.tick()
+    private func toggleCategory(_ kind:String) {
+        let items=categoryItems(kind)
+        guard !items.isEmpty else{return}
+        if categorySelected(kind) {
+            for item in items {selected.remove(item.id);localMarks.removeValue(forKey:item.id)}
+        } else {
+            for item in items {
+                selected.insert(item.id)
+                if item.id.hasPrefix("local."){localMarks[item.id]=localMark(item)}
+            }
         }
+        connectorMarks=[:]
+        Haptics.tick()
     }
     var body: some View {
         NavigationStack {
@@ -226,7 +243,7 @@ struct SharedCapabilitiesSheet: View {
                     if !secureDestination { Text("此供应商未配置安全的 HTTPS 地址，不能共享资料。").foregroundStyle(.red).font(.caption) }
                     Text("仅将选择的资料和实际工具结果发送给此模型。默认不共享个人记忆；只授权下一次请求（15 分钟内），切换模型须重新选择。当前聊天历史仍随上下文发送。").font(.footnote).foregroundStyle(.secondary)
                     if initialKind != nil { Text("本次定向选择会替换之前的共享授权。").font(.caption).foregroundStyle(.secondary) }
-                    Text("展开条目可核对实际内容；含明显凭据的文本会排除。连接器仅限明确批准的只读操作，不执行写入、发送或任意命令。授权或接收端发生变化时会停止后续模型请求。此页只控制普通模型本轮的共享资料；Dot/Hermes 原生会话继续使用其自身的能力权限。").font(.footnote).foregroundStyle(.secondary)
+                    Text("一键授权能力类别，不必逐条勾选。展开可核对本轮冻结的资料范围；超过上限的服务器资料不会发送。连接器只允许已批准的固定参数读取；不含写入、发送或任意命令。授权内容或接收端变化后必须重新确认。Dot/Hermes 原生会话仍使用各自权限。").font(.footnote).foregroundStyle(.secondary)
                 }
                 if loading { ProgressView("读取可选共享资料") }
                 if lostSelection && !loading {
@@ -234,17 +251,27 @@ struct SharedCapabilitiesSheet: View {
                     Button("清除选择并重新授权"){selected=[];localMarks=[:];connectorMarks=[:]}
                 }
                 if let error { Text(error).foregroundStyle(.red).font(.footnote); Button("重试") { Task { await refresh() } } }
+                if !serverCategoriesReady && !loading { Text("服务器尚未支持类别快照；不会将旧逐条目录自动扩大授权。").font(.caption).foregroundStyle(.orange) }
                 sourceObservations
-                if initialKind == nil || initialKind == "reference" || initialKind == "memory" { section("memory","个人记忆") }
-                if initialKind == nil || initialKind == "reference" || initialKind == "project" { section("project","工程") }
-                if initialKind == nil || initialKind == "reference" || initialKind == "document" { section("document","资料空间（最多5000字/项）") }
+                if initialKind == nil || initialKind == "reference" || initialKind == "memory" { section("memory","个人偏好与记忆") }
+                if initialKind == nil || initialKind == "reference" || initialKind == "project" { section("project","工程上下文") }
+                if initialKind == nil || initialKind == "reference" || initialKind == "document" { section("document","参考资料与文件") }
                 if initialKind == nil || initialKind == "skill" { section("skill","技能") }
                 if initialKind == nil || initialKind == "assistant" || initialKind == "reference" { section("assistant","自定义助手配置") }
-                if initialKind == nil || initialKind == "reference" || initialKind == "connector" { section("connector","连接器") }
+                if initialKind == nil || initialKind == "reference" || initialKind == "connector" { section("connector","连接器 · 已批准的只读能力") }
+                Section("独立权限") {
+                    Label("执行操作与写入 · 未授权",systemImage:"lock.shield")
+                        .foregroundStyle(.secondary)
+                    Text("此处不能授予发送消息、修改文件、设备操作或任意命令。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if selectedTextSize > 15000 || localCount > 64 {
+                    Text("选择的类别总资料超过本轮上限，请减少类别；不会静默截断本机资料。").foregroundStyle(.orange).font(.footnote)
+                }
                 Section { NavigationLink("管理与导入本地技能") { NexusSkillsView(model:app) } }
             }
             .searchable(text:$query,prompt:"搜索可共享资料")
-            .navigationTitle("共享权限 · \(count)/8")
+            .navigationTitle("共享权限 · \(count) 类")
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement:.confirmationAction) {
@@ -258,9 +285,9 @@ struct SharedCapabilitiesSheet: View {
                         let local = chosen.filter { $0.id.hasPrefix("local.") }
                         let nonce=UUID().uuidString.lowercased(),fence=SharedScope.fence(app,nonce:nonce)
                         guard chosen.isEmpty || (!fence.isEmpty && contextSession==SharedScope.fence(app,nonce:"catalog")) else{error="登录会话已变化，请重新打开授权。";return}
-                        apply(chosen.isEmpty ? nil : SharedScope(provider:provider,model:modelID,baseURL:baseURL,nonce:nonce,confirmedAt:Int(Date().timeIntervalSince1970),sessionFence:fence,ids:ids,local:local,labels:chosen.map(\.label),connectorRevisions:connectorMarks))
+                        apply(chosen.isEmpty ? nil : SharedScope(provider:provider,model:modelID,baseURL:baseURL,nonce:nonce,confirmedAt:Int(Date().timeIntervalSince1970),sessionFence:fence,ids:ids,local:local,labels:categoryOrder.filter{kind in chosen.contains{$0.kind==kind}}.map{categoryLabel($0)},connectorRevisions:[:],scopeVersion:2))
                         dismiss()
-                    }.disabled(loading || modelID.isEmpty || selectedTextSize > 15000 || (count > 0 && !secureDestination))
+                    }.disabled(loading || modelID.isEmpty || selectedTextSize > 15000 || localCount > 64 || (count > 0 && (!secureDestination || !serverCategoriesReady)))
                     .accessibilityIdentifier("shared.confirm")
                 }
             }
@@ -273,6 +300,17 @@ struct SharedCapabilitiesSheet: View {
                 }
                 await refresh()
             }
+        }
+    }
+    private func categoryLabel(_ kind:String)->String {
+        switch kind {
+        case "memory":return "个人偏好与记忆"
+        case "project":return "工程上下文"
+        case "document":return "参考资料与文件"
+        case "skill":return "技能"
+        case "assistant":return "自定义助手"
+        case "connector":return "只读连接器"
+        default:return kind
         }
     }
     @MainActor private func refresh() async {
@@ -340,5 +378,45 @@ private struct SharedCapabilityRow:View {
         Image(systemName:isSelected ? "checkmark.circle.fill" : "circle")
             .font(.title3).frame(width:35,height:36)
             .accessibilityLabel(isSelected ? "移除授权" : "选择授权")
+    }
+}
+
+
+/// A single category switch is the primary consent control; preview is optional.
+private struct SharedCategoryRow:View {
+    let title:String
+    let items:[SharedItem]
+    let isSelected:Bool
+    let connector:Bool
+    let toggle:()->Void
+    private var included:Int {items.reduce(0){$0+($1.member_count ?? 1)}}
+    private var total:Int {items.reduce(0){$0+($1.available_count ?? 1)}}
+    var body:some View {
+        VStack(alignment:.leading,spacing:9) {
+            Button(action:toggle) {
+                HStack {
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(title).font(.headline).foregroundStyle(.primary)
+                        Text(items.isEmpty ? "暂无可授权资料或能力" : "本次范围：\(included) 项" + (total>included ? "（另 \(total-included) 项不发送）" : ""))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName:isSelected ? "checkmark.circle.fill":"circle")
+                        .foregroundStyle(isSelected ? Color.accentColor:Color.secondary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(items.isEmpty)
+             .accessibilityLabel(title).accessibilityAddTraits(isSelected ? .isSelected:[])
+            if !items.isEmpty {
+                DisclosureGroup("查看本次范围（可选）") {
+                    ForEach(items){item in
+                        VStack(alignment:.leading,spacing:5) {
+                            Text(item.label).font(.caption.weight(.semibold))
+                            Text(item.preview).font(.footnote).textSelection(.enabled)
+                            if let source=item.source { Text(source).font(.caption2).foregroundStyle(.secondary) }
+                        }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4)
+                    }
+                }.font(.caption)
+            }
+        }.padding(.vertical,5)
     }
 }

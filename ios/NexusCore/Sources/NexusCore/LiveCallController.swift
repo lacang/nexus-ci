@@ -20,6 +20,43 @@ final class LiveCallController: ObservableObject, Identifiable {
     let backgroundTasks = VoiceBackgroundClient()
     private var speaker = DuplexLocalSpeaker()
     private var useCloud: Bool
+    struct VoiceChoice:Decodable,Identifiable,Equatable {let id:String;let name:String}
+    private struct CloudVoices:Decodable {let configured:Bool;let speaker:String;let resource:String?;let voices:[VoiceChoice]?}
+    @Published private(set) var cloudVoices=[VoiceChoice]()
+    @Published private(set) var defaultCloudVoice=""
+    @Published private(set) var nextCloudVoice:String?
+    @Published private(set) var nextLocalVoice:String?
+    @Published private(set) var voiceChoicesNote=""
+    var displayedVoice: String {
+        if nextTurnUsesCloud {
+            let id=nextCloudVoice ?? defaultCloudVoice
+            return "豆包 · " + (cloudVoices.first(where:{$0.id==id})?.name ?? (id.isEmpty ? "服务器音色待核验":id))
+        }
+        let p=Persona.read(UserDefaults.standard.data(forKey:"dot.face") ?? Data())
+        let id=nextLocalVoice ?? p.localVoiceID ?? UserDefaults.standard.string(forKey:"nexus.voice.local.id")
+        return "本机 · " + (id.flatMap{AVSpeechSynthesisVoice(identifier:$0)?.name} ?? "系统选择")
+    }
+    func loadVoiceChoices() async {
+        guard active,!model.locked,privacyPermits,cloudSpeechAllowed else {return}
+        do {
+            let result=try await model.client.decode(CloudVoices.self,path:"api/nexus/speech")
+            guard active,!model.locked,privacyPermits,cloudSpeechAllowed,model.serverURL==serverAtStart,model.cookie==credentialAtStart else {return}
+            defaultCloudVoice=result.configured ? result.speaker:""
+            cloudVoices=result.configured ? result.voices ?? [.init(id:result.speaker,name:"服务器默认音色")]:[]
+            voiceChoicesNote=result.configured ? "" : "尚未配置豆包语音"
+        } catch {if active {voiceChoicesNote="无法读取服务器音色"}}
+    }
+    func chooseCloudVoice(_ id:String) {
+        guard active,!model.locked,privacyPermits,cloudSpeechAllowed,cloudVoices.contains(where:{$0.id==id}) else {return}
+        nextCloudVoice=id;nextTurnUsesCloud=true
+        voiceChoicesNote="从下一轮回复起使用，不打断正在播放的语音。"
+    }
+    func chooseLocalVoice(_ id:String) {
+        guard active,!model.locked,privacyPermits,AVSpeechSynthesisVoice(identifier:id) != nil else {return}
+        nextLocalVoice=id;nextTurnUsesCloud=false
+        speaker.nextVoiceID=id
+        voiceChoicesNote="从下一轮回复起使用，不打断正在播放的语音。"
+    }
     @Published private(set) var nextTurnUsesCloud: Bool
     var cloudSpeechAllowed: Bool { UserDefaults.standard.bool(forKey: "useDoubaoVoice") }
     func selectNextSpeechOutput(cloud requested: Bool) {
@@ -43,6 +80,8 @@ final class LiveCallController: ObservableObject, Identifiable {
     private var authorizationTask: Task<Void, Never>?
     private var started = false
     private var startedAt = Date()
+    @Published private(set) var connectedAt:Date?
+    private var greetingResolved=false
     private var recoveryGeneration: UUID?
     private var activePhrase: String?
     @Published private(set) var canRestorePreviousDraft = false
@@ -516,6 +555,21 @@ final class LiveCallController: ObservableObject, Identifiable {
                 paused = true
                 parkInputForReview()
             }
+            // The microphone engine's actual readiness, not sheet appearance,
+            // resolves greeting eligibility exactly once for this call identity.
+            if !greetingResolved && input.active && !input.captureEngineLost && !paused {
+                greetingResolved = true
+                connectedAt = Date()
+                if !audioSuspended && !inBackground && !model.locked && !dispatching && !streaming && !cancelPending && !heldForStop &&
+                    capture.phrase.isEmpty && queuedPhrase.isEmpty && !speaker.playing && !cloud.playing {
+                    speaker.captureTurnProfile()
+                    useCloud = VoiceTurnSpeechOutput.cloudForNextTurn(requested: nextTurnUsesCloud, globallyAllowed: cloudSpeechAllowed)
+        cloud.explicitSpeaker = useCloud ? nextCloudVoice:nil
+                    let greeting = "你好，我在呢。"
+                    if useCloud { cloud.append(greeting, client:model.client) }
+                    else { speakLocally(greeting) }
+                }
+            }
             // A queued TTS HTTP request is not yet audible. The local system
             // synth reports real start/finish only; no fake output amplitude.
             let audible = (speaker.playing && !speaker.audibleText.isEmpty) || !cloud.audibleText.isEmpty
@@ -744,8 +798,10 @@ final class LiveCallController: ObservableObject, Identifiable {
             return
         }
         stopPlayback()
+        speaker.nextVoiceID=nextLocalVoice
         speaker.captureTurnProfile()
         useCloud = VoiceTurnSpeechOutput.cloudForNextTurn(requested: nextTurnUsesCloud, globallyAllowed: cloudSpeechAllowed)
+        cloud.explicitSpeaker = useCloud ? nextCloudVoice:nil
         notice = nil
         reply = ""
         enqueued = ""
@@ -1132,6 +1188,7 @@ private final class DuplexLocalSpeaker: NSObject, ObservableObject, AVSpeechSynt
     private let synth = AVSpeechSynthesizer()
     private var owned: Set<ObjectIdentifier> = []
     private var current: ObjectIdentifier?
+    var nextVoiceID:String?
     private var turnProfile = Persona.read(UserDefaults.standard.data(forKey: "dot.face") ?? Data())
     @Published private(set) var audibleText = ""
     private(set) var spoken = VoiceSpokenWindow()
@@ -1146,6 +1203,7 @@ private final class DuplexLocalSpeaker: NSObject, ObservableObject, AVSpeechSynt
 
     func captureTurnProfile() {
         turnProfile = Persona.read(UserDefaults.standard.data(forKey: "dot.face") ?? Data())
+        if let nextVoiceID {turnProfile.localVoiceID=nextVoiceID}
     }
 
     func append(_ text: String) {

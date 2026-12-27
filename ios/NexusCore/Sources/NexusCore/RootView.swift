@@ -475,45 +475,76 @@ struct LockView: View {
         }
     }
     var body: some View {
-        ZStack {
-            NexusSharedBackdrop().ignoresSafeArea()
-            VStack(spacing: NexusSpace.xl) {
-                Spacer(minLength: NexusSpace.xl)
-                VStack(spacing: NexusSpace.md) {
-                    Image(systemName: "faceid").font(.system(size: 66, weight: .regular))
-                        .foregroundStyle(Color.nexusTextPrimary)
-                        .frame(width: 108, height: 108).nexusGlass(radius: 32)
-                        .accessibilityHidden(true)
-                    Text("天枢已锁定").font(NexusFont.largeTitle)
-                    Text(verifying ? "等待系统验证…" : "使用 Face ID 或设备密码解锁天枢")
-                        .font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary)
-                        .multilineTextAlignment(.center)
-                }
-                Spacer(minLength: NexusSpace.xl)
-                VStack(spacing: NexusSpace.sm) {
-                    Button(action: verify) {
-                        HStack(spacing: NexusSpace.sm) {
-                            if verifying { ProgressView().controlSize(.small).tint(Color.chatPaper) }
-                            else { Image(systemName: "faceid").accessibilityHidden(true) }
-                            Text(verifying ? "验证中…" : "使用 Face ID 解锁").font(NexusFont.headline)
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 26) {
+                    // One quiet hero; no personalized avatar, private content,
+                    // oversized icon card, or duplicate lock control.
+                    VStack(spacing: 16) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 29, weight: .medium))
+                            .foregroundStyle(Color.nexusTextPrimary)
+                            .frame(width: 76, height: 76)
+                            .nexusControlGlass(radius: 38, interactive: false)
+                            .accessibilityHidden(true)
+                        VStack(spacing: 9) {
+                            Text("天枢已锁定")
+                                .font(.title2.weight(.semibold))
+                                .foregroundStyle(Color.nexusTextPrimary)
+                                .accessibilityAddTraits(.isHeader)
+                            Text(verifying ? "请在系统窗口完成验证。" : "使用 Face ID 或设备密码，继续你的工作。")
+                                .font(NexusFont.callout)
+                                .foregroundStyle(Color.nexusTextSecondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(maxWidth: 340, minHeight: 56)
-                        .background(Color.nexusTextPrimary, in: Capsule()).foregroundStyle(Color.chatPaper)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(NexusPressStyle()).disabled(verifying)
-                    .accessibilityIdentifier("unlock.faceid")
-                    Button("退出登录") { logout = true }
-                        .font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextSecondary)
-                        .frame(minHeight: NexusRadius.control).contentShape(Rectangle())
-                        .buttonStyle(NexusPressStyle())
-                        .confirmationDialog("退出天枢？", isPresented: $logout) {
-                            Button("退出登录", role: .destructive) { Task { await model.logout() } }
+                    VStack(spacing: 9) {
+                        Button(action: verify) {
+                            HStack(spacing: 10) {
+                                if verifying {
+                                    ProgressView().controlSize(.small)
+                                        .tint(Color.nexusTextPrimary).accessibilityHidden(true)
+                                } else {
+                                    Image(systemName: "faceid")
+                                        .font(.system(size: 21, weight: .medium))
+                                        .accessibilityHidden(true)
+                                }
+                                Text(verifying ? "验证中…" : "解锁天枢")
+                                    .font(NexusFont.headline)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .foregroundStyle(Color.nexusTextPrimary)
+                            .padding(.horizontal, 22).padding(.vertical, 15)
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .nexusControlGlass(radius: 28, tint: Color.nexusAccent.opacity(0.16))
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(NexusPressStyle())
+                        .disabled(verifying)
+                        .accessibilityIdentifier("unlock.faceid")
+                        .accessibilityHint("使用 Face ID 或设备密码")
+                        Button("退出登录") { logout = true }
+                            .font(NexusFont.footnote.weight(.medium))
+                            .foregroundStyle(Color.nexusTextSecondary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                            .buttonStyle(NexusPressStyle())
+                            .confirmationDialog("退出天枢？", isPresented: $logout) {
+                                Button("退出登录", role: .destructive) { Task { await model.logout() } }
+                            }
+                    }.frame(maxWidth: 300)
                 }
-                .padding(.bottom, NexusSpace.lg)
-            }.padding(.horizontal, NexusSpace.xl).padding(.vertical, NexusSpace.lg)
+                .frame(maxWidth: 360)
+                .padding(.horizontal, NexusSpace.xl)
+                .frame(maxWidth: .infinity,
+                       minHeight: max(0, geometry.size.height - 48),
+                       alignment: .center)
+                .padding(.vertical, 24)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
+        .background { NexusSharedBackdrop() }
         .onAppear { verify() }
         .onChange(of:phase) { state in
             if state == .background { attempted = false }
