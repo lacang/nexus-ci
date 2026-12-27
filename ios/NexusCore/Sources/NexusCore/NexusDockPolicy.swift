@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// One authoritative dock selection, independent of rendering and hit targets.
 enum NexusDockDestination: String, CaseIterable, Identifiable {

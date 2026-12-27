@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 var checked = 0
 func require(_ condition: @autoclosure () -> Bool, _ name: String) {
