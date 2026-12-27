@@ -1,4 +1,4 @@
-name: Nexus 0.9.6 Build 38 for SideStore
+name: Nexus 0.9.6 Build 38 for SideStore (macOS 15)
 on:
   workflow_dispatch:
     inputs:
@@ -15,10 +15,10 @@ on:
         required: false
         default: "smoke"
   push:
-    branches: ["build/ios-096-38"]
+    branches: ["build/ios-096-38-15"]
 concurrency:
   group: web-client-${{ github.event.inputs.version || github.ref_name }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/build/ios-096-38' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/build/ios-096-38-15' }}
 permissions:
   contents: read
   actions: read
@@ -57,7 +57,7 @@ jobs:
   build:
     needs: guard
     if: needs.guard.outputs.skip != 'true'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -162,7 +162,7 @@ jobs:
           {
             echo "## Nexus iOS unsigned IPA"
             echo "- version: ${{ needs.guard.outputs.version }}"
-            echo "- runner: macos-26 (Xcode 26.2, iOS 26.2 SDK)"
+            echo "- runner: macos-15 (Xcode 26.2, iOS 26.2 SDK)"
             echo "- status: ${{ job.status }}"
             if [ -f ios/build-meta.txt ]; then cat ios/build-meta.txt; fi
             if [ -f ios/Nexus-*.sha256 ]; then cat ios/Nexus-*.sha256; fi
