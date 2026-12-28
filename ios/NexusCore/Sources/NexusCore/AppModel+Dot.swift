@@ -155,9 +155,9 @@ extension AppModel {
         }
         if !consumeComposer && requestID != nil && NexusDotSettings.proposalIntent(trimmed) != nil {
             // Voice/session-generated turns are ordinary chat; settings writes require direct owner UI input.
-        } else if NexusDotSettings.proposalIntent(trimmed) != nil {
+        } else if NexusDotSettings.proposalIntent(trimmed) != nil,photos.isEmpty,files.isEmpty {
             NexusDotSettingsInbox.shared.discard()
-            guard authenticated,!locked,photos.isEmpty,files.isEmpty else{return}
+            guard authenticated,!locked else{return}
         }
         let run = requestID ?? UUID()
         dotRun = run
@@ -188,8 +188,21 @@ extension AppModel {
             return
         }
         guard chatPrivacyPermits("hermes", sid) else { return }
+        var visualPhotos=photos
+        do {
+            for file in files where NexusVisionInput.imageFile(file) {visualPhotos.append(try NexusVisionInput.normalize(file.data))}
+        }catch{dotError=error.localizedDescription;return}
+        let vision:NexusVisionTurnPlan
+        do {
+            vision=try await NexusVisionInput.prepare(visualPhotos,client:originClient,agent:"hermes",session:sid,stillCurrent:{
+                run==dotRun && historyLoginMatches(originClient) && dotSessionId==sid && chatPrivacyPermits("hermes",sid)
+            },progress:{n,total in dotPendingStatus="正在上传图片 \(n)/\(total)"})
+        }catch{
+            guard run==dotRun,historyLoginMatches(originClient),dotSessionId==sid else{return}
+            dotError=error.localizedDescription;return
+        }
         var uploaded: [AttachmentItem] = []
-        for file in files {
+        for file in files where !NexusVisionInput.imageFile(file) {
             do {
                 let item = try await originClient.uploadAttachment(agent: "hermes", sid: sid, name: file.name,
                                                              mimeType: file.mimeType, data: file.data)
@@ -207,7 +220,7 @@ extension AppModel {
         }
         guard run == dotRun,historyLoginMatches(originClient),dotSessionId==sid,chatPrivacyPermits("hermes",sid) else{return}
         let refs = uploaded.compactMap { $0.ref }
-        let settingIntent=allowSettingsProposal ? NexusDotSettings.proposalIntent(trimmed):nil
+        let settingIntent=allowSettingsProposal && visualPhotos.isEmpty && files.isEmpty ? NexusDotSettings.proposalIntent(trimmed):nil
         let settingFence=settingIntent != nil ? NexusDotSettingsInbox.shared.bind(self):nil
         let instruction:String
         var notificationPolicy:NexusDotNotificationPolicy?
@@ -232,9 +245,11 @@ extension AppModel {
         } else {instruction=trimmed}
         let content = ([instruction] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
         let baseline = dotMessages.count
-        dotMessages.append(ChatMessage(role: "user", text: trimmed, attachments: uploaded, localImages: photos, delivery:.init(requestID:run.uuidString)))
+        dotMessages.append(ChatMessage(role: "user", text: trimmed, attachments: uploaded, localImages: visualPhotos, delivery:.init(requestID:run.uuidString)))
+        var removedFiles:[PendingAttachment]=[],removedPhotos:[Data]=[]
         if consumeComposer {
-            let sentIDs=Set(files.map(\.id));dotFiles.removeAll{sentIDs.contains($0.id)}
+            let sentIDs=Set(files.map(\.id));removedFiles=dotFiles.filter{sentIDs.contains($0.id)};dotFiles.removeAll{sentIDs.contains($0.id)}
+            removedPhotos=zip(dotPhotoSlotIDs,dotPhotos).filter{sentPhotoSlots.contains($0.0)}.map{$0.1}
             dotPhotos=zip(dotPhotoSlotIDs,dotPhotos).filter{!sentPhotoSlots.contains($0.0)}.map{$0.1}
             if dotDraftEpoch==draftEpoch && dotDraft.trimmingCharacters(in:.whitespacesAndNewlines) == trimmed {dotDraft=""}
             discardStoredDotDraft(sid)
@@ -251,8 +266,8 @@ extension AppModel {
         var definitelyRejected = false
         var finished = false
         var streamError: String?
-        let images = photos.map { ["data": $0.base64EncodedString(), "mediaType": "image/jpeg"] }
-        var data:[String:Any] = ["text":content,"images":images,"request_id":run.uuidString,"retain_history_images":!chatPrivacyProtected("hermes",sid)]
+        var data:[String:Any] = ["text":content,"request_id":run.uuidString,"retain_history_images":!chatPrivacyProtected("hermes",sid)]
+        data.merge(vision.fields){_,new in new}
         if !route.model.isEmpty {
             data["provider"] = route.provider; data["model"] = route.model; data["effort"] = route.effort
         }
@@ -265,7 +280,7 @@ extension AppModel {
         do {
             try await streamSSE(path: "api/agents/hermes/sessions/\(enc(sid))/\(endpoint)", body: body,boundClient:originClient) { ev in
                 guard historyLoginMatches(originClient),chatPrivacyPermits("hermes",sid),dotSessionId==sid,run==dotRun,!finished else{return}
-                accepted = true
+                if ["status","delta","tool","done","meta"].contains(ev.type){accepted=true}
                 switch ev.type {
                 case "delta":
                     if ev.reasoning != true, let text=ev.text,!text.isEmpty {
@@ -312,27 +327,24 @@ extension AppModel {
                 // Gateway timeout/connection loss can follow a successful send.
                 // Only definitive client rejection restores the draft; 409 may be a duplicate.
                 definitelyRejected = !accepted && [400,403,404,413,422].contains(http)
-                if definitelyRejected, dotMessages.count == baseline + 1 {
-                    // Never resurrect a sent string into a newer draft. Retain the
-                    // rejected prompt in the visible history if a new draft exists.
-                    if consumeComposer,dotDraftEpoch==consumedEpoch,dotDraft.isEmpty {
-                        dotMessages.removeLast();dotDraft=trimmed
-                    } else if dotMessages.indices.contains(baseline) {
-                        dotMessages[baseline].interrupted=true
-                    }
-                    if consumeComposer {
-                        let existing=Set(dotFiles.map(\.id))
-                        dotFiles += files.filter{!existing.contains($0.id)}
-                        dotPhotos += photos.filter{!dotPhotos.contains($0)}
-                    }
-                }
+
             } else if let network = error as? URLError {
                 streamError = nexusStreamTransportError(network)
             } else { streamError = nexusStreamTransportError(error) }
         }
         guard historyLoginMatches(originClient),chatPrivacyPermits("hermes",sid),dotSessionId==sid,dotRun==run else{return}
+        if !finished && !definitelyRejected && !visualPhotos.isEmpty {
+            definitelyRejected=await NexusVisionInput.rejected(client:originClient,agent:"hermes",session:sid,request:run.uuidString)
+        }
+        guard historyLoginMatches(originClient),chatPrivacyPermits("hermes",sid),dotSessionId==sid,dotRun==run else{return}
         if !finished && definitelyRejected {
-            dotError = streamError ?? "服务器拒绝了请求。"
+            if dotMessages.count==baseline+1,consumeComposer,dotDraftEpoch==consumedEpoch,dotDraft.isEmpty {dotMessages.removeLast();dotDraft=trimmed}
+            else if dotMessages.indices.contains(baseline){dotMessages[baseline].interrupted=true}
+            if consumeComposer {
+                let existing=Set(dotFiles.map(\.id));dotFiles += removedFiles.filter{!existing.contains($0.id)}
+                dotPhotos += removedPhotos
+            }
+            dotError = (streamError ?? "服务器拒绝了请求。")+(!visualPhotos.isEmpty ? " 本轮图片已保留，可在原草稿中重试。":"")
         } else if !finished {
             // Reconcile even when a timeout occurs before the first SSE event.
             dotPendingStatus = "正在核对本轮回复…"

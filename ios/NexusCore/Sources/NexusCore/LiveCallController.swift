@@ -36,6 +36,10 @@ final class LiveCallController: ObservableObject, Identifiable {
     @Published private(set) var nextCloudVoice:String?
     @Published private(set) var voiceChoicesNote=""
     @Published private(set) var voiceCatalogLoading=false
+    @Published private(set) var speechFailure: NexusSpeechFailure?
+    @Published private(set) var speechRecoveryNote=""
+    private var speechRecoveryTask: Task<Void,Never>?
+    private var speechRetryReady=false
     // Every call starts from an explicit dial action. Consent is scoped to
     // that call; no global settings or preview are prerequisites.
     var cloudSpeechAllowed:Bool { started && active }
@@ -106,12 +110,45 @@ final class LiveCallController: ObservableObject, Identifiable {
         notice=nil
     }
     @discardableResult private func configurePremiumSpeech() -> Bool {
-        guard cloudVoiceReady,let selected=nextCloudVoice else{return false}
+        guard speechFailure == nil,cloudVoiceReady,let selected=nextCloudVoice else{return false}
         cloud.explicitSpeaker=selected
         cloud.requiredResource=cloudVoiceModel
         cloud.voiceContext=id.uuidString.lowercased()
         return true
     }
+    /// Only a read-only catalogue refresh, once per failed synthesis episode.
+    /// Preserve exact resource and voice. No speech POST, old reply replay or
+    /// automatic switch to a different speaker is allowed here.
+    private func handleSpeechFailure(_ failure: NexusSpeechFailure) {
+        guard active, speechFailure == nil else {return}
+        speechFailure=failure
+        speechRetryReady=false
+        speechRecoveryNote="原回复文字保留，仍可继续对话。"
+        guard let resource=cloud.requiredResource,let voice=cloud.explicitSpeaker,
+              !inBackground,!model.locked,privacyPermits else {return}
+        speechRecoveryTask?.cancel()
+        speechRecoveryTask=Task { [weak self] in
+            guard let self else {return}
+            do {
+                let config=try await self.model.client.decode(NexusPremiumVoiceCatalog.self,path:"api/nexus/speech")
+                guard self.active,!Task.isCancelled,self.model.authenticated,!self.model.locked,
+                      self.privacyPermits,self.model.serverURL==self.serverAtStart,self.model.cookie==self.credentialAtStart,
+                      self.speechFailure==failure else {return}
+                let same=config.premium.contains{entry in entry.id==resource && entry.voices.contains{$0.id==voice}}
+                self.speechRetryReady=same && failure.allowsNewTurnAfterCatalogue &&
+                    self.cloudVoiceModel==resource && self.nextCloudVoice==voice
+                self.speechRecoveryNote=self.speechRetryReady
+                    ? "已核对原音色；下一次新回复可再尝试朗读。本次不会重复合成。"
+                    : (same ? "原音色仍在服务器目录，需服务器排查实际语音服务；不会重复合成。" :
+                              "服务器已不再报告原音色授权，需服务器处理；没有切换音色。")
+            } catch {
+                guard self.active,!Task.isCancelled,self.speechFailure==failure else {return}
+                if let api=error as? APIError,api.statusCode==401 {self.model.handleUnauthorized();return}
+                self.speechRecoveryNote="暂时无法核对语音服务，原回复文字保留；不会重复合成。"
+            }
+        }
+    }
+
     private let modelRouteAtStart: VoiceRouteIdentity
     private let modelLabelAtStart: String
     private var pendingDispatch = VoicePendingDispatch()
@@ -607,6 +644,7 @@ final class LiveCallController: ObservableObject, Identifiable {
     var phase: String {
         if systemStartupFailed {return "系统通话未启动"}
         if !systemAudioActive {return "正在启动系统通话"}
+        if let issue = speechFailure {return issue.message}
         if let issue = cloud.problem {return issue}
         if !cloudVoiceReady {return voiceCatalogLoading ? "正在读取豆包语音配置":"豆包语音尚未接通"}
         if let issue = input.problem { return issue }
@@ -639,10 +677,11 @@ final class LiveCallController: ObservableObject, Identifiable {
         cloud.unauthorized = { [weak self] in self?.model.handleUnauthorized() }
         cloud.canPlay = { [weak self] in
             guard let self else { return false }
-            return self.active && self.modelRouteMatches && self.cloudSpeechAllowed && self.cloud.requiredResource != nil && self.cloud.explicitSpeaker != nil && !self.audioSuspended && self.model.authenticated && self.privacyPermits && NexusAudioLease.owns(self.id) && (!self.inBackground || !self.privacyProtected)
+            return self.active && self.modelRouteMatches && self.cloudSpeechAllowed && self.cloudVoiceReady && self.speechFailure == nil && self.cloud.requiredResource != nil && self.cloud.explicitSpeaker != nil && !self.audioSuspended && self.model.authenticated && self.privacyPermits && NexusAudioLease.owns(self.id) && (!self.inBackground || !self.privacyProtected)
         }
         // Only validated cloud audio may play in calls. No local fallback.
         cloud.fallback = nil
+        cloud.failureObserved = { [weak self] failure in self?.handleSpeechFailure(failure) }
         if !cloudVoiceReady {await loadVoiceChoices()}
         while active && !Task.isCancelled {
             guard model.authenticated, model.serverURL == serverAtStart, model.cookie == credentialAtStart else {
@@ -683,7 +722,7 @@ final class LiveCallController: ObservableObject, Identifiable {
                 notice = "系统麦克风已停止，待审阅文字仍保留；请手动重新打开麦克风。"
                 continue
             }
-            if !paused && !input.active && input.problem == nil && systemAudioActive && cloudVoiceReady && !cloud.problemNeedsAttention {
+            if !paused && !input.active && input.problem == nil && systemAudioActive && cloudVoiceReady {
                 await input.start(duplex: true, route: route, ownerID: id)
                 if !active || paused { input.stop(keepSession: active); continue }
             }
@@ -724,7 +763,7 @@ final class LiveCallController: ObservableObject, Identifiable {
             if phaseSnapshot != phase { phaseSnapshot = phase }
             if dispatching && streaming { speak(output, final: false) }
             if backgroundTasksAvailable { backgroundTasks.resumePolling() }
-            if backgroundTasksAvailable && !dispatching && !streaming && !cancelPending &&
+            if backgroundTasksAvailable && speechFailure == nil && !dispatching && !streaming && !cancelPending &&
                 !cloud.playing && capture.phrase.isEmpty && queuedPhrase.isEmpty,
                 let notice = backgroundTasks.takeAnnouncement() {
                 // A verified terminal receipt is announced only in an idle
@@ -944,14 +983,15 @@ final class LiveCallController: ObservableObject, Identifiable {
             typedDraft = VoiceRecoveryDraft.merge(typedDraft, phrase)
             return
         }
-        guard cloudVoiceReady,!cloud.problemNeedsAttention else {
-            typedDraft=VoiceRecoveryDraft.merge(typedDraft,phrase)
-            notice="豆包语音未就绪，本轮未发送；请重新选择模型和音色。"
-            return
+        // A fresh user utterance may proceed as text while speech is down.
+        // Only a distinct new turn can rearm a transient failure after exact
+        // catalogue confirmation. Never replay or resend the failed reply.
+        if speechRetryReady,cloud.requiredResource==cloudVoiceModel,cloud.explicitSpeaker==nextCloudVoice {
+            speechRetryReady=false;speechFailure=nil;speechRecoveryNote=""
         }
         lastSpokenPhrase = phrase
         stopPlayback()
-        guard configurePremiumSpeech() else {typedDraft=VoiceRecoveryDraft.merge(typedDraft,phrase);return}
+        _ = configurePremiumSpeech()
         notice = nil
         reply = ""
         enqueued = ""
@@ -1004,7 +1044,7 @@ final class LiveCallController: ObservableObject, Identifiable {
             remember("user", phrase)
             let onToolDispatch: (String) -> Void = { [weak self] _ in
                 guard let self else { return }
-                let eligible = self.active && self.modelRouteMatches && self.privacyPermits && !self.privacyProtected && !self.audioSuspended && !self.cancelPending && self.dispatching && self.ownsModelRequest(request)
+                let eligible = self.active && self.cloudVoiceReady && self.speechFailure == nil && self.modelRouteMatches && self.privacyPermits && !self.privacyProtected && !self.audioSuspended && !self.cancelPending && self.dispatching && self.ownsModelRequest(request)
                 guard let sentence = self.toolFeedback.consume(request: request, current: self.turn, eligible: eligible) else { return }
                 // Use the same queue as the answer to avoid simultaneous local
                 // and remote playback. This is a genuine event acknowledgement,
@@ -1057,6 +1097,7 @@ final class LiveCallController: ObservableObject, Identifiable {
 
     private func speak(_ value: String, final: Bool) {
         guard active, dispatching, modelRouteMatches else { return }
+        if speechFailure != nil || !cloudVoiceReady {enqueued=value;return}
         switch replyRevision.observe(value, queued: enqueued, final: final) {
         case .wait: return
         case .stopStale:
@@ -1320,6 +1361,9 @@ final class LiveCallController: ObservableObject, Identifiable {
             stopPlayback()
         }
         timing = VoiceResponseTiming()
+        speechRecoveryTask?.cancel();speechRecoveryTask=nil
+        speechRetryReady=false; speechFailure=nil; speechRecoveryNote=""
+        cloud.failureObserved=nil
         cloud.fallback = nil
         cloud.unauthorized = nil
         cloud.canPlay = nil

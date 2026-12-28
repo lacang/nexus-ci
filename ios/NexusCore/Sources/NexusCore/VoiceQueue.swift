@@ -31,8 +31,77 @@ struct NexusPremiumVoiceCatalog: Decodable {
     }
 }
 
+
+enum NexusSpeechFailure: Error, Equatable {
+    case login, forbidden, route, providerAuth, providerVoice, providerModel, credits, rate, request
+    case network, timeout, upstream, incomplete, invalidAudio, receiptMismatch, playback, unknown
+    var message: String {
+        switch self {
+        case .login: return "登录已失效，已停止朗读。"
+        case .forbidden: return "服务器拒绝语音请求，需要管理员检查。"
+        case .route: return "服务器语音授权已变化，正在核对原音色。"
+        case .providerAuth: return "豆包语音授权校验失败，需要服务器处理。"
+        case .providerVoice: return "豆包拒绝当前音色的授权，需要服务器处理。"
+        case .providerModel: return "豆包拒绝当前语音模型的授权，需要服务器处理。"
+        case .credits: return "豆包语音额度不足，需要服务器处理。"
+        case .rate: return "语音服务暂时繁忙，未重复请求。"
+        case .request: return "豆包拒绝合成请求，需检查服务端协议。"
+        case .network: return "语音连接中断，未重复请求。"
+        case .timeout: return "语音请求超时，未重复请求。"
+        case .upstream: return "豆包语音服务暂不可用，未重复请求。"
+        case .incomplete: return "服务器未返回完整音频，未重复请求。"
+        case .invalidAudio: return "返回的音频无法解码，未重复合成。"
+        case .receiptMismatch: return "服务器的音色回执不匹配，已停止播放。"
+        case .playback: return "本机音频设备无法播放，未重复合成。"
+        case .unknown: return "语音未能完成，原回复文字仍在。"
+        }
+    }
+    var allowsNewTurnAfterCatalogue: Bool {
+        [Self.network,.timeout,.rate].contains(self)
+    }
+    static func classify(_ error: Error) -> Self {
+        if let failure=error as? Self { return failure }
+        if let api=error as? APIError {
+            switch api {
+            case .http(let status,let detail):
+                if status==401 {return .login}
+                // Fixed local gateway messages only; never branch on arbitrary provider prose.
+                switch detail {
+                case "当前豆包语音模型或音色未获授权","所选音色未在当前语音资源中授权": return .route
+                case "服务器尚未接通豆包语音授权","尚未配置豆包语音合成授权","豆包语音授权校验失败": return .providerAuth
+                case "豆包拒绝当前音色授权": return .providerVoice
+                case "豆包拒绝当前语音模型授权": return .providerModel
+                case "豆包语音额度不足": return .credits
+                case "豆包语音服务暂时限流","朗读过于频繁，稍后再试": return .rate
+                case "豆包拒绝语音请求参数": return .request
+                case "豆包语音服务响应超时": return .timeout
+                case "豆包未返回完整音频": return .incomplete
+                default:
+                    switch status {
+                    case 400: return .request
+                    case 402: return .credits
+                    case 403: return .forbidden
+                    case 409: return .route
+                    case 429: return .rate
+                    case 504: return .timeout
+                    case 500...599: return .upstream
+                    default: return .unknown
+                    }
+                }
+            case .noCredential: return .login
+            case .invalidResponse,.decoding: return .incomplete
+            }
+        }
+        if let url=error as? URLError {return url.code == .timedOut ? .timeout : .network}
+        return .unknown
+    }
+}
+
 @MainActor final class VoiceQueue: ObservableObject {
     @Published var problem: String?
+    @Published private(set) var failure: NexusSpeechFailure?
+    @Published private(set) var unplayedText = ""
+    var failureObserved: ((NexusSpeechFailure) -> Void)?
     @Published private(set) var automaticFallback=false
     var problemNeedsAttention:Bool { problem?.isEmpty == false && !automaticFallback }
     @Published private(set) var usage = VoiceSynthesisUsage()
@@ -85,13 +154,13 @@ struct NexusPremiumVoiceCatalog: Decodable {
         guard !chunks.isEmpty, canPlay?() != false else { return }
         if failed {
             if let fallback, explicitSpeaker == nil, requiredResource == nil { chunks.forEach { fallback($0) } }
-            else { finished?() }
+            else { retainUnplayed(chunks) }
             return
         }
         queue.append(contentsOf: chunks)
         guard worker == nil else { return }
         let token = epoch
-        problem = nil
+        problem = nil;failure=nil;unplayedText=""
         automaticFallback=false
         worker = Task { await run(client: client, token: token) }
     }
@@ -106,7 +175,7 @@ struct NexusPremiumVoiceCatalog: Decodable {
             var speechRequest=["text":value]
             if let speaker=boundSpeaker {speechRequest["speaker"]=speaker}
             if let resource=boundResource {
-                guard boundSpeaker != nil else {throw URLError(.cannotDecodeContentData)}
+                guard boundSpeaker != nil else {throw NexusSpeechFailure.route}
                 speechRequest["resource"]=resource
                 if let context=boundContext {speechRequest["voice_context"]=context}
             }
@@ -118,14 +187,14 @@ struct NexusPremiumVoiceCatalog: Decodable {
             let (data, response) = try await client.raw("api/nexus/speech", method: "POST", body: body, timeout: 22)
             guard response.statusCode == 200, !data.isEmpty, data.count <= 6_000_000,
                   response.mimeType?.lowercased().hasPrefix("audio/") == true else {
-                throw URLError(.cannotDecodeContentData)
+                throw NexusSpeechFailure.invalidAudio
             }
             if let model=boundResource {
                 guard response.value(forHTTPHeaderField:"X-Nexus-Voice-Provider")=="doubao",
                       response.value(forHTTPHeaderField:"X-Nexus-Voice-Model")==model,
                       response.value(forHTTPHeaderField:"X-Nexus-Voice")==boundSpeaker,
                       self.requiredResource==model,self.explicitSpeaker==boundSpeaker else {
-                    throw URLError(.cannotDecodeContentData)
+                    throw NexusSpeechFailure.receiptMismatch
                 }
             }
             // HTTP/MIME alone does not prove the body contains playable audio.
@@ -174,16 +243,17 @@ struct NexusPremiumVoiceCatalog: Decodable {
                 guard epoch == token else { return }
                 guard canPlay?() != false else { endWorker(); return }
                 fetching = nil
-                let audio = try AVAudioPlayer(data: data)
+                let audio: AVAudioPlayer
+                do {audio = try AVAudioPlayer(data: data)} catch {throw NexusSpeechFailure.invalidAudio}
                 guard audio.duration.isFinite, audio.duration > 0, audio.prepareToPlay() else {
-                    throw URLError(.cannotDecodeContentData)
+                    throw NexusSpeechFailure.invalidAudio
                 }
                 usage.completed(job.text.unicodeScalars.count)
                 audio.isMeteringEnabled = true
                 player = audio
                 guard try await waitForPlaybackPermission(token: token) else { return }
                 guard canPlay?() != false else { endWorker(); return }
-                guard audio.play() else { throw URLError(.cannotDecodeContentData) }
+                guard audio.play() else { throw NexusSpeechFailure.playback }
                 if let model=requiredResource,let speaker=explicitSpeaker {verifiedVoice = .init(model:model,speaker:speaker)}
                 audibleText = job.text
                 playbackBegan?()
@@ -215,20 +285,25 @@ struct NexusPremiumVoiceCatalog: Decodable {
             audibleText = ""
             audioLevel = 0
             failed = true
-            if let error = error as? APIError, error.statusCode == 401 {
-                problem = "登录已失效，已停止朗读。"
-                unauthorized?()
-                return
-            }
+            retainUnplayed(outstanding)
+            let kind=NexusSpeechFailure.classify(error)
+            failure=kind;problem=kind.message
+            if kind == .login { unauthorized?();return }
             guard canPlay?() != false else { return }
             if let fallback, explicitSpeaker == nil, requiredResource == nil {
                 automaticFallback=true
                 problem = "豆包语音暂不可用，已切换本机朗读。"
                 outstanding.filter { !$0.isEmpty }.forEach { fallback($0) }
             } else {
-                problem = explicitSpeaker == nil ? "豆包朗读失败，请在设置里检查语音服务。" : "所选豆包音色不可用，未自动切换声音；请重新选择。"
+                failureObserved?(kind)
             }
         }
+    }
+
+    private func retainUnplayed(_ chunks: [String]) {
+        // In-memory only, bounded and never automatically submitted again.
+        let text=chunks.filter{!$0.isEmpty}.joined(separator:"\n")
+        if !text.isEmpty {unplayedText=String((unplayedText+"\n"+text).suffix(16000))}
     }
 
     func pause(_ on: Bool) {
@@ -244,7 +319,8 @@ struct NexusPremiumVoiceCatalog: Decodable {
         } else if let audio = pausedPlayer {
             pausedPlayer = nil
             if player === audio && !audio.play() {
-                problem = "音频路线不可用，已停止朗读。"
+                failure = .playback;problem = NexusSpeechFailure.playback.message
+                failureObserved?(.playback)
                 endWorker(retainingProblem: true)
             }
         }
@@ -274,7 +350,7 @@ struct NexusPremiumVoiceCatalog: Decodable {
         pausedPlayer = nil
         paused = false
         failed = false
-        if !retainingProblem { problem = nil;automaticFallback=false;verifiedVoice=nil }
+        if !retainingProblem { problem = nil;automaticFallback=false;verifiedVoice=nil;failure=nil;unplayedText="" }
     }
 }
 

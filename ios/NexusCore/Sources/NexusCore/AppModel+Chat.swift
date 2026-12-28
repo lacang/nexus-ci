@@ -273,8 +273,14 @@ extension AppModel {
         }
         guard currentTurn() else{return false}
         chatError = nil
+        var visualPhotos=images
+        do {for file in files where NexusVisionInput.imageFile(file){visualPhotos.append(try NexusVisionInput.normalize(file.data))}}
+        catch{chatError=error.localizedDescription;return false}
+        let vision:NexusVisionTurnPlan
+        do {vision=try await NexusVisionInput.prepare(visualPhotos,client:bound,agent:agent,session:sid,stillCurrent:{currentTurn()},progress:{n,total in pendingStatus[agent]="正在上传图片 \(n)/\(total)"})}
+        catch{if currentTurn(){chatError=error.localizedDescription};return false}
         var uploaded: [AttachmentItem] = []
-        for f in files {
+        for f in files where !NexusVisionInput.imageFile(f) {
             do {
                 let item = try await bound.uploadAttachment(agent: agent, sid: sid, name: f.name, mimeType: f.mimeType, data: f.data)
                 guard currentTurn() else{return false}
@@ -288,24 +294,22 @@ extension AppModel {
         let refs = uploaded.compactMap { $0.ref }.joined(separator: "\n")
         var sendText = trimmed
         if !refs.isEmpty { sendText = trimmed.isEmpty ? refs : trimmed + "\n\n" + refs }
-        let localText = trimmed.isEmpty ? (files.isEmpty ? "［图片］" : "［附件］") : trimmed
+        let localText = trimmed.isEmpty ? (visualPhotos.isEmpty ? "［附件］" : "") : trimmed
         let requestID=turn.uuidString
         let baseline = messages[agent]?.count ?? 0
-        messages[agent, default: []].append(ChatMessage(role: "user", text: localText, attachments: uploaded, localImages: images, delivery:.init(requestID:requestID)))
+        messages[agent, default: []].append(ChatMessage(role: "user", text: localText, attachments: uploaded, localImages: visualPhotos, delivery:.init(requestID:requestID)))
         if legacyDraftEpochs[agent]==epoch && draft(for:agent).trimmingCharacters(in:.whitespacesAndNewlines)==trimmed {setDraft("",for:agent)}
+        let consumedDraftEpoch=legacyDraftEpochs[agent]
         discardStoredHermesDraft(agent,sid)
         streaming[agent] = true
         pendingText[agent] = ""
         pendingStatus[agent] = "正在思考…"
         Haptics.impact()
         var payload: [String: Any] = ["text": sendText,"request_id":requestID,"retain_history_images":!chatPrivacyProtected(agent,sid)]
-        if !images.isEmpty {
-            payload["images"] = images.enumerated().map { idx, data in
-                ["data": data.base64EncodedString(), "mediaType": "image/jpeg", "name": "image-\(idx + 1).jpg"]
-            }
-        }
+        payload.merge(vision.fields){_,new in new}
         let body = jsonBody(payload)
         var finished = false
+        var definitelyRejected=false
         var streamError: String?
         do {
             try await streamSSE(path: "api/agents/\(agent)/sessions/\(enc(sid))/message", body: body,boundClient:bound) { ev in
@@ -352,9 +356,18 @@ extension AppModel {
             }
         } catch {
             streamError = nexusStreamTransportError(error)
+            if let code=(error as? APIError)?.statusCode,[400,403,404,413,422].contains(code){definitelyRejected=true}
             if currentTurn(),let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
         }
         guard currentTurn() else { return true }
+        if !finished && !definitelyRejected && !visualPhotos.isEmpty {definitelyRejected=await NexusVisionInput.rejected(client:bound,agent:agent,session:sid,request:requestID)}
+        guard currentTurn() else{return true}
+        if !finished && definitelyRejected {
+            if messages[agent]?.count==baseline+1 {messages[agent]?.removeLast()}
+            if legacyDraftEpochs[agent]==consumedDraftEpoch && draft(for:agent).isEmpty{setDraft(trimmed,for:agent)}
+            chatError=(streamError ?? "原代理拒绝了本轮请求。")+(!visualPhotos.isEmpty ? " 图片仍保留，未发送。":"")
+            return false
+        }
         if !finished {
             pendingStatus[agent] = "正在核对本轮回复…"
             if let recovered = await recoverReply(agent: agent, sid: sid, sent: sendText, baseline: baseline, requestID:requestID,

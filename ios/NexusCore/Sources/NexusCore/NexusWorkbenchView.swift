@@ -110,7 +110,7 @@ struct NexusWorkbenchView:View {
         .sheet(isPresented:$diagnosticsSheet){diagnostics}
         .fileImporter(isPresented:$filePicker,allowedContentTypes:fileKind=="image" ? [.image]:[.plainText,.sourceCode,.json],allowsMultipleSelection:fileKind=="image"){result in attachFiles(result)}
         #if os(iOS)
-        .photosPicker(isPresented:$showPhotos,selection:$photoItems,maxSelectionCount:4,matching:.images)
+        .photosPicker(isPresented:$showPhotos,selection:$photoItems,maxSelectionCount:nil,matching:.images)
         .onChange(of:photoItems){items in importPhotos(items)}
         #endif
         .sheet(item:$selectedPicture){selection in pictureSheet(selection)}
@@ -350,7 +350,7 @@ struct NexusWorkbenchView:View {
         guard let scope=fileTarget,scope==currentMediaScope() else{fileTarget=nil;return}
         if fileKind=="image" {
             do {
-                let urls=try result.get().prefix(4)
+                let urls=try result.get()
                 Task {
                     var photos=[NexusWorkbenchPhoto]()
                     for url in urls {
@@ -365,7 +365,7 @@ struct NexusWorkbenchView:View {
                         guard let photo else{continue}
                         photos.append(photo)
                     }
-                    acceptPhotos(photos,scope:scope)
+                    acceptPhotos(photos,scope:scope,attempted:urls.count)
                 }
             }catch{fileTarget=nil;composerProblem="未能读取所选图片。"}
             return
@@ -390,13 +390,13 @@ struct NexusWorkbenchView:View {
             composerProblem=nil
         }catch{composerProblem="未能读取所选文件。"}
     }
-    private func acceptPhotos(_ photos:[NexusWorkbenchPhoto],scope:NexusComposerScope){
+    private func acceptPhotos(_ photos:[NexusWorkbenchPhoto],scope:NexusComposerScope,attempted:Int){
         guard fileTarget==scope,currentMediaScope()==scope,permitsImageInput else{return}
         fileTarget=nil
         if photos.isEmpty{composerProblem="未能添加图片；请选择有效的图片文件。";return}
-        if work.activeSession==nil {newPhotos=Array((newPhotos+photos).prefix(4))}
-        else {work.draftPhotos=Array((work.draftPhotos+photos).prefix(4))}
-        composerProblem=nil
+        if work.activeSession==nil {newPhotos+=photos}
+        else {work.draftPhotos+=photos}
+        composerProblem=photos.count<attempted ? "已添加 \(photos.count)/\(attempted) 张；其余图片无法读取，未悄悄丢弃。":nil
     }
     #if os(iOS)
     private func selectPhotos(){
@@ -407,13 +407,13 @@ struct NexusWorkbenchView:View {
         guard !items.isEmpty,let scope=fileTarget,scope==currentMediaScope(),permitsImageInput else{return}
         Task{
             var photos=[NexusWorkbenchPhoto]()
-            for item in items.prefix(4) {
+            for item in items {
                 guard fileTarget==scope,currentMediaScope()==scope else{return}
                 guard let data=try? await item.loadTransferable(type:Data.self),
                       let photo=await Task.detached(priority:.userInitiated,operation:{NexusWorkbenchPhoto.normalize(data)}).value else{continue}
                 photos.append(photo)
             }
-            acceptPhotos(photos,scope:scope)
+            acceptPhotos(photos,scope:scope,attempted:items.count)
             photoItems=[]
         }
     }
@@ -430,7 +430,7 @@ struct NexusWorkbenchView:View {
     }
     private func photoTray(_ photos:[NexusWorkbenchPhoto],remove:@escaping (UUID)->Void)->some View {
         ScrollView(.horizontal,showsIndicators:false){
-            HStack(spacing:8){
+            LazyHStack(spacing:8){
                 ForEach(photos){photo in
                     ZStack(alignment:.topTrailing){
                         if let image=photo.thumbnail {
@@ -1181,3 +1181,4 @@ struct NexusWorkbenchView:View {
         }.presentationDetents([.medium,.large])
     }
 }
+

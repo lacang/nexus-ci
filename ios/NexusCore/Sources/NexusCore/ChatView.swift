@@ -121,6 +121,8 @@ struct ModelChatView: View {
     @State private var pickerSid: String?
     @State private var pickerKey:String?
     @State private var pickerOrigin:String?
+    @State private var pickerBatchLoading=false
+    @State private var pickerBatchProgress=""
     @State private var draftText=""
     @State private var recoveryAttempt:ProviderDraftAttempt?
     @State private var preparingSend=false
@@ -251,10 +253,10 @@ struct ModelChatView: View {
             Button("取消",role:.cancel){}
         }
         .onChange(of:actualModel) { _ in sharedScope = nil }
-        .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
+        .fileImporter(isPresented:$showImagePicker,allowedContentTypes:[.image],allowsMultipleSelection:true) { result in
             handleImagePick(result)
         }
-        .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item]) { result in
+        .fileImporter(isPresented:$showFilePicker,allowedContentTypes:[.item],allowsMultipleSelection:true) { result in
             handleFilePick(result)
         }
     }
@@ -270,22 +272,6 @@ struct ModelChatView: View {
                 }
                 Spacer()
             }.font(.caption).padding(.horizontal,NexusSpace.md)
-            NexusDraftTray(count:pendingImages.count+pendingFiles.count){
-                ScrollView(.horizontal,showsIndicators:false){
-                    HStack(spacing:NexusSpace.xs){
-                        ForEach(pendingImages){img in
-                            NexusDraftChip(name:img.name,icon:"photo",locked:streaming || preparingSend){
-                                guard !streaming,!preparingSend else{return}; pendingImages.removeAll{$0.id==img.id}
-                            }
-                        }
-                        ForEach(pendingFiles){f in
-                            NexusDraftChip(name:f.name,icon:"doc",locked:streaming || preparingSend){
-                                guard !streaming,!preparingSend else{return}; pendingFiles.removeAll{$0.id==f.id}
-                            }
-                        }
-                    }.padding(.horizontal,NexusSpace.md)
-                }
-            }
             recoveryNotice
             if unboundAvailable,!streaming,!preparingSend {
                 Button("恢复未建会话时保存的草稿"){confirmUnbound=true}.font(.caption).disabled(!snapshot().empty)
@@ -300,15 +286,36 @@ struct ModelChatView: View {
                     Label(mention.label, systemImage:mention.kind == "skill" ? "sparkles":"at")
                 }.font(.caption).padding(.horizontal,NexusSpace.md).disabled(streaming || actualModel.isEmpty)
             }
+            if pickerBatchLoading {ProgressView(pickerBatchProgress).font(.caption).padding(.horizontal)}
             ChatInput(text: draft, streaming: streaming, hasFiles: !pendingImages.isEmpty || !pendingFiles.isEmpty,
-                      image: { pickerOrigin=pickerKey; showImagePicker = true }, file: { pickerOrigin=pickerKey; showFilePicker = true }, skills: { openShared(kind:"skill") }, connectors: { openShared(kind:"connector") },dictationScope:inlineProviderScope) {
+                      image: { pickerOrigin=pickerKey; showImagePicker = true }, file: { pickerOrigin=pickerKey; showFilePicker = true }, skills: { openShared(kind:"skill") }, connectors: { openShared(kind:"connector") },dictationScope:inlineProviderScope,attachmentTray:providerAttachmentTray) {
                 if streaming {
                     Task { await model.stopProvider(providerId) }
                 } else {
+                    guard !pickerBatchLoading else{return}
                     Task { await submitProviderDraft() }
                 }
-            }
+            }.disabled(pickerBatchLoading && !streaming)
         }
+    }
+    private var providerAttachmentTray:AnyView? {
+        guard !pendingImages.isEmpty || !pendingFiles.isEmpty else{return nil}
+        return AnyView(ScrollView(.horizontal,showsIndicators:false){
+            LazyHStack(spacing:8){
+                ForEach(pendingImages){img in
+                    NexusDraftImagePreview(data:img.data,name:img.name,locked:streaming || preparingSend){
+                        guard !streaming,!preparingSend else{return}
+                        pendingImages.removeAll{$0.id==img.id}
+                    }
+                }
+                ForEach(pendingFiles){f in
+                    NexusDraftChip(name:f.name,icon:"doc",locked:streaming || preparingSend){
+                        guard !streaming,!preparingSend else{return}
+                        pendingFiles.removeAll{$0.id==f.id}
+                    }
+                }
+            }.padding(.horizontal,7).padding(.top,7)
+        }.frame(height:pendingImages.isEmpty ? 48:83))
     }
     @ViewBuilder private var recoveryNotice:some View {
         if let attempt=recoveryAttempt,!streaming,!preparingSend {
@@ -397,9 +404,9 @@ struct ModelChatView: View {
         let scope=sharedScope
         sharedScope=nil
         apply(pending)
-        let images=attempt.images.map{ChatImagePayload(media_type:$0.mime,data:$0.data.base64EncodedString())}
+        let imageBytes=attempt.images.map(\.data)
         let files=attempt.files.map{PendingAttachment(id:$0.id,name:$0.name,mimeType:$0.mime,data:$0.data)}
-        let outcome=await model.sendProviderWithReceipt(providerId,text:attempt.text,images:images,files:files,sharedScope:scope,requestID:turn,expectedSession:sid)
+        let outcome=await model.sendProviderWithReceipt(providerId,text:attempt.text,files:files,sharedScope:scope,requestID:turn,expectedSession:sid,rawImages:imageBytes)
         do{
             // Complete exactly the original record; a newer draft or another session is never cleared.
             let current:ProviderDraftRecord
@@ -441,39 +448,31 @@ struct ModelChatView: View {
         do{try ProviderDraftArchive.write(record,key:key);ProviderDraftArchive.clearMemory(key);apply(record);pickerError=nil}
         catch{pickerError="删除未完成："+error.localizedDescription}
     }
-    private func handleImagePick(_ result: Result<URL, Error>) {
-        defer{pickerOrigin=nil}
-        guard let origin=pickerOrigin,origin==pickerKey else{pickerError="原会话已切换，未将图片加入其它草稿。";return}
-        guard model.providerCurrentSession[providerId]==nil || model.chatPrivacyPermits("provider:" + providerId, model.providerCurrentSession[providerId]) else { return }
-        switch result {
-        case .success(let url):
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = "图片读取失败"; return }
-            guard data.count <= 5*1024*1024,pendingImages.count<4 else { pickerError = "当前模型接口最多4张图片，每张不超过5MiB；原有图片保留。"; return }
-            pendingImages.append(PendingImage(name: url.lastPathComponent, mime: nexusImageMimeType(forFileName: url.lastPathComponent), data: data))
-            pickerError = nil
-        case .failure(let err):
-            pickerError = err.localizedDescription
+    private func handleImagePick(_ result:Result<[URL],Error>){handleProviderBatch(result,imageOnly:true)}
+    private func handleFilePick(_ result:Result<[URL],Error>){handleProviderBatch(result,imageOnly:false)}
+    private func handleProviderBatch(_ result:Result<[URL],Error>,imageOnly:Bool){
+        guard let origin=pickerOrigin,origin==pickerKey,!pickerBatchLoading else{return}
+        guard model.providerCurrentSession[providerId]==nil || model.chatPrivacyPermits("provider:"+providerId,model.providerCurrentSession[providerId]) else{return}
+        guard case let .success(urls)=result else {pickerOrigin=nil;return}
+        guard !urls.isEmpty else{pickerOrigin=nil;return}
+        pickerBatchLoading=true;pickerError=nil
+        Task { @MainActor in
+            defer{pickerBatchLoading=false;pickerBatchProgress="";if pickerOrigin==origin{pickerOrigin=nil}}
+            var failures=0
+            for (index,url) in urls.enumerated(){
+                guard pickerOrigin==origin,origin==pickerKey,!streaming,!preparingSend else{return}
+                pickerBatchProgress="正在添加 \(index+1)/\(urls.count) 个附件"
+                let limit=imageOnly ? 5*1024*1024:10_000_000
+                guard let data=await Task.detached(priority:.utility,operation:{NexusDraftFileRead.read(url,limit:limit)}).value else{failures+=1;continue}
+                guard pickerOrigin==origin,origin==pickerKey,!streaming,!preparingSend,
+                      model.providerCurrentSession[providerId]==nil || model.chatPrivacyPermits("provider:"+providerId,model.providerCurrentSession[providerId]) else{return}
+                if imageOnly{pendingImages.append(PendingImage(name:url.lastPathComponent,mime:nexusImageMimeType(forFileName:url.lastPathComponent),data:data))}
+                else{pendingFiles.append(PendingAttachment(name:url.lastPathComponent,mimeType:nexusMimeType(forFileName:url.lastPathComponent),data:data))}
+            }
+            if failures>0{pickerError="\(failures) 个附件未能读取或超过单个资源限制；已添加附件保留。"}
         }
     }
 
-    private func handleFilePick(_ result: Result<URL, Error>) {
-        defer{pickerOrigin=nil}
-        guard let origin=pickerOrigin,origin==pickerKey else{pickerError="原会话已切换，未将文件加入其它草稿。";return}
-        guard model.providerCurrentSession[providerId]==nil || model.chatPrivacyPermits("provider:" + providerId, model.providerCurrentSession[providerId]) else { return }
-        switch result {
-        case .success(let url):
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = "文件读取失败"; return }
-            guard data.count <= 10_000_000 else { pickerError = "单个文件不能超过 10MB"; return }
-            pendingFiles.append(PendingAttachment(name: url.lastPathComponent, mimeType: nexusMimeType(forFileName: url.lastPathComponent), data: data))
-            pickerError = nil
-        case .failure(let err):
-            pickerError = err.localizedDescription
-        }
-    }
 }
 
 // MARK: - 模型会话列表
@@ -623,6 +622,8 @@ struct HermesChatView: View {
     }
     @State private var composerCommit=UUID()
     @State private var mediaOrigin:NexusComposerScope?
+    @State private var pickerBatchLoading=false
+    @State private var pickerBatchProgress=""
     @State private var confirmOldDraft=false
     @State private var sendingComposer=false
     private func mediaHermesScope()->NexusComposerScope? {
@@ -689,28 +690,16 @@ struct HermesChatView: View {
         .sheet(item: $selectedAttachment) { sel in
             AttachmentPreviewSheet(model: model, selection: sel)
         }
-        .fileImporter(isPresented: $showImagePicker, allowedContentTypes: [.image]) { result in
+        .fileImporter(isPresented:$showImagePicker,allowedContentTypes:[.image],allowsMultipleSelection:true) { result in
             handlePick(result, imageOnly: true)
         }
-        .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item]) { result in
+        .fileImporter(isPresented:$showFilePicker,allowedContentTypes:[.item],allowsMultipleSelection:true) { result in
             handlePick(result, imageOnly: false)
         }
     }
 
     private var composer: some View {
         VStack(spacing: NexusSpace.xs) {
-            NexusDraftTray(count:pickerImages.count+pickerFiles.count) {
-                ScrollView(.horizontal,showsIndicators:false){
-                    HStack(spacing:NexusSpace.xs){
-                        if !pickerImages.isEmpty {
-                            NexusDraftChip(name:"全部 \(pickerImages.count) 张图片",icon:"photo",locked:streaming){guard !streaming else{return};pickerImages=[]}
-                        }
-                        ForEach(pickerFiles){f in
-                            NexusDraftChip(name:f.name,icon:"doc",locked:streaming){guard !streaming else{return};pickerFiles.removeAll{$0.id==f.id}}
-                        }
-                    }.padding(.horizontal,NexusSpace.md)
-                }
-            }
             if let err = pickerError {
                 Text(err).font(NexusFont.caption).foregroundStyle(Color.nexusDanger)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, NexusSpace.md)
@@ -718,12 +707,13 @@ struct HermesChatView: View {
             if model.legacyUnconfirmedDrafts[agent] != nil,draft.wrappedValue.isEmpty,!streaming,!sendingComposer {
                 Button("核对旧版未绑定草稿") {confirmOldDraft=true}.font(.caption).foregroundStyle(.secondary)
             }
+            if pickerBatchLoading {ProgressView(pickerBatchProgress).font(.caption).padding(.horizontal)}
             ChatInput(text: draft, streaming: streaming, hasFiles: !pickerImages.isEmpty || !pickerFiles.isEmpty,
-                      image: {mediaOrigin=mediaHermesScope();showImagePicker=mediaOrigin != nil}, file: {mediaOrigin=mediaHermesScope();showFilePicker=mediaOrigin != nil},dictationScope:inlineHermesScope) {
+                      image: {mediaOrigin=mediaHermesScope();showImagePicker=mediaOrigin != nil}, file: {mediaOrigin=mediaHermesScope();showFilePicker=mediaOrigin != nil},dictationScope:inlineHermesScope,attachmentTray:legacyAttachmentTray) {
                 if streaming {
                     Task { await model.stop(agent) }
                 } else {
-                    guard !sendingComposer,let scope=inlineHermesScope() else{return}
+                    guard !sendingComposer,!pickerBatchLoading,let scope=inlineHermesScope() else{return}
                     composerCommit=UUID();sendingComposer=true;mediaOrigin=nil
                     let text = model.draft(for: agent)
                     let imgs = pickerImages
@@ -739,10 +729,28 @@ struct HermesChatView: View {
                         let sentIDs=Set(files.map(\.id));pickerFiles.removeAll{sentIDs.contains($0.id)}
                     }
                 }
-            }
+            }.disabled(pickerBatchLoading && !streaming)
         }
     }
 
+    private var legacyAttachmentTray:AnyView? {
+        guard !pickerImages.isEmpty || !pickerFiles.isEmpty else{return nil}
+        return AnyView(ScrollView(.horizontal,showsIndicators:false){
+            LazyHStack(spacing:8){
+                ForEach(Array(pickerImages.enumerated()),id:\.offset){index,data in
+                    NexusDraftImagePreview(data:data,name:"图片 \(index+1)",locked:streaming || sendingComposer){
+                        guard !streaming,!sendingComposer,pickerImages.indices.contains(index),pickerImages[index]==data else{return}
+                        pickerImages.remove(at:index)
+                    }
+                }
+                ForEach(pickerFiles){f in
+                    NexusDraftChip(name:f.name,icon:"doc",locked:streaming || sendingComposer){
+                        guard !streaming,!sendingComposer else{return};pickerFiles.removeAll{$0.id==f.id}
+                    }
+                }
+            }.padding(.horizontal,7).padding(.top,7)
+        }.frame(height:pickerImages.isEmpty ? 48:83))
+    }
     private var sessionsSheet: some View {
         let list = model.visibleSessions(agent, search: sessionSearch)
         return NavigationStack {
@@ -866,24 +874,26 @@ struct HermesChatView: View {
             pickerImages = saved.photos; pickerFiles = saved.files
         }
     }
-    private func handlePick(_ result: Result<URL, Error>, imageOnly: Bool) {
-        guard let origin=mediaOrigin,origin==mediaHermesScope(),model.chatPrivacyPermits(agent, model.currentSessionId[agent]) else{return}
-        mediaOrigin=nil
-        switch result {
-        case .success(let url):
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = "文件读取失败"; return }
-            if imageOnly {
-                guard data.count <= 8_000_000 else { pickerError = "图片不能超过 8MB"; return }
-                pickerImages.append(data)
-            } else {
-                guard data.count <= 10_000_000 else { pickerError = "单个附件不能超过 10MB"; return }
-                pickerFiles.append(PendingAttachment(name: url.lastPathComponent, mimeType: nexusMimeType(forFileName: url.lastPathComponent), data: data))
+    private func handlePick(_ result:Result<[URL],Error>,imageOnly:Bool){
+        guard let origin=mediaOrigin,origin==mediaHermesScope(),!pickerBatchLoading,
+              model.chatPrivacyPermits(agent,model.currentSessionId[agent]) else{return}
+        guard case let .success(urls)=result,!urls.isEmpty else{mediaOrigin=nil;return}
+        pickerBatchLoading=true;pickerError=nil
+        Task { @MainActor in
+            defer{pickerBatchLoading=false;pickerBatchProgress="";if mediaOrigin==origin{mediaOrigin=nil}}
+            var failures=0
+            for (index,url) in urls.enumerated(){
+                guard mediaOrigin==origin,origin==mediaHermesScope(),!streaming else{return}
+                pickerBatchProgress="正在添加 \(index+1)/\(urls.count) 个附件"
+                let limit=imageOnly ? 8_000_000:10_000_000
+                guard let data=await Task.detached(priority:.utility,operation:{NexusDraftFileRead.read(url,limit:limit)}).value else{failures+=1;continue}
+                guard mediaOrigin==origin,origin==mediaHermesScope(),!streaming,model.chatPrivacyPermits(agent,model.currentSessionId[agent]) else{return}
+                if imageOnly{pickerImages.append(data)}
+                else{pickerFiles.append(PendingAttachment(name:url.lastPathComponent,mimeType:nexusMimeType(forFileName:url.lastPathComponent),data:data))}
             }
-            pickerError = nil
-        case .failure(let err):
-            pickerError = err.localizedDescription
+            if failures>0{pickerError="\(failures) 个附件未能读取或超过单个资源限制；已添加附件保留。"}
         }
     }
+
 }
+

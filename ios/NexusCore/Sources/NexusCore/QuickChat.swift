@@ -324,6 +324,9 @@ struct QuickStopWatch:Identifiable {
         let question = (standaloneText ?? original?.text ?? current.draft).trimmingCharacters(in:.whitespacesAndNewlines)
         let photos = usesComposer ? (original?.localImages ?? images) : []
         guard app.chatPrivacyPermits("quick", current.id.uuidString) else { return }
+        guard photos.allSatisfy({NexusVisionInput.mime($0) != nil && $0.count<=NexusVisionInput.maxFile}),photos.reduce(0,{$0+$1.count})<=NexusVisionInput.maxTurn else {
+            error="本次图片总量或格式超过安全传输容量；全部图片保留，未发送。";return
+        }
         guard !Task.isCancelled, app.authenticated, !busy, !model.isEmpty, !question.isEmpty || !photos.isEmpty else { return }
         guard let target = recipient(app,regenerating:original != nil) else {error="所选供应商、模型或地址当前不可用；没有切换到其他渠道。";return}
         if let grant=historyGrant,grant.recipient != target {error="确认后账号、接收端或历史发生了变化，请重新选择。";return}
@@ -426,7 +429,11 @@ struct QuickStopWatch:Identifiable {
                 ["role":$0.role, "content":String($0.text.prefix(20000))]
             }
             if !level.isEmpty && (caps[route]?[selection] ?? []).contains(level) { body["reasoning_effort"] = level }
-            if !photos.isEmpty { body["images"] = photos.map { ["data":$0.base64EncodedString(),"media_type":"image/jpeg"] } }
+            if !photos.isEmpty {
+                let plan=try await NexusVisionInput.prepare(photos,client:client,agent:"provider:"+route,session:id,stillCurrent:{token==run && scopeIsCurrent()},progress:{n,total in status="正在上传图片 \(n)/\(total)"})
+                guard token==run,scopeIsCurrent(),!Task.isCancelled else{return}
+                body.merge(plan.fields){_,new in new}
+            }
 
             var done = false
             messagePostAttempted=true
@@ -472,7 +479,7 @@ struct QuickStopWatch:Identifiable {
         } catch {
             if token == run && scopeIsCurrent() {
                 if let code=(error as? APIError)?.statusCode,[400,403,404,413,422].contains(code) {serverRejected=true}
-                self.error=nexusStreamTransportError(error)
+                self.error=(error as? NexusVisionInputError)?.message ?? nexusStreamTransportError(error)
             }
         }
         if token==run,scopeIsCurrent(),error != nil,original==nil {
@@ -544,7 +551,7 @@ struct QuickChat: View {
     private func invalidatePickers() {
         fileTicket = nil; photoTicket = nil; cameraTicket = nil; speechTicket = nil; importing = false
         #if os(iOS)
-        photo = nil; album = false; camera = false; dictating = false
+        photos = []; album = false; camera = false; dictating = false;photoLoading=false;photoProgress=""
         #endif
     }
 
@@ -586,8 +593,10 @@ struct QuickChat: View {
         currentPermits && model.authenticated && !model.locked && q.hasHistory(for:findServer) && model.serverURL == findServer && q.current.id == findThread
     }
     #if os(iOS)
-    @State private var photo:PhotosPickerItem?
+    @State private var photos:[PhotosPickerItem]=[]
     @State private var album = false
+    @State private var photoLoading=false
+    @State private var photoProgress=""
     @State private var camera = false
     @State private var dictating = false
     #endif
@@ -753,13 +762,18 @@ struct QuickChat: View {
     }
     private var quickDialogs: some View {
         quickNaming
-            .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.json,.sourceCode]) { [origin=fileTicket] result in
+            .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.json,.sourceCode],allowsMultipleSelection:true) { [origin=fileTicket] result in
                 guard accepts(origin), fileTicket == origin else { return }
                 defer { if fileTicket == origin { fileTicket = nil } }
                 do {
-                    let text = try readNexusText(result.get())
-                    guard accepts(origin), fileTicket == origin else { return }
-                    q.current.draft += (q.current.draft.isEmpty ? "" : "\n") + text
+                    let urls=try result.get()
+                    var failures=0
+                    for url in urls {
+                        guard accepts(origin),fileTicket==origin else{return}
+                        do {let text=try readNexusText(url);q.current.draft += (q.current.draft.isEmpty ? "" : "\n")+text}
+                        catch {failures+=1}
+                    }
+                    if failures>0{q.error="\(failures) 个文本文件未导入，已读取内容保留。"}
                 } catch {
                     let e = error as NSError
                     if accepts(origin), !(e.domain == NSCocoaErrorDomain && e.code == NSUserCancelledError) {
@@ -904,28 +918,6 @@ struct QuickChat: View {
                     }
                 }.padding(.horizontal)
             }
-            NexusDraftTray(count:q.images.count + (q.sharedScope == nil ? 0 : 1)) {
-                ScrollView(.horizontal) { HStack {
-                    if let scope = q.sharedScope {
-                        ForEach(Array(scope.labels.enumerated()),id:\.offset) { _,label in Button(label) { openShared() }.font(.caption).accessibilityLabel("查看共享 "+label) }
-                        Button("恢复默认 ×") { q.sharedScope = nil }.accessibilityLabel("取消本轮覆盖，恢复默认能力")
-                    }
-                    ForEach(q.imageSlots) { slot in
-                        let idx=slot.index, data=slot.data
-                        let origin = actionOrigin
-                        Button {
-                            guard let origin, actionOrigin == origin, !q.busy, q.images.indices.contains(idx), q.images[idx] == data else { return }
-                            q.images.remove(at:idx)
-                        } label: {
-                            ZStack(alignment:.topTrailing) {
-                                nexusImageFromData(data)?.resizable().scaledToFit().frame(height:52)
-                                Image(systemName:"xmark.circle.fill").symbolRenderingMode(.palette)
-                                    .foregroundStyle(Color.white, Color.black.opacity(0.72))
-                            }.frame(minWidth:44,minHeight:52).contentShape(Rectangle())
-                        }.buttonStyle(NexusPressStyle()).disabled(q.busy).accessibilityLabel("移除第 \(idx+1) 张待发图片")
-                    }
-                } }.padding(.horizontal)
-            }
             if !model.repoContext.isEmpty {
                 Button("移除待选 GitHub · "+String(model.repoContext.prefix(while:{$0 != "\n"}))+" ×") { model.repoContext = "" }.font(.caption).padding(.horizontal)
             }
@@ -935,24 +927,28 @@ struct QuickChat: View {
                 }.font(.caption).padding(.horizontal).disabled(q.busy || q.model.isEmpty)
             }
             #if os(iOS)
+            if photoLoading {ProgressView(photoProgress).font(.caption).padding(.horizontal)}
             ChatInput(text:$q.current.draft,streaming:q.busy,hasFiles:!q.images.isEmpty,image:{photoTicket=ticket();album=photoTicket != nil},file:{fileTicket=ticket();importing=fileTicket != nil},camera:{
                 guard let t = ticket() else { return }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) { cameraTicket=t;camera=true } else { q.error="相机不可用" }
-            },skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},microphone:{speechTicket=ticket();dictating=speechTicket != nil},dictationScope:inlineScope,promptText:remoteConfig.chatPlaceholder,modelPicker:{picker=true},pasteImage:{ guard let t=ticket() else {return}; if let image = UIPasteboard.general.image { add(image,origin:t) } else { q.error = "剪贴板没有图片" } },submit:submit)
-                .photosPicker(isPresented:$album,selection:$photo,matching:.images)
-                .onChange(of:photo) { item in
-                    guard let item, let origin = photoTicket, accepts(origin) else { return }
+            },skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},microphone:{speechTicket=ticket();dictating=speechTicket != nil},dictationScope:inlineScope,promptText:remoteConfig.chatPlaceholder,attachmentTray:quickAttachmentTray,modelPicker:{picker=true},pasteImage:{ guard let t=ticket() else {return}; if let image = UIPasteboard.general.image { add(image,origin:t) } else { q.error = "剪贴板没有图片" } },submit:submit)
+                .disabled(photoLoading && !q.busy)
+                .photosPicker(isPresented:$album,selection:$photos,maxSelectionCount:nil,selectionBehavior:.ordered,matching:.images)
+                .onChange(of:photos){items in
+                    guard !items.isEmpty,!photoLoading,let origin=photoTicket,accepts(origin) else{return}
+                    photoLoading=true
                     Task { @MainActor in
-                        defer { if photoTicket == origin && photo == item { photo = nil; photoTicket = nil } }
-                        do {
-                            guard let d = try await item.loadTransferable(type:Data.self), !d.isEmpty,
-                                  d.count <= 24 * 1024 * 1024 else { throw URLError(.dataLengthExceedsMaximum) }
-                            guard accepts(origin), photoTicket == origin, photo == item else { return }
-                            let data = await Task.detached(priority:.userInitiated) { NexusQuickPhotoCodec.jpeg(d) }.value
-                            guard accepts(origin), photoTicket == origin, photo == item else { return }
-                            guard let data else { q.error = "照片无法读取或压缩，请选另一张"; return }
-                            appendPhoto(data,origin:origin)
-                        } catch { if accepts(origin), photoTicket == origin { q.error = "照片未添加：" + error.localizedDescription } }
+                        defer{if photoTicket==origin {photos=[];photoTicket=nil;photoLoading=false;photoProgress=""}}
+                        var failures=0
+                        for (index,item) in items.enumerated(){
+                            guard accepts(origin),photoTicket==origin else{return}
+                            photoProgress="正在添加 \(index+1)/\(items.count) 张图片"
+                            guard let bytes=try? await item.loadTransferable(type:Data.self),!bytes.isEmpty,bytes.count<=24*1024*1024,
+                                  let data=await Task.detached(priority:.utility,operation:{NexusQuickPhotoCodec.jpeg(bytes)}).value else{failures+=1;continue}
+                            guard accepts(origin),photoTicket==origin else{return}
+                            if data.count<4_000_000 {appendPhoto(data,origin:origin)}else{failures+=1}
+                        }
+                        if failures>0{q.error="\(failures) 张图片未能读取或超过单张资源限制；已添加图片保留。"}
                     }
                 }
                 .sheet(isPresented:$camera) { [origin=cameraTicket] in NexusCameraPicker { image in guard origin == cameraTicket, accepts(origin) else { return }; add(image,origin:origin); cameraTicket=nil } }
@@ -962,10 +958,30 @@ struct QuickChat: View {
             #endif
         }.padding(.top,5).padding(.bottom,3)
     }
+    private var quickAttachmentTray:AnyView? {
+        guard !q.images.isEmpty || q.sharedScope != nil else{return nil}
+        return AnyView(ScrollView(.horizontal,showsIndicators:false) {
+            LazyHStack(spacing:8) {
+                ForEach(q.imageSlots) { slot in
+                    let idx=slot.index,data=slot.data,origin=actionOrigin
+                    NexusDraftImagePreview(data:data,name:"图片 \(idx+1)",locked:q.busy){
+                        guard let origin,actionOrigin==origin,!q.busy,q.images.indices.contains(idx),q.images[idx]==data else{return}
+                        q.images.remove(at:idx)
+                    }
+                }
+                if let scope=q.sharedScope {
+                    ForEach(Array(scope.labels.enumerated()),id:\.offset){_,label in
+                        Button(label){openShared()}.font(.caption).accessibilityLabel("查看共享 "+label)
+                    }
+                    Button("恢复默认 ×"){q.sharedScope=nil}.accessibilityLabel("取消本轮覆盖，恢复默认能力")
+                }
+            }.padding(.horizontal,7).padding(.top,7)
+        }.frame(height:q.images.isEmpty ? 48:83))
+    }
     #if os(iOS)
     private func appendPhoto(_ data:Data, origin:InputTicket?) {
         guard accepts(origin) else { return }
-        guard q.images.count < 4, data.count < 4_000_000 else { q.error="最多 4 张，每张小于 4 MB"; return }
+        guard data.count < 4_000_000 else {q.error="单张图片需小于 4 MB";return}
         q.images.append(data)
     }
     private func add(_ image:UIImage, origin:InputTicket?) {
@@ -976,6 +992,9 @@ struct QuickChat: View {
     #endif
     func submit() { submit(regenerating:nil) }
     private func submit(regenerating answer: UUID?) {
+        #if os(iOS)
+        guard !photoLoading || q.busy else{return}
+        #endif
         guard let origin = transferOrigin else { return }
         if q.busy {
             guard answer == nil else { return }
@@ -1092,3 +1111,4 @@ func readNexusText(_ url:URL) throws -> String {
     guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max) <= 256000 else { throw URLError(.dataLengthExceedsMaximum) }
     return try String(contentsOf:url,encoding:.utf8)
 }
+

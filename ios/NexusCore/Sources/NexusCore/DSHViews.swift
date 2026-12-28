@@ -14,6 +14,11 @@ struct DSHServerView: View {
     @State private var pickerFiles: [PendingAttachment] = []
     @State private var showFilePicker = false
     @State private var pickerError: String?
+    @State private var pickerLoading=false
+    @State private var pickerProgress=""
+    @State private var pickerOrigin:[String]?
+    @State private var draftOrigin:[String]?
+    @State private var pendingByScope:[String:[PendingAttachment]]=[:]
     @State private var selectedDeliverable: SelectedDeliverable?
     @State private var sessionSearch = ""
     @State private var renameSid = ""
@@ -26,6 +31,10 @@ struct DSHServerView: View {
     private var messages: [ChatMessage] { model.messages[agent] ?? [] }
     private var streaming: Bool { model.streaming[agent] == true }
     private var sid: String? { model.currentSessionId[agent] }
+    private var attachmentScope:[String]? {
+        guard model.authenticated,!model.locked,model.chatPrivacyPermits(agent,sid) else{return nil}
+        return [model.serverURL,model.cookie ?? "",sid ?? "new:dsh"]
+    }
     private var session: SessionItem? { (model.chatSessions[agent] ?? []).first { $0.id == sid } }
     private var draft: Binding<String> {
         Binding(get: { model.draft(for: agent) }, set: { model.setDraft($0, for: agent) })
@@ -73,8 +82,14 @@ struct DSHServerView: View {
                     .toolbar { ToolbarItem(placement: .primaryAction) { Button("关闭") { showFileBrowser = false } } }
             }
         }
-        .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item]) { result in
-            handlePick(result)
+        .fileImporter(isPresented:$showFilePicker,allowedContentTypes:[.item],allowsMultipleSelection:true){result in handlePick(result)}
+        .onAppear {draftOrigin=attachmentScope}
+        .onChange(of:attachmentScope){scope in
+            let sameOwner=scope.map{Array($0.prefix(2))}==draftOrigin.map{Array($0.prefix(2))}
+            if let old=draftOrigin,!pickerFiles.isEmpty,sameOwner {pendingByScope[old.joined(separator:"|")]=pickerFiles}
+            if !sameOwner {pendingByScope.removeAll()}
+            pickerFiles=scope.flatMap{pendingByScope.removeValue(forKey:$0.joined(separator:"|"))} ?? []
+            draftOrigin=scope;pickerOrigin=nil;pickerLoading=false;pickerProgress=""
         }
     }
 
@@ -177,70 +192,50 @@ struct DSHServerView: View {
         return parts.isEmpty ? "模型" : parts.joined(separator: " / ")
     }
 
-    private var dshComposer: some View {
-        VStack(spacing: NexusSpace.xs) {
-            NexusDraftTray(count:pickerFiles.count){
-                ScrollView(.horizontal,showsIndicators:false){
-                    HStack(spacing:NexusSpace.xs){
-                        ForEach(pickerFiles){f in
-                            NexusDraftChip(name:f.name,icon:"doc",locked:streaming){guard !streaming else{return};pickerFiles.removeAll{$0.id==f.id}}
-                        }
-                    }.padding(.horizontal,NexusSpace.md)
+    private var dshAttachmentTray:AnyView? {
+        guard !pickerFiles.isEmpty else{return nil}
+        return AnyView(ScrollView(.horizontal,showsIndicators:false){
+            LazyHStack(spacing:8){
+                ForEach(pickerFiles){f in
+                    NexusDraftChip(name:f.name,icon:"doc",locked:streaming){guard !streaming else{return};pickerFiles.removeAll{$0.id==f.id}}
                 }
-            }
-            if let err = pickerError {
-                Text(err).font(NexusFont.caption).foregroundStyle(Color.nexusDanger)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, NexusSpace.md)
-            }
-            HStack(alignment: .bottom, spacing: NexusSpace.xs) {
-                Button { showFilePicker = true } label: { Image(systemName: "paperclip").font(NexusFont.body) }
-                    .buttonStyle(.borderless).foregroundStyle(Color.nexusTextSecondary)
-                    .accessibilityLabel("添加附件")
-                TextField("给 DSH Server 发消息…", text: draft, axis: .vertical)
-                    .lineLimit(1...5)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, NexusSpace.md)
-                    .padding(.vertical, NexusSpace.sm)
-                    .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
-                    .overlay(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).stroke(Color.nexusSeparator.opacity(0.6), lineWidth: 1))
-                Button {
-                    if streaming {
-                        Task { await model.stop(agent) }
-                    } else {
-                        let text = model.draft(for: agent)
-                        let files = pickerFiles
-                        Task {
-                            await model.send(agent, text: text, files: files)
-                            pickerFiles = []
-                        }
-                    }
-                } label: {
-                    Image(systemName: streaming ? "stop.fill" : "arrow.up")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(streaming ? Color.nexusDanger : Color.nexusAccent))
-                }
-                .buttonStyle(.plain)
-                .disabled(!streaming && draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pickerFiles.isEmpty)
-            }
-            .padding(.horizontal, NexusSpace.md)
-            .padding(.vertical, NexusSpace.sm)
-        }
-        .background(.ultraThinMaterial)
+            }.padding(.horizontal,7).padding(.top,7)
+        }.frame(height:48))
     }
-
-    private func handlePick(_ result: Result<URL, Error>) {
-        switch result {
-        case .success(let url):
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { pickerError = "文件读取失败"; return }
-            guard data.count <= 10_000_000 else { pickerError = "单个附件不能超过 10MB"; return }
-            pickerFiles.append(PendingAttachment(name: url.lastPathComponent, mimeType: nexusMimeType(forFileName: url.lastPathComponent), data: data))
-            pickerError = nil
-        case .failure(let err):
-            pickerError = err.localizedDescription
+    private var dshComposer: some View {
+        VStack(spacing:NexusSpace.xs) {
+            if let err=pickerError {Text(err).font(NexusFont.caption).foregroundStyle(Color.nexusDanger).padding(.horizontal)}
+            if pickerLoading {ProgressView(pickerProgress).font(.caption).padding(.horizontal)}
+            ChatInput(text:draft,streaming:streaming,hasFiles:!pickerFiles.isEmpty,
+                      file:{guard let scope=attachmentScope else{return};pickerOrigin=scope;showFilePicker=true},
+                      promptText:"给 DSH Server 发消息",attachmentTray:dshAttachmentTray){
+                if streaming {Task{await model.stop(agent)}}
+                else{
+                    guard !pickerLoading,let origin=attachmentScope else{return}
+                    let text=model.draft(for:agent),files=pickerFiles
+                    Task { @MainActor in
+                        let accepted=await model.send(agent,text:text,files:files)
+                        guard accepted,origin==attachmentScope else{return}
+                        let sent=Set(files.map(\.id));pickerFiles.removeAll{sent.contains($0.id)}
+                    }
+                }
+            }.disabled(pickerLoading && !streaming)
+        }
+    }
+    private func handlePick(_ result:Result<[URL],Error>){
+        guard !pickerLoading,let origin=pickerOrigin,origin==attachmentScope,case let .success(urls)=result,!urls.isEmpty else{return}
+        pickerLoading=true;pickerError=nil
+        Task { @MainActor in
+            defer{if pickerOrigin==origin{pickerOrigin=nil;pickerLoading=false;pickerProgress=""}}
+            var failures=0
+            for (i,url) in urls.enumerated(){
+                guard pickerOrigin==origin,origin==attachmentScope else{return}
+                pickerProgress="正在添加 \(i+1)/\(urls.count) 个附件"
+                guard let data=await Task.detached(priority:.utility,operation:{NexusDraftFileRead.read(url,limit:10_000_000)}).value else{failures+=1;continue}
+                guard pickerOrigin==origin,origin==attachmentScope else{return}
+                pickerFiles.append(PendingAttachment(name:url.lastPathComponent,mimeType:nexusMimeType(forFileName:url.lastPathComponent),data:data))
+            }
+            if failures>0 {pickerError="\(failures) 个附件未能读取或超过单个资源限制；已添加附件保留。"}
         }
     }
 

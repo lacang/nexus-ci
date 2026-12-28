@@ -1065,7 +1065,7 @@ struct ConversationFeed: View {
         return false
         #endif
     }
-    private var composerExpanded:Bool {(!dotCompact && inputFocused) || lineBucket>1 || dynamicTypeSize.isAccessibilitySize || voiceInputActive}
+    private var composerExpanded:Bool {(!dotCompact && inputFocused) || lineBucket>1 || dynamicTypeSize.isAccessibilitySize || voiceInputActive || attachmentTray != nil}
     private var showInlineMicrophone:Bool {
         #if os(iOS)
         return !inlineDictation.engaged && !streaming && dictationScope?() != nil
@@ -1228,7 +1228,7 @@ private struct DotInput: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
     #if os(iOS)
-    @State private var photo: PhotosPickerItem?
+    @State private var photos:[PhotosPickerItem]=[]
     @State private var showPhoto = false
     @State private var showFile = false
     @State private var showCamera = false
@@ -1240,6 +1240,7 @@ private struct DotInput: View {
     @State private var rawScope: NexusComposerScope?
     @State private var dotMediaScope:NexusComposerScope?
     @State private var loading = false
+    @State private var importProgress=""
     @State private var error: String?
     #endif
 
@@ -1253,7 +1254,8 @@ private struct DotInput: View {
     }
     private func submit() {
         #if os(iOS)
-        rawScope=nil;dotMediaScope=nil;dictationCheck=UUID();showDictation=false;loading=false;photo=nil
+        guard !loading || model.dotStreaming || model.dotPreparing else{return}
+        rawScope=nil;dotMediaScope=nil;dictationCheck=UUID();showDictation=false;loading=false;photos=[]
         #endif
         if model.dotStreaming || model.dotPreparing { Task { await model.stopDot() }; return }
         let text = model.dotDraft
@@ -1269,7 +1271,7 @@ private struct DotInput: View {
         #if os(iOS)
         VStack(alignment: .leading, spacing: 0) {
             if let error { Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
-            if loading { ProgressView().padding(.horizontal) }
+            if loading { ProgressView(importProgress).font(.caption).padding(.horizontal) }
             ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing,
                       hasFiles: !model.dotFiles.isEmpty || !model.dotPhotos.isEmpty,
                       image: { guard let scope=mediaScope() else{return};dotMediaScope=scope;error=nil;showPhoto=true }, file: {guard let scope=mediaScope() else{return};dotMediaScope=scope;error=nil;showFile=true },
@@ -1279,7 +1281,6 @@ private struct DotInput: View {
                       }, skills: { showSkills = true }, microphone: openDictation, dictationScope:composerScope,
                       promptText:"给 Dot 发消息",dotCompact:true,attachmentTray:mediaTray,
                       modelPicker:{showModelPanel=true},pasteImage: {
-                          guard model.dotPhotos.count < 4 else { error = "每次最多选择四张图片。"; return }
                           if let pasted = UIPasteboard.general.image, let data = pasted.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) {
                               model.dotPhotos.append(jpeg); error = nil
                           } else { error = "剪贴板中没有可读取的图片。" }
@@ -1287,10 +1288,8 @@ private struct DotInput: View {
                 .disabled(loading && !model.dotStreaming && !model.dotPreparing)
                 .sheet(isPresented:$showModelPanel) { ModelPanel(model:model,dot:true,choice:model.dotRoute) }
         }
-        .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.16), value: model.dotPhotos.count)
-        .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.16), value: model.dotFiles.count)
         .onChange(of:mediaScope()) { scope in
-            if dotMediaScope != scope {dotMediaScope=nil;loading=false;photo=nil;showPhoto=false;showFile=false;showCamera=false}
+            if dotMediaScope != scope {dotMediaScope=nil;loading=false;photos=[];showPhoto=false;showFile=false;showCamera=false}
         }
         .sheet(isPresented: $showDictation, onDismiss: { dictationCheck = UUID(); audioAllowedSession = nil;rawScope=nil }) {
             // Raw M4A is an optional archived attachment, not model audio understanding.
@@ -1307,7 +1306,7 @@ private struct DotInput: View {
             NexusCameraPicker { image in
                 guard let origin,origin==dotMediaScope,origin==mediaScope() else{return}
                 dotMediaScope=nil
-                if model.dotPhotos.count < 4, let data = image.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) { model.dotPhotos.append(jpeg) }
+                if let data = image.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) { model.dotPhotos.append(jpeg) }
                 else { error = "图片超限或无法读取" }
             }
         }
@@ -1323,34 +1322,40 @@ private struct DotInput: View {
                 }.navigationTitle("附加技能").toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { showSkills = false } } }
             }
         }
-        .photosPicker(isPresented: $showPhoto, selection: $photo, matching: .images)
-        .onChange(of: photo) { item in
-            guard let item,let origin=dotMediaScope,origin==mediaScope() else{return}
-            guard model.dotPhotos.count < 4 else { error = "每次最多选择四张图片。"; photo = nil; return }
-            loading = true
-            let sid = model.dotSessionId
-            Task {
-                defer {if dotMediaScope==origin {photo=nil;loading=false;dotMediaScope=nil}}
-                guard let data = try? await item.loadTransferable(type: Data.self),
-                      let jpeg = await Task.detached(priority: .userInitiated, operation: { Self.jpeg(data) }).value else {
-                    if origin==dotMediaScope,origin==mediaScope(){error = "无法读取图片，请换一张重试。"}
-                    return
+        .photosPicker(isPresented:$showPhoto,selection:$photos,maxSelectionCount:nil,selectionBehavior:.ordered,matching:.images)
+        .onChange(of:photos){items in
+            guard !items.isEmpty,!loading,let origin=dotMediaScope,origin==mediaScope() else{return}
+            loading=true;let sid=model.dotSessionId
+            Task { @MainActor in
+                defer{if dotMediaScope==origin {photos=[];loading=false;importProgress="";dotMediaScope=nil}}
+                var failures=0
+                for (index,item) in items.enumerated() {
+                    guard origin==dotMediaScope,origin==mediaScope(),model.dotSessionId==sid else{return}
+                    importProgress="正在添加 \(index+1)/\(items.count) 张图片"
+                    guard let bytes=try? await item.loadTransferable(type:Data.self),!bytes.isEmpty,bytes.count<=24*1024*1024,
+                          let jpeg=await Task.detached(priority:.utility,operation:{Self.jpeg(bytes)}).value else{failures+=1;continue}
+                    guard origin==dotMediaScope,origin==mediaScope(),model.dotSessionId==sid,model.chatPrivacyPermits("hermes",sid) else{return}
+                    model.dotPhotos.append(jpeg)
                 }
-                if origin==dotMediaScope && origin==mediaScope() && model.authenticated && model.dotSessionId == sid && model.chatPrivacyPermits("hermes", sid) { model.dotPhotos.append(jpeg) }
+                if failures>0{error="\(failures) 张图片未能读取或超过单张资源限制；已添加的图片保留。"}
             }
         }
-        .fileImporter(isPresented: $showFile, allowedContentTypes: [.item]) { [origin=dotMediaScope] result in
-            guard let origin,origin==dotMediaScope,origin==mediaScope(),case let .success(url)=result else{return}
-            dotMediaScope=nil
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                  size <= 10_000_000, let data = try? Data(contentsOf: url), data.count <= 10_000_000 else {
-                error = "请选择可读取且不超过 10 MB 的文件。"
-                return
+        .fileImporter(isPresented:$showFile,allowedContentTypes:[.item],allowsMultipleSelection:true){[origin=dotMediaScope] result in
+            guard let origin,origin==dotMediaScope,origin==mediaScope(),case let .success(urls)=result,!urls.isEmpty else{return}
+            loading=true
+            Task { @MainActor in
+                defer{if dotMediaScope==origin{loading=false;importProgress="";dotMediaScope=nil}}
+                var failures=0
+                for (index,url) in urls.enumerated(){
+                    guard origin==dotMediaScope,origin==mediaScope() else{return}
+                    importProgress="正在添加 \(index+1)/\(urls.count) 个文件"
+                    guard let data=await Task.detached(priority:.utility,operation:{NexusDraftFileRead.read(url,limit:10_000_000)}).value else{failures+=1;continue}
+                    guard origin==dotMediaScope,origin==mediaScope() else{return}
+                    let name=url.lastPathComponent
+                    model.dotFiles.append(PendingAttachment(name:name,mimeType:nexusMimeType(forFileName:name),data:data))
+                }
+                if failures>0{error="\(failures) 个文件未能读取或超过单个文件 10 MB；已添加文件保留。"}
             }
-            let name = url.lastPathComponent
-            model.dotFiles.append(PendingAttachment(name: name, mimeType: nexusMimeType(forFileName: name), data: data))
         }
         #else
         ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing,promptText:"给 Dot 发消息",dotCompact:true, submit: submit)
@@ -1360,30 +1365,21 @@ private struct DotInput: View {
     private var mediaTray:AnyView? {
         guard !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty else{return nil}
         return AnyView(ScrollView(.horizontal,showsIndicators:false) {
-            HStack(spacing:8) {
+            LazyHStack(spacing:8) {
                 ForEach(Array(model.dotPhotos.enumerated()),id:\.offset) { index,data in
-                    if let ui=UIImage(data:data) {
-                        Image(uiImage:ui).resizable().scaledToFill().frame(width:108,height:108)
-                            .clipShape(RoundedRectangle(cornerRadius:12))
-                            .overlay(alignment:.topTrailing) {
-                                Button {
-                                    if !model.dotStreaming && !model.dotPreparing && model.dotPhotos.indices.contains(index) { model.dotPhotos.remove(at:index) }
-                                } label:{
-                                    Image(systemName:"xmark.circle.fill").font(.title2)
-                                        .symbolRenderingMode(.palette).foregroundStyle(.white,.black.opacity(0.72))
-                                        .frame(width:44,height:44)
-                                }.accessibilityLabel("移除图片 \(index+1)")
-                            }
+                    NexusDraftImagePreview(data:data,name:"图片 \(index+1)",locked:model.dotStreaming || model.dotPreparing){
+                        guard !model.dotStreaming,!model.dotPreparing,model.dotPhotos.indices.contains(index),model.dotPhotos[index]==data else{return}
+                        model.dotPhotos.remove(at:index)
                     }
                 }
                 ForEach(model.dotFiles) { file in
-                    Button { if !model.dotStreaming && !model.dotPreparing { model.dotFiles.removeAll{$0.id==file.id} } } label:{
-                        Label(file.name,systemImage:"xmark.circle").lineLimit(2).font(.footnote)
-                            .padding(10).background(Capsule().fill(Color.chatFill))
-                    }.accessibilityLabel("移除文件 "+file.name)
+                    NexusDraftChip(name:file.name,icon:"doc",locked:model.dotStreaming || model.dotPreparing){
+                        guard !model.dotStreaming,!model.dotPreparing else{return}
+                        model.dotFiles.removeAll{$0.id==file.id}
+                    }
                 }
             }.padding(.horizontal,7).padding(.top,7)
-        })
+        }.frame(height:model.dotPhotos.isEmpty ? 48:83))
     }
     // Fail closed: only advertise audio for the exact authenticated session
     // after its attachment endpoint acknowledges the extension. A missing list,

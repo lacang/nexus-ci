@@ -224,7 +224,7 @@ struct LiveTalk: View {
                 Button("本轮未完成 · 查看详情") {transcriptExpanded=true}
                     .font(.footnote).foregroundStyle(.secondary).frame(minHeight:44)
             }
-            if cloud.problemNeedsAttention {
+            if cloud.problemNeedsAttention || call.speechFailure != nil {
                 Button("朗读未完成 · 查看详情") {transcriptExpanded=true}
                     .font(.footnote).foregroundStyle(.secondary).frame(minHeight:44)
             }
@@ -251,7 +251,10 @@ struct LiveTalk: View {
                 Text(call.observedActivityStatus).font(.caption).foregroundStyle(.secondary)
             }
             if let notice = call.notice { Text(notice).foregroundStyle(.secondary) }
-            if let issue = cloud.problem { Text(issue).foregroundStyle(.secondary) }
+            if let failure=call.speechFailure {
+                Text(failure.message).foregroundStyle(.secondary)
+                if !call.speechRecoveryNote.isEmpty {Text(call.speechRecoveryNote).font(.footnote).foregroundStyle(.secondary)}
+            } else if let issue = cloud.problem { Text(issue).foregroundStyle(.secondary) }
             if let error = call.problem { Text(error).foregroundStyle(.red) }
             if !call.provisionalReview.isEmpty {
                 Text("识别中断，未发送：" + call.provisionalReview).font(.caption)

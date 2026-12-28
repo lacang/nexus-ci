@@ -183,9 +183,9 @@ extension AppModel {
     }
 
     @discardableResult
-    public func sendProviderWithReceipt(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = [], sharedScope: SharedScope? = nil, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil, expectedSession:String? = nil, consumeComposer: Bool = true) async -> ProviderSendOutcome {
+    public func sendProviderWithReceipt(_ providerId: String, text: String, images: [ChatImagePayload] = [], files: [PendingAttachment] = [], sharedScope: SharedScope? = nil, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil, expectedSession:String? = nil, consumeComposer: Bool = true, rawImages:[Data]? = nil) async -> ProviderSendOutcome {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return .notDispatched }
+        guard !trimmed.isEmpty || !images.isEmpty || !(rawImages ?? []).isEmpty || !files.isEmpty else { return .notDispatched }
         guard !Task.isCancelled,authenticated,providerStreaming[providerId] != true else { return .notDispatched }
         let targetServer=serverURL
         let targetCookie=cookie
@@ -198,32 +198,42 @@ extension AppModel {
         guard chatPrivacyPermits("provider:" + providerId, sid) else { return .notDispatched }
         let selectedModel = providerCurrentSessionInfo(providerId)?.model ?? provider(providerId)?.selected_model ?? provider(providerId)?.models?.first ?? ""
         if let sharedScope, !sharedScope.matches(providerId,selectedModel,provider(providerId)?.base_url ?? "",in:self) { providerError = "共享授权已失效，请重新选择"; return .notDispatched }
-        guard files.allSatisfy({providerCanInlineFile($0)}) else {
+        let textFiles=files.filter{!NexusVisionInput.imageFile($0)}
+        guard textFiles.allSatisfy({providerCanInlineFile($0)}) else {
             providerError="当前接口只支持可内联的 UTF-8 文本附件，不支持原生二进制文件。附件未发送。";return .notDispatched
         }
         providerError = nil
         var sendText = trimmed
-        for f in files {
+        for f in textFiles {
             let part = nexusFilePromptPayload(name: f.name, mimeType: f.mimeType, data: f.data)
             sendText += (sendText.isEmpty ? "" : "\n\n") + part
         }
         let localText = trimmed.isEmpty ? (files.isEmpty ? "［图片］" : "［附件］") : trimmed
-        let localImages = images.compactMap { Data(base64Encoded: $0.data) }
-        let turn = requestID ?? UUID()
+        var localImages = rawImages ?? images.compactMap{Data(base64Encoded:$0.data)}
+        guard rawImages != nil || localImages.count==images.count else{providerError="图片编码无效；附件仍保留。";return .notDispatched}
+        do{for file in files where NexusVisionInput.imageFile(file){localImages.append(try NexusVisionInput.normalize(file.data))}}
+        catch{providerError=error.localizedDescription;return .notDispatched}
+        let stageClient=client,targetEndpoint=provider(providerId)?.base_url ?? "",turn=requestID ?? UUID()
+        providerTurns[providerId]=turn;providerStreaming[providerId]=true
+        let plan:NexusVisionTurnPlan
+        do{plan=try await NexusVisionInput.prepare(localImages,client:stageClient,agent:"provider:"+providerId,session:sid,stillCurrent:{self.serverURL==targetServer && self.cookie==targetCookie && self.providerCurrentSession[providerId]==sid && self.providerTurns[providerId]==turn && (self.provider(providerId)?.base_url ?? "")==targetEndpoint && self.chatPrivacyPermits("provider:"+providerId,sid) && self.authenticated && !self.locked},progress:{n,total in self.providerPendingStatus[providerId]="正在上传图片 \(n)/\(total)"})}
+        catch{
+            if providerTurns[providerId]==turn {providerStreaming[providerId]=false;providerPendingStatus[providerId]="";providerError=error.localizedDescription}
+            return .notDispatched
+        }
+        guard !Task.isCancelled,serverURL==targetServer,cookie==targetCookie,providerCurrentSession[providerId]==sid,providerTurns[providerId]==turn,(provider(providerId)?.base_url ?? "")==targetEndpoint,chatPrivacyPermits("provider:"+providerId,sid),!locked else{if providerTurns[providerId]==turn{providerStreaming[providerId]=false;providerPendingStatus[providerId]=""};return .notDispatched}
         providerMessages[providerId, default: []].append(ChatMessage(role: "user", text: localText, localImages: localImages, delivery:.init(requestID:turn.uuidString)))
         if consumeComposer { setProviderDraft("", for: providerId) }
         providerStreaming[providerId] = true
         providerPendingText[providerId] = ""
         providerPendingStatus[providerId] = "正在思考…"
         Haptics.impact()
-        var payload: [String: Any] = ["text": sendText, "auto_title_text":trimmed, "expected_route":["provider":providerId,"model":selectedModel,"base_url":provider(providerId)?.base_url ?? ""]]
+        var payload: [String: Any] = ["text": sendText, "auto_title_text":trimmed, "expected_route":["provider":providerId,"model":selectedModel,"base_url":targetEndpoint]]
         if let sharedScope {
             payload["shared_scope"] = sharedScope.payload
             if !sharedScope.instructions.isEmpty { payload["system"] = sharedScope.instructions }
         }
-        if !images.isEmpty {
-            payload["images"] = images.map { ["media_type": $0.media_type, "data": $0.data] }
-        }
+        payload.merge(plan.fields){_,new in new}
         providerTurns[providerId] = turn
         payload["request_id"] = turn.uuidString
         let body = jsonBody(payload)
@@ -232,7 +242,7 @@ extension AppModel {
         var preflightRejected=false
         var streamError: String?
         do {
-            try await streamSSE(path: "api/chat/sessions/\(enc(sid))/messages", body: body) { ev in
+            try await streamSSE(path: "api/chat/sessions/\(enc(sid))/messages", body: body,boundClient:stageClient) { ev in
                 guard providerTurns[providerId] == turn, !finished, authenticated, !locked, serverURL==targetServer,cookie==targetCookie,providerCurrentSession[providerId]==sid,chatPrivacyPermits("provider:"+providerId,sid) else { return }
                 switch ev.type {
                 case "status":

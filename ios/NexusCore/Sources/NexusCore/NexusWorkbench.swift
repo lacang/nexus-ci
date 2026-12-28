@@ -148,7 +148,7 @@ struct NexusNativeWorkbenchDraft:Equatable {
         guard owner==scope else{return} // an old view cannot resurrect data after clear
         order.removeAll{$0==key}
         if value.hasContent{values[key]=value;order.append(key)}else{values[key]=nil}
-        while order.count>12 || values.values.reduce(0,{$0+$1.bytes})>48*1024*1024 {
+        while order.count>12 || values.values.reduce(0,{$0+$1.bytes})>128*1024*1024 {
             guard let oldest=order.first else{break};order.removeFirst();values[oldest]=nil
         }
     }
@@ -605,6 +605,7 @@ enum NexusWorkbenchContract {
             let wire=try await root.client.decode(NexusWorkbenchTurnReceipt.self,path:path+"/turn-status?request_id="+pathSegment(held.request))
             guard valid(root,saved,token),visible(root,agent:a,session:sid),uncertainSubmission?.request==held.request else{return}
             if wire.accepted(session:sid,request:held.request){confirmSubmission(held);turnIssue="服务端已确认原请求，等待会话记录更新。"}
+            else if wire.status=="rejected",wire.session_id==sid,wire.request_id?.lowercased()==held.request.lowercased(){uncertainSubmission=nil;turnIssue="原代理明确拒绝请求；全部图片保留，可重试。"}
         }catch{/* absent acknowledgement is not proof of rejection */}
     }
     private func scope(_ root:AppModel)->String? {
@@ -800,16 +801,20 @@ enum NexusWorkbenchContract {
             case "continue_session":
                 guard let sid else{return};let text=draft.trimmingCharacters(in:.whitespacesAndNewlines)
                 let photos=draftPhotos
-                guard (!text.isEmpty || !photos.isEmpty),text.count<=20000,photos.count<=4,photos.isEmpty || a.permits("image_input") else{return}
+                guard (!text.isEmpty || !photos.isEmpty),text.count<=20000,photos.isEmpty || a.permits("image_input") else{return}
                 if let retryRequest {guard uncertainSubmission?.request==retryRequest,uncertainSubmission?.matches(draft,photos)==true else{return}}
                 path=try NexusWorkbenchContract.path(agent:a.id,session:sid)+"/continue"
                 let request=retryRequest ?? UUID().uuidString;requestID=request
                 var outgoing:[String:Any]=["text":text,"request_id":request]
                 if !photos.isEmpty{
-                    outgoing["images"]=photos.enumerated().map { index,photo in
-                        ["data":photo.data.base64EncodedString(),"mediaType":"image/jpeg","name":"image-\(index+1).jpg"]
+                    do {
+                        let plan=try await NexusVisionInput.prepare(photos.map(\.data),client:client,agent:a.id,session:sid,stillCurrent:{self.valid(root,saved,token) && self.visible(root,agent:a.id,session:sid)},progress:{n,total in self.streamStage="正在上传图片 \(n)/\(total)"})
+                        outgoing.merge(plan.fields){_,new in new}
+                        outgoing["retain_history_images"] = !root.chatPrivacyProtected(a.id,sid)
+                    }catch{
+                        if valid(root,saved,token){turnIssue=error.localizedDescription;streamStage=""}
+                        return
                     }
-                    outgoing["retain_history_images"]=true
                 }
                 payload=outgoing
                 var baseline:[NexusWorkbenchMessage]?;var baselineKnown=false
