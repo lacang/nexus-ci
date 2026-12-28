@@ -54,6 +54,24 @@ enum NexusTaskEventCursor {
     }
 }
 
+/// Owner-specific defaults may be injected into an unsigned IPA locally before signing.
+enum NexusBundledDefaults {
+    static func validatedServer(_ value: String?) -> String? {
+        guard let value, let parts = URLComponents(string: value),
+              parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil else { return nil }
+        return parts.url?.absoluteString
+    }
+    static var server: String {
+        validatedServer(Bundle.main.object(forInfoDictionaryKey: "NexusDefaultServerURL") as? String)
+        ?? "https://nexus.example.invalid/nexus"
+    }
+    static var bio: String {
+        Bundle.main.object(forInfoDictionaryKey: "NexusDefaultProfileBio") as? String
+        ?? "请用简体中文直接回答，区分事实、推测和未验证的内容。"
+    }
+}
+
 @MainActor
 public final class AppModel: ObservableObject {
     // MARK: 连接与认证
@@ -69,7 +87,7 @@ public final class AppModel: ObservableObject {
 
     // MARK: 导航 / 全局弹层
     var personalContext:String {
-        let bio = UserDefaults.standard.string(forKey:"personal.bio") ?? "请用简体中文直接回答，区分事实、推测和未验证的内容。"
+        let bio = UserDefaults.standard.string(forKey:"personal.bio") ?? NexusBundledDefaults.bio
         return bio
     }
     var quickStore = QuickStore()
@@ -379,7 +397,7 @@ public final class AppModel: ObservableObject {
 
     public init() {
         let saved = UserDefaults.standard.string(forKey: "nexus.serverURL")
-        let initialServer = saved ?? "https://nexus.example.invalid/nexus"
+        let initialServer = saved ?? NexusBundledDefaults.server
         let initialCookie = KeychainStore.load(key: "session_cookie")
         self.serverURL = initialServer
         self.cookie = initialCookie
@@ -400,7 +418,7 @@ public final class AppModel: ObservableObject {
     }
 
     public var client: APIClient {
-        let url = URL(string: serverURL.trimmingCharacters(in: .whitespacesAndNewlines)) ?? URL(string: "https://nexus.example.invalid/nexus")!
+        let url = URL(string: serverURL.trimmingCharacters(in: .whitespacesAndNewlines)) ?? URL(string: NexusBundledDefaults.server)!
         return APIClient(baseURL: url, cookie: cookie, csrf: csrf)
     }
 
@@ -503,7 +521,7 @@ public final class AppModel: ObservableObject {
         defer { loginBusy = false }
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), scheme == "https" else {
-            loginError = "必须使用 HTTPS 入口（例如 https://nexus.example.invalid/nexus）"
+            loginError = "必须使用 HTTPS 服务器入口"
             return
         }
         do {
