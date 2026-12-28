@@ -224,6 +224,7 @@ struct NexusFeatureHub: View {
                     }
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                     .scrollDismissesKeyboard(.interactively)
+                    .accessibilityIdentifier("hub.root")
                     #if os(iOS)
                     .scrollBounceBehavior(.always,axes:.vertical)
                     #endif
@@ -235,7 +236,6 @@ struct NexusFeatureHub: View {
                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
             }
             .background(paper.ignoresSafeArea())
-            .accessibilityIdentifier("hub.root")
             #if os(iOS)
             // Only the hub's root replaces its navigation bar. Pushed tools
             // explicitly restore native navigation so Back continues to work.

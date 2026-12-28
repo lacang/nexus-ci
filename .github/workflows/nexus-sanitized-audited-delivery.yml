@@ -1,12 +1,12 @@
 name: Nexus sanitized audited delivery
 on:
   push:
-    branches: ["build/ios-private-handoff-20261229"]
+    branches: ["build/ios-private-handoff-r2-20261229"]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: nexus-sanitized-delivery
+  group: nexus-sanitized-delivery-r2
   cancel-in-progress: true
 jobs:
   native:
@@ -69,6 +69,7 @@ jobs:
           set -o pipefail
           NEXUS_SIM_UDID="$(cat validation/simulator-udid.txt)" NEXUS_SIM_RESULTS="$PWD/validation/nexus-ui-smoke.xcresult" bash ios/run-simulator-smoke.sh 2>&1 | tee validation/simulator-ui-tests.log
       - name: Native unit and regression tests
+        if: ${{ !cancelled() }}
         working-directory: ios/NexusCore
         run: |
           set -o pipefail

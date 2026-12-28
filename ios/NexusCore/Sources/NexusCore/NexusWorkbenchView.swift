@@ -49,19 +49,19 @@ struct NexusWorkbenchView:View {
     @State private var photoItems:[PhotosPickerItem]=[]
     #endif
     @State private var composerProblem:String?
+    @FocusState private var detailFocused:Bool
     #if os(iOS)
     @StateObject private var dictation=NexusInlineDictation()
     #endif
     var body:some View {modalContent.preference(key:NexusNativeChatDepthKey.self,value:work.activeSession != nil)}
     private var mainContent:some View {
         VStack(spacing:0) {
-
+            header
             if let a=work.agent,let sid=work.activeSession {
                 if work.visible(model,agent:a.id,session:sid) {detail(a,sid)}
                 else {protectedView(a,sid)}
             } else {workbenchList}
         }.background(Color.chatPaper)
-        .safeAreaInset(edge:.top,spacing:0){header}
     }
     private var observedContent:some View {
         mainContent
@@ -157,12 +157,13 @@ struct NexusWorkbenchView:View {
     }
     private var header:some View {
         ZStack(alignment:.top){
-            NexusChatTopMaterial(height:68)
+            NexusChatTopMaterial(height:68).allowsHitTesting(false).accessibilityHidden(true)
             if work.activeSession != nil {
                 HStack(spacing:10){
-                    Button{work.selectSession(nil)}label:{
+                    Button{detailFocused=false;work.selectSession(nil)}label:{
                         Image(systemName:"chevron.left").font(.body.weight(.semibold)).frame(width:44,height:44)
                             .nexusControlGlass(radius:22)
+                            .contentShape(Rectangle())
                     }.accessibilityLabel("返回会话列表").accessibilityIdentifier("workbench.return")
                     VStack(alignment:.leading,spacing:3){
                         Text(activeTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -849,6 +850,11 @@ struct NexusWorkbenchView:View {
             }.refreshable{await work.refreshState(model)}
             .accessibilityIdentifier("workbench.transcript")
             .scrollDismissesKeyboard(.interactively)
+            .simultaneousGesture(DragGesture(minimumDistance:20).onEnded{ value in
+                // A short transcript may have no scrollable content; a downward
+                // swipe must still dismiss a focused composer without sending it.
+                if detailFocused && value.translation.height > 24 && abs(value.translation.height) > abs(value.translation.width) { detailFocused=false }
+            })
             #if os(iOS)
             .scrollBounceBehavior(.always,axes:.vertical)
             #endif
@@ -1106,6 +1112,7 @@ struct NexusWorkbenchView:View {
     private func detailTextField(_ a:NexusWorkbenchAgent)->some View {
         TextField("在 "+a.name+" 上工作",text:$work.draft,axis:.vertical).font(.body)
             .multilineTextAlignment(work.draft.isEmpty ? .center:.leading).lineLimit(1...5).padding(.vertical,6)
+            .focused($detailFocused)
             .accessibilityIdentifier("workbench.detail.text")
     }
     @ViewBuilder private func composerSendButton(_ a:NexusWorkbenchAgent)->some View {

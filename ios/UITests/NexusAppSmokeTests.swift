@@ -36,6 +36,7 @@ final class NexusAppSmokeTests:XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "模拟器 hermes 回执")).firstMatch.waitForExistence(timeout:15))
         XCTAssertTrue(element(app,"workbench.detail.text").exists)
         tap(app,"workbench.return")
+        XCTAssertTrue(app.buttons["workbench.web"].waitForExistence(timeout:10),"Back must return to the workbench list")
         tap(app,"workbench.filter.dsh")
         XCTAssertTrue(element(app,"workbench.row.dsh.fixture-dsh").waitForExistence(timeout:15))
         XCTAssertFalse(element(app,"workbench.row.hermes.fixture-hermes").exists)
@@ -82,6 +83,7 @@ final class NexusAppSmokeTests:XCTestCase {
         XCTAssertTrue(element(app,"workbench.detail.text").waitForExistence(timeout:20))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "模拟器已收到新消息")).firstMatch.waitForExistence(timeout:25))
         tap(app,"workbench.return")
+        XCTAssertTrue(app.buttons["workbench.web"].waitForExistence(timeout:10),"Back must return to list after creating")
         XCTAssertTrue(element(app,"workbench.row.hermes.fixture-created-hermes").waitForExistence(timeout:15))
     }
     private func openHubTool(_ app:XCUIApplication,_ id:String,_ label:String) {
@@ -119,10 +121,16 @@ final class NexusAppSmokeTests:XCTestCase {
     func testHealthLocalControlsWithoutSharing() {
         let app=launchFixture()
         openHubTool(app,"hub.health","健康")
+        XCTAssertTrue(app.navigationBars["健康"].waitForExistence(timeout:15))
+        XCTAssertTrue(app.buttons["先连接睡眠"].exists,"Fresh simulator must not imply health authorization")
+        XCTAssertTrue(app.buttons["浏览全部健康类别"].exists)
+        app.buttons["浏览全部健康类别"].tap()
+        tap(app,"health.category.睡眠")
         XCTAssertTrue(element(app,"health.range").waitForExistence(timeout:15))
         let month=app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "30")).firstMatch
         XCTAssertTrue(month.waitForExistence(timeout:10));month.tap()
         XCTAssertTrue(element(app,"health.endDate").exists)
+        XCTAssertTrue(month.isSelected,"30-day range must actually be selected")
         attachScreen(app,"audit-health-local")
         // Do not grant real Apple authorization or upload health records.
     }
