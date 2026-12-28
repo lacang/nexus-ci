@@ -4,10 +4,10 @@ import XCTest
 
 final class NexusWorkbenchBuild46Tests: XCTestCase {
     private let aid=String(repeating:"a",count:32)
-    private let hash=String(repeating:"b",count:64)
+    private let fixtureDigest=String(repeating:"b",count:64)
     private func picture(_ agent:String="hermes",_ session:String="s-1",_ id:String?=nil,_ size:Int=120)->[String:Any] {
         ["id":id ?? aid,"name":"图片.jpg","kind":"image","media_type":"image/jpeg","agent":agent,"session_id":session,
-         "size":size,"sha256":hash,"download_url":"https://untrusted.invalid/other","server_path":"/private/path"]
+         "size":size,"sha256":fixtureDigest,"download_url":"https://untrusted.invalid/other","server_path":"/private/path"]
     }
     private func decode<T:Decodable>(_ type:T.Type,_ dictionary:[String:Any])throws->T {
         try JSONDecoder().decode(type,from:JSONSerialization.data(withJSONObject:dictionary))
