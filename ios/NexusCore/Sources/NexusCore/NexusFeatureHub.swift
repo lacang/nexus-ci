@@ -172,7 +172,9 @@ struct NexusFeatureHub: View {
             .navigationTitle("功能中心")
             .searchable(text: $query, prompt: "搜索工具")
             .scrollDismissesKeyboard(.interactively)
+            #if os(iOS)
             .scrollBounceBehavior(.always, axes:.vertical)
+            #endif
             .background(NexusSharedBackdrop())
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
