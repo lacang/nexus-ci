@@ -338,7 +338,7 @@ struct NexusFeatureHub: View {
                 Color.clear.frame(width:max(44,g.points(100)),height:g.searchHeight)
                     .allowsHitTesting(false).accessibilityHidden(true)
             } else {
-                Button {query=""} label:{Image(systemName:"xmark.circle.fill")
+                Button {query="";searchFocused=false} label:{Image(systemName:"xmark.circle.fill")
                     .foregroundStyle(Color.nexusTextSecondary)
                     .frame(width:max(44,g.points(100)),height:g.searchHeight).contentShape(Rectangle())
                 }.accessibilityLabel("清空搜索").buttonStyle(NexusPressStyle())

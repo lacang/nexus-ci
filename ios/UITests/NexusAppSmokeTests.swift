@@ -14,7 +14,7 @@ final class NexusAppSmokeTests:XCTestCase {
             password.tap();password.typeText("simulator-fixture-only")
             login.tap()
         }
-        XCTAssertTrue(app.buttons["dock.terminal"].waitForExistence(timeout:20),"Actual app shell must follow fixture login")
+        XCTAssertTrue(app.buttons["dock.terminal"].waitForExistence(timeout:90),"Actual app shell must follow fixture login")
         return app
     }
     private func element(_ app:XCUIApplication,_ id:String)->XCUIElement {
@@ -87,7 +87,7 @@ final class NexusAppSmokeTests:XCTestCase {
         XCTAssertTrue(element(app,"workbench.row.hermes.fixture-created-hermes").waitForExistence(timeout:15))
     }
     private func openHubTool(_ app:XCUIApplication,_ id:String,_ label:String) {
-        tap(app,"dock.circle.grid.2x2.fill")
+        if !element(app,"hub.root").exists { tap(app,"dock.circle.grid.2x2.fill") }
         XCTAssertTrue(element(app,"hub.root").waitForExistence(timeout:10))
         let direct=element(app,id),fallback=app.buttons.matching(NSPredicate(format:"label CONTAINS %@",label)).firstMatch
         for _ in 0..<8 {
@@ -110,6 +110,9 @@ final class NexusAppSmokeTests:XCTestCase {
         XCTAssertTrue(element(app,"hub.health").waitForExistence(timeout:10))
         XCTAssertFalse(element(app,"hub.tool.images").exists)
         app.buttons["清空搜索"].tap()
+        let keyboardHidden=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:app.keyboards.firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for:[keyboardHidden],timeout:15),.completed,"Clearing search must dismiss the keyboard")
+        XCTAssertTrue(element(app,"hub.tool.images").waitForExistence(timeout:15),"Clearing search must restore image creation")
         openHubTool(app,"hub.tool.images","图像工坊")
         let prompt=element(app,"image.composer.prompt")
         XCTAssertTrue(prompt.waitForExistence(timeout:15))

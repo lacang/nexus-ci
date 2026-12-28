@@ -207,8 +207,54 @@ struct NexusImagesView: View {
         history=loaded.history;localGIFs=loaded.gifs;legacyIDs=Set(loaded.legacyIDs);libraryLoaded=true
     }
     var body:some View {
+        galleryScroll
+            .safeAreaInset(edge:.bottom,spacing:0){ imageComposerInset }
+        .navigationTitle("图像")
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.chatPaper.ignoresSafeArea())
+        #if os(iOS)
+        .searchable(text:$query,placement:.navigationBarDrawer(displayMode:.automatic),prompt:"搜索创作方案")
+        #else
+        .searchable(text:$query,prompt:"搜索创作方案")
+        #endif
+        .toolbar {
+            ToolbarItem(placement:.primaryAction) {
+                Button {
+                    loadProvider(activeProvider);showConfig=true
+                } label:{ Image(systemName:"slider.horizontal.3") }.accessibilityLabel("高级图像设置")
+            }
+        }
+        .onChange(of:query) { _,value in if !value.isEmpty {showInspiration=true} }
+        .task { await refreshLibrary() }
+        .task(id:NexusManagedImageScope.read(model)) {await refreshManagedRoute()}
+        .refreshable {await refreshLibrary();await refreshManagedRoute()}
+        .sheet(item:$selected,onDismiss:{ previous=nil;Task {await refreshLibrary()} }) { item in
+            imageEditor(item)
+        }
+        #if os(iOS)
+        .sheet(item:$descriptionDictation) { target in
+            NexusDictationSheet { words in
+                guard descriptionDictation?.id==target.id,target.accepts(model) else{return}
+                descriptionText=NexusImageDictationTarget.append(words,to:descriptionText)
+                descriptionDictation=nil
+            }
+        }
+        #endif
+        .sheet(isPresented:$showConfig,onDismiss:{apiKey=""}) { configuration }
+        .sheet(item:$selectedLocalGIF){gif in
+            if let model{NexusImageProjectPicker(model:model,gifURL:gif.url)}
+        }
+    }
+
+    private var galleryScroll:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:20) {
+                galleryHero
+                inspirationContent
+            }.padding(20)
+        }
+    }
+    @ViewBuilder private var galleryHero:some View {
                 Text("创作图像").font(.largeTitle.weight(.semibold))
                 Text("从一个想法开始，或找一点灵感。").font(.subheadline).foregroundStyle(.secondary)
                 if managedMode && confirmedManagedRoute==nil {
@@ -231,6 +277,8 @@ struct NexusImagesView: View {
                 Button {withAnimation(.easeInOut(duration:0.2)){showInspiration.toggle()}} label:{
                     HStack {Text("灵感与作品").font(.headline);Spacer();Image(systemName:showInspiration ? "chevron.up":"chevron.down")}
                 }.buttonStyle(.plain)
+    }
+    @ViewBuilder private var inspirationContent:some View {
                 if showInspiration {
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack {
@@ -261,9 +309,8 @@ struct NexusImagesView: View {
                     }
                 }
                 }
-            }.padding(20)
-        }
-        .safeAreaInset(edge:.bottom,spacing:0) {
+    }
+    private var imageComposerInset:some View {
             HStack {
                 TextField("描述一幅图像",text:$descriptionText,prompt:Text("描述一幅图像").foregroundColor(Color.nexusTextSecondary),axis:.vertical)
                     .lineLimit(1...4).textFieldStyle(.plain).accessibilityIdentifier("image.composer.prompt")
@@ -280,42 +327,20 @@ struct NexusImagesView: View {
                 // The inset reserves scrolling space; opaque backing prevents
                 // a photographic card showing through the input and reduces contrast loss.
                 .background { Color.chatPaper.ignoresSafeArea(edges:.bottom) }
-        }
-        .navigationTitle("图像")
-        .scrollDismissesKeyboard(.interactively)
-        .background(Color.chatPaper.ignoresSafeArea())
-        #if os(iOS)
-        .searchable(text:$query,placement:.navigationBarDrawer(displayMode:.automatic),prompt:"搜索创作方案")
-        #else
-        .searchable(text:$query,prompt:"搜索创作方案")
-        #endif
-        .toolbar {
-            ToolbarItem(placement:.primaryAction) {
-                Button {
-                    loadProvider(activeProvider);showConfig=true
-                } label:{ Image(systemName:"slider.horizontal.3") }.accessibilityLabel("高级图像设置")
-            }
-        }
-        .onChange(of:query) { _,value in if !value.isEmpty {showInspiration=true} }
-        .task { await refreshLibrary() }
-        .task(id:NexusManagedImageScope.read(model)) {await refreshManagedRoute()}
-        .refreshable {await refreshLibrary();await refreshManagedRoute()}
-        .sheet(item:$selected,onDismiss:{ previous=nil;Task {await refreshLibrary()} }) { item in
-            NexusImageEditor(template:item,endpoint:managedMode ? "":activeProvider.endpoint,editsEndpoint:managedMode ? "":activeProvider.edits,modelName:managedMode ? (confirmedManagedRoute?.model ?? ""):activeProvider.model,initial:descriptionText,defaults:options,previous:previous,model:model,credentialKey:managedMode ? "managed."+(confirmedManagedRoute?.route_id ?? "unavailable"):activeProvider.keyName,estimatedUnitPrice:managedMode ? nil:activeProvider.pricePerImage,currency:activeProvider.currency,jobSettings:managedMode ? nil:activeProvider.jobs,featureLimits:managedMode ? nil:activeProvider.limits,managedMode:managedMode,managedRoute:confirmedManagedRoute)
-        }
-        #if os(iOS)
-        .sheet(item:$descriptionDictation) { target in
-            NexusDictationSheet { words in
-                guard descriptionDictation?.id==target.id,target.accepts(model) else{return}
-                descriptionText=NexusImageDictationTarget.append(words,to:descriptionText)
-                descriptionDictation=nil
-            }
-        }
-        #endif
-        .sheet(isPresented:$showConfig,onDismiss:{apiKey=""}) { configuration }
-        .sheet(item:$selectedLocalGIF){gif in
-            if let model{NexusImageProjectPicker(model:model,gifURL:gif.url)}
-        }
+    }
+    private func imageEditor(_ item:NexusImageTemplate)->NexusImageEditor {
+        let provider=activeProvider
+        let route=confirmedManagedRoute
+        let managed=managedMode
+        let endpoint=managed ? "" : provider.endpoint
+        let edits=managed ? "" : provider.edits
+        let modelName=managed ? (route?.model ?? "") : provider.model
+        let key=managed ? "managed."+(route?.route_id ?? "unavailable") : provider.keyName
+        return NexusImageEditor(template:item,endpoint:endpoint,editsEndpoint:edits,modelName:modelName,
+            initial:descriptionText,defaults:options,previous:previous,model:model,credentialKey:key,
+            estimatedUnitPrice:managed ? nil:provider.pricePerImage,currency:provider.currency,
+            jobSettings:managed ? nil:provider.jobs,featureLimits:managed ? nil:provider.limits,
+            managedMode:managed,managedRoute:route)
     }
     private var configuration: some View {
         NavigationStack {
