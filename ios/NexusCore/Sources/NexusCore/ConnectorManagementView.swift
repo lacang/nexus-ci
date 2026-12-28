@@ -528,7 +528,7 @@ struct ConnectorManagementView: View {
             handoffs=pendingDirectory?.items ?? [];handoffSupported=pendingDirectory != nil
         } catch {
             if generation==ticket,origin==start {
-                error="无法核实服务器连接器状态。";directory=nil;directoryOrigin=""
+                self.error="无法核实服务器连接器状态。";directory=nil;directoryOrigin=""
                 handoffs=[];handoffSupported=false
             }
         }
@@ -606,7 +606,7 @@ struct ConnectorManagementView: View {
                 }
             }
         } catch {
-            if current() {error="服务器未确认操作或授权已变化，请重新核对。"}
+            if current() {self.error="服务器未确认操作或授权已变化，请重新核对。"}
         }
         guard current() else{return}
         busy=false

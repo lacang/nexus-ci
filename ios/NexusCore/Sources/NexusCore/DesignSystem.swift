@@ -462,8 +462,6 @@ public struct MarkdownText: View {
     @AppStorage("nexus.readingSize") private var readingSize = 0
     @AppStorage("nexus.readingSpacing") private var readingSpacing = 1
     @Environment(\.nexusChatGeometry) private var conversationGeometry
-    @Environment(\.colorSchemeContrast) private var chatContrast
-    private var referencePink:Bool { conversationGeometry != nil && NexusDotSurface.usesReferencePink(pigment:NexusThemePalette.activePigment,increasedContrast:chatContrast == .increased) }
     public init(_ text: String, workbenchCompact:Bool=false) { self.text = text; self.workbenchCompact = workbenchCompact }
     public var body: some View {
         let blocks = parseMarkdownBlocks(text)
@@ -701,6 +699,8 @@ public struct ChatMessageBubble: View {
     public let message: ChatMessage
     @State private var localRating = 0
     @Environment(\.nexusChatGeometry) private var conversationGeometry
+    @Environment(\.colorSchemeContrast) private var chatContrast
+    private var referencePink:Bool { conversationGeometry != nil && NexusDotSurface.usesReferencePink(pigment:NexusThemePalette.activePigment,increasedContrast:chatContrast == .increased) }
     public var onAttachment: ((AttachmentItem) -> Void)?
     public var onEditUserMessage: ((String) -> Void)?
     public var ratingKey: String?
