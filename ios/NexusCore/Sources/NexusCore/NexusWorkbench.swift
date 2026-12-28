@@ -192,6 +192,25 @@ struct NexusWorkbenchTurnFence {
     private func boundedCandidates(in history:[NexusWorkbenchMessage])->[NexusWorkbenchMessage] {
         (boundUserAndFollowing(history)?.1 ?? []).filter{$0.role=="assistant"}
     }
+    // Resolve only a finished/closed stream to an unambiguous durable assistant row.
+    // Observed scoped identity is strongest; request ID and chronological fence
+    // are fallbacks. Never match an older identical answer by text alone.
+    func canonical(in history:[NexusWorkbenchMessage],stream:String)->NexusWorkbenchMessage? {
+        guard terminal || streamClosed else{return nil}
+        let assistants=history.filter{$0.role=="assistant" && $0.stableKey != nil}
+        if let scoped=observedAssistantScopedID {
+            let matches=assistants.filter{$0.scoped_id==scoped && represents($0,stream:stream)}
+            return matches.count==1 ? matches.first:nil
+        }
+        if let observed=observedAssistantID {
+            let matches=assistants.filter{$0.id?.stringValue==observed && represents($0,stream:stream)}
+            return matches.count==1 ? matches.first:nil
+        }
+        let exact=assistants.filter{$0.request_id?.lowercased()==requestID.lowercased()}
+        let candidates=exact.isEmpty ? boundedCandidates(in:history):exact
+        let matching=candidates.filter{represents($0,stream:stream)}
+        return matching.count==1 ? matching.first:nil
+    }
     func unrenderedStream(in history:[NexusWorkbenchMessage],stream:String)->String {
         if reconciled || canonical(in:history,stream:stream) != nil{return ""}
         if terminal || streamClosed {
