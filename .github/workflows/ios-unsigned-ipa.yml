@@ -52,7 +52,7 @@ jobs:
           echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
   build:
     needs: guard
-    if: needs.guard.outputs.skip != 'true'
+    if: ${{ false }} # paused by owner; do not build while revisions continue
     runs-on: macos-26
     timeout-minutes: 40
     steps:
