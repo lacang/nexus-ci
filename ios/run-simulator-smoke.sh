@@ -27,7 +27,7 @@ xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b
 xcodegen generate
 xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug \
-  -destination "platform=iOS Simulator,id=$UDID" \
+  -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build-simulator \
   -parallel-testing-enabled NO -resultBundlePath "$OUT" \
   -only-testing:NexusUITests test
 echo "Simulator XCTest evidence: $OUT"

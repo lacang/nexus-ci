@@ -258,7 +258,7 @@ extension AppModel {
         dotPreparing = false
         dotStreaming = true
         dotPendingText = ""
-        dotSteps = []
+        dotSteps = []; dotStepTextOffsets = []
         dotPendingStatus = "正在思考…"
         dotError = nil
         Haptics.impact()
@@ -301,6 +301,7 @@ extension AppModel {
                     case "interrupted": dotPendingStatus = "本机调用已中断 · " + tool
                     default: dotPendingStatus = "工具状态未确认 · " + tool
                     }
+                    dotStepTextOffsets.append(dotPendingText.count)
                     dotSteps.append(dotPendingStatus)
                 case "done":
                     let final = [ev.text, ev.messageText, dotPendingText].compactMap { $0 }.first(where: { !$0.isEmpty }) ?? ""

@@ -826,65 +826,78 @@ public struct ChatMessageBubble: View {
     }
 }
 
-/// Real, ordered tool-event labels from the current response. This is a
-/// compact disclosure in the conversation tail, not a permanent toolbar or
-/// a claim that the number of records equals the number of completed tools.
-struct NexusLiveToolTrace: View {
-    let records: [String]
-    let currentStatus: String
-    @State private var expanded = false
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
-
-    private var latestSummary:String? {
-        guard let last=records.last,!last.isEmpty,last != currentStatus else { return nil }
-        return last
+/// Render observed events directly in the conversation, with a readable
+/// action and a semantic icon. The original status is available on tap.
+struct NexusToolTimeline {
+    static func split(_ text:String, offsets:[Int], count:Int)->(parts:[String],tail:String) {
+        let chars=Array(text)
+        var previous=0,parts=[String]()
+        for index in 0..<count {
+            let position=index<offsets.count ? offsets[index]:previous
+            let next=max(previous,min(chars.count,position))
+            parts.append(String(chars[previous..<next]))
+            previous=next
+        }
+        return (parts,String(chars[previous...]))
     }
-    var body: some View {
-        DisclosureGroup(isExpanded:$expanded) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment:.leading,spacing:8) {
-                        ForEach(Array(records.enumerated()),id:\.offset) { row in
-                            HStack(alignment:.top,spacing:NexusSpace.xs) {
-                                Text(String(row.offset+1)).monospacedDigit()
-                                    .font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
-                                Text(row.element).font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary)
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth:.infinity,alignment:.leading)
-                            }.id(row.offset)
+    static func presentation(_ original:String)->(label:String,icon:String) {
+        let phases:[(String,String)]=[("正在调用 ","正在"),("工具完成 · ","已完成："),("工具失败 · ","未完成："),("本机调用已中断 · ","已中断："),("工具状态未确认 · ","待核实：")]
+        let phase=phases.first{original.hasPrefix($0.0)}
+        let name=phase.map{String(original.dropFirst($0.0.count))} ?? original
+        let lower=name.lowercased()
+        let action:(String,String)
+        if lower.contains("github"){action=("查看 GitHub","chevron.left.forwardslash.chevron.right")}
+        else if lower.contains("web_search") || lower.contains("web.search") || lower.contains("search_web") || lower.contains("联网搜索"){action=("联网搜索","globe")}
+        else if lower.contains("search") || lower.contains("检索") || lower.contains("搜索"){action=("检索资料","magnifyingglass")}
+        else if lower.contains("memory") || lower.contains("记忆"){action=("读取记忆","book")}
+        else if lower.contains("file") || lower.contains("文件"){action=("处理文件","doc")}
+        else if lower.contains("terminal") || lower.contains("command") || lower.contains("exec") || lower.contains("命令"){action=("执行命令","terminal")}
+        else if lower.contains("image") || lower.contains("图片"){action=("处理图像","photo")}
+        else if lower.contains("browser") || lower.contains("浏览"){action=("访问网页","globe")}
+        else {action=(name.isEmpty ? "工具":name,"wrench.and.screwdriver")}
+        guard let phase else{return (action.0,action.1)}
+        return (phase.1+action.0,action.1)
+    }
+}
+
+struct NexusLiveToolTrace: View {
+    let records:[String]
+    let currentStatus:String
+    var textChunks:[String]=[]
+    @State private var expanded=Set<Int>()
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            ForEach(Array(records.enumerated()),id:\.offset) { row in
+                if textChunks.indices.contains(row.offset),!textChunks[row.offset].isEmpty {
+                    MarkdownText(textChunks[row.offset])
+                }
+                let info=NexusToolTimeline.presentation(row.element)
+                VStack(alignment:.leading,spacing:4) {
+                    Button {
+                        if expanded.contains(row.offset){expanded.remove(row.offset)}
+                        else{expanded.insert(row.offset)}
+                    } label:{
+                        HStack(alignment:.top,spacing:10) {
+                            Image(systemName:info.icon).font(.system(size:17))
+                                .frame(width:22,alignment:.center).accessibilityHidden(true)
+                            Text(info.label).font(NexusFont.callout)
+                                .fixedSize(horizontal:false,vertical:true)
+                                .frame(maxWidth:.infinity,alignment:.leading)
                         }
-                    }
-                    .padding(.vertical,4)
-                }
-                .frame(maxHeight:typeSize.isAccessibilitySize ? 220 : 130)
-                .onAppear {
-                    // Start at the last real event on explicit expansion.
-                    // Never force-scroll someone reading older records as new ones arrive.
-                    if !records.isEmpty { proxy.scrollTo(records.count-1,anchor:.bottom) }
-                }
-            }
-        } label: {
-            VStack(alignment:.leading,spacing:3) {
-                Label("工具记录 · \(records.count) 条",systemImage:"list.bullet")
-                    .font(NexusFont.callout.weight(.medium))
-                    .foregroundStyle(Color.nexusTextSecondary)
-                if !expanded,let latestSummary {
-                    Text(latestSummary).font(NexusFont.caption)
                         .foregroundStyle(Color.nexusTextSecondary)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .frame(minHeight:44,alignment:.leading)
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    .accessibilityIdentifier("chat.toolTrace.row.\(row.offset)")
+                    .accessibilityHint("点按查看原始工具回执")
+                    if expanded.contains(row.offset) {
+                        Text(row.element).font(NexusFont.caption)
+                            .foregroundStyle(Color.nexusTextSecondary)
+                            .textSelection(.enabled).padding(.leading,32)
+                    }
                 }
             }
-            .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
-            .contentShape(Rectangle())
-        }
-        .accessibilityIdentifier("chat.toolTrace")
-        .transaction { transaction in
-            if reduceMotion || reduceAppMotion {
-                transaction.animation=nil;transaction.disablesAnimations=true
-            }
-        }
+        }.accessibilityIdentifier("chat.toolTrace")
     }
 }
 

@@ -84,4 +84,111 @@ final class NexusAppSmokeTests:XCTestCase {
         tap(app,"workbench.return")
         XCTAssertTrue(element(app,"workbench.row.hermes.fixture-created-hermes").waitForExistence(timeout:15))
     }
+    private func openHubTool(_ app:XCUIApplication,_ id:String,_ label:String) {
+        tap(app,"dock.circle.grid.2x2.fill")
+        XCTAssertTrue(element(app,"hub.root").waitForExistence(timeout:10))
+        let direct=element(app,id),fallback=app.buttons.matching(NSPredicate(format:"label CONTAINS %@",label)).firstMatch
+        for _ in 0..<8 {
+            if direct.exists && direct.isHittable {direct.tap();return}
+            if fallback.exists && fallback.isHittable {fallback.tap();return}
+            app.swipeUp()
+        }
+        XCTFail("Hub action not reachable: "+label)
+    }
+    private func attachScreen(_ app:XCUIApplication,_ name:String) {
+        let capture=XCTAttachment(screenshot:app.screenshot());capture.name=name;capture.lifetime = .keepAlways
+        add(capture)
+    }
+    func testHubSearchAndImageComposer() {
+        let app=launchFixture()
+        tap(app,"dock.circle.grid.2x2.fill")
+        let search=app.textFields["hub.search"]
+        XCTAssertTrue(search.waitForExistence(timeout:10))
+        search.tap();search.typeText("HealthKit")
+        XCTAssertTrue(element(app,"hub.health").waitForExistence(timeout:10))
+        XCTAssertFalse(element(app,"hub.tool.images").exists)
+        app.buttons["清空搜索"].tap()
+        openHubTool(app,"hub.tool.images","图像工坊")
+        let prompt=element(app,"image.composer.prompt")
+        XCTAssertTrue(prompt.waitForExistence(timeout:15))
+        prompt.tap();prompt.typeText("Audit image prompt")
+        XCTAssertTrue(String(describing:prompt.value ?? "").contains("Audit image prompt"))
+        attachScreen(app,"audit-image-composer")
+        // Deliberately no paid image generation or actual provider call.
+    }
+    func testHealthLocalControlsWithoutSharing() {
+        let app=launchFixture()
+        openHubTool(app,"hub.health","健康")
+        XCTAssertTrue(element(app,"health.range").waitForExistence(timeout:15))
+        let month=app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "30")).firstMatch
+        XCTAssertTrue(month.waitForExistence(timeout:10));month.tap()
+        XCTAssertTrue(element(app,"health.endDate").exists)
+        attachScreen(app,"audit-health-local")
+        // Do not grant real Apple authorization or upload health records.
+    }
+    func testSkillAndConnectorStoreRoutes() {
+        let app=launchFixture()
+        openHubTool(app,"hub.tool.skills","技能商店")
+        tap(app,"skills.market.mySkills")
+        XCTAssertTrue(app.navigationBars["我的技能"].waitForExistence(timeout:12))
+        attachScreen(app,"audit-my-skills")
+        app.terminate()
+        let fresh=launchFixture()
+        openHubTool(fresh,"hub.tool.connectors","连接器商店")
+        XCTAssertTrue(fresh.staticTexts["连接器目录暂不可用"].waitForExistence(timeout:15))
+        fresh.buttons["搜索连接器"].tap()
+        XCTAssertTrue(fresh.textFields["搜索连接器"].waitForExistence(timeout:8))
+        attachScreen(fresh,"audit-connector-unavailable")
+        // A missing fixture endpoint must remain visibly unavailable.
+    }
+    func testSchedulesProjectsAndDevicesNavigation() {
+        var app=launchFixture()
+        openHubTool(app,"hub.tool.schedules","定时任务")
+        XCTAssertTrue(app.navigationBars["定时任务"].waitForExistence(timeout:15))
+        attachScreen(app,"audit-schedules")
+        app.terminate();app=launchFixture()
+        openHubTool(app,"hub.projects","工程")
+        XCTAssertTrue(app.navigationBars["工程"].waitForExistence(timeout:15))
+        attachScreen(app,"audit-projects")
+        app.terminate();app=launchFixture()
+        openHubTool(app,"hub.tool.devices","设备")
+        XCTAssertTrue(app.navigationBars["设备"].waitForExistence(timeout:15))
+        attachScreen(app,"audit-devices")
+    }
+    func testOrdinaryChatComposerAndModelPicker() {
+        let app=launchFixture()
+        tap(app,"dock.house")
+        let composer=element(app,"composer.text")
+        XCTAssertTrue(composer.waitForExistence(timeout:15))
+        composer.tap();composer.typeText("Unsent audit draft")
+        XCTAssertTrue(String(describing:composer.value ?? "").contains("Unsent audit draft"))
+        tap(app,"composer.attach")
+        XCTAssertTrue(app.buttons["照片"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["文件"].exists)
+        XCTAssertTrue(app.buttons["技能"].exists)
+        XCTAssertTrue(app.buttons["连接器"].exists)
+        attachScreen(app,"audit-ordinary-chat-attachments")
+        // No model selected and no production request is sent.
+    }
+
+    func testDocumentsProvidersSettingsAndOpsNavigation() {
+        var app=launchFixture()
+        openHubTool(app,"hub.tool.documents","资料空间")
+        XCTAssertTrue(app.navigationBars["资料空间"].waitForExistence(timeout:15))
+        attachScreen(app,"audit-documents")
+        app.terminate();app=launchFixture()
+        openHubTool(app,"hub.tool.providers","模型连接")
+        XCTAssertTrue(app.navigationBars["模型供应商"].waitForExistence(timeout:15))
+        attachScreen(app,"audit-providers")
+        app.terminate();app=launchFixture()
+        tap(app,"dock.circle.grid.2x2.fill")
+        tap(app,"hub.headerSettings")
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout:15))
+        attachScreen(app,"audit-settings")
+        app.terminate();app=launchFixture()
+        openHubTool(app,"hub.tool.ops","运维中心")
+        XCTAssertTrue(app.navigationBars["运维消息"].waitForExistence(timeout:15))
+        attachScreen(app,"audit-ops")
+    }
+
 }

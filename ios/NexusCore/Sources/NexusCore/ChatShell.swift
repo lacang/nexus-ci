@@ -663,6 +663,7 @@ struct DotChat: View {
                              status: model.dotPendingStatus, streaming: model.dotStreaming || model.dotPreparing,
                              conversationKey: model.dotSessionId.map { "dot:" + $0 },
                              liveToolRecords:model.dotStreaming ? model.dotSteps : [],
+                             liveToolTextOffsets:model.dotStreaming ? model.dotStepTextOffsets : [],
                              receiptModel:model, receiptContext:model.dotSessionId.map{NexusReceiptContext(scope:"hermes",session:$0,provider:false)},
                              bannerText:model.dotError,bannerRetry:{Task{await model.refreshVisibleDotHistory()}},
                              scrollTarget: findTarget, onEditUserMessage:draftEditAction, onSaveReply: saveReply) { item in
@@ -764,6 +765,7 @@ struct ConversationFeed: View {
     let streaming: Bool
     var conversationKey: String? = nil
     var liveToolRecords: [String] = []
+    var liveToolTextOffsets: [Int] = []
     var receiptModel: AppModel? = nil
     var receiptContext: NexusReceiptContext? = nil
     var bannerText: String? = nil
@@ -901,8 +903,13 @@ struct ConversationFeed: View {
             }.frame(maxWidth:.infinity,alignment:message.role=="user" ? .trailing:.leading)
         } else {
             VStack(alignment:.leading,spacing:8) {
-                if streaming && !liveToolRecords.isEmpty {NexusLiveToolTrace(records:liveToolRecords,currentStatus:status)}
-                NexusGrowingReply(text:pending,status:status,active:streaming)
+                if streaming && !liveToolRecords.isEmpty {
+                    let timeline=NexusToolTimeline.split(pending,offsets:liveToolTextOffsets,count:liveToolRecords.count)
+                    NexusLiveToolTrace(records:liveToolRecords,currentStatus:status,textChunks:timeline.parts)
+                    NexusGrowingReply(text:timeline.tail,status:status,active:streaming)
+                } else {
+                    NexusGrowingReply(text:pending,status:status,active:streaming)
+                }
             }
         }
     }

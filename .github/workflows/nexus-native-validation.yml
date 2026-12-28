@@ -1,4 +1,4 @@
-name: Nexus sanitized-client native validation
+name: Nexus sanitized-client full native audit
 on:
   push:
     branches: ["build/ios-validation-20261229"]
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   native:
     runs-on: macos-15-intel
-    timeout-minutes: 40
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - name: Record exact source and toolchain
@@ -59,7 +59,7 @@ jobs:
           xcrun simctl boot "$DEVICE" || xcrun simctl list devices | grep "$DEVICE" | grep Booted
           xcrun simctl bootstatus "$DEVICE" -b
           xcrun simctl install "$DEVICE" ios/build-simulator/Build/Products/Debug-iphonesimulator/Nexus.app
-          xcrun simctl launch "$DEVICE" com.tianshu.nexus | tee validation/simulator-launch.txt
+          xcrun simctl launch "$DEVICE" com.tianshu.nexus --nexus-ui-fixture -nexus.serverURL https://nexus-ui-fixture.invalid/nexus -nexus.biometric NO | tee validation/simulator-launch.txt
           sleep 10
           xcrun simctl io "$DEVICE" screenshot validation/simulator-first-screen.png
           xcrun simctl spawn "$DEVICE" launchctl list | grep 'com.tianshu.nexus' | tee validation/simulator-process.txt
@@ -72,7 +72,7 @@ jobs:
         working-directory: ios/NexusCore
         run: |
           set -o pipefail
-          swift test --filter '(NexusHealth|NexusWorkbench|NexusNativeWorkspaceRoute|NexusProjectPresentation|NexusTaskScheduleDecoding|NexusDotPixel|NexusAutomaticCapabilities|NexusVisionInput)' 2>&1 | tee ../../validation/swift-tests.log
+          swift test 2>&1 | tee ../../validation/swift-tests.log
       - name: Upload sanitized validation evidence
         if: always()
         uses: actions/upload-artifact@v4

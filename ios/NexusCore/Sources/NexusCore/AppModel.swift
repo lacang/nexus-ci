@@ -189,6 +189,7 @@ public final class AppModel: ObservableObject {
     @Published var dotCompletionStamp: Date?
     private var deferredLaunchLink: NexusDeferredLaunchLink?
     @Published var dotSteps = [String]()
+    @Published var dotStepTextOffsets = [Int]()
     @Published public var selectedTab: NexusTab = .dot { didSet { quick = false; showNativeWorkbench = false } }
     public func openDSHWebHub() {
         openDSHWebHub(agent:nil)
