@@ -363,15 +363,18 @@ final class NexusDictation: ObservableObject {
             }
             if !NexusAudioLease.isSystemManaged(boundAudioOwner) { try session.setActive(true) }
             ownsSession = true
+            guard session.isInputAvailable,session.sampleRate.isFinite,session.sampleRate>0,session.inputNumberOfChannels>0 else {throw URLError(.cannotDecodeContentData)}
             if duplex { try configureRoute(route, session: session) }
             let engine = AVAudioEngine()
             let input = engine.inputNode
             if duplex {
+                let hardwareFormat=input.inputFormat(forBus:0)
+                guard hardwareFormat.sampleRate.isFinite,hardwareFormat.sampleRate>0,hardwareFormat.channelCount>0 else {throw URLError(.cannotDecodeContentData)}
                 try input.setVoiceProcessingEnabled(true)
                 input.isVoiceProcessingAGCEnabled = true
             }
             let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else {
+            guard format.sampleRate.isFinite, format.sampleRate > 0, format.channelCount > 0 else {
                 throw URLError(.cannotDecodeContentData)
             }
             let target = router
@@ -582,6 +585,7 @@ struct NexusDictationSheet: View {
 
     var body: some View {
         NavigationStack {
+            ScrollView {
             VStack(spacing: 16) {
                 Picker("语音模式", selection: $rawMode) {
                     Text("语音转文字").tag(false)
@@ -596,7 +600,7 @@ struct NexusDictationSheet: View {
                     recordingControls
                 } else {
                     Image(systemName: dictation.active ? "waveform" : "mic").font(.system(size: 50)).foregroundStyle(Color.nexusAccent)
-                    TextEditor(text: $dictation.text).frame(minHeight: 140).nexusGlass(radius: 18)
+                    TextEditor(text: $dictation.text).scrollDismissesKeyboard(.interactively).frame(minHeight: 140).nexusGlass(radius: 18)
                     if let problem = dictation.problem { Text(problem).foregroundStyle(.red) }
                     Button(dictation.active ? "停止录入" : "开始语音录入") {
                         if dictation.active { dictation.stop() } else { Task { await dictation.start() } }
@@ -605,8 +609,9 @@ struct NexusDictationSheet: View {
                         .disabled(dictation.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Text("在本机识别为文字，确认后才加入草稿，不自动发送。").font(.caption).foregroundStyle(.secondary)
                 }
-                Spacer()
-            }.padding(20).navigationTitle("语音输入")
+                Spacer(minLength:12)
+            }.padding(20)
+            }.scrollDismissesKeyboard(.interactively).navigationTitle("语音输入")
                 .toolbar { ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dictation.stop(); recorder.discard(); dismiss() }
                 } }
@@ -692,7 +697,7 @@ struct NexusDictationSheet: View {
                     }
                 }
                 if !recorder.transcript.isEmpty {
-                    TextEditor(text: $recorder.transcript).frame(minHeight: 105).nexusGlass(radius: 18)
+                    TextEditor(text: $recorder.transcript).scrollDismissesKeyboard(.interactively).frame(minHeight: 105).nexusGlass(radius: 18)
                     Button("添加确认后的转写") { accept(recorder.transcript); dismiss() }
                         .disabled(recorder.transcribing)
                 }

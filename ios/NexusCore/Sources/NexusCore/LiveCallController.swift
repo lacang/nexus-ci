@@ -56,7 +56,9 @@ final class LiveCallController: ObservableObject, Identifiable {
         do {
             let result=try await model.client.decode(CloudVoices.self,path:"api/nexus/speech")
             guard active,!model.locked,privacyPermits,model.serverURL==serverAtStart,model.cookie==credentialAtStart else{return}
-            let premium=["seed-tts-2.0","seed-tts-3.0","doubao-seed-tts-3.0"]
+            // Hermes and model-bound calls have a distinct TTS 3.0 route.
+            // An older TTS resource is not a silent compatibility fallback.
+            let premium=["seed-tts-3.0","doubao-seed-tts-3.0"]
             cloudModelChoices=(result.resources ?? []).filter{premium.contains($0.id) && !$0.voices.isEmpty}
             // A server must disclose explicit premium model + speaker pairing.
             // Do not guess an old server's authorization or use system speech.
@@ -67,7 +69,7 @@ final class LiveCallController: ObservableObject, Identifiable {
                 voiceChoicesNote=cloudSpeechAllowed ? "" : "请选择音色并允许豆包按量合成。"
             } else {
                 cloudVoiceModel="";cloudVoices=[];nextCloudVoice=nil
-                voiceChoicesNote="服务器尚未开通豆包语音合成 2.0 或 3.0。通话不会使用系统音色。"
+                voiceChoicesNote="服务器尚未开通豆包语音合成 3.0。通话不会使用其他模型或系统音色。"
             }
         } catch {
             if active {cloudModelChoices=[];cloudVoiceModel="";cloudVoices=[];nextCloudVoice=nil;voiceChoicesNote="无法读取服务器语音配置。请检查连接。"}
@@ -115,7 +117,13 @@ final class LiveCallController: ObservableObject, Identifiable {
     private var subscriptions = Set<AnyCancellable>()
     private var engineTask: Task<Void, Never>?
     private var systemCall: NexusSystemCall?
+    // For CallKit, audio can start only from the system activation callback.
+    // An explicit app-only alternative can separately set this start gate.
     private var systemAudioActive = false
+    @Published private(set) var systemStartupFailed=false
+    @Published private(set) var canOfferAppAudio=false
+    @Published private(set) var systemMicrophoneDenied=false
+    @Published private(set) var usingAppAudio=false
     private var authorizationTask: Task<Void, Never>?
     private var started = false
     private var startedAt = Date()
@@ -341,14 +349,48 @@ final class LiveCallController: ObservableObject, Identifiable {
             onMute: { [weak self] muted in
                 self?.applySystemMute(muted) ?? false
             },
-            onFailure: { [weak self] in
+            onFailure: { [weak self] failure in
                 guard let self else {return}
-                let text="系统通话未能启动，请检查系统权限或重试。"
+                let text=failure.display
                 if self.mode == "quick" {self.q.error=text}
                 else if self.mode == "provider" {self.model.providerError=text}
                 else {self.model.dotError=text}
-                self.end(reason:text,stopRemote:false)
+                // Keep the failed-start screen reachable; no synthetic speech
+                // or automatic downgrade. A connected call is ended instead.
+                guard self.engineTask == nil, self.active else {
+                    self.end(reason:text,stopRemote:false);return
+                }
+                self.systemCall=nil;self.systemAudioActive=false
+                self.systemStartupFailed=true
+                self.canOfferAppAudio=failure.allowsAppAudio
+                self.systemMicrophoneDenied=failure.stage=="麦克风权限"
+                self.paused=true
+                self.notice=text
             })
+        systemCall?.begin()
+    }
+
+    /// Only an explicit button press can leave the failed CallKit path.
+    /// The same authenticated model and cloud TTS route are preserved.
+    func startAppCallAfterSystemFailure() {
+        guard active,systemStartupFailed,canOfferAppAudio,engineTask==nil,
+              !inBackground,!model.locked,model.authenticated,privacyPermits,modelRouteMatches,
+              NexusAudioLease.owns(id) else {return}
+        guard NexusSystemCall.appAudioAvailable else {
+            notice="系统通话仍在释放，稍后再试。";return
+        }
+        NexusAudioLease.unmarkSystemManaged(id)
+        systemStartupFailed=false;canOfferAppAudio=false;usingAppAudio=true
+        systemMicrophoneDenied=false
+        systemAudioActive=true;paused=false;audioSuspended=false
+        notice=nil
+        if mode == "quick" {q.error=nil}
+        else if mode == "provider" {model.providerError=nil}
+        else {model.dotError=nil}
+        engineTask=Task { [weak self] in
+            guard let self else {return}
+            await self.runCall()
+        }
     }
 
     /// A valid long-running SSE connection alone does not prove that the
@@ -485,8 +527,8 @@ final class LiveCallController: ObservableObject, Identifiable {
     }
 
     func allowBackground(_ allowed: Bool) {
-        guard !allowed || !privacyProtected else {
-            notice = "受保护会话不允许后台或锁屏通话。"
+        guard !allowed || (!privacyProtected && !usingAppAudio && systemAudioActive) else {
+            notice = "只有已连接、未受保护的系统通话允许后台或锁屏。"
             return
         }
         lifecycle.allowBackground(allowed)
@@ -546,6 +588,8 @@ final class LiveCallController: ObservableObject, Identifiable {
         return model.dotMessages
     }
     var phase: String {
+        if systemStartupFailed {return "系统通话未启动"}
+        if !systemAudioActive {return "正在启动系统通话"}
         if let issue = cloud.problem {return issue}
         if !cloudVoiceReady {return voiceCatalogLoading ? "正在读取豆包语音配置":"豆包语音尚未接通"}
         if let issue = input.problem { return issue }
@@ -573,8 +617,8 @@ final class LiveCallController: ObservableObject, Identifiable {
     }
     private func runCall() async {
         NexusReplyReader.shared.stop()
-        // A TTS failure falls back to Apple synthesis only for the not-yet-played
-        // text. Recognition stays local and no second billable API is requested.
+        // No Apple synthesis fallback. Recognition stays local and only
+        // cloud audio with the chosen TTS 3.0 route may play.
         cloud.unauthorized = { [weak self] in self?.model.handleUnauthorized() }
         cloud.canPlay = { [weak self] in
             guard let self else { return false }
@@ -1171,7 +1215,7 @@ final class LiveCallController: ObservableObject, Identifiable {
     }
 
     func toggleMicrophone() {
-        guard active, !inBackground, model.authenticated, !model.locked, privacyPermits else { return }
+        guard active,systemAudioActive,!systemStartupFailed,!inBackground, model.authenticated, !model.locked, privacyPermits else { return }
         Haptics.tick()
         if let systemCall {
             systemCall.requestMute(!paused) { [weak self] in self?.notice="系统未能切换麦克风，请重试。" }
@@ -1262,8 +1306,9 @@ final class LiveCallController: ObservableObject, Identifiable {
         cloud.canPlay = nil
         input.stop() // release the microphone synchronously before saving history
         if Self.audioOwner == id { Self.audioOwner = nil }
-        NexusAudioLease.release(id)
         systemCall?.end();systemCall=nil;systemAudioActive=false
+        systemStartupFailed=false;canOfferAppAudio=false;systemMicrophoneDenied=false;usingAppAudio=false
+        NexusAudioLease.release(id)
         subscriptions.removeAll()
         if !privacyProtected, let session = privacySession {
             let record = LocalVoiceCallRecord(id: id, started: startedAt, ended: Date(),

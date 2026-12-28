@@ -69,6 +69,7 @@ struct UnlockSheet: View {
                     .disabled(busy || password.isEmpty)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("口令确认")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -690,6 +691,7 @@ struct FileBrowserView: View {
                 }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle(mode.title)
         .toolbar {
             if mode.uploadPath != nil {

@@ -40,6 +40,11 @@ require(!NexusDockKeyboardPolicy.occludesBottom(keyboard:CGRect(x:60,y:250,width
 require(!NexusDockKeyboardPolicy.occludesBottom(keyboard:CGRect(x:0,y:844,width:390,height:314),bounds:window,bottomInset:34),"offscreen keyboard restores dock")
 require(!NexusDockKeyboardPolicy.occludesBottom(keyboard:.zero,bounds:window,bottomInset:34),"empty frame leaves dock")
 require(!NexusDockKeyboardPolicy.occludesBottom(keyboard:CGRect(x:400,y:500,width:200,height:344),bounds:window,bottomInset:34),"other window clipped")
+require(NexusDockKeyboardPolicy.visibility(previous:false,occludesBottom:true,settled:false),"opening keyboard hides dock immediately")
+require(NexusDockKeyboardPolicy.visibility(previous:true,occludesBottom:false,settled:false),"prospective hide leaves dock hidden until completion")
+require(NexusDockKeyboardPolicy.visibility(previous:true,occludesBottom:true,settled:true),"cancelled gesture keeps dock hidden")
+require(!NexusDockKeyboardPolicy.visibility(previous:true,occludesBottom:false,settled:true),"confirmed hide restores dock")
+require(!NexusDockKeyboardPolicy.visibility(previous:false,occludesBottom:false,settled:false),"floating keyboard never hides dock by itself")
 // Test the exact coordinates used by the animatable SwiftUI modifier.
 // Inputs between whole slots must be actual intermediate positions, not a
 // nearest-tab lookup. A cancelled press resolves to the prior selected tab.

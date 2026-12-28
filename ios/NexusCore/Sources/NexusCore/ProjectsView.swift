@@ -1,5 +1,40 @@
 import SwiftUI
 
+/// Server timestamps and archive dates are display-only and always numeric.
+enum NexusProjectDisplayDate {
+    static func numeric(_ raw:String?) -> String? {
+        guard let raw=raw?.trimmingCharacters(in:.whitespacesAndNewlines),!raw.isEmpty else{return nil}
+        if let value=Double(raw),value.isFinite{return numeric(value)}
+        if raw.range(of:#"^\d{4}-\d{2}-\d{2}$"#,options:.regularExpression) != nil{return raw}
+        let fractional=ISO8601DateFormatter()
+        fractional.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
+        let plain=ISO8601DateFormatter()
+        if let parsed=fractional.date(from:raw) ?? plain.date(from:raw){return numeric(parsed)}
+        if raw.range(of:#"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$"#,options:.regularExpression) != nil {
+            return raw.replacingOccurrences(of:"T",with:" ")
+        }
+        return nil
+    }
+    static func numeric(_ raw:Double) -> String? {
+        guard raw.isFinite,raw>0 else{return nil}
+        let seconds=raw>=100_000_000_000 ? raw/1000 : raw
+        guard seconds>=946684800,seconds<=4102444800 else{return nil}
+        return numeric(Date(timeIntervalSince1970:seconds))
+    }
+    static func numeric(_ value:JSONValue?) -> String? {
+        if let n=value?.doubleValue{return numeric(n)}
+        return numeric(value?.stringValue)
+    }
+    private static func numeric(_ date:Date)->String {
+        let format=DateFormatter()
+        format.locale=Locale(identifier:"en_US_POSIX")
+        format.calendar=Calendar(identifier:.gregorian)
+        format.timeZone = .current
+        format.dateFormat="yyyy-MM-dd HH:mm"
+        return format.string(from:date)
+    }
+}
+
 struct ProjectsView: View {
     @ObservedObject var model: AppModel
     @State private var query = ""
@@ -151,7 +186,10 @@ struct ProjectsView: View {
                     }
                 }
             }
-            .nexusGroupedList()
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color.nexusBackground)
+            .scrollDismissesKeyboard(.interactively)
             .nexusNavigationSurface()
             .navigationTitle("工程")
             .nexusGlobalToolbar(model)
@@ -189,13 +227,6 @@ struct ProjectV2Row: View {
                 if let goal = project.goal, !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(goal).font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary).lineLimit(2)
                 }
-                if let stage = project.stage, !stage.isEmpty {
-                    Label(stage, systemImage: "flag").font(NexusFont.caption.weight(.medium)).foregroundStyle(Color.nexusTextSecondary).lineLimit(1)
-                }
-                if let missing=project.missing_evidence,!missing.isEmpty {
-                    Label("本地证据路径缺失 · \(missing.count)",systemImage:"exclamationmark.triangle")
-                        .font(NexusFont.caption).foregroundStyle(Color.nexusWarning)
-                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: NexusSpace.sm) { metadata }
                     VStack(alignment: .leading, spacing: NexusSpace.xs) { metadata }
@@ -210,7 +241,7 @@ struct ProjectV2Row: View {
 
     @ViewBuilder private var metadata: some View {
         if let priority = project.priority, !priority.isEmpty { Text("优先级 \(priority)").font(NexusFont.caption).foregroundStyle(Color.nexusTextTertiary) }
-        if let updated = project.updated, !updated.isEmpty { Text("更新 \(updated)").font(NexusFont.caption).foregroundStyle(Color.nexusTextTertiary).lineLimit(1) }
+        if let updated = NexusProjectDisplayDate.numeric(project.updated) { Text("档案更新 \(updated)").font(NexusFont.caption).foregroundStyle(Color.nexusTextTertiary).lineLimit(1) }
     }
 
     private func names(_ list: [String?]?) -> String? {
@@ -241,6 +272,10 @@ struct ProjectDetailV2View: View {
     private var paneTitle:String {panes.indices.contains(pane) ? panes[pane] : panes[0]}
     @State private var taskEventsPending = false
     @State private var selectedDeliverable: SelectedDeliverable?
+    @State private var evidenceRefresh=UUID()
+    private enum ArchiveKind:String,CaseIterable {
+        case capabilities="能力",assets="资产",outcomes="成果",issues="问题"
+    }
 
     private struct Scope:Hashable { let server:String; let login:String; let project:String }
     private var scope:Scope? {
@@ -265,10 +300,18 @@ struct ProjectDetailV2View: View {
             }
             if let p = project {
                 identitySection(p)
-                if pane == 0 { overviewHeader(p); NexusProjectGovernanceView(model:model,projectID:projectId,filesPane:false); sevenSections(p) }
-                if pane == 4 { evidenceSection(p); secondarySection(p) }
+                if pane == 0 {
+                    NexusProjectGovernanceView(model:model,projectID:projectId,filesPane:false,refreshToken:evidenceRefresh)
+                    overviewHeader(p)
+                }
+                if pane == 4 {
+                    archiveProvenance(p)
+                    evidenceSection(p); secondarySection(p)
+                }
                 if pane == 2 {
-                NexusProjectGovernanceView(model:model,projectID:projectId,filesPane:true)
+                NexusProjectGovernanceView(model:model,projectID:projectId,filesPane:true,refreshToken:evidenceRefresh)
+                archiveSection(p,.assets)
+                archiveSection(p,.outcomes)
                 Section("文字资料") {
                     NavigationLink { NexusDocumentsView(model:model,projectScope:projectId) } label: {
                         Label("本机文字资料",systemImage:"doc.text")
@@ -297,21 +340,21 @@ struct ProjectDetailV2View: View {
                     }
                     relatedTasksSection
                 }
-                if let src = p.source, !src.isEmpty {
-                    Section {
-                        KeyValueRow("来源", src)
-                        if let f = detail?.fetched_at { KeyValueRow("读取时间", nexusClock(f)) }
-                    }
-                }
             } else if error == nil && !loading {
                 Section {
                     EmptyStateView("工程不存在", systemImage: "questionmark.circle", description: "服务端未返回该工程。")
                 }
             }
         }
-        .nexusGroupedList()
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Color.nexusBackground)
+        .scrollDismissesKeyboard(.interactively)
         .nexusNavigationSurface()
-        .navigationTitle("工程详情")
+        .navigationTitle(project?.displayName ?? "工程")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         // This is a real native safe-area inset, not an overlay covering rows.
         // All five project panes remain available while browsing long records.
         .safeAreaInset(edge:.top,spacing:0) {
@@ -322,7 +365,7 @@ struct ProjectDetailV2View: View {
         }
         .refreshable { await load(force: true) }
         .task(id:scope) {
-            request=nil; displayed=nil; detail=nil; error=nil; selectedDeliverable=nil; taskEventsPending=false
+            request=nil; displayed=nil; detail=nil; error=nil; selectedDeliverable=nil; taskEventsPending=false;evidenceRefresh=UUID()
             await load(force:true)
         }
         .onChange(of:model.lastEventSeq) { _ in
@@ -354,193 +397,158 @@ struct ProjectDetailV2View: View {
                 }
                 .accessibilityLabel("工程内容").accessibilityValue(paneTitle)
             } else {
-                Picker("工程内容",selection:$pane) {
-                    ForEach(panes.indices,id:\.self) {index in Text(panes[index]).tag(index)}
-                }.pickerStyle(.segmented)
+                HStack(spacing:4) {
+                    ForEach(panes.indices,id:\.self) { index in
+                        Button {
+                            pane=index
+                        } label:{
+                            Text(panes[index]).font(.subheadline.weight(pane==index ? .semibold:.regular))
+                                .foregroundStyle(pane==index ? Color.nexusTextPrimary:Color.nexusTextSecondary)
+                                .frame(maxWidth:.infinity,minHeight:44)
+                                .background(Capsule().fill(pane==index ? Color.nexusGroupedFill.opacity(0.65):Color.clear))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .accessibilityAddTraits(pane==index ? [.isSelected]:[])
+                    }
+                }
             }
         }
-        .padding(6)
-        .nexusControlGlass(radius:22,interactive:false)
-        .padding(.horizontal,NexusSpace.md).padding(.vertical,4)
+        .padding(.horizontal,NexusSpace.md).padding(.vertical,3)
+        .background(Color.nexusBackground)
         .accessibilityIdentifier("project.panes")
     }
 
     private func identitySection(_ p:ProjectV2) -> some View {
         Section {
-            Group {
-                if typeSize.isAccessibilitySize {
-                    VStack(alignment:.leading,spacing:NexusSpace.xs) {
-                        identityTitle(p)
-                        identityActions(p)
-                    }
-                } else {
-                    ViewThatFits(in:.horizontal) {
-                        HStack(spacing:NexusSpace.sm) {
-                            identityTitle(p)
-                            Spacer(minLength:0)
-                            identityActions(p)
-                        }
-                        VStack(alignment:.leading,spacing:NexusSpace.xs) {
-                            identityTitle(p)
-                            identityActions(p)
-                        }
-                    }
+            HStack(spacing:NexusSpace.sm) {
+                if let status=p.status,!status.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    Label("档案 · "+status,systemImage:"circle.fill").font(.subheadline.weight(.medium))
+                        .foregroundStyle(NexusTone.status(status).color)
+                } else {Text("档案状态未确认").foregroundStyle(.secondary)}
+                if let priority=p.priority,!priority.isEmpty {
+                    Text(priority).font(.caption).foregroundStyle(.secondary)
                 }
-            }
-            .frame(maxWidth:.infinity,alignment:.leading)
-            .id("project.identity")
+                Spacer(minLength:4)
+                Menu {NexusProjectShelfActions(model:model,shelf:shelf,project:p.id,server:model.serverURL,login:model.cookie)}
+                    label:{NexusControlIcon(symbol:"ellipsis",size:18).nexusControlGlass(radius:22)}
+                    .buttonStyle(.borderless).accessibilityLabel("本机显示与归档")
+                    .accessibilityIdentifier("project.shelfActions")
+            }.id("project.identity")
+                .listRowSeparator(.hidden)
         }
     }
 
-    private func identityTitle(_ p:ProjectV2) -> some View {
-        HStack(spacing:NexusSpace.sm) {
-            NexusGlyph(symbol:NexusProjectShelf.resolvedSymbol(project:p.id,
-                customSymbol:shelf.entry(shelf.key(server:model.serverURL,project:p.id)).symbol),size:24)
-                .foregroundStyle(Color.nexusAccent).accessibilityHidden(true)
-            VStack(alignment:.leading,spacing:3) {
-                Text(p.displayName).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                Text(p.id).font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary)
-                    .textSelection(.enabled)
-            }
+    private func archiveCount(_ p:ProjectV2,_ kind:ArchiveKind)->Int? {
+        switch kind {
+        case .capabilities:return p.capabilities?.count
+        case .assets:return p.assets?.count
+        case .outcomes:return p.outcomes?.count
+        case .issues:return p.issues?.count
         }
     }
-
-    private func identityActions(_ p:ProjectV2) -> some View {
-        HStack(spacing:NexusSpace.xs) {
-            if let status=p.status,!status.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                StatusPill(status,tone:NexusTone.status(status))
-            } else {StatusPill("状态未核实",tone:.neutral)}
-            Menu {NexusProjectShelfActions(model:model,shelf:shelf,project:p.id,server:model.serverURL,login:model.cookie)}
-                label:{
-                    NexusControlIcon(symbol:"slider.horizontal.3",size:17)
-                        .nexusControlGlass(radius:22)
-                }
-                .buttonStyle(.borderless).accessibilityLabel("本机显示与归档")
-                .accessibilityIdentifier("project.shelfActions")
+    private func archiveIcon(_ kind:ArchiveKind)->String {
+        switch kind {
+        case .capabilities:return "sparkles"
+        case .assets:return "doc.on.doc"
+        case .outcomes:return "checkmark.seal"
+        case .issues:return "exclamationmark.circle"
         }
     }
-
-    private func overviewHeader(_ p: ProjectV2) -> some View {
-        Section {
-            VStack(alignment: .leading, spacing: NexusSpace.md) {
-                if let goal = p.goal, !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(goal).font(NexusFont.body).foregroundStyle(Color.nexusTextPrimary).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("尚未获取工程目标").font(NexusFont.callout).foregroundStyle(Color.nexusTextSecondary)
+    @ViewBuilder private func overviewHeader(_ p:ProjectV2) -> some View {
+        if let outcomes=p.outcomes,!outcomes.isEmpty {
+            Section("已记录成果（档案）"){
+                ForEach(Array(outcomes.prefix(3))){item in
+                    archiveItem(title:item.name ?? "成果",detail:nil,evidence:item.evidence)
                 }
-                if let stage = p.stage, !stage.isEmpty { Label(stage, systemImage: "flag").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary) }
-                if let priority = p.priority, !priority.isEmpty { Label("优先级 \(priority)", systemImage: "exclamationmark.circle").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary) }
-                if let updated = p.updated, !updated.isEmpty { Text("更新 \(updated)").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary) }
-                if let missing=p.missing_evidence {
-                    Label(missing.isEmpty ? "未报告本地证据路径缺失" : "服务端报告 \(missing.count) 条本地证据路径缺失，见记录",
-                        systemImage:missing.isEmpty ? "info.circle" : "exclamationmark.triangle")
-                        .font(NexusFont.caption).foregroundStyle(missing.isEmpty ? Color.nexusTextSecondary : Color.nexusWarning)
-                } else {
-                    Text("未返回本地证据路径核对结果。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+            }
+        }
+        if let issues=p.issues,!issues.isEmpty {
+            Section("已记录问题（档案）"){
+                ForEach(Array(issues.prefix(3))){item in
+                    archiveItem(title:item.title ?? "问题",detail:item.detail,evidence:item.evidence)
                 }
-                if let aliases = p.aliases, !aliases.isEmpty { KeyValueRow("别名", aliases.joined(separator: "、")) }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: NexusSpace.sm)], spacing: NexusSpace.sm) {
-                    NexusMetricTile(label: "能力", value: p.capabilities?.count, symbol: "sparkles", tone: .info)
-                    NexusMetricTile(label: "资产", value: p.assets?.count, symbol: "shippingbox", tone: .neutral)
-                    NexusMetricTile(label: "成果", value: p.outcomes?.count, symbol: "checkmark.seal", tone: .success)
-                    NexusMetricTile(label: "问题", value: p.issues?.count, symbol: "exclamationmark.circle", tone: .warning)
+            }
+        }
+        Section("工程档案") {
+            ForEach(ArchiveKind.allCases,id:\.rawValue){kind in
+                NavigationLink {
+                    List {
+                        if let current=project,current.id==p.id {archiveSection(current,kind)}
+                    }
+                        .listStyle(.plain).scrollContentBackground(.hidden)
+                        .background(Color.nexusBackground)
+                        .navigationTitle(kind.rawValue)
+                } label:{
+                    HStack {
+                        Label(kind.rawValue,systemImage:archiveIcon(kind))
+                        Spacer()
+                        Text(archiveCount(p,kind).map{String($0)} ?? "未获取")
+                            .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    }.frame(minHeight:44)
+                }.accessibilityIdentifier("project.archive."+kind.rawValue)
+            }
+            if let date=NexusProjectDisplayDate.numeric(p.updated) {
+                Text("档案更新 "+date+"；不代表最新构建或部署")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        if let steps=p.next_actions,!steps.isEmpty {
+            Section("下一步（档案）") {
+                ForEach(steps){item in
+                    archiveItem(title:item.action ?? "下一步",detail:nil,evidence:item.evidence)
                 }
-            }.padding(.vertical, NexusSpace.sm)
+            }
+        }
+        if let goal=p.goal,!goal.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            Section("工程目标"){Text(goal).font(.body).fixedSize(horizontal:false,vertical:true)}
         }
     }
-
-    @ViewBuilder
-    private func sevenSections(_ p: ProjectV2) -> some View {
-        Section("能力") {
-            let items = p.capabilities ?? []
-            if items.isEmpty {
-                Text(p.capabilities == nil ? "未获取到能力记录" : "档案返回空能力列表")
-                    .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
-            } else {
-                ForEach(items) { item in
-                    capabilityRow(name: item.name, detail: item.detail, evidence: item.evidence)
-                }
-            }
-        }
-        Section("资产") {
-            let items = p.assets ?? []
-            if items.isEmpty {
-                Text(p.assets == nil ? "未获取到资产记录" : "档案返回空资产列表")
-                    .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
-            } else {
-                ForEach(items) { item in
-                    VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                        HStack(spacing: NexusSpace.xs) {
-                            Text(item.name ?? "资产").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
-                            if let kind = item.kind, !kind.isEmpty { StatusPill(kind, tone: .neutral) }
-                        }
-                        if let loc = item.location, !loc.isEmpty { evidenceLine(loc) }
-                        if let ev = item.evidence, !ev.isEmpty { evidenceLine(ev) }
+    @ViewBuilder private func archiveSection(_ p:ProjectV2,_ kind:ArchiveKind) -> some View {
+        Section(kind.rawValue) {
+            if archiveCount(p,kind)==nil {Text("尚未获得"+kind.rawValue+"记录").font(.subheadline).foregroundStyle(.secondary)}
+            else if archiveCount(p,kind)==0 {Text("此工程档案没有返回"+kind.rawValue+"记录").font(.subheadline).foregroundStyle(.secondary)}
+            else {
+                switch kind {
+                case .capabilities:
+                    ForEach(p.capabilities ?? []){item in
+                        archiveItem(title:item.name ?? "能力",detail:item.detail,evidence:item.evidence)
                     }
-                    .padding(.vertical, NexusSpace.xxs)
-                }
-            }
-        }
-        Section("成果") {
-            let items = p.outcomes ?? []
-            if items.isEmpty {
-                Text(p.outcomes == nil ? "未获取到成果记录" : "档案返回空成果列表")
-                    .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
-            } else {
-                ForEach(items) { item in
-                    VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                        Text(item.name ?? "成果").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
-                        if let ev = item.evidence, !ev.isEmpty { evidenceLine(ev) }
+                case .assets:
+                    ForEach(p.assets ?? []){item in
+                        archiveItem(title:item.name ?? "资产",detail:item.kind,evidence:item.evidence,location:item.location)
                     }
-                    .padding(.vertical, NexusSpace.xxs)
-                }
-            }
-        }
-        Section("问题") {
-            let items = p.issues ?? []
-            if items.isEmpty {
-                Text(p.issues == nil ? "未获取到问题记录" : "档案返回空问题列表")
-                    .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
-            } else {
-                ForEach(items) { item in
-                    VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                        Text(item.title ?? "问题").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
-                        if let d = item.detail, !d.isEmpty {
-                            Text(d).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
-                        }
-                        if let ev = item.evidence, !ev.isEmpty { evidenceLine(ev) }
+                case .outcomes:
+                    ForEach(p.outcomes ?? []){item in
+                        archiveItem(title:item.name ?? "成果",detail:nil,evidence:item.evidence)
                     }
-                    .padding(.vertical, NexusSpace.xxs)
-                }
-            }
-        }
-        Section("下一步") {
-            let items = p.next_actions ?? []
-            if items.isEmpty {
-                Text(p.next_actions == nil ? "未获取到下一步记录" : "档案返回空下一步列表")
-                    .font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary)
-            } else {
-                ForEach(items) { item in
-                    VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-                        Text(item.action ?? "下一步").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
-                        if let ev = item.evidence, !ev.isEmpty { evidenceLine(ev) }
+                case .issues:
+                    ForEach(p.issues ?? []){item in
+                        archiveItem(title:item.title ?? "问题",detail:item.detail,evidence:item.evidence)
                     }
-                    .padding(.vertical, NexusSpace.xxs)
                 }
             }
         }
     }
-
-    private func capabilityRow(name: String?, detail: String?, evidence: String?) -> some View {
-        VStack(alignment: .leading, spacing: NexusSpace.xxs) {
-            Text(name ?? "能力").font(NexusFont.footnote.weight(.medium)).foregroundStyle(Color.nexusTextPrimary)
-            if let d = detail, !d.isEmpty {
-                Text(d).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary).lineLimit(4)
+    @ViewBuilder private func archiveItem(title:String,detail:String?,evidence:String?,location:String?=nil) -> some View {
+        if (detail?.isEmpty==false) || (evidence?.isEmpty==false) || (location?.isEmpty==false){
+            DisclosureGroup {
+                if let detail,!detail.isEmpty {Text(detail).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)}
+                if let location,!location.isEmpty {evidenceLine(location)}
+                if let evidence,!evidence.isEmpty {evidenceLine(evidence)}
+            } label:{Text(title).font(.body).foregroundStyle(.primary).lineLimit(3)}
+        } else {Text(title).font(.body)}
+    }
+    private func archiveProvenance(_ p:ProjectV2) -> some View {
+        Section("历史档案与来源"){
+            KeyValueRow("工程标识",p.id)
+            if let aliases=p.aliases,!aliases.isEmpty {KeyValueRow("别名",aliases.joined(separator:"、"))}
+            if let date=NexusProjectDisplayDate.numeric(p.updated){KeyValueRow("档案更新",date)}
+            if let f=detail?.fetched_at,let date=NexusProjectDisplayDate.numeric(Double(f)){KeyValueRow("读取时间",date)}
+            if let stage=p.stage,!stage.isEmpty {
+                DisclosureGroup("原始阶段记录"){Text(stage).textSelection(.enabled)}
             }
-            if let ev = evidence, !ev.isEmpty { evidenceLine(ev) }
+            if let src=p.source,!src.isEmpty {DisclosureGroup("来源"){Text(src).font(.caption).textSelection(.enabled)}}
         }
-        .padding(.vertical, NexusSpace.xxs)
     }
 
     private func evidenceLine(_ text: String) -> some View {
@@ -614,7 +622,7 @@ struct ProjectDetailV2View: View {
                         Text(c.subject ?? "提交").font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
                         HStack(spacing: NexusSpace.xs) {
                             Text(c.hash ?? "未获取到").font(NexusFont.monoSmall).foregroundStyle(Color.nexusTextSecondary)
-                            Text("· \(nexusTimeAgoValue(c.at))").font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)
+                            if let date=NexusProjectDisplayDate.numeric(c.at){Text(date).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary)}
                         }
                     }
                     .padding(.vertical, NexusSpace.xxs)
@@ -658,7 +666,7 @@ struct ProjectDetailV2View: View {
                             VStack(alignment: .leading, spacing: NexusSpace.xxs) {
                                 Text(permitted ? (s.title ?? "未命名会话") : "受保护会话").font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary).lineLimit(1)
                                 if permitted {
-                                    Text("\(model.agentName(target.agent ?? "")) · \(nexusTimeAgo(s.updated_at))")
+                                    Text(model.agentName(target.agent ?? "")+(s.updated_at.flatMap{NexusProjectDisplayDate.numeric(Double($0))}.map{" · "+$0} ?? ""))
                                         .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                                 } else { Label("解锁后查看", systemImage: "lock").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary) }
                             }
@@ -682,7 +690,7 @@ struct ProjectDetailV2View: View {
 
     private var relatedTasksSection: some View {
         Section("匹配到的任务") {
-            Text("由服务端按工程关键词匹配，包含返回的活动及定时任务；不是人工确认的完整关联清单。")
+            Text("关键词匹配 · 关联尚未正式核验")
                 .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
             Button {
                 Task { await load(force:true) }
@@ -719,7 +727,7 @@ struct ProjectDetailV2View: View {
                                 }
                                 HStack(spacing:NexusSpace.xs) {
                                     Text(model.agentName(agent))
-                                    if let updated=parsed.updated {Text("· 更新 "+nexusTimeAgoValue(updated))}
+                                    if let updated=NexusProjectDisplayDate.numeric(parsed.updated) {Text("· 更新 "+updated)}
                                 }.font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                             }.frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
                                 .contentShape(Rectangle())
@@ -761,7 +769,7 @@ struct ProjectDetailV2View: View {
         defer {if request==id {loading=false;request=nil}}
         let r=await model.projectDetailV2(projectId, force:force)
         guard !Task.isCancelled, scope==expected, request==id else { return }
-        if let d=r.detail, d.project?.id==expected.project { detail=d; displayed=expected }
+        if let d=r.detail, d.project?.id==expected.project { detail=d; displayed=expected;evidenceRefresh=UUID() }
         else { detail=nil; displayed=nil }
         if let reason=r.error {
             error=(project == nil ? "" : "显示上次读取的工程，未刷新。") + reason

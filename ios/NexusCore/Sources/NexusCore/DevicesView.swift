@@ -70,7 +70,10 @@ struct DevicePanelView: View {
         switch deviceId {
         case "server": ServerPanelView(model: model)
         case "mac": MacPanelView(model: model)
-        default: GenericDevicePanelView(model: model, deviceId: deviceId)
+        case "zero", "mitv", "c152", "p4x": GenericDevicePanelView(model: model, deviceId: deviceId)
+        case "dsh", "hermes", "taiyi", "nexus": ServerPanelView(model: model)
+        case "dsh-mac", "dshmac": MacPanelView(model: model)
+        default: EmptyStateView("未确认设备目标", systemImage:"questionmark.circle",description:"该标识没有已验证设备接口。")
         }
     }
 }
@@ -115,30 +118,36 @@ struct ServerPanelView: View {
             }
             if let p = panel {
                 Section {
-                    NexusRuntimeSignal(online:p.online,fetched:p.fetched_at,values:[
-                        ("CPU",p.metrics?.cpu?.usage_pct),
-                        ("内存",nexusUsagePercent(used:p.metrics?.memory?.used,total:p.metrics?.memory?.total)),
-                        ("系统盘",p.metrics?.disk?.pct)
-                    ] + (p.storage ?? []).filter { $0.mount != "/" }.prefix(3).map { ($0.mount ?? "数据盘",$0.pct) },
+                    NexusRuntimeSignal(online:error == nil ? p.online : nil,fetched:p.fetched_at,values:dashboardMetrics(p),
                     receive:p.metrics?.network?.rx_rate,send:p.metrics?.network?.tx_rate,samples:cpuSamples)
                 }
+                Section("当前工作") { NexusDeviceWorkload(model:model,deviceId:"server") }
                 agentsSection(p)
-                servicesSection(p)
-                healthSection(p)
-                containersSection(p)
-                storageSection(p)
+                Section {
+                    DisclosureGroup("服务与接口详情") {
+                        servicesSection(p)
+                        healthSection(p)
+                        containersSection(p)
+                    }
+                    DisclosureGroup("资源与存储详情") {
+                        metricsSection(p)
+                        storageSection(p)
+                        backupsSection(p)
+                    }
+                    DisclosureGroup("主机技术详情") {
+                        cronSection(p)
+                        imagesSection(p)
+                        overviewSection(p)
+                    }
+                }
                 if !p.decodeWarnings.isEmpty {
                     Section { Text("部分数据暂不可读：\(p.decodeWarnings.map(nexusDeviceWarningLabel).joined(separator: "、"))。其余数据仍可查看。").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary) }
                 }
-                metricsSection(p)
-                backupsSection(p)
-                cronSection(p)
-                imagesSection(p)
                 Section("诊断") { DeviceHistoryLink(model:model,deviceId:"server") }
-                overviewSection(p)
             }
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
         .nexusNavigationSurface()
         .navigationTitle("云服务器")
         .modifier(DevicePanelRefresh(read: { force in await load(force: force) }))
@@ -199,16 +208,34 @@ struct ServerPanelView: View {
         do {
             let r: ServerPanel = try await model.client.decode(ServerPanel.self, path: "api/devices/server/panel" + (force ? "?force=true" : ""))
             guard latestRequest == request, !Task.isCancelled else { return }
+            if r.online != true { cpuSamples=[] }
             if r.online == true, r.fetched_at != panel?.fetched_at,
                let cpu = r.metrics?.cpu?.usage_pct, cpu.isFinite, cpu >= 0, cpu <= 100 {
                 cpuSamples = Array((cpuSamples + [cpu]).suffix(24))
             }
             panel = r
             error = r.error
+            if force || !NexusOperationsPresentation.recent(model.tasksV2?.fetched_at,seconds:30) {
+                await model.refreshTasksV2()
+            }
         } catch {
             guard latestRequest == request, !Task.isCancelled else { return }
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    private func dashboardMetrics(_ p:ServerPanel)->[NexusRuntimeMetric] {
+        let memory=p.metrics?.memory, disk=p.metrics?.disk
+        var rows:[NexusRuntimeMetric]=[
+            .init("CPU",p.metrics?.cpu?.usage_pct),
+            .init("内存",nexusUsagePercent(used:memory?.used,total:memory?.total),capacity:NexusRuntimeMetric.capacity(memory?.used,memory?.total)),
+            .init("系统盘",disk?.pct,capacity:NexusRuntimeMetric.capacity(disk?.used,disk?.total))
+        ]
+        if let data=(p.storage ?? []).first(where: { $0.mount != nil && $0.mount != "/" && $0.mount == "/opt/hermes-agent/data/pv-extra" }) ??
+            (p.storage ?? []).first(where: { $0.mount != nil && $0.mount != "/" }) {
+            rows.append(.init("数据盘",data.pct,capacity:NexusRuntimeMetric.capacity(data.used,data.total)))
+        }
+        return rows
     }
 
     private func loadLogs(_ name: String) async {
@@ -456,10 +483,15 @@ struct ServerPanelView: View {
                     HStack(spacing: NexusSpace.sm) {
                         Text(a.name ?? "智能体").font(NexusFont.footnote).foregroundStyle(Color.nexusTextPrimary)
                         Spacer()
-                        if let pid = a.pid {
-                            Text("PID \(pid)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                        if a.name == "taiyi" && a.status == "scheduled" {
+                            StatusPill("定时待命",tone:.neutral)
+                        } else if a.status == "running" {
+                            StatusPill("进程在运行",tone:.success)
+                        } else if a.name == "taiyi" {
+                            StatusPill("未见常驻执行进程",tone:.neutral)
+                        } else {
+                            StatusPill("进程状态待核实",tone:.neutral)
                         }
-                        StatusPill(a.status ?? "未知", tone: NexusTone.status(a.status))
                     }
                 }
             }
@@ -578,28 +610,36 @@ struct MacPanelView: View {
             }
             if let p = panel {
                 Section {
-                    NexusRuntimeSignal(online:p.online,fetched:p.fetched_at,values:[
-                        ("CPU",p.metrics?["cpu_usage_pct"]?.doubleValue),
-                        ("内存",nexusUsagePercent(used:p.metrics?["memory"]?["used"]?.doubleValue,total:p.metrics?["memory"]?["total"]?.doubleValue)),
-                        ("磁盘",p.metrics?["disk"]?["pct"]?.doubleValue)
-                    ], receive:p.metrics?["network"]?["rx_rate"]?.doubleValue,send:p.metrics?["network"]?["tx_rate"]?.doubleValue,samples:cpuSamples)
+                    NexusRuntimeSignal(online:error == nil ? p.online : nil,fetched:p.fetched_at,values:dashboardMetrics(p), receive:p.metrics?["network"]?["rx_rate"]?.doubleValue,send:p.metrics?["network"]?["tx_rate"]?.doubleValue,samples:cpuSamples)
                 }
+                Section("当前工作") { NexusDeviceWorkload(model:model,deviceId:"mac") }
                 runtimeSection(p)
                 projectsSection(p)
-                processesSection(p)
+                Section {
+                    DisclosureGroup("资源与进程详情") {
+                        metricsSection(p)
+                        processesSection(p)
+                        servicesSection(p)
+                    }
+                    DisclosureGroup("设备技术详情") {
+                        capabilitiesSection(p)
+                        overviewSection(p)
+                    }
+                }
                 if !p.decodeWarnings.isEmpty {
                     Section { Text("部分数据暂不可读：\(p.decodeWarnings.map(nexusDeviceWarningLabel).joined(separator: "、"))。其余数据仍可查看。").font(NexusFont.footnote).foregroundStyle(Color.nexusTextSecondary) }
                 }
-                metricsSection(p)
-                servicesSection(p)
-                actionsSection(p)
-                filesSection(p)
-                capabilitiesSection(p)
+                Section {
+                    DisclosureGroup("文件与授权操作") {
+                        actionsSection(p)
+                        filesSection(p)
+                    }
+                }
                 Section("诊断") { DeviceHistoryLink(model:model,deviceId:"mac") }
-                overviewSection(p)
             }
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
         .nexusNavigationSurface()
         .navigationTitle("Mac")
         .modifier(DevicePanelRefresh(read: { force in await load(force: force) }))
@@ -644,16 +684,30 @@ struct MacPanelView: View {
         do {
             let r: MacPanel = try await model.client.decode(MacPanel.self, path: "api/devices/mac/panel" + (force ? "?force=true" : ""))
             guard latestRequest == request, !Task.isCancelled else { return }
+            if r.online != true { cpuSamples=[] }
             if r.online == true, r.fetched_at != panel?.fetched_at,
                let cpu = r.metrics?["cpu_usage_pct"]?.doubleValue, cpu.isFinite, cpu >= 0, cpu <= 100 {
                 cpuSamples = Array((cpuSamples + [cpu]).suffix(24))
             }
             panel = r
             error = r.error
+            if force || !NexusOperationsPresentation.recent(model.tasksV2?.fetched_at,seconds:30) {
+                await model.refreshTasksV2()
+            }
         } catch {
             guard latestRequest == request, !Task.isCancelled else { return }
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    private func dashboardMetrics(_ p:MacPanel)->[NexusRuntimeMetric] {
+        let memory=p.metrics?["memory"], disk=p.metrics?["disk"]
+        let memUsed=memory?["used"]?.doubleValue, memTotal=memory?["total"]?.doubleValue
+        return [
+            .init("CPU",p.metrics?["cpu_usage_pct"]?.doubleValue),
+            .init("内存",nexusUsagePercent(used:memUsed,total:memTotal),capacity:NexusRuntimeMetric.capacity(memUsed,memTotal)),
+            .init("磁盘",disk?["pct"]?.doubleValue,capacity:NexusRuntimeMetric.capacity(disk?["used"]?.doubleValue,disk?["total"]?.doubleValue))
+        ]
     }
 
     private func execute(_ req: MacActionRequest) async {
@@ -732,23 +786,14 @@ struct MacPanelView: View {
     private func projectsSection(_ p: MacPanel) -> some View {
         let list = p.projects ?? []
         if !list.isEmpty {
-            Section("项目") {
+            Section("项目目录") {
+                Text("发现 \(list.count) 个项目目录，目录存在不代表正在执行。").font(.caption).foregroundStyle(.secondary)
                 ForEach(Array(list.enumerated()), id: \.offset) { _, item in
-                    VStack(alignment: .leading, spacing: NexusSpace.xs) {
-                        HStack(spacing: NexusSpace.xs) {
-                            Text(item["name"]?.stringValue ?? "项目").font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary)
-                            if let branch = item["branch"]?.stringValue, !branch.isEmpty {
-                                StatusPill(branch, tone: .neutral)
-                            }
-                        }
-                        if let path = item["path"]?.stringValue, !path.isEmpty {
-                            CopyablePathRow(path: path)
-                        }
-                        if let lc = item["last_commit"]?.stringValue ?? item["last_commit"]?.displayText, !lc.isEmpty {
-                            Text("最后提交：\(lc)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(2)
-                        }
+                    DisclosureGroup(item["name"]?.stringValue ?? "项目") {
+                        KeyValueRow("分支",item["branch"]?.stringValue)
+                        if let path = item["path"]?.stringValue, !path.isEmpty { CopyablePathRow(path: path) }
+                        KeyValueRow("最后提交",item["last_commit"]?.stringValue)
                     }
-                    .padding(.vertical, NexusSpace.xxs)
                 }
             }
         }
@@ -756,10 +801,13 @@ struct MacPanelView: View {
 
     @ViewBuilder
     private func runtimeSection(_ p: MacPanel) -> some View {
-        Section("DSH / Codex") {
-            KeyValueRow("DSH", p.dsh?.running == true ? "运行中\(p.dsh?.version.map { " · \($0)" } ?? "")" : (p.dsh?.running == false ? "未运行" : "状态未知"))
-            KeyValueRow("Codex", p.codex?.version)
-            KeyValueRow("Codex 认证", p.codex?.authDisplay ?? "认证状态未知")
+        Section("智能体连接") {
+            KeyValueRow("DSH", p.dsh?.running == true ? "发现桌面进程" : "桌面进程状态待核实")
+            KeyValueRow("Codex", p.codex?.authDisplay ?? "认证状态未知")
+            DisclosureGroup("版本详情") {
+                KeyValueRow("DSH 版本",p.dsh?.version)
+                KeyValueRow("Codex 版本",p.codex?.version)
+            }
         }
     }
 
@@ -974,6 +1022,7 @@ struct GenericDevicePanelView: View {
             }
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
         .nexusNavigationSurface()
         .navigationTitle(title)
         .modifier(DevicePanelRefresh(read: { force in await load(force: force) }))
@@ -1113,6 +1162,7 @@ private struct DeviceObservationHistoryView: View {
             }
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
         .nexusNavigationSurface()
         .navigationTitle("观测历史")
         .task(id: deviceId) { await load() }

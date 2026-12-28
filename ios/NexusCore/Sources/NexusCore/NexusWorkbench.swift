@@ -28,6 +28,7 @@ struct NexusWorkbenchSession: Decodable, Identifiable {
     let id:String, title:String?, status:String?,status_known:Bool?,updated_at:JSONValue?,created_at:JSONValue?,task_id:String?
     let project_id:String?, project_title:String?, internal_session:Bool?
     var statusLabel:String {status_known == true ? NexusWorkbenchStatus.label(status) : "状态未知"}
+    var displayTitle:String {NexusWorkbenchDate.displayTitle(title)}
 }
 struct NexusWorkbenchEvent: Decodable,Identifiable {
     let seq:Int?, type:String, ts:JSONValue?, data:JSONValue?
@@ -66,6 +67,19 @@ struct NexusWorkbenchState: Decodable {let session:NexusWorkbenchSession?;let ev
 struct NexusWorkbenchMessage:Decodable {
     let id:JSONValue?,role:String?,text:String?,content:JSONValue?,created_at:JSONValue?,ts:JSONValue?
     let request_id:String?, duration_ms:Int?, scoped_id:String?, source_turn_id:String?
+    let attachments:[AttachmentItem]?, unavailable_image:Bool?
+    var pictures:[AttachmentItem] {(attachments ?? []).filter{$0.kind=="image"}}
+    var visibleBody:String? {
+        guard let body else{return nil}
+        if role != "user"{return body.isEmpty ? nil:body}
+        let text=NexusWorkbenchDate.withoutLegacyImageMarker(body)
+        if text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{return nil}
+        if (!pictures.isEmpty || unavailable_image==true) && text=="请查看图片"{return nil}
+        return text
+    }
+    var imageUnavailable:Bool {
+        pictures.isEmpty && (unavailable_image==true || (role=="user" && body.map{NexusWorkbenchDate.containsLegacyImageMarker($0)}==true))
+    }
     var identity:String? { scoped_id ?? id?.stringValue }
     var stableKey:String? {identity.map{(role ?? "")+":"+$0}}
     var date:Date? { NexusWorkbenchDate.parse(ts ?? created_at) }
@@ -99,8 +113,36 @@ enum NexusWorkbenchDate {
         fractional.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
         return fractional.date(from:stamp) ?? ISO8601DateFormatter().date(from:stamp)
     }
-    static func label(_ value:JSONValue?) -> String? {
-        parse(value)?.formatted(.dateTime.month().day().hour().minute())
+    static func format(_ date:Date,timeOnly:Bool=false,timeZone:TimeZone = .current)->String {
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX")
+        formatter.calendar=Calendar(identifier:.gregorian)
+        formatter.timeZone=timeZone
+        formatter.dateFormat=timeOnly ? "HH:mm" : "MM-dd HH:mm"
+        return formatter.string(from:date)
+    }
+    static func label(_ value:JSONValue?) -> String? { parse(value).map{format($0)} }
+    private static let months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
+    static func displayTitle(_ title:String?)->String {
+        guard let title,!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return "未命名会话"}
+        if title.hasPrefix("@image:/opt/data/cache/documents/native-inputs/") || title.hasPrefix("@image:/opt/data/cache/documents/"){return "图片会话"}
+        // Normalize a generated date suffix, without changing stored or arbitrary
+        // user-authored English text.
+        let pattern=#"(?:\A|(?<= · )|(?<= - ))(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ([1-9]|[12][0-9]|3[01]) (?:at )?([01][0-9]|2[0-3]):([0-5][0-9])\z"#
+        guard let re=try? NSRegularExpression(pattern:pattern),
+              let m=re.firstMatch(in:title,range:NSRange(title.startIndex...,in:title)),
+              let full=Range(m.range,in:title),let month=Range(m.range(at:1),in:title),
+              let day=Range(m.range(at:2),in:title),let hour=Range(m.range(at:3),in:title),
+              let minute=Range(m.range(at:4),in:title),
+              let index=months.firstIndex(of:String(title[month])),let d=Int(title[day]) else{return title}
+        return title.replacingCharacters(in:full,with:String(format:"%02d-%02d",index+1,d)+" "+String(title[hour])+":"+String(title[minute]))
+    }
+    private static let marker=#"(?m)^@image:/opt/data/cache/documents/native-inputs/[a-f0-9]{64}/(?:img_[a-f0-9]{12,64}|api_[a-f0-9]{32})\.(?:jpg|jpeg|png|webp)[ \t]*\r?$"#
+    static func containsLegacyImageMarker(_ text:String)->Bool {
+        !text.contains("```") && text.range(of:marker,options:[.regularExpression,.caseInsensitive]) != nil
+    }
+    static func withoutLegacyImageMarker(_ text:String)->String {
+        containsLegacyImageMarker(text) ? text.replacingOccurrences(of:marker,with:"",options:[.regularExpression,.caseInsensitive]).trimmingCharacters(in:.whitespacesAndNewlines):text
     }
 }
 struct NexusWorkbenchRow: Identifiable {
@@ -361,13 +403,14 @@ enum NexusWorkbenchContract {
         return f.submittedText
     }
     private func retireTranscript() {
-        turnFence=nil;pendingReplies=[];turnIssue=nil;composerEpoch=UUID()
+        turnFence=nil;pendingReplies=[];turnIssue=nil;composerEpoch=UUID();draftPhotos=[];pendingPhotos=[]
     }
     private func reconcileTranscript() {
         if var current=turnFence,!streamedText.isEmpty {
             if current.reconcile(messages,stream:streamedText){streamedText=""}
             turnFence=current
         }
+        if turnFence?.hasDurableUser(messages)==true{pendingPhotos=[]}
         pendingReplies=pendingReplies.compactMap{old in
             var next=old
             return next.fence.reconcile(messages,stream:next.text) ? nil:next
@@ -377,11 +420,11 @@ enum NexusWorkbenchContract {
         messages=NexusWorkbenchPresentation.mergeHistory(messages,rows)
         reconcileTranscript()
     }
-    private func beginTurn(_ request:String,text:String,baseline:[NexusWorkbenchMessage]?,known:Bool) {
+    private func beginTurn(_ request:String,text:String,photos:[NexusWorkbenchPhoto],baseline:[NexusWorkbenchMessage]?,known:Bool) {
         if let old=turnFence,!old.reconciled,!streamedText.isEmpty {
             pendingReplies.append(NexusWorkbenchPendingReply(fence:old,text:streamedText,receivedAt:Date()))
         }
-        streamedText="";streamStage="";turnIssue=nil;composerEpoch=UUID()
+        streamedText="";streamStage="";turnIssue=nil;composerEpoch=UUID();pendingPhotos=photos
         turnFence=NexusWorkbenchTurnFence(requestID:request,submittedText:text,history:baseline ?? messages,baselineKnown:known)
     }
     @Published private(set) var streamStage=""
@@ -390,6 +433,8 @@ enum NexusWorkbenchContract {
     @Published private(set) var listNote:String?
     @Published private(set) var approvalNote:String?
     @Published var draft=""
+    @Published var draftPhotos:[NexusWorkbenchPhoto]=[]
+    @Published private(set) var pendingPhotos:[NexusWorkbenchPhoto]=[]
     private var epoch=UUID()
     private var busyEpoch:UUID?
     private var stateEpoch:UUID?
@@ -494,17 +539,18 @@ enum NexusWorkbenchContract {
             }else{approvals=[];approvalNote="此智能体未接入原生审批接口。"}
         }catch{if valid(root,saved,token){notice="无法核对当前执行状态，请刷新。"}}
     }
-    func startNewTask(_ root:AppModel, agent:String, text:String) async {
+    func startNewTask(_ root:AppModel, agent:String, text:String,photos:[NexusWorkbenchPhoto]=[]) async {
         let trimmed=text.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !trimmed.isEmpty,trimmed.count<=20_000,activeSession==nil,!writing,
-              let selected=agents.first(where:{$0.id==agent}),selected.permits("create_session"),selected.permits("continue_session") else{return}
+        guard (!trimmed.isEmpty || !photos.isEmpty),trimmed.count<=20_000,activeSession==nil,!writing,
+              let selected=agents.first(where:{$0.id==agent}),selected.permits("create_session"),selected.permits("continue_session"),
+              photos.isEmpty || selected.permits("image_input") else{return}
         selectAgent(agent)
         let before=scope(root)
         let sensitive = #"(?i)(password|密码|密钥|secret|api[_ -]?key|token)\s*[:=]|\b(?:sk-|ghp_|github_pat_)\S+"#
-        let title = trimmed.range(of:sensitive,options:.regularExpression)==nil ? String(trimmed.split(separator:"\n").first?.prefix(60) ?? "新任务"):"新任务"
+        let title = trimmed.isEmpty && !photos.isEmpty ? "图片会话" : trimmed.range(of:sensitive,options:.regularExpression)==nil ? String(trimmed.split(separator:"\n").first?.prefix(60) ?? "新任务"):"新任务"
         await write(root,operation:"create_session",title:title)
         guard before != nil,before==scope(root),activeAgent==agent,activeSession != nil,!Task.isCancelled else{return}
-        draft=trimmed
+        draft=trimmed;draftPhotos=photos
         await write(root,operation:"continue_session")
     }
     func write(_ root:AppModel,operation:String,approval:NexusWorkbenchApproval?=nil,decision:String?=nil,title:String?=nil) async {
@@ -516,17 +562,26 @@ enum NexusWorkbenchContract {
         if operation=="stop_session" {stopping=true} else {writing=true}
         defer{if valid(root,saved,token){if operation=="stop_session" {stopping=false}else{writing=false}}}
         var submittedText:String?
+        var submittedPhotos:[NexusWorkbenchPhoto]=[]
         do{
-            let path:String,payload:[String:String]
+            let path:String,payload:[String:Any]
             switch operation{
             case "create_session":
                 path=try NexusWorkbenchContract.path(agent:a.id);payload=["title":title ?? "新会话"]
             case "continue_session":
                 guard let sid else{return};let text=draft.trimmingCharacters(in:.whitespacesAndNewlines)
-                guard !text.isEmpty,text.count<=20000 else{return}
+                let photos=draftPhotos
+                guard (!text.isEmpty || !photos.isEmpty),text.count<=20000,photos.count<=4,photos.isEmpty || a.permits("image_input") else{return}
                 path=try NexusWorkbenchContract.path(agent:a.id,session:sid)+"/continue"
                 let request=UUID().uuidString;requestID=request
-                payload=["text":text,"request_id":request];submittedText=draft
+                var outgoing:[String:Any]=["text":text,"request_id":request]
+                if !photos.isEmpty{
+                    outgoing["images"]=photos.enumerated().map { index,photo in
+                        ["data":photo.data.base64EncodedString(),"mediaType":"image/jpeg","name":"image-\(index+1).jpg"]
+                    }
+                    outgoing["retain_history_images"]=true
+                }
+                payload=outgoing;submittedText=draft;submittedPhotos=photos
                 var baseline:[NexusWorkbenchMessage]?;var baselineKnown=false
                 if a.permits("read_messages") {
                     do {
@@ -537,7 +592,7 @@ enum NexusWorkbenchContract {
                         baselineKnown=true;acceptHistory(current.messages)
                     }catch{if !valid(root,saved,token){return}}
                 }
-                beginTurn(request,text:text,baseline:baseline,known:baselineKnown)
+                beginTurn(request,text:text.isEmpty ? "请查看图片":text,photos:photos,baseline:baseline,known:baselineKnown)
             case "stop_session":
                 guard let sid else{return};path=try NexusWorkbenchContract.path(agent:a.id,session:sid)+"/stop"
                 if a.id=="dsh-mac" {guard let taskID else{notice="未核到本会话对应的 Mac 任务编号，无法停止。";return};payload=["task_id":taskID]}else{payload=[:]}
@@ -548,14 +603,17 @@ enum NexusWorkbenchContract {
                 payload=["decision":decision]
             default:return
             }
-            let body=try JSONEncoder().encode(payload)
+            let body=try JSONSerialization.data(withJSONObject:payload)
             if operation=="continue_session",["hermes","dsh","codex"].contains(a.id) {
                 streamStage="等待回复"
                 var terminal=false,received=false,reportedError=false
                 try await root.streamSSE(path:path,body:body,boundClient:client){event in
                     guard self.valid(root,saved,token),sid.map({self.visible(root,agent:a.id,session:$0)}) ?? false else{return}
                     received=true
-                    if ["meta","delta","done"].contains(event.type),let text=submittedText,self.draft==text {self.draft=""}
+                    if ["meta","delta","done"].contains(event.type),let text=submittedText{
+                        if self.draft==text {self.draft=""}
+                        let ids=Set(submittedPhotos.map(\.id));self.draftPhotos.removeAll{ids.contains($0.id)}
+                    }
                     switch event.type {
                     case "delta":
                         if event.reasoning != true,self.turnFence?.reconciled != true,self.streamedText.count<100000 {self.streamedText += event.text ?? ""}
@@ -580,7 +638,10 @@ enum NexusWorkbenchContract {
                     }
                 }
                 guard valid(root,saved,token) else{return}
-                if received,let text=submittedText,draft==text{draft=""}
+                if received,let text=submittedText{
+                    if draft==text{draft=""}
+                    let ids=Set(submittedPhotos.map(\.id));draftPhotos.removeAll{ids.contains($0.id)}
+                }
                 notice=nil;streamStage="";turnFence?.streamClosed=true;reconcileTranscript()
                 if !terminal && !reportedError {turnIssue="回复中断，可刷新记录，请勿直接重复发送。"}
                 writing=false;await refreshState(root);return
@@ -592,7 +653,10 @@ enum NexusWorkbenchContract {
             guard valid(root,saved,token),sid.map({visible(root,agent:a.id,session:$0)}) ?? true else{return}
             if let receipt=try? JSONDecoder().decode(NexusWorkbenchReceipt.self,from:data),receipt.accepted==true || receipt.ok==true {
                 notice=receipt.message ?? "服务端已确认接收；请以会话状态与后续记录为准。"
-                if let text=submittedText,draft==text{draft=""}
+                if let text=submittedText{
+                    if draft==text{draft=""}
+                    let ids=Set(submittedPhotos.map(\.id));draftPhotos.removeAll{ids.contains($0.id)}
+                }
                 if let id=receipt.task_id,id != taskID{taskID=id;after=0;events=[];eventNote=nil}
                 if operation=="create_session",let new=receipt.session {
                     if !sessions.contains(where:{$0.id==new.id}) {sessions.insert(new,at:0)}

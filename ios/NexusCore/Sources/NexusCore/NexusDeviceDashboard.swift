@@ -1,65 +1,65 @@
 import SwiftUI
 
+struct NexusRuntimeMetric: Identifiable {
+    let label: String
+    let value: Double?
+    let capacity: String?
+    var id: String { label }
+    init(_ label:String,_ value:Double?,capacity:String?=nil) {
+        self.label=label; self.value=value; self.capacity=capacity
+    }
+    static func capacity(_ used:Double?,_ total:Double?) -> String? {
+        guard let used, let total, used.isFinite, total.isFinite, used >= 0, total > 0 else { return nil }
+        return nexusBytes(used) + " / " + nexusBytes(total)
+    }
+}
+
 struct NexusRuntimeSignal: View {
     let online: Bool?
     let fetched: Int?
-    let values: [(String, Double?)]
+    let values: [NexusRuntimeMetric]
     let receive: Double?
     let send: Double?
     let samples: [Double]
 
-    private var stale: Bool {
-        guard let fetched else { return true }
-        let time = Double(fetched) / (fetched > 10_000_000_000 ? 1000 : 1)
-        return abs(Date().timeIntervalSince1970 - time) > 120
+    private var readable: Bool { online == true && NexusOperationsPresentation.recent(fetched) }
+    private var state: NexusOperationsPresentation.ResourceState {
+        NexusOperationsPresentation.resourceState(online:online,fetched:fetched,values:values.map(\.value),receive:receive,send:send)
     }
-
-    private var readings: [Double] { values.compactMap { valid($0.1) } }
-    private func valid(_ v: Double?) -> Double? {
-        guard let v, v.isFinite, v >= 0, v <= 100 else { return nil }
-        return v
+    private var tint:Color {
+        switch state {
+        case .critical,.disconnected: return .nexusDanger
+        case .busy: return .nexusWarning
+        case .idle,.moderate: return .nexusSuccess
+        default: return .secondary
+        }
     }
-    private var state: (String, Color) {
-        if stale { return ("状态待刷新", .secondary) }
-        if online == false { return ("离线", .nexusDanger) }
-        guard online == true else { return ("连接待确认", .secondary) }
-        guard let peak = readings.max() else { return ("在线 · 负载未知", .secondary) }
-        if peak >= 95 { return ("资源压力过高", .nexusDanger) }
-        if peak >= 80 { return ("负载较高", .nexusWarning) }
-        if readings.count == values.count && peak < 40 { return ("负载较低", .nexusSuccess) }
-        return ("在线 · 已知资源正常", .nexusSuccess)
-    }
+    private var columns:[GridItem] { Array(repeating: GridItem(.flexible(minimum:0),spacing:8,alignment:.top),count: max(1,min(values.count,4))) }
 
     var body: some View {
-        VStack(alignment:.leading,spacing:16) {
-            HStack {
-                Circle().fill(state.1).frame(width:12,height:12)
-                Text(state.0).font(.title2.weight(.semibold)).foregroundStyle(state.1)
+        VStack(alignment:.leading,spacing:14) {
+            HStack(spacing:8) {
+                Circle().fill(tint).frame(width:9,height:9)
+                Text(state.label).font(.headline).foregroundStyle(tint)
                 Spacer()
-                if stale { Image(systemName:"clock.badge.exclamationmark") }
             }
-            Text("最近采样 " + nexusClock(fetched)).font(.caption).foregroundStyle(.secondary)
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:85))],spacing:10) {
-                ForEach(Array(values.enumerated()),id:\.offset) { _, item in
-                    VStack(spacing:6) {
-                        ZStack {
-                            Circle().stroke(Color.secondary.opacity(0.15),lineWidth:8)
-                            if let v = valid(item.1), !stale, online == true {
-                                Circle().trim(from:0,to:CGFloat(v/100)).stroke(v >= 95 ? Color.nexusDanger : v >= 80 ? Color.nexusWarning : Color.nexusAccent,style:StrokeStyle(lineWidth:8,lineCap:.round)).rotationEffect(.degrees(-90))
-                                Text(String(format:"%.0f%%",v)).font(.headline)
-                            } else { Text("—").foregroundStyle(.secondary) }
-                        }.frame(width:66,height:66)
-                        Text(item.0).font(.caption)
-                    }.accessibilityElement(children:.combine)
+            Text("最近采样 " + nexusClock(fetched)).font(.caption2).foregroundStyle(.secondary)
+            LazyVGrid(columns:columns,alignment:.center,spacing:12) {
+                ForEach(values) { item in
+                    metric(item)
                 }
             }
             HStack {
-                Label((!stale && online == true ? receive : nil).map { nexusBytes($0) + "/s" } ?? "接收未知",systemImage:"arrow.down")
-                Spacer()
-                Label((!stale && online == true ? send : nil).map { nexusBytes($0) + "/s" } ?? "发送未知",systemImage:"arrow.up")
+                Label(rate(receive, direction:"接收"),systemImage:"arrow.down")
+                Spacer(minLength:8)
+                Label(rate(send, direction:"发送"),systemImage:"arrow.up")
             }.font(.caption).foregroundStyle(.secondary)
-            if samples.count > 1 {
-                Text("CPU 本次查看期间采样趋势").font(.caption).foregroundStyle(.secondary)
+            if readable && samples.count >= 3 {
+                HStack {
+                    Text("本次 CPU 采样 · \(samples.count) 次")
+                    Spacer()
+                    if let peak=samples.max(){Text("峰值 \(Int(peak.rounded()))%")}
+                }.font(.caption2).foregroundStyle(.secondary)
                 GeometryReader { g in
                     Path { p in
                         for (i,s) in samples.enumerated() {
@@ -67,10 +67,73 @@ struct NexusRuntimeSignal: View {
                             if i == 0 { p.move(to:pt) } else { p.addLine(to:pt) }
                         }
                     }.stroke(Color.nexusAccent,style:StrokeStyle(lineWidth:2,lineCap:.round,lineJoin:.round))
-                }.frame(height:42)
+                }.frame(height:32)
+                .accessibilityLabel("本次展示期间的实际 CPU 使用率趋势")
             }
-        }
-        .padding(.vertical,12)
+        }.padding(.vertical,8)
+    }
+    private func metric(_ item:NexusRuntimeMetric) -> some View {
+        VStack(spacing:5) {
+            ZStack {
+                Circle().stroke(Color.secondary.opacity(0.13),lineWidth:6)
+                if readable,let v=NexusOperationsPresentation.validPercent(item.value) {
+                    Circle().trim(from:0,to:CGFloat(v/100))
+                        .stroke(v >= 95 ? Color.nexusDanger : v >= 80 ? Color.nexusWarning : Color.nexusAccent,style:StrokeStyle(lineWidth:6,lineCap:.round))
+                        .rotationEffect(.degrees(-90))
+                    Text(String(format:"%.0f%%",v)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                } else {
+                    Text("—").foregroundStyle(.secondary)
+                }
+            }.frame(width:58,height:58)
+            Text(item.label).font(.caption.weight(.medium)).lineLimit(1).frame(height:18)
+            Text(readable ? (item.capacity ?? (item.value == nil ? "未取得" : " ")) : "待刷新")
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.7)
+                .frame(maxWidth:.infinity).frame(height:28,alignment:.top)
+        }.frame(maxWidth:.infinity,alignment:.top).accessibilityElement(children:.combine)
+    }
+    private func rate(_ value:Double?,direction:String) -> String {
+        if readable,let v=NexusOperationsPresentation.validRate(value) {return direction + " " + nexusBytes(v) + "/s"}
+        return direction + " 未取得速率"
+    }
+}
+
+/// Host-assigned tasks only; the codex-host mapping is not assumed to be Mac.
+/// A fresh task list is a bounded view, never evidence of available execution slots.
+struct NexusDeviceWorkload: View {
+    @ObservedObject var model:AppModel
+    let deviceId:String
+    var body:some View {
+        let snapshot=model.tasksV2
+        let fresh=model.tasksV2Error == nil && NexusOperationsPresentation.recent(snapshot?.fetched_at)
+        let rows=(snapshot?.tasks ?? []).filter{ $0.device == deviceId && NexusOperationsPresentation.taskStatus($0.status) != nil }
+        let partial=!(snapshot?.errors ?? [:]).isEmpty
+        VStack(alignment:.leading,spacing:10) {
+            if !fresh {
+                Label("任务状态待核实",systemImage:"clock").foregroundStyle(Color.nexusTextSecondary)
+            } else {
+                HStack {
+                    Text(rows.isEmpty ? "本机未报告活动任务" : "本机报告 \(rows.count) 项活动任务").font(.headline)
+                    Spacer(minLength:4)
+                    if partial {Text("部分来源未覆盖").font(.caption2).foregroundStyle(Color.nexusWarning)}
+                }
+                ForEach(Array(rows.prefix(5).enumerated()),id:\.offset) { _,task in
+                    if let agent=task.agent,!agent.isEmpty {
+                        NavigationLink {
+                            TaskDetailV2View(model:model,agent:agent,taskId:task.id)
+                        } label: {
+                            VStack(alignment:.leading,spacing:3) {
+                                Text(model.chatPrivacyTargetPermits(NexusTarget(type:"task",id:task.id,agent:agent)) ? (task.title ?? "未命名任务") : "受保护任务").lineLimit(2)
+                                Text(model.agentName(agent) + " · " + (NexusOperationsPresentation.taskStatus(task.status) ?? "状态未知"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                if rows.count > 5 { Text("还有 \(rows.count-5) 项，见任务中心").font(.caption2).foregroundStyle(.secondary) }
+            }
+            Text("可用执行槽未获主机报告，无法判断能否再接任务。")
+                .font(.caption2).foregroundStyle(.secondary)
+        }.padding(.vertical,4)
     }
 }
 

@@ -16,26 +16,31 @@ struct OpsCenterView: View {
     @State private var expandedNotificationId: String?
     @State private var marking = false
 
-    private var openIncidents: Int { model.incidents.filter { $0.resolved != true }.count }
+    private var incidentsOpen:[Incident] { model.incidents.filter { $0.resolved != true } }
+    private var openIncidents: Int { incidentsOpen.count }
+    private var ownerIncidents:[Incident] { incidentsOpen.filter { $0.need_user == true } }
+    private var automaticIncidents:[Incident] { incidentsOpen.filter { $0.need_user != true } }
     private var additionalAttention: [AttentionItem] {
         let incidentIDs = Set(model.incidents.map(\.id))
         return model.attention.filter { item in
-            guard item.resolved != true else { return false }
-            guard ["incident","alert","task"].contains(item.kind ?? "") || item.need_user == true && ["approval","question"].contains(item.kind ?? "") else { return false }
-            // Legacy servers mislabeled unread completion messages as attention.
-            if item.source == "dsh" || item.source == "hermes" {
-                if item.kind == "message" { return false }
-            }
-            return !(item.source == "taiyi" && item.kind == "incident" && incidentIDs.contains(item.target?.id ?? item.id))
+            !(item.source == "taiyi" && item.kind == "incident" && incidentIDs.contains(item.target?.id ?? item.id))
         }
     }
-    private var attentionTotal: Int { openIncidents + additionalAttention.count }
+    private var needsDecision:[AttentionItem] { additionalAttention.filter(NexusOperationsPresentation.actionable) }
+    private var historicalAttention:[AttentionItem] { additionalAttention.filter { NexusOperationsPresentation.historical($0) } }
+    private var observations:[AttentionItem] {
+        additionalAttention.filter { !NexusOperationsPresentation.actionable($0) && !NexusOperationsPresentation.historical($0) && $0.resolved != true }
+    }
+    private var attentionTotal: Int { ownerIncidents.count + needsDecision.count }
+    private var quiet:Bool {
+        didInit && model.opsError == nil && model.opsQuiet && model.attentionQuiet && openIncidents == 0 && attentionTotal == 0 && observations.isEmpty
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("", selection: $section) {
-                    Text("待处理\(attentionTotal > 0 ? " \(attentionTotal)" : "")").tag(OpsCenterSection.attention)
+                    Text("需你决定\(attentionTotal > 0 ? " \(attentionTotal)" : "")").tag(OpsCenterSection.attention)
                     Text("消息\(model.unread > 0 ? " · \(model.unread)" : "")").tag(OpsCenterSection.messages)
                 }
                 .pickerStyle(.segmented)
@@ -66,6 +71,7 @@ struct OpsCenterView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollDismissesKeyboard(.interactively)
                 .scrollContentBackground(.hidden)
             }
             .background(NexusSharedBackdrop())
@@ -125,8 +131,6 @@ struct OpsCenterView: View {
                     didInit = true
                     if let focus = model.opsFocus {
                         section = focus
-                    } else if model.attentionQuiet && openIncidents == 0 && model.unread > 0 {
-                        section = .messages
                     }
                 }
             }
@@ -176,66 +180,72 @@ struct OpsCenterView: View {
             Section { ErrorBanner("运维状态暂时无法核实") { Task { await model.refreshOpsCenter() } } }
         }
         Section {
-            HStack(spacing:12) {
-                Image(systemName: didInit && model.opsError == nil && model.oppsAllQuiet ? "checkmark.shield.fill" : attentionTotal > 0 ? "exclamationmark.triangle.fill" : "questionmark.circle")
-                    .font(.system(size:34)).foregroundStyle(attentionTotal > 0 ? Color.nexusWarning : model.oppsAllQuiet && didInit ? Color.nexusSuccess : Color.secondary)
+            HStack(alignment:.top,spacing:10) {
+                Image(systemName: attentionTotal > 0 ? "exclamationmark.circle.fill" : quiet ? "checkmark.shield.fill" : "clock")
+                    .font(.title2).foregroundStyle(attentionTotal > 0 ? Color.nexusWarning : quiet ? Color.nexusSuccess : Color.secondary)
                 VStack(alignment:.leading,spacing:5) {
-                    Text(attentionTotal>0 ? "有 \(attentionTotal) 项关注" : didInit && model.oppsAllQuiet ? "一切正常" : "状态核实中").font(.title2.bold())
-                    Text("未解决异常 \(openIncidents) · 需要你处理 \(model.incidents.filter {$0.resolved != true && $0.need_user == true}.count + additionalAttention.filter {$0.need_user == true}.count)").font(.caption).foregroundStyle(.secondary)
+                    Text(attentionTotal > 0 ? "\(attentionTotal) 项需要你决定" : quiet ? "已接入来源当前无需你处理" : "暂无待你决定 · 状态待核实").font(.headline)
+                    if !didInit { Text("正在读取太医与通知来源。").font(.caption).foregroundStyle(.secondary) }
+                    else if !automaticIncidents.isEmpty {
+                        Text("\(automaticIncidents.count) 项太医记录未结案，暂无需你决定的证据。").font(.caption).foregroundStyle(.secondary)
+                    } else if !observations.isEmpty {
+                        Text("另有 \(observations.count) 条当前观测，尚无明确人工操作要求。").font(.caption).foregroundStyle(.secondary)
+                    } else if !quiet && attentionTotal == 0 {
+                        Text("来源未确认安静或尚未取得完整状态，不等于所有服务正常。").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-            }.padding(.vertical,8)
+            }.padding(.vertical,5)
         }
         if !didInit && model.opsError == nil {
             Section { LoadingRow("正在核实运维状态…") }
-        } else if model.opsError == nil && !model.oppsAllQuiet && model.incidents.isEmpty && model.attention.isEmpty {
-            Section {
-                Text("数据尚不完整，不能确认当前没有异常。")
-            }
         }
-        if didInit && model.opsError == nil && model.oppsAllQuiet {
-            Section {
-                Text("已接入来源没有需处理的异常或提醒。").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        let incidents = model.incidents.sorted { a, b in
-            let ar = a.resolved == true ? 1 : 0
-            let br = b.resolved == true ? 1 : 0
-            if ar != br { return ar < br }
-            return (a.timestamps?.updated_at ?? 0) > (b.timestamps?.updated_at ?? 0)
-        }
-        if !incidents.isEmpty {
-            Section(openIncidents == 0 ? "已处理的太医记录" : "太医异常") {
-                ForEach(incidents.filter { $0.resolved != true }) { inc in
-                    IncidentRow(model: model, incident: inc) { t in
-                        handleTarget(t)
-                    } onResolve: {
+        if !ownerIncidents.isEmpty || !needsDecision.isEmpty {
+            Section("需要你决定") {
+                ForEach(ownerIncidents) { inc in
+                    IncidentRow(model:model,incident:inc,onTarget:handleTarget,onResolve:{
                         guard !resolving else { return }
-                        resolveNote = ""
-                        resolveIncident = inc
+                        resolveNote = ""; resolveIncident = inc
+                    })
+                }
+                ForEach(needsDecision) { item in
+                    AttentionRow(model:model,item:item) { if let t=item.target { handleTarget(t) } }
+                }
+            }
+        }
+        if !automaticIncidents.isEmpty || !observations.isEmpty {
+            Section {
+                DisclosureGroup("监测与处理中（\(automaticIncidents.count + observations.count)）") {
+                    ForEach(automaticIncidents) { inc in
+                        IncidentRow(model:model,incident:inc,onTarget:handleTarget,onResolve:{})
+                    }
+                    ForEach(observations) { item in
+                        AttentionRow(model:model,item:item) { if let t=item.target { handleTarget(t) } }
                     }
                 }
             }
         }
-        let resolved = incidents.filter { $0.resolved == true }
-        if !resolved.isEmpty {
-            Section { DisclosureGroup("已解决记录（\(resolved.count)）") {
-                ForEach(resolved) { inc in
-                    IncidentRow(model:model,incident:inc,onTarget:{ t in handleTarget(t) },onResolve:{})
-                }
-            } }
-        }
-        if !additionalAttention.isEmpty {
-            Section("关注项") {
-                ForEach(additionalAttention) { item in
-                    AttentionRow(model: model, item: item) {
-                        if let t = item.target { handleTarget(t) }
+        let resolved = model.incidents.filter { $0.resolved == true }
+        if !resolved.isEmpty || !historicalAttention.isEmpty {
+            Section {
+                DisclosureGroup("历史记录（\(resolved.count + historicalAttention.count)）") {
+                    ForEach(resolved) { inc in
+                        IncidentRow(model:model,incident:inc,onTarget:handleTarget,onResolve:{})
+                    }
+                    ForEach(historicalAttention) { item in
+                        AttentionRow(model:model,item:item) { if let t=item.target { handleTarget(t) } }
+                    }
+                    if !historicalAttention.isEmpty {
+                        Text("旧观测并不证明故障已恢复；请以当前来源或真实结案回执为准。").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
         }
     }
 
-    private func handleTarget(_ t: NexusTarget) {
+    private func handleTarget(_ original: NexusTarget) {
+        guard let t=NexusOperationsPresentation.serviceTarget(original) else {
+            actionError="没有已验证的设备或服务入口，未发起探测。";return
+        }
         switch t.type {
         case "message", "notification":
             section = .messages
@@ -295,13 +305,6 @@ struct OpsCenterView: View {
     }
 }
 
-private extension AppModel {
-    var oppsAllQuiet: Bool {
-        let historicalOnly = !incidents.isEmpty && incidents.allSatisfy { $0.resolved == true }
-        return opsError == nil && (opsQuiet || historicalOnly) && attentionQuiet && attention.isEmpty
-    }
-}
-
 // MARK: - 六问卡片组件
 struct QARow: View {
     let pair: QAPair
@@ -330,9 +333,9 @@ struct IncidentRow: View {
             }
             HStack(spacing: NexusSpace.xs) {
                 if let sev = incident.severity, !sev.isEmpty {
-                    StatusPill(sev, tone: NexusTone.severity(sev))
+                    StatusPill(nexusOpsSeverity(sev), tone: NexusTone.severity(sev))
                 }
-                if incident.need_user == true { StatusPill("需用户", tone: .warning) }
+                if incident.need_user == true && incident.resolved != true { StatusPill("需决定", tone: .warning) }
                 if let src = incident.source, !src.isEmpty { Text(src).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
                 Spacer()
                 if let ts = incident.timestamps?.updated_at {
@@ -354,7 +357,7 @@ struct IncidentRow: View {
                     Spacer()
                 }
             }
-            if incident.resolved != true {
+            if incident.resolved != true && incident.need_user == true {
                 Button {
                     onResolve()
                 } label: {
@@ -390,27 +393,29 @@ struct AttentionRow: View {
                 Text(permitted ? nexusOrMissing(item.title) : "受保护会话").font(NexusFont.footnote.weight(.semibold)).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
                 Spacer(minLength: 0)
                 if let sev = item.severity, !sev.isEmpty {
-                    StatusPill(sev, tone: NexusTone.severity(sev))
+                    StatusPill(nexusOpsSeverity(sev), tone: NexusTone.severity(sev))
                 }
             }
             HStack(spacing: NexusSpace.xs) {
-                if let src = item.source, !src.isEmpty { StatusPill(src, tone: .neutral) }
-                if let kind = item.kind, !kind.isEmpty { Text(kind).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
-                if item.need_user == true { StatusPill("需处理", tone: .warning) }
+                if let src = item.source, !src.isEmpty { Text(src == "taiyi" ? "太医" : model.agentName(src)).font(.caption2).foregroundStyle(.secondary) }
+                if NexusOperationsPresentation.actionable(item) { StatusPill("需决定", tone: .warning) }
+                else if item.resolved == true {StatusPill("已结案",tone:.success)}
+                else if NexusOperationsPresentation.historical(item) { StatusPill("旧记录 · 未复核",tone:.neutral) }
+                else { StatusPill("观测记录",tone:.neutral) }
                 Spacer()
                 if let ts = item.ts { Text(nexusTimeAgo(ts)).font(NexusFont.caption2).foregroundStyle(Color.nexusTextTertiary) }
             }
             if permitted {
                 if let summary=item.what, !summary.isEmpty { Text(summary).font(.subheadline) }
                 DisclosureGroup("处理详情") {
-                    ForEach(nexusAttentionAnswers(item)) { pair in QARow(pair: pair) }
+                    ForEach(nexusAttentionAnswers(item).filter { NexusOperationsPresentation.actionable(item) || !["是否需用户","如何处理","是否解决"].contains($0.label) }) { pair in QARow(pair: pair) }
                 }
             }
-            if item.target != nil {
+            if let t=item.target,NexusOperationsPresentation.serviceTarget(t) != nil {
                 Button {
                     onTarget()
                 } label: {
-                    Label("查看 / 处理", systemImage: "arrow.up.right.square").font(NexusFont.caption)
+                    Label(NexusOperationsPresentation.actionable(item) ? "查看 / 处理" : "查看来源", systemImage: "arrow.up.right.square").font(NexusFont.caption)
                 }
                 .buttonStyle(.bordered)
             }
@@ -496,5 +501,15 @@ struct NotificationRow: View {
         case "incident": return "异常"
         default: return t.id
         }
+    }
+}
+
+private func nexusOpsSeverity(_ value:String)->String {
+    switch value.lowercased() {
+    case "critical":return "紧急"
+    case "high","error":return "较高"
+    case "medium","warn","warning":return "中等"
+    case "low":return "较低"
+    default:return "提示"
     }
 }

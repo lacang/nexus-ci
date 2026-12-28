@@ -286,11 +286,13 @@ public struct NexusHealthReadout: Sendable {
     public init(records:[NexusHealthRecord],note:String?=nil,isTruncated:Bool=false){self.records=records;self.note=note;self.isTruncated=isTruncated}
 }
 public enum NexusHealthError: LocalizedError {
-    case unavailable, unknownType, missingUsageDescription, invalidRange, tooMany, cursorMismatch
+    case unavailable, unknownType, missingUsageDescription, invalidRange, tooMany, cursorMismatch, foregroundRequired, requestUnsuccessful
     public var errorDescription:String? {switch self {
     case .unavailable:return "此设备没有可用的健康资料服务。"
     case .unknownType:return "此系统不支持所选数据类型。"
     case .missingUsageDescription:return "安装包缺少 Apple 健康读取声明，需要更新安装包。"
+    case .foregroundRequired:return "请保持天枢在前台并重新发起本机系统授权。"
+    case .requestUnsuccessful:return "Apple 未完成此次读取授权请求；未记录为已申请。"
     case .invalidRange:return "请选择起始时间早于结束时间的日期范围。"
     case .cursorMismatch:return "读取范围或会话已改变，请从头载入记录。"
     case .tooMany:return "该范围的记录过多，汇总可能不完整。请缩短日期范围后重试。"

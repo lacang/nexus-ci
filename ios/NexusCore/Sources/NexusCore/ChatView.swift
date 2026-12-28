@@ -88,6 +88,9 @@ struct EnginePickerView: View {
                 }
             }
             .tint(.primary)
+            .listStyle(.plain)
+            .scrollDismissesKeyboard(.interactively)
+            .nexusNavigationSurface()
             .navigationTitle("切换对话")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
@@ -548,6 +551,9 @@ struct ProviderSessionsView: View {
                 }
             }
             .onChange(of: privacy.policy.epoch) { _ in showRename = false; renameText = ""; deleteTarget = nil }
+            .listStyle(.plain)
+            .scrollDismissesKeyboard(.interactively)
+            .nexusNavigationSurface()
             .navigationTitle("模型会话")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -814,6 +820,9 @@ struct HermesChatView: View {
                 }
             }
             .onChange(of: privacy.policy.epoch) { _ in showRename = false; renameText = "" }
+            .listStyle(.plain)
+            .scrollDismissesKeyboard(.interactively)
+            .nexusNavigationSurface()
             .navigationTitle("会话历史")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {

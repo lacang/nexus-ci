@@ -68,6 +68,7 @@ struct NexusTraceDetailResponse: Decodable {
     var active:Bool=false
     var compact:Bool=false
     var turnID:String?=nil
+    var elapsed:String?=nil
     @State private var snapshot:NexusTraceSummaryResponse?
     @State private var snapshotOwner:String?
     @State private var state="等待读取真实工具记录"
@@ -149,7 +150,8 @@ struct NexusTraceDetailResponse: Decodable {
                 if compact && visibleOperations.isEmpty {
                     // Silence zero/unknown tools on a normal chat. Keep the
                     // asynchronous lookup alive without rendering diagnostics.
-                    Color.clear.frame(height:0).accessibilityHidden(true)
+                    if let elapsed {Text(elapsed).font(.caption).foregroundStyle(.secondary)}
+                    else{Color.clear.frame(height:0).accessibilityHidden(true)}
                 }else{disclosure}
             }else{Color.clear.frame(height:0).accessibilityHidden(true)}
         }
@@ -162,7 +164,7 @@ struct NexusTraceDetailResponse: Decodable {
             details
         }label:{
             VStack(alignment:.leading,spacing:4) {
-                Label(compact ? summary:((requestID==nil && turnID==nil) ? "本会话工具记录":"本轮工具记录"),systemImage:"list.bullet.rectangle")
+                Label(compact ? (elapsed ?? summary):((requestID==nil && turnID==nil) ? "本会话工具记录":"本轮工具记录"),systemImage:compact && elapsed != nil ? "clock":"list.bullet.rectangle")
                     .font(compact ? .caption:.subheadline.weight(.semibold))
                     .foregroundStyle(compact ? Color.secondary:Color.primary)
                 if !compact {Text(summary).font(.caption).foregroundStyle(.secondary)}
@@ -182,6 +184,7 @@ struct NexusTraceDetailResponse: Decodable {
                 Text("\(n) 个调用未携带本轮关联，未计入。").font(.caption2)
             }
         }
+        if compact,elapsed != nil {Text(summary).font(.caption).foregroundStyle(.secondary)}
         ForEach(visibleOperations) { op in
             NexusTraceOperationView(model:model,scope:scope,session:session,requestID:requestID,turnID:turnID,summary:op,compact:compact)
                 .id(op.id+":"+keyOwner())

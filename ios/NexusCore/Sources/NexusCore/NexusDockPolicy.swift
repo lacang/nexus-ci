@@ -137,6 +137,11 @@ struct NexusDockDragSession:Equatable {
 /// A floating/split keyboard above the bottom rail shouldn't hide navigation.
 /// Use end frame in the active window's own coordinates, not event name alone.
 enum NexusDockKeyboardPolicy {
+    /// The prospective hidden frame must not resurrect the dock while a
+    /// keyboard drag is under the finger and might be cancelled.
+    static func visibility(previous:Bool,occludesBottom:Bool,settled:Bool)->Bool {
+        occludesBottom || (!settled && previous)
+    }
     static func occludesBottom(keyboard:CGRect,bounds:CGRect,bottomInset:CGFloat)->Bool {
         guard keyboard.minX.isFinite,keyboard.minY.isFinite,keyboard.maxX.isFinite,keyboard.maxY.isFinite,
               bounds.width>0,bounds.height>0,bottomInset.isFinite else { return false }

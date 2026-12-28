@@ -1,6 +1,7 @@
 import Foundation
 #if os(iOS) && canImport(HealthKit)
 import HealthKit
+import UIKit
 
 private extension NexusHealthMetric {
     var sampleType: HKSampleType? {
@@ -202,11 +203,13 @@ public final class NexusHealthStore {
         public let requested: Set<NexusHealthMetric>
         public let unavailable: Set<NexusHealthMetric>
         public let noNewPromptExpected: Bool
+        public let preflightDiagnostic: String?
     }
 
-    public func requestRead(_ metrics:Set<NexusHealthMetric>) async throws -> ReadRequestResult {
+    @MainActor public func requestRead(_ metrics:Set<NexusHealthMetric>) async throws -> ReadRequestResult {
         #if os(iOS) && canImport(HealthKit)
         guard isAvailable else {throw NexusHealthError.unavailable}
+        guard UIApplication.shared.applicationState == .active else {throw NexusHealthError.foregroundRequired}
         // Some optional metrics have no sample type on this OS/device. Do not
         // reject the entire user authorization just because one is unavailable,
         // or assume that two UI metrics cannot describe the same sample type.
@@ -217,14 +220,31 @@ public final class NexusHealthStore {
               !usage.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
             throw NexusHealthError.missingUsageDescription
         }
-        let status: HKAuthorizationRequestStatus? = await withCheckedContinuation { continuation in
+        let preflight: (HKAuthorizationRequestStatus?, String?) = await withCheckedContinuation { continuation in
             store.getRequestStatusForAuthorization(toShare: [], read: types) { value,error in
-                continuation.resume(returning:error == nil ? value:nil)
+                if let error {
+                    let e=error as NSError
+                    continuation.resume(returning:(nil,"\(e.domain) #\(e.code)"))
+                } else {
+                    continuation.resume(returning:(value,nil))
+                }
             }
         }
         try Task.checkCancellation()
-        try await store.requestAuthorization(toShare: [], read: types)
-        return .init(requested:supported,unavailable:metrics.subtracting(supported),noNewPromptExpected:status == .unnecessary)
+        guard UIApplication.shared.applicationState == .active else {throw NexusHealthError.foregroundRequired}
+        // Explicitly retain the SDK's Bool completion: false without an error
+        // is not a completed authorization request. Success means the sheet
+        // finished, never that the user granted individual read permissions.
+        let finished: Bool = try await withCheckedThrowingContinuation { continuation in
+            store.requestAuthorization(toShare: [], read: types) { success,error in
+                if let error { continuation.resume(throwing:error) }
+                else { continuation.resume(returning:success) }
+            }
+        }
+        guard finished else { throw NexusHealthError.requestUnsuccessful }
+        try Task.checkCancellation()
+        let status=preflight.0
+        return .init(requested:supported,unavailable:metrics.subtracting(supported),noNewPromptExpected:status == .unnecessary,preflightDiagnostic:preflight.1)
         #else
         throw NexusHealthError.unavailable
         #endif

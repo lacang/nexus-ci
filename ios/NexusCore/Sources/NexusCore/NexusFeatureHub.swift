@@ -171,7 +171,9 @@ struct NexusFeatureHub: View {
             }
             .navigationTitle("功能中心")
             .searchable(text: $query, prompt: "搜索工具")
-            .background(NexusBackdrop())
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.always, axes:.vertical)
+            .background(NexusSharedBackdrop())
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -286,7 +288,10 @@ struct NexusFeatureHub: View {
         }
         .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
         .padding(NexusSpace.lg)
-        .nexusGlass(radius: 22)
+        .overlay(alignment:.bottom) {
+            Rectangle().fill(Color.nexusSeparator.opacity(0.32)).frame(height:0.5)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint(tool.detail)
@@ -363,6 +368,7 @@ struct NexusSchedulesView: View {
         .sheet(item:$modifying) { change in ScheduleAction(model:model,change:change) }
         .scrollContentBackground(.hidden).background(NexusBackdrop())
         .navigationTitle("定时任务").searchable(text: $query, prompt: "搜索任务")
+        .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.refreshTasksV2() }.task { await model.refreshTasksV2() }
     }
     private func personalScheduleRow(_ task: TaskV2) -> some View {
@@ -583,6 +589,7 @@ struct NexusSkillsView: View {
             if category=="助手" {Section {NavigationLink("创建、导入与搜索自定义助手"){NexusAssistantsView()}}}
         }
             .searchable(text:$query,prompt:"搜索技能")
+             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("技能与连接")
             .task { registry = try? await model.client.decode(Registry.self,path:"api/nexus/catalog") }
             .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.data,.folder],
@@ -798,7 +805,8 @@ struct NexusSkillsView: View {
                 Text("当前仅加载文本，技能运行依赖和权限未核验。导入不会执行内容。").font(.footnote).foregroundStyle(.secondary)
                 Button("保存",action:saveEditor).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || instruction.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
-            .navigationTitle(editID==nil ? "技能审核":"更新技能")
+            .scrollDismissesKeyboard(.interactively)
+             .navigationTitle(editID==nil ? "技能审核":"更新技能")
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("取消") { editor=false } } }
         }
     }
@@ -839,7 +847,7 @@ struct GitHubSkillImportView: View {
                     if let error { Text(error).foregroundStyle(.red) }
                     Button("读取并审核") { Task { await read() } }.disabled(loading || repo.isEmpty)
                 }
-            }.navigationTitle("GitHub 技能")
+            }.scrollDismissesKeyboard(.interactively).navigationTitle("GitHub 技能")
             .toolbar { Button("关闭") { dismiss() } }
         }
     }
@@ -891,7 +899,7 @@ struct TrustedSkillDirectoryView:View {
                         Button("读取已批准文本并审核"){Task{await load(item)}}.disabled(busy || item.status != "approved_installed_text")
                     }
                 }
-            }.navigationTitle("可信技能目录").searchable(text:$query).task{await refresh()}
+            }.navigationTitle("可信技能目录").searchable(text:$query).scrollDismissesKeyboard(.interactively).task{await refresh()}
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}}
         }
     }

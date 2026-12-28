@@ -26,8 +26,8 @@ targets:
       properties:
         CFBundleName: "Tianshu Nexus"
         CFBundleDisplayName: "Tianshu Nexus"
-        CFBundleShortVersionString: "0.9.12"
-        CFBundleVersion: "45"
+        CFBundleShortVersionString: "0.9.13"
+        CFBundleVersion: "46"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -40,6 +40,7 @@ targets:
         NSPhotoLibraryUsageDescription: 将你选择的照片附加到对话
         UIBackgroundModes:
           - audio
+          - voip
         NSMicrophoneUsageDescription: 经你允许，用于语音输入和实时通话
         NSSpeechRecognitionUsageDescription: 在设备上将你主动录入的中文语音识别为消息草稿
         NSFaceIDUsageDescription: 使用 Face ID 或本机密码解锁天枢 Nexus 控制中心
@@ -53,8 +54,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.tianshu.nexus
-        MARKETING_VERSION: "0.9.12"
-        CURRENT_PROJECT_VERSION: "45"
+        MARKETING_VERSION: "0.9.13"
+        CURRENT_PROJECT_VERSION: "46"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic

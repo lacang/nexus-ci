@@ -243,9 +243,9 @@ public final class AppModel: ObservableObject {
     @Published public var notifications: [NotifItem] = []
     @Published public var unread = 0
     @Published public var attention: [AttentionItem] = []
-    @Published public var attentionQuiet = true
+    @Published public var attentionQuiet = false
     @Published public var incidents: [Incident] = []
-    @Published public var opsQuiet = true
+    @Published public var opsQuiet = false
     @Published public var opsError: String?
     @Published public var versionInfo: VersionInfo?
     @Published public var backendReceipt: BackendReceipt?
@@ -565,7 +565,7 @@ public final class AppModel: ObservableObject {
         KeychainStore.delete(key: "session_cookie")
         KeychainStore.delete(key: "csrf")
         agents = []; devices = []; notifications = []; unread = 0; versionInfo = nil; backendReceipt = nil
-        attention = []; attentionQuiet = true; incidents = []; opsQuiet = true; opsError = nil
+        attention = []; attentionQuiet = false; incidents = []; opsQuiet = false; opsError = nil
         tasksV2 = nil; tasksV2Error = nil; projectsV2 = []; projectsV2Error = nil; projectDetails = [:]
         dotPhotos = []; dotFiles = []; dotPreparing = false
         dotStatus = nil; dotBriefing = nil; dotMemory = nil; dotLoaded = false; dotError = nil
@@ -753,8 +753,7 @@ public final class AppModel: ObservableObject {
         do {
             let r: IncidentsResponse = try await client.decode(IncidentsResponse.self, path: "api/ops/incidents")
             incidents = r.incidents ?? []
-            opsQuiet = r.quiet ?? ((r.incidents ?? []).isEmpty)
-            if let list = r.incidents, !list.isEmpty { opsQuiet = false }
+            opsQuiet = r.quiet == true
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
             else { errs.append("太医事件：\(e.errorDescription ?? "读取失败")") }
@@ -762,8 +761,7 @@ public final class AppModel: ObservableObject {
         do {
             let r: AttentionResponse = try await client.decode(AttentionResponse.self, path: "api/attention")
             attention = r.items ?? []
-            attentionQuiet = r.quiet ?? attention.isEmpty
-            if !attention.isEmpty { attentionQuiet = false }
+            attentionQuiet = r.quiet == true
         } catch let e as APIError {
             if e.statusCode == 401 { handleUnauthorized() }
             else { errs.append("关注项：\(e.errorDescription ?? "读取失败")") }

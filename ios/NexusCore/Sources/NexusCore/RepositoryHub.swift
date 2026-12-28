@@ -137,7 +137,8 @@ struct RepositoryHub:View {
                 }
             }
             NavigationLink("高级：待核查的跨端关联候选") { WorkList(model:model,repo:nil) }
-        }.navigationTitle("GitHub 工程").searchable(text:$query,prompt:"搜索仓库")
+        }.listStyle(.plain).scrollContentBackground(.hidden).background(Color.nexusBackground)
+        .scrollDismissesKeyboard(.interactively).navigationTitle("GitHub 工程").searchable(text:$query,prompt:"搜索仓库")
         .task { await reload() }.refreshable { await reload() }
     }
     func reload() async {
@@ -188,7 +189,8 @@ struct WorkList:View {
                     } label: { Image(systemName:"folder.badge.plus").frame(width:44,height:44) }
                 }.padding(.vertical,5)
             }
-        }.searchable(text:$query).navigationTitle(repo?.name ?? "跨端关联候选")
+        }.listStyle(.plain).scrollContentBackground(.hidden).background(Color.nexusBackground)
+            .scrollDismissesKeyboard(.interactively).searchable(text:$query).navigationTitle(repo?.name ?? "跨端关联候选")
             .task {
                 await model.refreshTasksV2()
                 await model.loadSessions("hermes")

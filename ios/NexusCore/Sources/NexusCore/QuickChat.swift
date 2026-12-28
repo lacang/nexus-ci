@@ -737,9 +737,9 @@ struct QuickChat: View {
             if currentPermits {
             #if os(iOS)
             Button { if q.model.isEmpty { picker = true } else { Haptics.tick(); model.beginLiveCall(mode:"quick") } } label: {
-                Image(systemName:"waveform").font(.headline).foregroundStyle(Color.chatPaper)
-                    .frame(width:38,height:38).background(Color.primary,in:Circle())
+                Image(systemName:"waveform").font(.headline).foregroundStyle(Color.nexusTextPrimary)
                     .frame(width:44,height:44).contentShape(Rectangle())
+                    .nexusControlGlass(radius:22)
             }.accessibilityLabel("模型语音通话").accessibilityIdentifier("home.voice").disabled(q.busy)
             #endif
             }
@@ -859,6 +859,7 @@ struct QuickChat: View {
                     Label(mention.label, systemImage:mention.kind == "skill" ? "sparkles":"at")
                 }.font(.caption).padding(.horizontal).disabled(q.busy || q.model.isEmpty)
             }
+            composerTools
             #if os(iOS)
             ChatInput(text:$q.current.draft,streaming:q.busy,hasFiles:!q.images.isEmpty,image:{photoTicket=ticket();album=photoTicket != nil},file:{fileTicket=ticket();importing=fileTicket != nil},camera:{
                 guard let t = ticket() else { return }
@@ -885,8 +886,7 @@ struct QuickChat: View {
             #else
             ChatInput(text:$q.current.draft,streaming:q.busy,skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},promptText:remoteConfig.chatPlaceholder,submit:submit)
             #endif
-            composerTools
-        }.padding(.top,5).nexusControlGlass(radius:28, interactive:false).padding(.horizontal,12).padding(.bottom,5)
+        }.padding(.top,5).padding(.bottom,3)
     }
     private var composerTools:some View {
             HStack(spacing:4) {
@@ -913,7 +913,8 @@ struct QuickChat: View {
             Spacer(minLength:0)
             Button { openShared() } label: { Image(systemName:"lock.doc").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy || q.model.isEmpty).accessibilityLabel("共享权限").accessibilityIdentifier("home.shared")
             Button { git = true } label: { Image(systemName:"folder.badge.plus").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("关联 GitHub 项目")
-            }.buttonStyle(.plain).padding(.horizontal,10)
+            }.buttonStyle(.plain).padding(.horizontal,18)
+            .foregroundStyle(Color.nexusTextSecondary)
     }
     #if os(iOS)
     private func appendPhoto(_ data:Data, origin:InputTicket?) {
@@ -1025,6 +1026,7 @@ struct QuickChat: View {
             }
             .disabled(q.busy).nexusNavigationSurface().navigationTitle("短对话")
             .searchable(text:$query, prompt:"搜索本机标题或正文")
+            .scrollDismissesKeyboard(.interactively)
             .toolbar { Button("关闭") { archive = false } }
             .alert("删除这条本机短对话？", isPresented:$showHistoryDelete, presenting:pendingHistoryDeletion) { id in
                 Button("删除本机记录", role:.destructive) {

@@ -62,7 +62,9 @@ check("short-only drawer and global search",
       "NexusGlobalSearchNavigation.shared.presented=true" in chat and "NexusGlobalSearchView(model:model)" in root)
 check("dock text default off", '@AppStorage("nexus.dockLabels") private var dockLabels = false' in root)
 check("keyboard and independent workbench hide dock",
-      "if !keyboardVisible && !model.showNativeWorkbench { dock }" in root and "keyboardWillHideNotification" in root)
+      "if !keyboardVisible && !model.showNativeWorkbench { dock.transition(.identity) }" in root and
+      "keyboardDidHideNotification" in root and "settled:false" in root and "settled:true" in root and
+      "NexusDockKeyboardPolicy.visibility" in root and "keyboardWillHideNotification" not in root)
 check("third tab opens original browser directly with no intermediate page",
       "MobileWorkspace(model:model)" not in root and ".fullScreenCover(item:$model.webSite)" in root and
       "MobileWebScreen(model:model,browser:page)" in root and "openWeb(MobileWorkspaceLastSite.last)" in model and

@@ -39,4 +39,24 @@ func runBuild42DeviceChecks(_ check:(Bool,String)->Void){
     check(macBack?.codex==mac?.codex && macBack?.dsh==mac?.dsh,"Mac 真实认证字串编码再解码保持")
     check(JSONValue.number(1e100).intValue==nil && JSONValue.number(1e100).stringValue != nil && JSONValue.string("nan").doubleValue==nil,"极端监控数值不触发 Int 溢出或 NaN 进度")
     check(nexusDeviceWarningLabel("metrics.disk")=="磁盘" && nexusDeviceWarningLabel("images[1]")=="镜像","兼容警告可读中文")
+
+    let now=Date(timeIntervalSince1970:1_800_000_000)
+    let stamp=1_800_000_000_000
+    check(NexusOperationsPresentation.resourceState(online:true,fetched:stamp,values:[nil,74,40],receive:nil,send:nil,now:now) == .partial,"Mac CPU/network absent cannot imply normal")
+    check(NexusOperationsPresentation.resourceState(online:true,fetched:stamp,values:[55,51,60,28],receive:12,send:22,now:now) == .moderate,"All measured metrics valid")
+    check(NexusOperationsPresentation.resourceState(online:true,fetched:stamp,values:[5,51,60],receive:0,send:0,now:now) == .idle,"Measured CPU low, network zero is valid")
+    check(NexusOperationsPresentation.resourceState(online:true,fetched:stamp,values:[95,nil,40],receive:nil,send:nil,now:now) == .critical,"Measured dangerous pressure wins over missing metrics")
+    check(NexusOperationsPresentation.resourceState(online:true,fetched:stamp-180_000,values:[5,10,10],receive:0,send:0,now:now) == .stale,"Old sample not current green")
+    check(NexusOperationsPresentation.serviceTarget(.init(type:"device",id:"dsh"))?.id == "server","DSH service uses server diagnostic panel, not generic hardware endpoint")
+    check(NexusOperationsPresentation.serviceTarget(.init(type:"device",id:"dsh-mac"))?.id == "mac","Mac DSH uses Mac panel")
+    check(NexusOperationsPresentation.serviceTarget(.init(type:"device",id:"made_up")) == nil,"Unknown device cannot launch generic hardware endpoint")
+    let oldAlarm=decode(AttentionItem.self,#"{"id":"n1","source":"dsh","kind":"alert","resolved":false,"need_user":true,"ts":1700000000000}"#)
+    let pending=decode(AttentionItem.self,#"{"id":"n2","source":"dsh","kind":"approval","resolved":false,"need_user":true,"ts":1700000000000}"#)
+    let resolved=decode(AttentionItem.self,#"{"id":"n3","source":"taiyi","kind":"incident","resolved":true,"need_user":true}"#)
+    if let oldAlarm,let pending,let resolved {
+        check(!NexusOperationsPresentation.actionable(oldAlarm) && NexusOperationsPresentation.historical(oldAlarm,now:now),"Old legacy alarm is archived, not user action or recovery")
+        check(NexusOperationsPresentation.actionable(pending) && !NexusOperationsPresentation.historical(pending,now:now),"Durable approval stays pending despite age")
+        check(!NexusOperationsPresentation.actionable(resolved) && NexusOperationsPresentation.historical(resolved,now:now),"Confirmed resolved incident archived")
+    } else {check(false,"Ops fixtures decode")}
+    check(NexusOperationsPresentation.taskStatus("running")=="运行中" && NexusOperationsPresentation.taskStatus("completed")==nil,"Only actual active task statuses displayed")
 }

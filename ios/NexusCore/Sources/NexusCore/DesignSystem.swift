@@ -250,9 +250,9 @@ struct NexusMetricTile: View {
 extension View {
     @ViewBuilder func nexusGroupedList() -> some View {
         #if os(iOS)
-        self.listStyle(.insetGrouped)
+        self.listStyle(.insetGrouped).scrollDismissesKeyboard(.interactively)
         #else
-        self.listStyle(.plain)
+        self.listStyle(.plain).scrollDismissesKeyboard(.interactively)
         #endif
     }
 }
@@ -458,10 +458,11 @@ public struct RowChevron: View {
 // MARK: - Markdown / 代码块
 public struct MarkdownText: View {
     public let text: String
+    public let workbenchCompact: Bool
     @AppStorage("nexus.readingSize") private var readingSize = 0
     @AppStorage("nexus.readingSpacing") private var readingSpacing = 1
     @Environment(\.nexusChatGeometry) private var conversationGeometry
-    public init(_ text: String) { self.text = text }
+    public init(_ text: String, workbenchCompact:Bool=false) { self.text = text; self.workbenchCompact = workbenchCompact }
     public var body: some View {
         let blocks = parseMarkdownBlocks(text)
         VStack(alignment: .leading, spacing: NexusSpace.sm) {
@@ -470,8 +471,8 @@ public struct MarkdownText: View {
                 case .prose(let s):
                     let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty {
-                        NexusMarkdownProse(text: trimmed, font: readingSize < 0 ? NexusFont.callout : readingSize > 0 ? .title3 : NexusFont.body,
-                                           lineSpacing: readingSpacing == 0 ? 2 : readingSpacing == 2 ? 8 : (conversationGeometry?.bodyLineSpacing ?? 5))
+                        NexusMarkdownProse(text: trimmed, font: readingSize < 0 ? NexusFont.callout : readingSize > 0 ? .title3 : (workbenchCompact ? .callout : NexusFont.body),
+                                           lineSpacing: readingSpacing == 0 ? 2 : readingSpacing == 2 ? 8 : (conversationGeometry?.bodyLineSpacing ?? (workbenchCompact ? 3 : 5)))
                     }
                 case .code(let lang, let code):
                     VStack(alignment: .leading, spacing: 0) {

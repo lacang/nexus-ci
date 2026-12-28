@@ -79,8 +79,10 @@ struct LiveTalk: View {
                 Toggle("本次允许后台、锁屏通话", isOn: Binding(
                     get: { call.backgroundAllowed },
                     set: { call.allowBackground($0) }
-                )).disabled(call.privacyProtected)
-                if call.privacyProtected {
+                )).disabled(call.privacyProtected || call.usingAppAudio || call.systemStartupFailed)
+                if call.usingAppAudio || call.systemStartupFailed {
+                    Text("非系统通话不会在锁屏或后台继续。")
+                } else if call.privacyProtected {
                     Text("受保护会话：不允许后台通话或另存普通文字记录。")
                 } else {
                     Text("仅本次已启动的通话。关闭时离开应用会挂断；开启后麦克风可能保持工作，系统显示麦克风指示，可说“挂断通话”。")
@@ -178,6 +180,25 @@ struct LiveTalk: View {
             if let start=call.connectedAt { Text(start,style:.timer).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             Text(call.phase).font(.footnote).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            // Initial TTS 3.0 consent used to be hidden behind the overflow
+            // menu; without it the microphone intentionally never starts.
+            // This button only opens the existing picker and consent dialog.
+            if !call.systemStartupFailed && !call.cloudVoiceReady && !call.voiceCatalogLoading {
+                if !call.cloudVoices.isEmpty {
+                    Text(call.cloudSpeechAllowed ? "请选择本次通话的豆包音色。" : "需选择音色并确认豆包语音合成权限后才能开始语音通话。")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button(call.cloudSpeechAllowed ? "选择通话音色" : "选择音色并授权") {
+                        showVoiceChoices=true
+                    }.buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("livecall.voiceConsent")
+                        .frame(minHeight:44)
+                } else if !call.voiceChoicesNote.isEmpty {
+                    Text(call.voiceChoicesNote).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("查看豆包语音配置 / 重试") {showVoiceChoices=true}
+                        .buttonStyle(.bordered).accessibilityIdentifier("livecall.voiceConfig")
+                        .frame(minHeight:44)
+                }
+            }
             if call.mode=="dot" {
                 if agentHandoff.proposal != nil {
                     Button("后台任务待确认 · 继续通话") {showAgentHandoff=true}
@@ -188,7 +209,17 @@ struct LiveTalk: View {
                         .font(.footnote).foregroundStyle(.secondary).frame(minHeight:44)
                 }
             }
-            if input.permissionDenied, let settings = URL(string: UIApplication.openSettingsURLString) {
+            if call.usingAppAudio {
+                Label("App 内语音（非系统通话）",systemImage:"waveform").font(.caption).foregroundStyle(.secondary)
+            }
+            if call.systemStartupFailed {
+                if let reason=call.notice {Text(reason).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)}
+                if call.canOfferAppAudio {
+                    Button("继续 App 内豆包语音（非系统通话）") {call.startAppCallAfterSystemFailure()}
+                        .buttonStyle(.bordered).accessibilityIdentifier("livecall.inapp")
+                }
+            }
+            if input.permissionDenied || call.systemMicrophoneDenied, let settings = URL(string: UIApplication.openSettingsURLString) {
                 Button("打开系统设置，检查语音权限") { openURL(settings) }.frame(minHeight:44)
             }
             if call.backgroundAllowed {
@@ -311,6 +342,7 @@ struct LiveTalk: View {
                     .frame(width: size, height: size).nexusControlGlass(radius: size / 2).contentShape(Rectangle())
             }.accessibilityLabel(call.paused ? "打开麦克风" : "关闭麦克风")
                 .accessibilityValue(input.active && !call.paused ? "正在收音" : "未收音")
+                .disabled(call.systemStartupFailed)
             Button { model.endLiveCall() } label: {
                 Image(systemName: "phone.down.fill").foregroundStyle(.white)
                     .frame(width: size, height: size).background(.red, in: Circle()).contentShape(Rectangle())

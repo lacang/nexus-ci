@@ -404,12 +404,10 @@ struct ChatRootView: View {
     private var chatTopBar: some View {
         NexusGlassControlGroup(spacing: 12) {
             HStack(spacing: 8) {
-                HStack(spacing: 2) {
-                    DrawerButton(model: model)
-                    engineButton
-                }
-                .padding(.trailing, 7).frame(minHeight: 50)
-                .nexusControlGlass(radius: 25)
+                DrawerButton(model: model)
+                    .nexusControlGlass(radius: 22)
+                engineButton
+                    .foregroundStyle(Color.nexusTextPrimary)
                 Spacer(minLength: 0)
                 if hasTopActions { chatTopActions }
             }
@@ -770,6 +768,7 @@ struct ConversationFeed: View {
     @State private var previousCount = 0
     @State private var viewportID = UUID()
     @State private var memoryGeneration = 0
+    @GestureState private var readingDragActive = false
 
     private var tailMarker: String {
         guard let tail = messages.last else { return "" }
@@ -810,7 +809,7 @@ struct ConversationFeed: View {
         } else { following = true; proxy.scrollTo("bottom", anchor: .bottom) }
     }
     private func followLiveTail(_ proxy:ScrollViewProxy) {
-        guard following, !restorationPending || messages.isEmpty else { return }
+        guard following, !readingDragActive, !restorationPending || messages.isEmpty else { return }
         proxy.scrollTo("bottom",anchor:.bottom)
     }
 
@@ -818,7 +817,7 @@ struct ConversationFeed: View {
         guard !restorationPending, viewportHeight > 0, memoryGeneration == ConversationScrollMemory.generation else { return }
         let visibleEnd = geometry.end.map { $0 >= -8 && $0 <= viewportHeight + 8 } ?? false
         atEnd = visibleEnd
-        if visibleEnd {
+        if visibleEnd && !readingDragActive {
             following = true
             if let key = conversationKey { ConversationScrollMemory.remove(key) }
             return
@@ -902,10 +901,17 @@ struct ConversationFeed: View {
             }
             .onPreferenceChange(FeedGeometryKey.self) { geometry in Task { @MainActor in record(geometry) } }
             .scrollDismissesKeyboard(.interactively)
-            .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { value in
-                if value.translation.height > 10 { following = false }
-                else if atEnd { following = true }
-            })
+            // A short or empty conversation must still accept a downward
+            // drag for native interactive keyboard dismissal.
+            .scrollBounceBehavior(.always, axes:.vertical)
+            .simultaneousGesture(DragGesture(minimumDistance: 12)
+                .updating($readingDragActive) { _, state, transaction in
+                    state = true; transaction.animation = nil
+                }
+                .onChanged { value in
+                    if value.translation.height > 10 { following = false }
+                    else if atEnd { following = true }
+                })
             .overlay {
                 if messages.isEmpty && !streaming && pending.isEmpty && status.isEmpty {
                     Text(openingText).font(.title2.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal,24).padding(.bottom,52)
@@ -920,7 +926,7 @@ struct ConversationFeed: View {
                         withAnimation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.20)) { proxy.scrollTo("bottom", anchor: .bottom) }
                     } label: {
                         NexusControlIcon(symbol: "arrow.down", size: 17)
-                            .nexusGlass(radius: 22)
+                            .nexusControlGlass(radius: 22)
                     }.buttonStyle(NexusPressStyle()).accessibilityLabel("回到最新消息").accessibilityIdentifier("chat.latest").padding(.bottom, 10)
                 }
             }
@@ -947,7 +953,7 @@ struct ConversationFeed: View {
                     }
                 }
                 previousTail = marker; previousCount = messages.count
-                if following {
+                if following && !readingDragActive {
                     withAnimation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration:0.23)) {proxy.scrollTo("bottom",anchor:.bottom)}
                 }
             }
@@ -1068,6 +1074,8 @@ struct ConversationFeed: View {
         .sheet(isPresented: $expandedEditor) {
             NavigationStack {
                 TextEditor(text: $text).font(draftFont).padding(NexusSpace.md)
+                    .scrollDismissesKeyboard(.interactively)
+                    .scrollBounceBehavior(.always, axes:.vertical)
                     .nexusNavigationSurface()
                     .accessibilityIdentifier("composer.expandedText")
                     .navigationTitle("编辑消息")

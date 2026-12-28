@@ -54,25 +54,20 @@ struct NexusComposerLayout:Layout {
     }
 }
 /// Only one real optical material behind the composer. The system safe-area
-/// inset still owns keyboard height; this notification flag adjusts horizontal
-/// margins, never manually moves the composer or ignores keyboard safe area.
+/// inset owns keyboard height and horizontal margins stay constant during a drag.
+/// This does not observe keyboard notifications or move the composer manually.
 struct NexusComposerOneGlass<Content:View>:View {
     let expanded:Bool
     let fallbackInset:CGFloat
     let content:Content
     @Environment(\.nexusChatGeometry) private var geometry
-    @State private var keyboardShown=false
     init(expanded:Bool,fallbackInset:CGFloat,@ViewBuilder content:()->Content){
         self.expanded=expanded;self.fallbackInset=fallbackInset;self.content=content()
     }
     var body:some View {
         content.padding(.horizontal,6).padding(.vertical,expanded ? 7:2)
             .nexusControlGlass(radius:expanded ? 22:29,interactive:false)
-            .padding(.horizontal,geometry?.composerInset(keyboard:keyboardShown) ?? fallbackInset)
+            .padding(.horizontal,geometry?.composerInset(keyboard:false) ?? fallbackInset)
             .padding(.vertical,6)
-            #if os(iOS)
-            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillShowNotification)){_ in keyboardShown=true}
-            .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)){_ in keyboardShown=false}
-            #endif
     }
 }

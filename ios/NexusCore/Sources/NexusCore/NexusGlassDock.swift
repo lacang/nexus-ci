@@ -124,7 +124,7 @@ struct NexusGlassDock: View {
             .onDisappear {cancelDrag()}
             .padding(.horizontal, typeSize.isAccessibilitySize ? 10 : 18)
             .padding(.vertical, 5)
-            .background(Color.nexusBackground.opacity(0.96))
+            .background(Color.chatPaper)
             .transaction { transaction in
                 if !policy.animated {
                     transaction.animation = nil
@@ -267,7 +267,7 @@ struct NexusGlassDock: View {
         if #available(iOS 26.0,*),policy.surface == .liquid {
             GlassEffectContainer(spacing:5) {
                 Color.clear
-                    .glassEffect(.regular.tint(Color.nexusAccent.opacity(0.14)),in:Capsule())
+                    .glassEffect(.regular.tint(Color.nexusTextPrimary.opacity(0.035)),in:Capsule())
                     .glassEffectID("nexus.dock.selection",in:selectionGlass)
             }
         } else {
@@ -280,11 +280,11 @@ struct NexusGlassDock: View {
 
     @ViewBuilder private var fallbackGlass: some View {
         if policy.surface == .opaque {
-            Capsule().fill(Color.nexusAccent.opacity(0.12))
+            Capsule().fill(Color.chatFill)
                 .overlay { Capsule().strokeBorder(Color.nexusTextSecondary, lineWidth: 1.5) }
         } else {
             Capsule().fill(.regularMaterial)
-                .overlay { Capsule().fill(Color.nexusAccent.opacity(scheme == .dark ? 0.16 : 0.10)) }
+                .overlay { Capsule().fill(Color.nexusTextPrimary.opacity(scheme == .dark ? 0.08 : 0.04)) }
                 .overlay { Capsule().strokeBorder(Color.nexusSeparator, lineWidth: 0.8) }
         }
     }

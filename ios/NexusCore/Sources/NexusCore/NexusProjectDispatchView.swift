@@ -83,6 +83,7 @@ struct NexusProjectDispatchView: View {
                 Text("登录或服务器已切换，不能继续派发。")
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .nexusNavigationSurface().navigationTitle("从工程派发")
         .sheet(isPresented:$showReceipt){if current, let taskID {MacTaskDetailSheet(model:model,taskId:taskID)}}
         .task(id:current){ if current {await checkNode()} else { reset() } }

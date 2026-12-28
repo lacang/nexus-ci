@@ -17,7 +17,7 @@ public struct RootView: View {
 
     public var body: some View {
         ZStack {
-            Color.nexusBackground.ignoresSafeArea()
+            Color.chatPaper.ignoresSafeArea()
             Group {
                 if model.booting {
                     LaunchView()
@@ -30,6 +30,8 @@ public struct RootView: View {
                 }
             }
         }
+        // Inherit a single native keyboard policy throughout navigation and sheets.
+        .scrollDismissesKeyboard(.interactively)
         #if os(iOS)
         .fullScreenCover(isPresented: $model.showLiveCall) {
             if let call = model.liveCall { LiveTalk(call: call) }
@@ -96,6 +98,7 @@ public struct MainTabs: View {
         ZStack(alignment: .leading) {
             VStack(spacing:0) {
                 pages.frame(maxWidth: .infinity,maxHeight:.infinity)
+                    .scrollDismissesKeyboard(.interactively)
                     .onPreferenceChange(NexusNativeChatDepthKey.self) { nativeChatPushed = $0 }
                     .simultaneousGesture(drawerOpenGesture)
                 #if os(iOS)
@@ -104,9 +107,10 @@ public struct MainTabs: View {
                         .padding(.horizontal, NexusSpace.md).padding(.vertical, NexusSpace.xs)
                 }
                 #endif
-                if !keyboardVisible && !model.showNativeWorkbench { dock }
+                // The keyboard's safe-area transition owns the movement. Do not
+                // start a second dock animation during an interactive drag.
+                if !keyboardVisible && !model.showNativeWorkbench { dock.transition(.identity) }
             }.background(NexusSharedBackdrop())
-            .animation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.18), value: keyboardVisible)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityHidden(model.drawerOpen)
             .allowsHitTesting(!model.drawerOpen)
@@ -160,11 +164,10 @@ public struct MainTabs: View {
         .fullScreenCover(item:$model.webSite) { site in
             if let page = model.mobile.pages[site] { MobileWebScreen(model:model,browser:page) }
         }
-        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillChangeFrameNotification)) { updateKeyboardFrame($0) }
-        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardDidChangeFrameNotification)) { updateKeyboardFrame($0) }
-        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillHideNotification)) { note in
-            if isLocalKeyboard(note) { keyboardVisible = false }
-        }
+        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardWillChangeFrameNotification)) { updateKeyboardFrame($0, settled:false) }
+        .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardDidChangeFrameNotification)) { updateKeyboardFrame($0, settled:true) }
+        // During drag dismissal a prospective hidden end frame is not yet a
+        // committed dismissal; the user may cancel and pull the keyboard back.
         .onReceive(NotificationCenter.default.publisher(for:UIResponder.keyboardDidHideNotification)) { note in
             if isLocalKeyboard(note) { keyboardVisible = false }
         }
@@ -194,14 +197,16 @@ public struct MainTabs: View {
     private func isLocalKeyboard(_ notification:Notification)->Bool {
         (notification.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? NSNumber)?.boolValue != false
     }
-    private func updateKeyboardFrame(_ notification: Notification) {
+    private func updateKeyboardFrame(_ notification: Notification, settled:Bool) {
         guard isLocalKeyboard(notification),
               let value=notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue,
               let window=UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                   .filter({ $0.activationState == .foregroundActive })
                   .flatMap({ $0.windows }).first(where:{ $0.isKeyWindow }) else { return }
         let frame=window.convert(value.cgRectValue,from:window.screen.coordinateSpace)
-        keyboardVisible=NexusDockKeyboardPolicy.occludesBottom(keyboard:frame,bounds:window.bounds,bottomInset:window.safeAreaInsets.bottom)
+        let occludes=NexusDockKeyboardPolicy.occludesBottom(keyboard:frame,bounds:window.bounds,bottomInset:window.safeAreaInsets.bottom)
+        let visible=NexusDockKeyboardPolicy.visibility(previous:keyboardVisible,occludesBottom:occludes,settled:settled)
+        if keyboardVisible != visible { keyboardVisible=visible }
     }
     #endif
     private var drawerMotionEnabled: Bool { !reduceMotion && !reduceAppMotion }
@@ -322,7 +327,7 @@ public struct MainTabs: View {
                     drawerActionGate.permits(drawerOpen: model.drawerOpen)
                 })
                     .frame(width: width).frame(maxHeight: .infinity)
-                    .nexusControlGlass(radius: 0, interactive: false)
+                    .background(Color.chatPaper)
                     .offset(x: exposedWidth - width)
                     .simultaneousGesture(drawerCloseGesture)
             }
@@ -444,7 +449,7 @@ struct LoginView: View {
                     }
                 }
                 .padding(NexusSpace.lg)
-                .background(RoundedRectangle(cornerRadius: NexusRadius.lg, style: .continuous).fill(Color.nexusSurface))
+                // A plain login form on the same page paper, not another card.
 
                 Text("口令与凭据只保存在本机 Keychain；服务端密钥不会返回客户端。")
                     .font(NexusFont.caption2)
@@ -453,6 +458,8 @@ struct LoginView: View {
             }
             .padding(.horizontal, NexusSpace.xl)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.always, axes:.vertical)
         .background(NexusSharedBackdrop())
         .onAppear { if server.isEmpty { server = model.serverURL } }
     }

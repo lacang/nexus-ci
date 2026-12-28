@@ -107,7 +107,8 @@ extension View {
     /// Leave data rows and Form backgrounds to the system. Native navigation
     /// bars, toolbar items and menu/sheet transitions need no imitation glass.
     func nexusNavigationSurface() -> some View {
-        scrollContentBackground(.hidden).background { NexusSharedBackdrop() }
+        scrollDismissesKeyboard(.interactively)
+            .scrollContentBackground(.hidden).background { NexusSharedBackdrop() }
     }
 
     /// Custom chat chrome hides only its own bar. Pushed native pages must

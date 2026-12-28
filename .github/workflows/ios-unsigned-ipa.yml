@@ -5,13 +5,13 @@ on:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.9.12"
+        default: "0.9.13"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
         default: "false"
   push:
-    branches: ["build/ios-0912-45"]
+    branches: ["build/ios-0913-46"]
 concurrency:
   group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
   cancel-in-progress: true
@@ -36,7 +36,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.12}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.13}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
@@ -74,6 +74,11 @@ jobs:
           sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
           xcodegen --version | tee xcodegen-version.txt
           test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
+      - name: Validate Build46 source contracts
+        run: |
+          set -euo pipefail
+          python3 ios/check-build46-keyboard-design.py
+          python3 tests/test_nexus46_callkit_startup.py
       - name: Run native Swift self-tests
         working-directory: ios/NexusCore
         run: |
@@ -83,12 +88,12 @@ jobs:
         working-directory: ios/NexusCore
         run: |
           set -o pipefail
-          swift test --filter 'NexusHealth(Analytics|Presentation)Tests' 2>&1 | tee ../health-contract.txt
+          swift test --filter 'NexusHealth(Analytics|Presentation|SigningEvidence)Tests' 2>&1 | tee ../health-contract.txt
       - name: Run native workbench contracts
         working-directory: ios/NexusCore
         run: |
           set -o pipefail
-          swift test --filter '(NexusWorkbenchTests|NexusWorkbenchPresentationTests|NexusWorkbenchReconciliationTests|NexusTaskScheduleDecodingTests)' 2>&1 | tee ../workbench-contract.txt
+          swift test --filter '(NexusWorkbenchTests|NexusWorkbenchPresentationTests|NexusWorkbenchReconciliationTests|NexusWorkbenchBuild46Tests|NexusProjectPresentationTests|NexusTaskScheduleDecodingTests)' 2>&1 | tee ../workbench-contract.txt
           grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' ../workbench-contract.txt
       - name: Run native dictation state contract
         working-directory: ios
@@ -127,9 +132,11 @@ jobs:
           BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
           BVER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
-          test "$BUILD" = "45"
+          test "$BUILD" = "46"
           test "$BID" = "com.tianshu.nexus"
           test "$BVER" = "$VER"
+          test "$(/usr/libexec/PlistBuddy -c "Print :UIBackgroundModes:0" "$APP/Info.plist")" = "audio"
+          test "$(/usr/libexec/PlistBuddy -c "Print :UIBackgroundModes:1" "$APP/Info.plist")" = "voip"
           /usr/libexec/PlistBuddy -c "Print :NSHealthShareUsageDescription" "$APP/Info.plist" >/dev/null
           test "$(/usr/libexec/PlistBuddy -c "Print :com.apple.developer.healthkit" App/Nexus.entitlements)" = "true"
           # 防回归：开发者门户 appIdName 不接受非 ASCII；CFBundleName/CFBundleDisplayName 必须为纯 ASCII

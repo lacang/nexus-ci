@@ -1,5 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import CoreGraphics
+#if os(iOS)
+import PhotosUI
+#endif
 
 /// Native entry. Old DSH web workspace remains an independent route.
 struct NexusWorkbenchView:View {
@@ -28,7 +32,15 @@ struct NexusWorkbenchView:View {
     @State private var tailVisible=true
     @State private var followAfterSend=false
     @State private var filePicker=false
-    @State private var fileTarget:[String]?
+    @State private var fileTarget:NexusComposerScope?
+    @State private var fileKind="text"
+    @State private var newPhotos:[NexusWorkbenchPhoto]=[]
+    @State private var newEpoch=UUID()
+    @State private var selectedPicture:NexusWorkbenchPicture?
+    #if os(iOS)
+    @State private var showPhotos=false
+    @State private var photoItems:[PhotosPickerItem]=[]
+    #endif
     @State private var composerProblem:String?
     #if os(iOS)
     @StateObject private var dictation=NexusInlineDictation()
@@ -36,14 +48,13 @@ struct NexusWorkbenchView:View {
     var body:some View {modalContent}
     private var mainContent:some View {
         VStack(spacing:0) {
-            header
             if let n=work.notice,work.agents.isEmpty {Text(n).font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,18).padding(.vertical,5)}
             if let a=work.agent,let sid=work.activeSession {
                 if work.visible(model,agent:a.id,session:sid) {detail(a,sid)}
                 else {protectedView(a,sid)}
             } else {workbenchList}
-        }
-
+        }.background(Color.chatPaper)
+        .safeAreaInset(edge:.top,spacing:0){header}
     }
     private var observedContent:some View {
         mainContent
@@ -51,17 +62,20 @@ struct NexusWorkbenchView:View {
         .onChange(of:searchNavigation.target?.session){_ in applySearchTarget()}
         .onChange(of:searchNavigation.target?.messageID){_ in applySearchTarget()}
         .task(id:work.activeAgent){if work.activeAgent != nil,phase == .active {await work.refreshSessions(model)}}
-        .task(id:work.activeSession){
-            guard work.activeSession != nil else{return}
+        .task(id:phase == .active ? work.activeSession:nil){
+            guard phase == .active,work.activeSession != nil else{return}
             while !Task.isCancelled && phase == .active {
                 await work.refreshState(model)
                 try? await Task.sleep(nanoseconds:2_500_000_000)
             }
         }
-        .onChange(of:phase){ p in if p != .active {work.reset();permissionSheet=false;pending=nil;stopConfirm=false;invalidateComposer()} else {pollID=UUID()} }
-        .onChange(of:model.serverURL){_ in reset()}
-        .onChange(of:model.cookie){_ in reset()}
-        .onDisappear {work.reset();permissionSheet=false;pending=nil;invalidateComposer()}
+        .onChange(of:phase){ p in
+            if p == .background {work.reset();permissionSheet=false;pending=nil;stopConfirm=false;invalidateComposer();invalidateNewComposer()}
+            else if p == .active {pollID=UUID()}
+        }
+        .onChange(of:model.serverURL){_ in reset();invalidateNewComposer()}
+        .onChange(of:model.cookie){_ in reset();invalidateNewComposer()}
+        .onDisappear {work.reset();permissionSheet=false;pending=nil;invalidateComposer();invalidateNewComposer()}
 
     }
     private var modalContent:some View {
@@ -75,16 +89,25 @@ struct NexusWorkbenchView:View {
         .onChange(of:work.activeAgent){_ in invalidateComposer()}
         .onChange(of:model.serverURL){_ in invalidateComposer()}
         .onChange(of:model.cookie){_ in invalidateComposer()}
-        .onChange(of:privacy.policy.epoch){_ in invalidateComposer()}
+        .onChange(of:privacy.policy.epoch){_ in invalidateComposer();invalidateNewComposer();work.draftPhotos=[]}
         .sheet(isPresented:$diagnosticsSheet){diagnostics}
-        .fileImporter(isPresented:$filePicker,allowedContentTypes:[.plainText,.sourceCode,.json],allowsMultipleSelection:false){result in attachText(result)}
+        .fileImporter(isPresented:$filePicker,allowedContentTypes:fileKind=="image" ? [.image]:[.plainText,.sourceCode,.json],allowsMultipleSelection:fileKind=="image"){result in attachFiles(result)}
+        #if os(iOS)
+        .photosPicker(isPresented:$showPhotos,selection:$photoItems,maxSelectionCount:4,matching:.images)
+        .onChange(of:photoItems){items in importPhotos(items)}
+        #endif
+        .sheet(item:$selectedPicture){selection in pictureSheet(selection)}
+        .onChange(of:filterAgent){_ in invalidateNewComposer()}
+        .onChange(of:launchAgent){_ in invalidateNewComposer()}
+        .onChange(of:targetForLaunch?.id){_ in invalidateNewComposer()}
+        .onChange(of:model.locked){locked in if locked{work.reset();invalidateComposer();invalidateNewComposer()}}
         .sheet(isPresented:$createSheet){
             NavigationStack{
                 Form {
                     Section("新会话"){TextField("会话名称（可选）",text:$title)}
                     Section{Button("创建"){createSheet=false;Task{await work.write(model,operation:"create_session",title:title.isEmpty ? nil:title)}}.disabled(work.writing)}
                     Text(work.agent?.name ?? "未选智能体").font(.footnote).foregroundStyle(.secondary)
-                }.navigationTitle("创建会话").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){createSheet=false}}}
+                }.scrollDismissesKeyboard(.interactively).navigationTitle("创建会话").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){createSheet=false}}}
             }.presentationDetents([.medium,.large])
         }
         .alert("确定停止当前会话？",isPresented:$stopConfirm) {
@@ -100,28 +123,46 @@ struct NexusWorkbenchView:View {
 
     }
     private var header:some View {
-        HStack(spacing:12) {
+        ZStack(alignment:.top){
+            NexusChatTopMaterial(height:68)
             if work.activeSession != nil {
-                Button{work.selectSession(nil)}label:{Image(systemName:"chevron.left").frame(width:36,height:36)}.accessibilityLabel("返回会话列表")
+                HStack(spacing:10){
+                    Button{work.selectSession(nil)}label:{
+                        Image(systemName:"chevron.left").font(.body.weight(.semibold)).frame(width:44,height:44)
+                            .nexusControlGlass(radius:22)
+                    }.accessibilityLabel("返回会话列表")
+                    VStack(alignment:.leading,spacing:3){
+                        Text(activeTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        if let a=work.agent{Text(a.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)}
+                    }
+                    Spacer(minLength:0)
+                    HStack(spacing:0){
+                        #if os(iOS)
+                        if composerScope() != nil {
+                            Button{startDictation()}label:{Image(systemName:"waveform").frame(width:44,height:44)}
+                                .accessibilityLabel("语音听写").disabled(dictation.engaged)
+                        }
+                        #endif
+                        headerMenu
+                    }.nexusControlGlass(radius:22)
+                }.padding(.horizontal,16).padding(.top,5).padding(.bottom,8)
             }else{
-                Button{model.closeNativeWorkbench()}label:{Image(systemName:"chevron.left").frame(width:36,height:36)}.accessibilityLabel("退出原生工作台")
-                Button{model.drawerOpen=true}label:{Image(systemName:"sidebar.left").frame(width:32,height:36)}.accessibilityLabel("打开侧边栏")
+                ZStack {
+                    Text("Agent").font(.headline)
+                    HStack{
+                        Button{model.drawerOpen=true}label:{
+                            Image(systemName:"line.3.horizontal.decrease").font(.body.weight(.semibold))
+                                .frame(width:44,height:44).nexusControlGlass(radius:22)
+                        }.accessibilityLabel("打开侧边栏")
+                        Spacer()
+                        headerMenu.nexusControlGlass(radius:22)
+                    }
+                }.padding(.horizontal,16).padding(.top,5).padding(.bottom,8)
             }
-            VStack(alignment:.leading,spacing:2){
-                Text(work.activeSession == nil ? "Agent" : (work.state?.session?.title ?? work.sessions.first(where:{$0.id==work.activeSession})?.title ?? "会话"))
-                    .font(.headline).lineLimit(1)
-                if work.activeSession != nil,let a=work.agent{Text(a.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)}
-            }
-            Spacer(minLength:8)
-            if composerScope() != nil {
-                #if os(iOS)
-                Button{startDictation()}label:{Image(systemName:"waveform").frame(width:36,height:36)}
-                    .accessibilityLabel("语音听写").disabled(work.writing || dictation.engaged)
-                #endif
-            }
-            headerMenu
-        }.padding(.horizontal,12).padding(.vertical,8)
-        .background(.ultraThinMaterial)
+        }.frame(height:64,alignment:.top).foregroundStyle(.primary).buttonStyle(.plain)
+    }
+    private var activeTitle:String {
+        (work.state?.session ?? work.sessions.first(where:{$0.id==work.activeSession}))?.displayTitle ?? "会话"
     }
     private var headerMenu:some View {
         Menu {
@@ -137,8 +178,9 @@ struct NexusWorkbenchView:View {
                     Button{title="";createSheet=true}label:{Label("创建会话",systemImage:"square.and.pencil")}
                 }
                 Button{diagnosticsSheet=true}label:{Label("连接详情",systemImage:"info.circle")}
+                Button{model.closeNativeWorkbench()}label:{Label("退出原生工作台",systemImage:"rectangle.portrait.and.arrow.right")}
             }
-        }label:{Image(systemName:"ellipsis").frame(width:36,height:36).contentShape(Rectangle())}
+        }label:{Image(systemName:"ellipsis").font(.body.weight(.semibold)).frame(width:44,height:44).contentShape(Rectangle())}
         .accessibilityLabel("更多")
     }
     private var diagnostics:some View {
@@ -156,7 +198,7 @@ struct NexusWorkbenchView:View {
                         ForEach(inventory.workers){r in
                             Button{
                                 diagnosticsSheet=false;work.selectAgent(r.agent.id);work.selectSession(r.session.id)
-                            }label:{Text(work.visible(model,agent:r.agent.id,session:r.session.id) ? (r.session.title ?? "会话"):"受保护会话")}
+                            }label:{Text(work.visible(model,agent:r.agent.id,session:r.session.id) ? r.session.displayTitle:"受保护会话")}
                         }
                     }
                 }
@@ -183,7 +225,7 @@ struct NexusWorkbenchView:View {
                         }
                     }
                 }
-            }.navigationTitle("会话详情").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){diagnosticsSheet=false}}}
+            }.scrollDismissesKeyboard(.interactively).navigationTitle("会话详情").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){diagnosticsSheet=false}}}
         }
     }
     private func composerScope()->NexusComposerScope? {
@@ -193,7 +235,10 @@ struct NexusWorkbenchView:View {
         return NexusComposerScope(server:model.serverURL,login:model.cookie,session:a.id+":"+sid,turn:work.composerEpoch.uuidString,privacyEpoch:privacy.policy.epoch)
     }
     private func invalidateComposer() {
-        fileTarget=nil;composerProblem=nil
+        fileTarget=nil;composerProblem=nil;selectedPicture=nil
+        #if os(iOS)
+        photoItems=[];showPhotos=false
+        #endif
         #if os(iOS)
         dictation.invalidate()
         #endif
@@ -205,18 +250,54 @@ struct NexusWorkbenchView:View {
     }
     #endif
     private func sendDraft(){
-        guard composerScope() != nil,!work.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
+        guard composerScope() != nil,(!work.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !work.draftPhotos.isEmpty) else{return}
         composerProblem=nil;followAfterSend=true;tailVisible=true
         Task{await work.write(model,operation:"continue_session")}
     }
-    private func selectTextFile(){
-        guard let scope=composerScope() else{return}
-        fileTarget=[scope.server,scope.login ?? "",scope.session,scope.turn,String(scope.privacyEpoch)]
-        filePicker=true
+    private func newComposerScope()->NexusComposerScope? {
+        guard phase == .active,model.authenticated,!model.locked,!work.writing,work.activeSession==nil,
+              let a=targetForLaunch else{return nil}
+        return NexusComposerScope(server:model.serverURL,login:model.cookie,session:"new:"+a.id,turn:newEpoch.uuidString,privacyEpoch:privacy.policy.epoch)
     }
-    private func attachText(_ result:Result<[URL],Error>){
+    private func currentMediaScope()->NexusComposerScope? {work.activeSession==nil ? newComposerScope():composerScope()}
+    private func invalidateNewComposer(){
+        newEpoch=UUID();newPhotos=[];fileTarget=nil
+        #if os(iOS)
+        photoItems=[];showPhotos=false;dictation.invalidate()
+        #endif
+    }
+    private var permitsImageInput:Bool {
+        (work.activeSession==nil ? targetForLaunch:work.agent)?.permits("image_input")==true
+    }
+    private func selectFile(kind:String){
+        guard let scope=currentMediaScope(),kind != "image" || permitsImageInput else{return}
+        fileTarget=scope;fileKind=kind;filePicker=true
+    }
+    private func attachFiles(_ result:Result<[URL],Error>){
+        guard let scope=fileTarget,scope==currentMediaScope() else{fileTarget=nil;return}
+        if fileKind=="image" {
+            do {
+                let urls=try result.get().prefix(4)
+                Task {
+                    var photos=[NexusWorkbenchPhoto]()
+                    for url in urls {
+                        guard fileTarget==scope,currentMediaScope()==scope else{return}
+                        let access=url.startAccessingSecurityScopedResource()
+                        defer{if access{url.stopAccessingSecurityScopedResource()}}
+                        let photo=await Task.detached(priority:.userInitiated){()->NexusWorkbenchPhoto? in
+                            guard let n=(try? url.resourceValues(forKeys:[.fileSizeKey]))?.fileSize,(1...20_000_000).contains(n),
+                                  let data=try? Data(contentsOf:url) else{return nil}
+                            return NexusWorkbenchPhoto.normalize(data)
+                        }.value
+                        guard let photo else{continue}
+                        photos.append(photo)
+                    }
+                    acceptPhotos(photos,scope:scope)
+                }
+            }catch{fileTarget=nil;composerProblem="未能读取所选图片。"}
+            return
+        }
         defer{fileTarget=nil}
-        guard let scope=composerScope(),fileTarget==[scope.server,scope.login ?? "",scope.session,scope.turn,String(scope.privacyEpoch)] else{return}
         do{
             guard let url=try result.get().first else{return}
             let access=url.startAccessingSecurityScopedResource()
@@ -226,9 +307,71 @@ struct NexusWorkbenchView:View {
                 composerProblem="请选择可读取的小型 UTF-8 文字文件。";return
             }
             let extra="\n\n文件："+url.lastPathComponent+"\n"+text
-            guard work.draft.count+extra.count<=20000 else{composerProblem="加入文件后超过消息长度，请缩小范围。";return}
-            work.draft+=extra;composerProblem=nil
+            if work.activeSession==nil {
+                guard newTask.count+extra.count<=20000 else{composerProblem="加入文件后超过消息长度。";return}
+                newTask+=extra
+            }else{
+                guard work.draft.count+extra.count<=20000 else{composerProblem="加入文件后超过消息长度。";return}
+                work.draft+=extra
+            }
+            composerProblem=nil
         }catch{composerProblem="未能读取所选文件。"}
+    }
+    private func acceptPhotos(_ photos:[NexusWorkbenchPhoto],scope:NexusComposerScope){
+        guard fileTarget==scope,currentMediaScope()==scope,permitsImageInput else{return}
+        fileTarget=nil
+        if photos.isEmpty{composerProblem="未能添加图片；请选择有效的图片文件。";return}
+        if work.activeSession==nil {newPhotos=Array((newPhotos+photos).prefix(4))}
+        else {work.draftPhotos=Array((work.draftPhotos+photos).prefix(4))}
+        composerProblem=nil
+    }
+    #if os(iOS)
+    private func selectPhotos(){
+        guard permitsImageInput,let scope=currentMediaScope() else{return}
+        fileTarget=scope;photoItems=[];showPhotos=true
+    }
+    private func importPhotos(_ items:[PhotosPickerItem]){
+        guard !items.isEmpty,let scope=fileTarget,scope==currentMediaScope(),permitsImageInput else{return}
+        Task{
+            var photos=[NexusWorkbenchPhoto]()
+            for item in items.prefix(4) {
+                guard fileTarget==scope,currentMediaScope()==scope else{return}
+                guard let data=try? await item.loadTransferable(type:Data.self),
+                      let photo=await Task.detached(priority:.userInitiated,operation:{NexusWorkbenchPhoto.normalize(data)}).value else{continue}
+                photos.append(photo)
+            }
+            acceptPhotos(photos,scope:scope)
+            photoItems=[]
+        }
+    }
+    #endif
+    private var addMenu:some View {
+        Menu {
+            #if os(iOS)
+            if permitsImageInput{Button{selectPhotos()}label:{Label("照片",systemImage:"photo.on.rectangle")}}
+            #endif
+            if permitsImageInput {Button{selectFile(kind:"image")}label:{Label("图片文件",systemImage:"photo")}}
+            Button{selectFile(kind:"text")}label:{Label("导入文字文件",systemImage:"doc")}
+        }label:{Image(systemName:"plus").font(.title3.weight(.medium)).frame(width:36,height:36)}
+        .disabled(currentMediaScope()==nil).accessibilityLabel("添加附件")
+    }
+    private func photoTray(_ photos:[NexusWorkbenchPhoto],remove:@escaping (UUID)->Void)->some View {
+        ScrollView(.horizontal,showsIndicators:false){
+            HStack(spacing:8){
+                ForEach(photos){photo in
+                    ZStack(alignment:.topTrailing){
+                        if let image=photo.thumbnail {
+                            Image(decorative:image,scale:1).resizable().scaledToFill().frame(width:64,height:64).clipped()
+                                .clipShape(RoundedRectangle(cornerRadius:10))
+                        }
+                        Button{remove(photo.id)}label:{
+                            Image(systemName:"xmark.circle.fill").font(.body).symbolRenderingMode(.palette)
+                                .foregroundStyle(Color.white,Color.black.opacity(0.65)).padding(3)
+                        }.buttonStyle(.plain).disabled(work.writing).accessibilityLabel("移除图片")
+                    }
+                }
+            }.padding(.top,4)
+        }
     }
     private func clearApprovals(){pending=nil;stagedApproval=nil;approvalAgent=nil;approvalSession=nil;permissionSheet=false}
     private func stageApproval(_ request:NexusWorkbenchApproval,_ decision:String){
@@ -273,7 +416,6 @@ struct NexusWorkbenchView:View {
         let snapshot=inventory
         return VStack(spacing:0) {
             filterStrip
-            Divider()
             inventoryScroll(snapshot)
             newComposer
         }
@@ -284,12 +426,12 @@ struct NexusWorkbenchView:View {
             HStack(spacing:8) {
                 filterChip(nil)
                 ForEach(agents){a in filterChip(a)}
-            }.padding(.horizontal,16).padding(.vertical,10)
+            }.padding(.horizontal,18).padding(.vertical,10)
         }
     }
     private func inventoryScroll(_ snapshot:WorkbenchInventory)->some View {
         ScrollView {
-            LazyVStack(alignment:.leading,spacing:4) {
+            LazyVStack(alignment:.leading,spacing:6) {
                 inventoryLoading(snapshot)
                 pinnedSection(snapshot.pinned)
                 recentSection(snapshot)
@@ -297,7 +439,7 @@ struct NexusWorkbenchView:View {
                 listErrorSection
                 // Internal workers and protocol/source notes live in the more-menu details.
             }.padding(.horizontal,20).padding(.bottom,14)
-        }.refreshable{await refresh()}
+        }.refreshable{await refresh()}.scrollDismissesKeyboard(.interactively)
     }
     @ViewBuilder private func inventoryLoading(_ snapshot:WorkbenchInventory)->some View {
         if work.fetchingInventory && snapshot.rows.isEmpty {
@@ -307,7 +449,7 @@ struct NexusWorkbenchView:View {
     @ViewBuilder private func pinnedSection(_ pins:[NexusWorkbenchRow])->some View {
         if !pins.isEmpty {
             Button {withAnimation(.easeOut(duration:0.15)){pinnedOpen.toggle()}} label:{
-                Label("置顶",systemImage:pinnedOpen ? "chevron.down":"chevron.right").font(.headline)
+                HStack(spacing:6){Text("置顶").font(.headline);Image(systemName:pinnedOpen ? "chevron.down":"chevron.right").font(.caption).foregroundStyle(.secondary)}
             }.buttonStyle(.plain).padding(.top,14).padding(.bottom,8)
             if pinnedOpen {ForEach(pins){item in row(item)}}
         }
@@ -380,8 +522,8 @@ struct NexusWorkbenchView:View {
             launchAgent=a?.id
         }label:{
             HStack(spacing:6) {
-                if let a {Circle().fill(statusColor(a.status_known==true ? a.status:nil)).frame(width:7,height:7);Image(systemName:icon(a.device_id ?? a.kind))}
-                Text(a?.name ?? "全部").font(.subheadline.weight(active ? .semibold:.regular))
+                if let a {Circle().fill(statusColor(a.status_known==true ? a.status:nil)).frame(width:7,height:7);Image(systemName:icon(a.device_id ?? a.kind)).foregroundStyle(active ? Color.primary:Color.secondary)}
+                Text(a?.name ?? "全部").font(.subheadline.weight(active ? .semibold:.regular)).foregroundStyle(active ? Color.primary:Color.secondary)
             }.padding(.horizontal,13).padding(.vertical,9)
             .background(active ? Color.primary.opacity(0.08):Color.clear,in:Capsule())
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
@@ -408,7 +550,7 @@ struct NexusWorkbenchView:View {
         }label:{
             HStack(alignment:.center,spacing:10) {
                 VStack(alignment:.leading,spacing:6) {
-                    Text(permitted ? (r.session.title ?? "未命名会话"):"受保护会话").font(.body).lineLimit(2).foregroundStyle(.primary)
+                    Text(permitted ? r.session.displayTitle:"受保护会话").font(.body).lineLimit(2).foregroundStyle(.primary)
                     HStack(spacing:8) {
                         if filterAgent==nil {Text(r.agent.name)}
                         if r.session.status_known==true {Circle().fill(statusColor(r.session.status)).frame(width:6,height:6);Text(r.session.statusLabel)}
@@ -417,7 +559,7 @@ struct NexusWorkbenchView:View {
                 }
                 Spacer()
                 if work.isPinned(r){Image(systemName:"pin.fill").font(.caption).foregroundStyle(.secondary)}
-            }.frame(maxWidth:.infinity,minHeight:60,alignment:.leading).contentShape(Rectangle())
+            }.frame(maxWidth:.infinity,minHeight:52,alignment:.leading).contentShape(Rectangle())
         }.buttonStyle(.plain)
         .contextMenu{
             if permitted {Button{work.togglePin(r,root:model)}label:{Label(work.isPinned(r) ? "取消置顶":"置顶",systemImage:work.isPinned(r) ? "pin.slash":"pin")}}
@@ -429,24 +571,71 @@ struct NexusWorkbenchView:View {
         if let launchAgent{return availableLaunch.first{$0.id==launchAgent}}
         return availableLaunch.first
     }
+    private func sendNewTask(){
+        guard let a=targetForLaunch,newComposerScope() != nil,(!newTask.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !newPhotos.isEmpty) else{return}
+        let original=newTask,photos=newPhotos
+        fileTarget=nil
+        Task {
+            await work.startNewTask(model,agent:a.id,text:original,photos:photos)
+            if work.activeSession != nil && newTask==original{newTask="";newPhotos=[]}
+        }
+    }
+    #if os(iOS)
+    private func startNewDictation(){
+        guard let scope=newComposerScope(),!dictation.engaged else{return}
+        dictation.start(scope:scope,base:newTask,current:{newComposerScope()},read:{newTask},commit:{newTask=$0},send:{sendNewTask()})
+    }
+    #endif
     private var newComposer:some View{
         VStack(alignment:.leading,spacing:6){
-            if filterAgent==nil && !availableLaunch.isEmpty {
+            if let problem=composerProblem{Text(problem).font(.caption).foregroundStyle(.secondary)}
+            if !newPhotos.isEmpty{photoTray(newPhotos){id in newPhotos.removeAll{$0.id==id}}}
+            #if os(iOS)
+            if dictation.engaged {
+                NexusInlineDictationPreview(state:dictation,font:.body)
+                NexusInlineDictationControls(state:dictation)
+            }
+            #endif
+            HStack(alignment:.bottom,spacing:6){
+                addMenu
+                newTaskField
+                #if os(iOS)
+                if dictation.engaged{
+                    Button{dictation.finish(send:true)}label:{Image(systemName:"arrow.up.circle.fill").font(.title2)}
+                        .accessibilityLabel("完成听写并发送")
+                }else if newTask.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && newPhotos.isEmpty {
+                    Button{startNewDictation()}label:{Image(systemName:"mic").font(.title3).frame(width:36,height:36)}
+                        .disabled(newComposerScope()==nil).accessibilityLabel("听写")
+                }else {newSendButton}
+                #else
+                newSendButton
+                #endif
+            }
+            if filterAgent==nil && availableLaunch.count>1 {
                 Menu {
                     ForEach(availableLaunch){a in Button(a.name){launchAgent=a.id}}
                 }label:{Label(targetForLaunch?.name ?? "选择智能体",systemImage:"chevron.down").font(.caption)}
+                    .padding(.leading,8)
             }
-            HStack(alignment:.bottom,spacing:10){
-                TextField(targetForLaunch.map{"在 "+$0.name+" 上工作"} ?? "等待可创建会话的智能体",text:$newTask,axis:.vertical).lineLimit(1...5)
-                Button {
-                    guard let a=targetForLaunch else{return}
-                    let original=newTask
-                    Task {await work.startNewTask(model,agent:a.id,text:original);if work.activeSession != nil && newTask==original{newTask=""}}
-                }label:{Image(systemName:"arrow.up.circle.fill").font(.title2)}
-                .disabled(work.writing || targetForLaunch==nil || newTask.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel("创建并执行任务")
-            }
-        }.padding(14).nexusControlGlass(radius:23,interactive:false).padding(.horizontal,14).padding(.vertical,8)
+        }.padding(10).nexusControlGlass(radius:25,interactive:false).padding(.horizontal,18).padding(.vertical,8)
+        .foregroundStyle(.primary)
+    }
+    @ViewBuilder private var newTaskField:some View {
+        #if os(iOS)
+        if !dictation.engaged{newTextField}
+        #else
+        newTextField
+        #endif
+    }
+    private var newTextField:some View {
+        TextField(targetForLaunch.map{"在 "+$0.name+" 上工作"} ?? "等待可用智能体",text:$newTask,axis:.vertical)
+            .font(.body).multilineTextAlignment(newTask.isEmpty ? .center:.leading).lineLimit(1...5)
+            .padding(.vertical,6)
+    }
+    private var newSendButton:some View {
+        Button{sendNewTask()}label:{Image(systemName:"arrow.up.circle.fill").font(.title2).frame(width:36,height:36)}
+            .disabled(newComposerScope()==nil || (newTask.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && newPhotos.isEmpty))
+            .accessibilityLabel("创建并执行任务")
     }
     private func applySearchTarget() {
         guard let target=searchNavigation.target,target.server==model.serverURL,target.owner==model.cookie,
@@ -478,7 +667,8 @@ struct NexusWorkbenchView:View {
     private var transcript:[TranscriptGroup] {
         var groups=[TranscriptGroup]()
         for (index,row) in work.messages.enumerated() {
-            guard row.body != nil,["user","assistant"].contains(row.role ?? "") else{continue}
+            guard row.visibleBody != nil || !row.pictures.isEmpty || row.imageUnavailable else{continue}
+            guard ["user","assistant"].contains(row.role ?? "") else{continue}
             let key=row.source_turn_id.map{"turn:"+$0} ?? row.request_id.map{"request:"+$0}
             if row.role=="assistant",let key,let previous=groups.last,previous.assistant {
                 let prior=previous.sourceTurn.map{"turn:"+$0} ?? previous.request.map{"request:"+$0}
@@ -534,54 +724,115 @@ struct NexusWorkbenchView:View {
     private func transcriptRow(_ group:TranscriptGroup,agent:NexusWorkbenchAgent,session:String)->some View {
         VStack(alignment:.leading,spacing:8){
             if group.assistant {
-                if let label=NexusWorkbenchPresentation.timeLabel(group.duration) {
-                    Text(label).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                }
-                if group.messages.count==1 {
-                    historicalTrace(group,agent:agent,session:session)
-                }
+                historicalTrace(group,agent:agent,session:session)
                 ForEach(Array(group.messages.enumerated()),id:\.offset){index,message in
                     VStack(alignment:.leading,spacing:8){
-                        if let body=message.body {MarkdownText(body).frame(maxWidth:.infinity,alignment:.leading)}
-                        if index==0 && group.messages.count>1 {historicalTrace(group,agent:agent,session:session)}
+                        if let body=message.visibleBody {workbenchMarkdown(body)}
                         if index==group.messages.count-1 {messageFooter(message)}
                     }.id(message.identity ?? group.id+"-\(index)")
                 }
-            }else if let row=group.messages.first,let body=row.body {
-                userBubble(body).id(row.identity ?? group.id)
+            }else if let row=group.messages.first {
+                userMessage(row,agent:agent.id,session:session).id(row.identity ?? group.id)
             }
         }.id(group.id)
     }
+    private func workbenchMarkdown(_ body:String)->some View {
+        MarkdownText(body,workbenchCompact:true)
+            .fixedSize(horizontal:false,vertical:true)
+            .frame(maxWidth:.infinity,alignment:.leading)
+    }
     @ViewBuilder private func historicalTrace(_ group:TranscriptGroup,agent:NexusWorkbenchAgent,session:String)->some View {
+        let elapsed=NexusWorkbenchPresentation.timeLabel(group.duration)
         if agent.permits("tool_trace"),["hermes","dsh"].contains(agent.id) {
             if let turn=group.sourceTurn,agent.id=="dsh" {
-                NexusTracePanel(model:model,scope:agent.id,session:session,compact:true,turnID:turn)
+                NexusTracePanel(model:model,scope:agent.id,session:session,compact:true,turnID:turn,elapsed:elapsed)
             }else if let rid=group.request,!rid.isEmpty {
-                NexusTracePanel(model:model,scope:agent.id,session:session,requestID:rid,compact:true)
-            }
+                NexusTracePanel(model:model,scope:agent.id,session:session,requestID:rid,compact:true,elapsed:elapsed)
+            }else if let elapsed {Text(elapsed).font(.caption).foregroundStyle(.secondary)}
+        }else if let elapsed {Text(elapsed).font(.caption).foregroundStyle(.secondary)}
+    }
+    private func userBubble<Content:View>(@ViewBuilder content:()->Content)->some View {
+        HStack {
+            Spacer(minLength:34)
+            VStack(alignment:.leading,spacing:7,content:content).padding(.horizontal,14).padding(.vertical,11)
+                .background(Color.nexusAccent.opacity(0.10),in:RoundedRectangle(cornerRadius:21,style:.continuous))
+                .foregroundStyle(.primary)
         }
     }
-    private func userBubble(_ body:String)->some View {
-        HStack {
-            Spacer(minLength:32)
-            Text(body).textSelection(.enabled).padding(12)
-                .background(Color.accentColor.opacity(0.10),in:RoundedRectangle(cornerRadius:21))
-                .contextMenu{Button("复制"){NexusPlatform.copy(body)}}
+    private func userMessage(_ row:NexusWorkbenchMessage,agent:String,session:String)->some View {
+        VStack(alignment:.trailing,spacing:5){
+            userBubble{
+                if let body=row.visibleBody {
+                    Text(body).font(.callout).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                        .contextMenu{Button("复制"){NexusPlatform.copy(body)}}
+                }
+                ForEach(row.pictures){item in
+                    if let owner=pictureOwner(agent,session),NexusWorkbenchPicturePolicy.path(item,agent:agent,session:session) != nil {
+                        let selection=NexusWorkbenchPicture(item:item,agent:agent,session:session,owner:owner)
+                        Button{selectedPicture=selection}label:{
+                            NexusWorkbenchPictureView(item:item,pixels:360,load:{file,pixels in await readPicture(file,selection:selection,pixels:pixels)})
+                                .id(selection.id)
+                        }.buttonStyle(.plain).accessibilityLabel("打开图片附件")
+                    }else {unavailableImage}
+                }
+                if row.imageUnavailable {unavailableImage}
+            }
+            if let date=row.date{Text(NexusWorkbenchDate.format(date,timeOnly:true)).font(.caption2).foregroundStyle(.secondary)}
+        }.frame(maxWidth:.infinity,alignment:.trailing)
+    }
+    private var unavailableImage:some View {
+        Label("图片暂不可查看",systemImage:"photo").font(.caption).foregroundStyle(.secondary).padding(.vertical,6)
+    }
+    private func pictureOwner(_ agent:String,_ session:String)->String?{
+        guard phase == .active,model.authenticated,!model.locked,work.activeAgent==agent,work.activeSession==session,
+              work.visible(model,agent:agent,session:session),let owner=NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie) else{return nil}
+        return owner+":"+String(privacy.policy.epoch)
+    }
+    private func readPicture(_ item:AttachmentItem,selection:NexusWorkbenchPicture,pixels:Int) async->CGImage?{
+        guard pictureOwner(selection.agent,selection.session)==selection.owner,item.id==selection.item.id,
+              let path=NexusWorkbenchPicturePolicy.path(item,agent:selection.agent,session:selection.session),
+              model.client.baseURL.scheme=="https" else{return nil}
+        let client=model.client
+        let request=client.makeRequest(path,timeout:15)
+        guard let image=await NexusWorkbenchPictureWire.read(request,item:item,pixels:pixels),
+              pictureOwner(selection.agent,selection.session)==selection.owner,!Task.isCancelled else{return nil}
+        return image
+    }
+    private func pictureSheet(_ selection:NexusWorkbenchPicture)->some View{
+        NavigationStack{
+            Group{
+                if pictureOwner(selection.agent,selection.session)==selection.owner {
+                    NexusWorkbenchPictureView(item:selection.item,pixels:2048,load:{file,pixels in await readPicture(file,selection:selection,pixels:pixels)})
+                        .padding(14).id(selection.id)
+                }else{Text("当前会话无法读取此图片")}
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                .background(Color.chatPaper)
+                .navigationTitle("图片").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){selectedPicture=nil}}}
         }
     }
     private func messageFooter(_ row:NexusWorkbenchMessage)->some View {
         HStack(spacing:12){
-            if let body=row.body {
-                Button{NexusPlatform.copy(body)}label:{Image(systemName:"doc.on.doc")}.buttonStyle(.plain).accessibilityLabel("复制消息")
+            if let body=row.visibleBody {
+                Button{NexusPlatform.copy(body)}label:{Image(systemName:"doc.on.doc").frame(minWidth:28,minHeight:30)}.buttonStyle(.plain).accessibilityLabel("复制消息")
             }
-            if let date=row.date{Text(date.formatted(.dateTime.hour().minute()))}
-        }.font(.caption).foregroundStyle(.secondary)
+            if let date=row.date{Text(NexusWorkbenchDate.format(date,timeOnly:true))}
+        }.font(.caption2).foregroundStyle(.secondary)
     }
     @ViewBuilder private func liveTail(_ a:NexusWorkbenchAgent,_ sid:String)->some View {
         ForEach(work.visiblePendingReplies){reply in
-            MarkdownText(reply.text).frame(maxWidth:.infinity,alignment:.leading)
+            workbenchMarkdown(reply.text)
         }
-        if let question=work.pendingQuestion {userBubble(question)}
+        if let question=work.pendingQuestion {
+            userBubble{
+                if question != "请查看图片" || work.pendingPhotos.isEmpty{Text(question).font(.callout).fixedSize(horizontal:false,vertical:true)}
+                ForEach(work.pendingPhotos){photo in
+                    if let image=photo.thumbnail{
+                        Image(decorative:image,scale:1).resizable().scaledToFit().frame(maxWidth:210,maxHeight:180)
+                            .clipShape(RoundedRectangle(cornerRadius:12)).accessibilityLabel("刚选择的图片")
+                    }
+                }
+            }
+        }
         if work.writing {
             HStack(spacing:7){
                 ProgressView().controlSize(.small)
@@ -591,7 +842,7 @@ struct NexusWorkbenchView:View {
                 NexusTracePanel(model:model,scope:a.id,session:sid,requestID:request,active:true,compact:true)
             }
         }
-        if !work.visibleStreamText.isEmpty {MarkdownText(work.visibleStreamText).frame(maxWidth:.infinity,alignment:.leading)}
+        if !work.visibleStreamText.isEmpty {workbenchMarkdown(work.visibleStreamText)}
         if a.id=="dsh-mac",work.taskID != nil,!work.writing {
             Text(macTaskStatus).font(.caption).foregroundStyle(.secondary)
         }
@@ -615,6 +866,7 @@ struct NexusWorkbenchView:View {
     private func detailComposer(_ a:NexusWorkbenchAgent)->some View {
         VStack(alignment:.leading,spacing:7){
             if let problem=composerProblem{Text(problem).font(.caption).foregroundStyle(.secondary)}
+            if !work.draftPhotos.isEmpty{photoTray(work.draftPhotos){id in work.draftPhotos.removeAll{$0.id==id}}}
             #if os(iOS)
             if let problem=dictation.problem{Text(problem).font(.caption).foregroundStyle(.secondary)}
             if dictation.engaged {
@@ -622,38 +874,37 @@ struct NexusWorkbenchView:View {
                 NexusInlineDictationControls(state:dictation)
             }
             #endif
-            HStack(alignment:.bottom,spacing:10){
-                Menu {
-                    Button{selectTextFile()}label:{Label("导入文字到输入框",systemImage:"doc")}
-                }label:{Image(systemName:"plus").font(.body.weight(.medium)).frame(width:34,height:34)}
-                .disabled(composerScope()==nil).accessibilityLabel("添加文本内容")
+            HStack(alignment:.bottom,spacing:6){
+                addMenu
                 composerField(a)
-                #if os(iOS)
-                Button{startDictation()}label:{Image(systemName:"mic").frame(width:34,height:34)}
-                    .disabled(work.writing || dictation.engaged).accessibilityLabel("听写")
-                #endif
                 composerSendButton(a)
             }
-        }.padding(11).nexusControlGlass(radius:24,interactive:false).padding(.horizontal,12).padding(.vertical,8)
+        }.padding(10).nexusControlGlass(radius:25,interactive:false).padding(.horizontal,18).padding(.vertical,8)
+            .foregroundStyle(.primary)
     }
     @ViewBuilder private func composerField(_ a:NexusWorkbenchAgent)->some View {
         #if os(iOS)
-        if !dictation.engaged {
-            TextField("在 "+a.name+" 上工作",text:$work.draft,axis:.vertical).lineLimit(1...5)
-        }
+        if !dictation.engaged {detailTextField(a)}
         #else
-        TextField("在 "+a.name+" 上工作",text:$work.draft,axis:.vertical).lineLimit(1...5)
+        detailTextField(a)
         #endif
+    }
+    private func detailTextField(_ a:NexusWorkbenchAgent)->some View {
+        TextField("在 "+a.name+" 上工作",text:$work.draft,axis:.vertical).font(.body)
+            .multilineTextAlignment(work.draft.isEmpty ? .center:.leading).lineLimit(1...5).padding(.vertical,6)
     }
     @ViewBuilder private func composerSendButton(_ a:NexusWorkbenchAgent)->some View {
         if work.writing && a.permits("stop_session"){
-            Button{stopConfirm=true}label:{Image(systemName:"stop.circle.fill").font(.title2)}
+            Button{stopConfirm=true}label:{Image(systemName:"stop.circle.fill").font(.title2).frame(width:36,height:36)}
                 .disabled(work.stopping || (a.id=="dsh-mac" && work.taskID==nil)).accessibilityLabel("停止当前执行")
         }else{
             #if os(iOS)
             if dictation.engaged {
-                Button{dictation.finish(send:true)}label:{Image(systemName:"arrow.up.circle.fill").font(.title2)}
+                Button{dictation.finish(send:true)}label:{Image(systemName:"arrow.up.circle.fill").font(.title2).frame(width:36,height:36)}
                     .accessibilityLabel("完成听写并发送")
+            }else if work.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && work.draftPhotos.isEmpty {
+                Button{startDictation()}label:{Image(systemName:"mic").font(.title3).frame(width:36,height:36)}
+                    .disabled(composerScope()==nil).accessibilityLabel("听写")
             }else{sendButton}
             #else
             sendButton
@@ -661,8 +912,8 @@ struct NexusWorkbenchView:View {
         }
     }
     private var sendButton:some View {
-        Button{sendDraft()}label:{Image(systemName:"arrow.up.circle.fill").font(.title2)}
-            .disabled(work.writing || work.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty).accessibilityLabel("发送")
+        Button{sendDraft()}label:{Image(systemName:"arrow.up.circle.fill").font(.title2).frame(width:36,height:36)}
+            .disabled(work.writing || (work.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && work.draftPhotos.isEmpty)).accessibilityLabel("发送")
     }
     private func position(_ proxy:ScrollViewProxy){
         if let wantedMessage {
@@ -711,7 +962,7 @@ struct NexusWorkbenchView:View {
                         }
                     }
                 }
-            }.navigationTitle("权限与审批").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){permissionSheet=false}}}
+            }.scrollDismissesKeyboard(.interactively).navigationTitle("权限与审批").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){permissionSheet=false}}}
         }.presentationDetents([.medium,.large])
     }
 }
