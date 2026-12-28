@@ -106,7 +106,7 @@ struct NexusDeviceWorkload: View {
         let snapshot=model.tasksV2
         let fresh=model.tasksV2Error == nil && NexusOperationsPresentation.recent(snapshot?.fetched_at)
         let rows=(snapshot?.tasks ?? []).filter{ $0.device == deviceId && NexusOperationsPresentation.taskStatus($0.status) != nil }
-        let partial=!(snapshot?.errors ?? [:]).isEmpty
+        let partial = !(snapshot?.errors ?? [:]).isEmpty
         VStack(alignment:.leading,spacing:10) {
             if !fresh {
                 Label("任务状态待核实",systemImage:"clock").foregroundStyle(Color.nexusTextSecondary)

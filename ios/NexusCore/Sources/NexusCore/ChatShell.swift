@@ -903,7 +903,9 @@ struct ConversationFeed: View {
             .scrollDismissesKeyboard(.interactively)
             // A short or empty conversation must still accept a downward
             // drag for native interactive keyboard dismissal.
+            #if os(iOS)
             .scrollBounceBehavior(.always, axes:.vertical)
+            #endif
             .simultaneousGesture(DragGesture(minimumDistance: 12)
                 .updating($readingDragActive) { _, state, transaction in
                     state = true; transaction.animation = nil
@@ -1075,7 +1077,9 @@ struct ConversationFeed: View {
             NavigationStack {
                 TextEditor(text: $text).font(draftFont).padding(NexusSpace.md)
                     .scrollDismissesKeyboard(.interactively)
+                    #if os(iOS)
                     .scrollBounceBehavior(.always, axes:.vertical)
+                    #endif
                     .nexusNavigationSurface()
                     .accessibilityIdentifier("composer.expandedText")
                     .navigationTitle("编辑消息")

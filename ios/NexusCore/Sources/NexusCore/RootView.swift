@@ -459,7 +459,9 @@ struct LoginView: View {
             .padding(.horizontal, NexusSpace.xl)
         }
         .scrollDismissesKeyboard(.interactively)
+        #if os(iOS)
         .scrollBounceBehavior(.always, axes:.vertical)
+        #endif
         .background(NexusSharedBackdrop())
         .onAppear { if server.isEmpty { server = model.serverURL } }
     }
