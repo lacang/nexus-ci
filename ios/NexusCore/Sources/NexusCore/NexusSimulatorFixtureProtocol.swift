@@ -37,8 +37,9 @@ final class NexusSimulatorFixtureProtocol:URLProtocol {
         if data.isEmpty,let stream=request.httpBodyStream {
             stream.open();defer{stream.close()}
             var bytes=[UInt8](repeating:0,count:4096)
-            while stream.hasBytesAvailable && data.count<65_536 {
-                let n=stream.read(&bytes,maxLength:bytes.count)
+            let capacity=bytes.count
+            while data.count<65_536 {
+                let n=stream.read(&bytes,maxLength:capacity)
                 if n<=0{break}
                 data.append(contentsOf:bytes.prefix(n))
             }
@@ -130,7 +131,7 @@ final class NexusSimulatorFixtureProtocol:URLProtocol {
                         let reply="模拟器已收到新消息"
                         Self.gate.lock()
                         var rows=history(a,sid)
-                        if rows.contains(where:{$0["request_id"] as? String==rid}) {
+                        if rows.contains(where:{($0["request_id"] as? String)==rid}) {
                             Self.gate.unlock();json(["detail":"fixture duplicate request"],status:409);return
                         }
                         rows.append(["role":"user","id":"u-"+rid,"request_id":rid,"text":text,"ts":1760000002000])
