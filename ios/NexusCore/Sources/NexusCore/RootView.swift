@@ -426,6 +426,7 @@ struct LoginView: View {
                         Text("服务器地址").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                         TextField("https://…", text: $server)
                             .textFieldStyle(.roundedBorder)
+                            .accessibilityIdentifier("login.server")
                             .autocorrectionDisabled()
                             .onAppear { if !didLoad { server = model.serverURL; didLoad = true } }
                     }
@@ -433,6 +434,7 @@ struct LoginView: View {
                         Text("访问口令").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                         SecureField("口令", text: $password)
                             .textFieldStyle(.roundedBorder)
+                            .accessibilityIdentifier("login.password")
                             .focused($focused)
                             .onSubmit { submit() }
                     }
@@ -448,6 +450,7 @@ struct LoginView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(model.loginBusy || password.isEmpty)
+                    .accessibilityIdentifier("login.submit")
                     if let err = model.loginError {
                         Text(err).font(NexusFont.footnote).foregroundStyle(Color.nexusDanger)
                             .frame(maxWidth: .infinity, alignment: .leading)

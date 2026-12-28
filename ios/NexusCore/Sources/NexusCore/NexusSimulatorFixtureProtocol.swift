@@ -1,0 +1,150 @@
+#if DEBUG && targetEnvironment(simulator)
+import Foundation
+
+/// For XCUITest only. No real host, credentials, or production fallback is used.
+/// The release build excludes the entire fixture, and Debug requires the
+/// explicit launch argument. Other APIClient URLs are denied in fixture mode.
+final class NexusSimulatorFixtureProtocol:URLProtocol {
+    static var enabled:Bool { ProcessInfo.processInfo.arguments.contains("--nexus-ui-fixture") }
+    private static let host="nexus-ui-fixture.invalid"
+    private static let cookie="nexus_session=simulator-fixture-only"
+    private static let csrf="simulator-fixture-csrf"
+    private static let gate=NSLock()
+    private static var conversations:[String:[[String:Any]]]=[:]
+    private static var created:[String:String]=[:]
+    private static let agents:[(id:String,name:String,kind:String)]=[
+        ("hermes","Hermes","hermes"),("dsh","云端 DSH","server"),("dsh-mac","Mac DSH","local")
+    ]
+    override class func canInit(with request:URLRequest)->Bool {enabled}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest {request}
+    override func stopLoading() {}
+    private func send(_ data:Data,status:Int=200,headers:[String:String]=["Content-Type":"application/json"]) {
+        guard let url=request.url,let response=HTTPURLResponse(url:url,statusCode:status,httpVersion:"HTTP/1.1",headerFields:headers) else {
+            client?.urlProtocol(self,didFailWithError:URLError(.badServerResponse));return
+        }
+        client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+        client?.urlProtocol(self,didLoad:data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    private func json(_ value:[String:Any],status:Int=200,headers:[String:String]=["Content-Type":"application/json"]) {
+        guard let data=try? JSONSerialization.data(withJSONObject:value) else {
+            client?.urlProtocol(self,didFailWithError:URLError(.badServerResponse));return
+        }
+        send(data,status:status,headers:headers)
+    }
+    private func payload()->[String:Any] {
+        var data=request.httpBody ?? Data()
+        if data.isEmpty,let stream=request.httpBodyStream {
+            stream.open();defer{stream.close()}
+            var bytes=[UInt8](repeating:0,count:4096)
+            while stream.hasBytesAvailable && data.count<65_536 {
+                let n=stream.read(&bytes,maxLength:bytes.count)
+                if n<=0{break}
+                data.append(contentsOf:bytes.prefix(n))
+            }
+        }
+        return (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]
+    }
+    private func capability(_ agent:String)->[String:Bool] {
+        ["list_sessions":true,"read_messages":agent != "dsh-mac",
+         "create_session":agent != "dsh-mac","continue_session":true,
+         "stop_session":true,"image_input":false,"tool_trace":false,"approval_request":false]
+    }
+    private func session(_ agent:String,_ id:String,title:String?=nil)->[String:Any] {
+        let n=Self.agents.first{$0.id==agent}?.name ?? agent
+        return ["id":id,"title":title ?? "模拟器 \(n) 会话","status":"idle","status_known":true,
+                "updated_at":"2026-12-28T08:00:00Z"]
+    }
+    private func history(_ agent:String,_ sid:String)->[[String:Any]] {
+        let key=agent+":"+sid
+        if let rows=Self.conversations[key]{return rows}
+        if sid=="fixture-"+agent {
+            return [["id":"fixture-user-"+agent,"role":"user","text":"模拟器测试请求","ts":1760000000000],
+                    ["id":"fixture-reply-"+agent,"role":"assistant","text":"模拟器 \(agent) 回执","ts":1760000001000,"duration_ms":2400]]
+        }
+        return []
+    }
+    override func startLoading() {
+        guard let url=request.url,url.scheme=="https",url.host==Self.host,url.port==nil,url.user==nil,url.password==nil else {
+            client?.urlProtocol(self,didFailWithError:URLError(.notConnectedToInternet));return
+        }
+        let path=url.path
+        let method=request.httpMethod ?? "GET"
+        if path=="/nexus/api/login" && method=="POST" {
+            json(["ok":true,"csrf":Self.csrf,"secure":true],headers:["Content-Type":"application/json","Set-Cookie":Self.cookie+"; Path=/; Secure; HttpOnly"])
+            return
+        }
+        guard request.value(forHTTPHeaderField:"Cookie")==Self.cookie else {json(["detail":"fixture authentication required"],status:401);return}
+        if method != "GET",request.value(forHTTPHeaderField:"X-Nexus-CSRF") != Self.csrf {json(["detail":"fixture csrf required"],status:403);return}
+        if path=="/nexus/api/me" {json(["authenticated":true,"csrf":Self.csrf,"elevated_remaining":0]);return}
+        if path=="/nexus/api/dot/status" {json(["online":true,"agent":"hermes","session_id":"fixture-hermes","session_title":"模拟器 Dot"]);return}
+        if path=="/nexus/api/agents" {
+            json(["agents":Self.agents.map{["id":$0.id,"name":$0.name,"status":"online"]}]);return
+        }
+        if path=="/nexus/api/providers" {json(["providers":[]]);return}
+        if path=="/nexus/api/events/stream" {
+            // Keep the authenticated event stream open, without polling any host.
+            if let response=HTTPURLResponse(url:url,statusCode:200,httpVersion:"HTTP/1.1",headerFields:["Content-Type":"text/event-stream"]) {
+                client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+                client?.urlProtocol(self,didLoad:Data(": fixture heartbeat\n\n".utf8))
+            }
+            return
+        }
+        if path=="/nexus/api/agents/hermes/sessions/fixture-hermes/messages" {
+            Self.gate.lock();let rows=history("hermes","fixture-hermes");Self.gate.unlock()
+            json(["messages":rows]);return
+        }
+        let prefix="/nexus/api/workbench/v1/agents"
+        if path==prefix {
+            json(["agents":Self.agents.map{ a in
+                ["id":a.id,"name":a.name,"kind":a.kind,"status":"online","status_known":true,"capabilities":capability(a.id)] as [String:Any]
+            }]);return
+        }
+        if path.hasPrefix(prefix+"/") {
+            let parts=String(path.dropFirst(prefix.count+1)).split(separator:"/").map(String.init)
+            if parts.count>=2,parts[1]=="sessions",Self.agents.contains(where:{$0.id==parts[0]}) {
+                let a=parts[0]
+                if parts.count==2,method=="GET" {
+                    Self.gate.lock();let fresh=Self.created[a];Self.gate.unlock()
+                    var rows=[session(a,"fixture-"+a)]
+                    if let fresh{rows.insert(session(a,fresh,title:"模拟器新建任务"),at:0)}
+                    json(["sessions":rows,"complete":true]);return
+                }
+                if parts.count==2,method=="POST" {
+                    let id="fixture-created-"+a
+                    Self.gate.lock();Self.created[a]=id;Self.gate.unlock()
+                    json(["accepted":true,"session":session(a,id,title:"模拟器新建任务")]);return
+                }
+                if parts.count==4 {
+                    let sid=parts[2],action=parts[3]
+                    if action=="messages",method=="GET" {
+                        Self.gate.lock();let rows=history(a,sid);Self.gate.unlock()
+                        json(["messages":rows,"complete":true]);return
+                    }
+                    if action=="state",method=="GET" {
+                        json(["session":session(a,sid),"events":[],"complete":true,"next_after":0,"has_more":false]);return
+                    }
+                    if action=="continue",method=="POST" {
+                        let input=payload(),text=input["text"] as? String ?? "",rid=input["request_id"] as? String ?? ""
+                        guard !text.isEmpty,!rid.isEmpty else{json(["detail":"fixture request invalid"],status:400);return}
+                        let reply="模拟器已收到新消息"
+                        Self.gate.lock()
+                        var rows=history(a,sid)
+                        if rows.contains(where:{$0["request_id"] as? String==rid}) {
+                            Self.gate.unlock();json(["detail":"fixture duplicate request"],status:409);return
+                        }
+                        rows.append(["role":"user","id":"u-"+rid,"request_id":rid,"text":text,"ts":1760000002000])
+                        rows.append(["role":"assistant","id":"a-"+rid,"request_id":rid,"text":reply,"ts":1760000003000])
+                        Self.conversations[a+":"+sid]=rows;Self.gate.unlock()
+                        let frames:[[String:Any]]=[["type":"meta","request_id":rid],["type":"delta","text":reply],["type":"done","text":reply,"assistant_message_id":"a-"+rid]]
+                        let stream=frames.compactMap{try? JSONSerialization.data(withJSONObject:$0)}.compactMap{String(data:$0,encoding:.utf8)}.map{"data: "+$0+"\n\n"}.joined()
+                        send(Data(stream.utf8),headers:["Content-Type":"text/event-stream"]);return
+                    }
+                }
+            }
+        }
+        // Limited fixture endpoints: no simulated success for unimplemented operations.
+        json(["detail":"endpoint not covered by simulator fixture"],status:404)
+    }
+}
+#endif

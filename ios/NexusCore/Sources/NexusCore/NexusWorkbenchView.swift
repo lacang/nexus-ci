@@ -163,7 +163,7 @@ struct NexusWorkbenchView:View {
                     Button{work.selectSession(nil)}label:{
                         Image(systemName:"chevron.left").font(.body.weight(.semibold)).frame(width:44,height:44)
                             .nexusControlGlass(radius:22)
-                    }.accessibilityLabel("返回会话列表")
+                    }.accessibilityLabel("返回会话列表").accessibilityIdentifier("workbench.return")
                     VStack(alignment:.leading,spacing:3){
                         Text(activeTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
                         if let a=work.agent{Text(a.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)}
@@ -654,6 +654,7 @@ struct NexusWorkbenchView:View {
             .background(active ? Color.primary.opacity(0.08):Color.clear,in:Capsule())
             .frame(minHeight:44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
+        .accessibilityIdentifier("workbench.filter."+(a?.id ?? "all"))
     }
     private func statusColor(_ status:String?)->Color{
         switch status?.lowercased() {
@@ -692,6 +693,7 @@ struct NexusWorkbenchView:View {
             if permitted {Button{work.togglePin(r,root:model)}label:{Label(work.isPinned(r) ? "取消置顶":"置顶",systemImage:work.isPinned(r) ? "pin.slash":"pin")}}
         }
         .accessibilityAddTraits(work.isPinned(r) ? .isSelected:[])
+        .accessibilityIdentifier("workbench.row."+r.agent.id+"."+r.session.id)
     }
     private var targetForLaunch:NexusWorkbenchAgent?{
         if let filterAgent{return availableLaunch.first{$0.id==filterAgent}}
@@ -762,12 +764,13 @@ struct NexusWorkbenchView:View {
     private var newTextField:some View {
         TextField(targetForLaunch.map{"在 "+$0.name+" 上工作"} ?? (filterAgent == nil ? "请选择可用智能体":"当前来源暂不能发送"),text:$newTask,axis:.vertical)
             .font(.body).multilineTextAlignment(newTask.isEmpty ? .center:.leading).lineLimit(1...5)
+            .accessibilityIdentifier("workbench.new.text")
             .padding(.vertical,6)
     }
     private var newSendButton:some View {
         Button{sendNewTask()}label:{Image(systemName:"arrow.up.circle.fill").font(.title2).frame(width:36,height:36)}
             .disabled(newComposerScope()==nil || (newTask.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && newPhotos.isEmpty))
-            .accessibilityLabel("创建并执行任务")
+            .accessibilityLabel("创建并执行任务").accessibilityIdentifier("workbench.new.send")
     }
     private func applyInitialAgent() {
         guard let requested=model.nativeWorkbenchInitialAgent,
@@ -844,6 +847,7 @@ struct NexusWorkbenchView:View {
                         .onAppear{tailVisible=true}.onDisappear{tailVisible=false}
                 }.padding(.horizontal,20).padding(.vertical,16)
             }.refreshable{await work.refreshState(model)}
+            .accessibilityIdentifier("workbench.transcript")
             .scrollDismissesKeyboard(.interactively)
             #if os(iOS)
             .scrollBounceBehavior(.always,axes:.vertical)
@@ -1102,6 +1106,7 @@ struct NexusWorkbenchView:View {
     private func detailTextField(_ a:NexusWorkbenchAgent)->some View {
         TextField("在 "+a.name+" 上工作",text:$work.draft,axis:.vertical).font(.body)
             .multilineTextAlignment(work.draft.isEmpty ? .center:.leading).lineLimit(1...5).padding(.vertical,6)
+            .accessibilityIdentifier("workbench.detail.text")
     }
     @ViewBuilder private func composerSendButton(_ a:NexusWorkbenchAgent)->some View {
         if work.runInProgress && a.permits("stop_session"){
@@ -1123,7 +1128,7 @@ struct NexusWorkbenchView:View {
     }
     private var sendButton:some View {
         Button{sendDraft()}label:{Image(systemName:"arrow.up.circle.fill").font(.title2).frame(width:36,height:36)}
-            .disabled(composerScope()==nil || (work.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && work.draftPhotos.isEmpty)).accessibilityLabel("发送")
+            .disabled(composerScope()==nil || (work.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && work.draftPhotos.isEmpty)).accessibilityLabel("发送").accessibilityIdentifier("workbench.send")
     }
     private func position(_ proxy:ScrollViewProxy){
         if let wantedMessage {

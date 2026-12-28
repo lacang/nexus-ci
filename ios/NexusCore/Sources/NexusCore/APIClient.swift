@@ -74,6 +74,9 @@ public struct APIClient {
         cfg.httpShouldSetCookies = false
         cfg.httpCookieStorage = nil
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        #if DEBUG && targetEnvironment(simulator)
+        if NexusSimulatorFixtureProtocol.enabled { cfg.protocolClasses = [NexusSimulatorFixtureProtocol.self] }
+        #endif
         return URLSession(configuration: cfg)
     }()
 
@@ -82,6 +85,9 @@ public struct APIClient {
         cfg.httpShouldSetCookies = false
         cfg.httpCookieStorage = nil
         cfg.timeoutIntervalForRequest = 20
+        #if DEBUG && targetEnvironment(simulator)
+        if NexusSimulatorFixtureProtocol.enabled { cfg.protocolClasses = [NexusSimulatorFixtureProtocol.self] }
+        #endif
         return URLSession(configuration: cfg)
     }()
 
