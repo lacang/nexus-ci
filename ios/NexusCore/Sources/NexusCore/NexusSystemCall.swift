@@ -257,7 +257,7 @@ final class NexusSystemCall {
         submitted=true
         do {
             try AVAudioSession.sharedInstance().setCategory(.playAndRecord,mode:.voiceChat,
-                options:[.defaultToSpeaker,.allowBluetooth])
+                options:[.allowBluetooth])
             // Category errors happen before activation. Record the transaction
             // as accepted when this callback is delivered, even if configure fails.
             actionAccepted=true

@@ -28,6 +28,7 @@ enum NexusHealthWindow:Int,CaseIterable,Identifiable {
     @Published private(set) var dailyFailures=Set<NexusHealthMetric>()
     @Published private(set) var summaries=[String]()
     @Published private(set) var authorizationMessage:String?
+    @Published private(set) var authorizationDiagnostic:String?
     @Published private(set) var signingEvidence:NexusHealthSigningEvidence?
     @Published private(set) var completed=false
     private var generation=UUID()
@@ -66,7 +67,7 @@ enum NexusHealthWindow:Int,CaseIterable,Identifiable {
     }
     private func authorizeMetrics(_ chosen:Set<NexusHealthMetric>,merge:Bool=true) async {
         guard available,!requesting,!chosen.isEmpty else{return}
-        requesting=true;authorizationMessage=nil;defer{requesting=false}
+        requesting=true;authorizationMessage=nil;authorizationDiagnostic=nil;defer{requesting=false}
         inspectSigning()
         do {
             let result = try await store.requestRead(chosen)
@@ -75,10 +76,10 @@ enum NexusHealthWindow:Int,CaseIterable,Identifiable {
             scope = merge ? scope.union(result.requested):result.requested
             UserDefaults.standard.set(scope.map(\.id).sorted(),forKey:"nexus.health.requested-types.v1")
             authorizationMessage = result.noNewPromptExpected
-                ? "系统判断不需要新的授权弹窗。可在健康 App 管理数据访问；实际返回记录才代表可读。"
-                : "系统读取授权请求已结束；Apple 不返回逐项读取许可，请查看实际记录。"
-            if !result.unavailable.isEmpty {authorizationMessage! += " 本机不支持 \(result.unavailable.count) 项，已单独跳过。"}
-            if let diagnostic=result.preflightDiagnostic {authorizationMessage! += " 授权预检："+diagnostic+"。"}
+                ? "Apple 没有新的权限请求。可在健康 App 检查数据访问权限。"
+                : "授权请求已结束，请查看下方记录。"
+            if !result.unavailable.isEmpty {authorizationDiagnostic="本机不支持 \(result.unavailable.count) 项，已单独跳过。"}
+            if let diagnostic=result.preflightDiagnostic {authorizationDiagnostic=(authorizationDiagnostic ?? "")+" 授权预检："+diagnostic+"。"}
             // A system permission sheet can temporarily make the scene inactive.
             // Release the request gate before refreshing so a foreground scene
             // transition can resume loading if the sheet has not yet closed.
@@ -89,7 +90,8 @@ enum NexusHealthWindow:Int,CaseIterable,Identifiable {
             // user-health content is never attached to diagnostics.
             let e=error as NSError
             let reason=(error as? NexusHealthError)?.errorDescription ?? "Apple 健康读取授权未能完成。未将这次请求记录为已申请。"
-            authorizationMessage=reason+" 诊断："+e.domain+" #"+String(e.code)
+            authorizationMessage=reason
+            authorizationDiagnostic=e.domain+" #"+String(e.code)
         }
     }
     func clearMemory() {
@@ -101,7 +103,8 @@ enum NexusHealthWindow:Int,CaseIterable,Identifiable {
         clearMemory()
         scope=[]
         UserDefaults.standard.removeObject(forKey:"nexus.health.requested-types.v1")
-        authorizationMessage="已停止本应用读取并清空本次内存视图；系统授权需由你在健康或设置中管理。"
+        authorizationMessage="已停止读取。系统权限可在健康 App 管理。"
+        authorizationDiagnostic=nil
     }
     func ensureLoaded() async {
         let key=queryKey
@@ -198,6 +201,7 @@ private struct NexusHealthDateControl:View {
                 .pickerStyle(.segmented).accessibilityIdentifier("health.range")
             HStack{
                 DatePicker("结束日期",selection:$data.ending,in:...Date(),displayedComponents:.date)
+                    .environment(\.locale,Locale(identifier:"zh_CN"))
                     .accessibilityIdentifier("health.endDate")
                 Spacer(minLength:0)
                 Button("今天"){data.ending=Date()}.font(.caption).buttonStyle(.bordered)
@@ -227,6 +231,8 @@ struct NexusHealthDashboardView:View {
     @StateObject private var data=NexusHealthDashboardModel()
     @State private var showPrivacy=false
     @State private var confirmStop=false
+    @State private var showSigningDetails=false
+    @State private var showAllCategories=false
     @State private var query=""
     @State private var scopeDraft=Set<String>()
     private enum AuthorizationIntent { case sleep, categories(Set<String>) }
@@ -244,7 +250,10 @@ struct NexusHealthDashboardView:View {
     @Environment(\.dynamicTypeSize) private var typeSize
      private var displayedCategories:[String]{
         let q=query.trimmingCharacters(in:.whitespacesAndNewlines)
-        return data.categories.filter{category in q.isEmpty || (category+" "+data.metrics(category).map(\.title).joined(separator:" ")).localizedCaseInsensitiveContains(q)}
+        return data.categories.filter{category in
+            if !q.isEmpty {return (category+" "+data.metrics(category).map(\.title).joined(separator:" ")).localizedCaseInsensitiveContains(q)}
+            return showAllCategories || data.metrics(category).contains{data.scope.contains($0)}
+        }
     }
     var body:some View {
         navigationContent
@@ -271,14 +280,16 @@ struct NexusHealthDashboardView:View {
     private var dashboardScroll: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
-                header
-                NexusHealthDateControl(data:data)
                 permissionCard
-                summaryCard
-                if data.loading { readProgress }
-                categoryLinks
-                Text("健康看板是对已有记录的描述与趋势比较，不用于诊断、治疗或风险分级。")
-                    .font(.caption).foregroundStyle(.secondary)
+                if data.requested {
+                    NexusHealthDateControl(data:data)
+                    summaryCard
+                    if data.loading { readProgress }
+                }
+                if data.requested || showAllCategories || !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {categoryLinks}
+                if data.available && !showAllCategories && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    Button("浏览全部健康类别"){showAllCategories=true}.font(.subheadline)
+                }
             }.padding(16)
         }.scrollDismissesKeyboard(.interactively)
     }
@@ -299,45 +310,55 @@ struct NexusHealthDashboardView:View {
                 .buttonStyle(.plain).accessibilityIdentifier("health.category."+category)
         }
     }
-    private var header:some View {
-        VStack(alignment:.leading,spacing:6){
-            HStack(spacing:8){
-                Image(systemName:"heart.text.square.fill").foregroundStyle(healthAccent).font(.title3)
-                Text("健康概览").font(.largeTitle.bold())
-            }
-            Text("你的趋势、自己的基线").font(.subheadline).foregroundStyle(.secondary)
-        }
-    }
     private var permissionCard:some View {
-        VStack(alignment:.leading,spacing:9){
-            Label("本机数据与权限",systemImage:"lock").font(.headline)
-            Text(!data.available ? "当前设备没有可调用的 Apple 健康数据。请在支持 HealthKit 的 iPhone 使用此入口。":
-                 (data.requested ? "只读取 Apple 健康返回的记录，不自动推断每项是否已经授权。":"未发起 Apple 健康读取授权；点击按钮后由系统让你选择。"))
-                .font(.footnote).foregroundStyle(.secondary)
+        VStack(alignment:.leading,spacing:12){
+            Label(!data.available ? "暂不可用":(data.returnedMetrics > 0 ? "本机健康记录":(data.requested ? "读取健康记录":"连接 Apple 健康")),systemImage:"heart.fill")
+                .font(.headline).foregroundStyle(healthAccent)
+            Text(!data.available ? "此设备不支持 Apple 健康读取。":
+                 (data.returnedMetrics > 0 ? "记录来自 Apple 健康，仅在本机显示。":
+                 (data.requested ? (data.loading ? "正在读取所选日期的健康记录。":"所选日期尚未返回记录。可能没有数据或没有读取权限。"):"从睡眠开始，其他健康类别由你选择。数据默认不离开手机。")))
+                .font(.subheadline).foregroundStyle(.secondary)
             if data.available{
                 if data.requested {
-                    HStack{
-                        Button{Task{await data.refresh()}}label:{Label("刷新",systemImage:"arrow.clockwise")}.disabled(data.loading)
-                            .buttonStyle(.bordered)
+                    HStack {
+                        Button{Task{await data.refresh()}}label:{Label("刷新",systemImage:"arrow.clockwise")}
+                            .disabled(data.loading || data.requesting).buttonStyle(.bordered)
                         Button("管理授权"){showPrivacy=true}.buttonStyle(.bordered).disabled(data.requesting)
-                        Button("停止读取",role:.destructive){confirmStop=true}.buttonStyle(.borderless).disabled(data.requesting)
                     }
-                    Button("重新申请睡眠读取"){Task{await data.authorizeSleepOnly()}}.font(.footnote).disabled(data.requesting)
+                    Button("停止读取",role:.destructive){confirmStop=true}.font(.footnote).disabled(data.requesting)
                 }else{
-                    Button{Task{await data.authorizeSleepOnly()}}label:{Label(data.requesting ? "正在等待 Apple 授权":"先连接睡眠",systemImage:"heart.text.square")}
+                    Button{Task{await data.authorizeSleepOnly()}}label:{Label(data.requesting ? "正在等待 Apple 授权":"先连接睡眠",systemImage:"bed.double")}
                         .buttonStyle(.borderedProminent).tint(healthAccent).disabled(data.requesting)
                         .accessibilityIdentifier("health.authorize")
                     Button("选择其他健康类别"){showPrivacy=true}.disabled(data.requesting)
                 }
             }
-            if let message=data.authorizationMessage {Text(message).font(.footnote).foregroundStyle(.primary).textSelection(.enabled)}
-            Button("检查本机健康签名"){data.inspectSigning()}.font(.footnote).disabled(data.requesting)
-            if let evidence=data.signingEvidence {
-                Text(evidence.summary).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                    .accessibilityIdentifier("health.signingEvidence")
-                Text(evidence.explanation).font(.footnote).foregroundStyle(.secondary)
+            if let e=data.signingEvidence, e.profile == .absent || e.signature == .absent {
+                Label("本机签名可能缺少健康权限，重新点击授权无法补齐签名。",systemImage:"exclamationmark.circle")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if let message=data.authorizationMessage {
+                Text(message).font(.footnote).foregroundStyle(.primary)
+            }
+            if data.authorizationDiagnostic != nil || data.signingEvidence?.profile == .absent || data.signingEvidence?.signature == .absent {
+                signingDetails
             }
         }.padding(14).frame(maxWidth:.infinity,alignment:.leading).nexusHealthCard()
+    }
+    private var signingDetails:some View {
+        DisclosureGroup("高级诊断",isExpanded:$showSigningDetails){
+                VStack(alignment:.leading,spacing:8){
+                    Button("检查本机健康签名"){data.inspectSigning()}.font(.footnote).disabled(data.requesting)
+                    if let evidence=data.signingEvidence {
+                        Text(evidence.summary).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            .accessibilityIdentifier("health.signingEvidence")
+                        Text(evidence.explanation).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let diagnostic=data.authorizationDiagnostic {
+                        Text(diagnostic).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }.font(.footnote).foregroundStyle(.secondary)
     }
     private var summaryCard:some View {
         VStack(alignment:.leading,spacing:10){
@@ -371,13 +392,15 @@ struct NexusHealthDashboardView:View {
                 Spacer();Image(systemName:"chevron.right").foregroundStyle(.secondary).font(.caption)
             }
             let metrics=data.metrics(category),withRecords=metrics.filter{!data.records($0).isEmpty || !data.days($0).isEmpty}
-            Text(!data.available ? "设备不支持读取 · 浏览分类":(!data.requested ? "尚未请求读取 · 浏览分类":"\(withRecords.count)/\(metrics.count) 项有记录")).font(.caption).foregroundStyle(.secondary)
+            if data.requested && metrics.contains(where:{data.scope.contains($0)}) {
+            Text("\(withRecords.count)/\(metrics.filter{data.scope.contains($0)}.count) 项有记录").font(.caption).foregroundStyle(.secondary)
             if typeSize.isAccessibilitySize{
-                ForEach(Array(metrics.prefix(3))){m in miniMetric(m)}
+                ForEach(Array(metrics.filter{data.scope.contains($0)}.prefix(3))){m in miniMetric(m)}
             }else{
                 LazyVGrid(columns:[GridItem(.flexible(),alignment:.leading),GridItem(.flexible(),alignment:.leading)],alignment:.leading,spacing:10){
-                    ForEach(Array(metrics.prefix(4))){m in miniMetric(m)}
+                    ForEach(Array(metrics.filter{data.scope.contains($0)}.prefix(4))){m in miniMetric(m)}
                 }
+            }
             }
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).nexusHealthCard()
     }
@@ -393,8 +416,7 @@ struct NexusHealthDashboardView:View {
         NavigationStack{
             ScrollView{
                 VStack(alignment:.leading,spacing:15){
-                    Label("你控制健康数据",systemImage:"lock.shield.fill").font(.title2.bold())
-                    Text("本机系统授权：应用不请求写入健康记录。先选择愿意读取的类别，然后在 Apple 系统页面逐项确认。")
+                    Text("选择允许读取的类别，最后由 Apple 系统确认。应用只读取，不写入健康记录。").font(.subheadline).foregroundStyle(.secondary)
                     if data.available {
                         VStack(alignment:.leading,spacing:8){
                             Text("授权范围").font(.headline)
@@ -404,7 +426,8 @@ struct NexusHealthDashboardView:View {
                                         if on{scopeDraft.insert(category)}else{scopeDraft.remove(category)}
                                     }))
                             }
-                            Button{scopeDraft=Set(data.categories)}label:{Label("选择全部可用类别",systemImage:"checklist")}
+                            Button{scopeDraft=Set(data.categories)}label:{Label("选择全部类别",systemImage:"checklist")}
+                            Button("清空选择"){scopeDraft=[]}.disabled(scopeDraft.isEmpty)
                             Button{pendingAuthorization = .sleep;showPrivacy=false}label:{Label("先连接睡眠",systemImage:"bed.double")}
                                 .disabled(data.requesting)
                             Button{pendingAuthorization = .categories(scopeDraft);showPrivacy=false}label:{
@@ -415,14 +438,20 @@ struct NexusHealthDashboardView:View {
                             if let result=data.authorizationMessage {Text(result).font(.caption).foregroundStyle(.secondary)}
                         }.padding(14).nexusHealthCard()
                     }
-                    Text("数据用于本机显示和分析。只有在会话中明确选择数据、接收模型并确认共享后，才发送所选内容。")
-                    Text("权限状态：Apple 不向应用透露每一项读取权限是否拒绝。没有可读数据可能是未授权，也可能尚无记录。")
-                    Text("停止读取：本应用只保存你明确选择并请求过的读取范围；健康数据只在当前内存视图使用。停止后清空本次显示。系统权限由你在 iPhone 健康 App 的头像 → App／数据访问与设备，或系统设置中管理。")
-                    Text("数据来源：详情根据系统实际返回的来源及设备显示；不同设备或手动记录可能不一致。")
-                    Button("关闭"){showPrivacy=false}.buttonStyle(.borderedProminent).tint(healthAccent)
+                    Text("默认仅本机显示和分析；只有会话中明确选择内容和接收模型并确认共享，才会发送。")
+                    Text("Apple 不会告知应用读取权限是否被拒绝。没有记录也可能是没有可用数据。")
+                    signingDetails
+                    DisclosureGroup("数据与权限说明") {
+                        VStack(alignment:.leading,spacing:8){
+                            Text("系统权限由你在 iPhone 健康 App 的头像 → App／数据访问与设备，或系统设置中管理。")
+                            Text("停止读取会清除本机显示与读取范围，不删除 Apple 健康记录，也不撤销 Apple 系统授权。")
+                            Text("本看板仅描述已有记录的趋势，不用于诊断或治疗。")
+                        }
+                    }.font(.footnote).foregroundStyle(.secondary)
                 }.padding()
             }.scrollDismissesKeyboard(.interactively).navigationTitle("健康与隐私")
-             .onAppear {scopeDraft=data.requested ? Set(data.scope.map(\.category)):NexusHealthDashboardModel.coreCategories}
+             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("关闭"){showPrivacy=false} } }
+             .onAppear {scopeDraft=data.requested ? Set(data.scope.map(\.category)):[]}
         }.nexusHealthPrivacy(data)
     }
 }

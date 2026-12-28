@@ -20,12 +20,15 @@ struct ModelPanel: View {
     @State private var details = [String:[String:ProviderModelDetail]]()
     @State private var loadingLevels = true
     @State private var levelsProblem: String?
-    private struct Origin: Hashable { let server:String; let login:String }
+    private struct Origin: Hashable { let server:String; let login:String; let conversation:String }
     @State private var catalogOrigin:Origin?
+    @State private var openedOrigin:Origin?
     @State private var capabilityRequest = UUID()
     private var origin:Origin? {
         guard model.authenticated, !model.locked, let cookie=model.cookie, !cookie.isEmpty else { return nil }
-        return Origin(server:model.serverURL, login:cookie)
+        let session=dot ? model.dotSessionId:model.quickStore.current.id.uuidString
+        guard model.chatPrivacyPermits(dot ? "hermes":"quick",session) else{return nil}
+        return Origin(server:model.serverURL, login:cookie,conversation:session ?? "new:dot")
     }
     @State private var prefs = ModelPreferences.load()
     @State private var showHidden = false
@@ -42,7 +45,7 @@ struct ModelPanel: View {
     }
     private var strengths: [String] { [""] + NexusPickerPolicy.distinctNonempty(options) }
     private var canApply: Bool {
-        origin != nil && NexusPickerPolicy.canApply(dot:dot,provider:choice.provider,model:choice.model,
+        origin != nil && origin==openedOrigin && NexusPickerPolicy.canApply(dot:dot,provider:choice.provider,model:choice.model,
             known:known(ModelIdentity(provider:choice.provider,model:choice.model)),effort:choice.effort,
             verified:!loadingLevels && levelsProblem == nil, supported:options)
     }
@@ -65,6 +68,10 @@ struct ModelPanel: View {
 
     var body: some View {
         NavigationStack { panelList }
+            .onAppear {openedOrigin=origin}
+            .onChange(of:origin) { value in
+                if value != openedOrigin {dismiss()}
+            }
     }
 
     private var panelList: some View {
@@ -363,7 +370,7 @@ struct ModelPanel: View {
         if dot { model.dotRoute=choice }
         else {
             let q=model.quickStore
-            q.provider=choice.provider;q.model=choice.model;q.effort=choice.effort
+            q.selectRoute(provider:choice.provider,model:choice.model,effort:choice.effort)
             if !loadingLevels && levelsProblem == nil { q.caps=levels }
         }
         dismiss()

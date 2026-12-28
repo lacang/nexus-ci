@@ -99,17 +99,17 @@ struct NexusFeatureHub: View {
     // One authoritative registry for discovery, search, favourites and ordering.
     // IDs remain stable when labels change; new tools append automatically.
     enum Tool: String, CaseIterable, Identifiable {
-        case images, health, schedules, skills, projects, documents, search, devices, ops, providers, settings
+        case images, health, schedules, skills, connectors, projects, documents, devices, ops, providers, settings
         var id: String { rawValue }
         var title: String {
             switch self {
             case .images: return "图像工坊"
             case .health: return "健康"
             case .schedules: return "定时任务"
-            case .skills: return "技能与连接"
+            case .skills: return "技能商店"
+            case .connectors: return "连接器商店"
             case .projects: return "工程"
             case .documents: return "资料空间"
-            case .search: return "联网搜索"
             case .devices: return "设备"
             case .ops: return "运维中心"
             case .providers: return "模型连接"
@@ -122,9 +122,9 @@ struct NexusFeatureHub: View {
             case .health: return "heart.text.square"
             case .schedules: return "clock.badge.checkmark"
             case .skills: return "puzzlepiece.extension"
+            case .connectors: return "link.circle.fill"
             case .projects: return "folder"
             case .documents: return "doc.text"
-            case .search: return "magnifyingglass"
             case .devices: return "desktopcomputer"
             case .ops: return "waveform.path.ecg"
             case .providers: return "point.3.connected.trianglepath.dotted"
@@ -139,8 +139,8 @@ struct NexusFeatureHub: View {
             case .projects,.images:return .nexusDynamic(light:0x6CC5EC,dark:0x8CD9F7)
             case .schedules:return .nexusDynamic(light:0x728EEC,dark:0x98AEF9)
             case .skills:return .nexusDynamic(light:0x6ED68E,dark:0x92E6AA)
+            case .connectors:return .nexusDynamic(light:0x50BDB2,dark:0x85E4D9)
             case .providers:return .nexusDynamic(light:0x60CDB0,dark:0x81E8CC)
-            case .search:return .nexusDynamic(light:0x53BBD0,dark:0x7DDBEF)
             case .health:return .nexusDynamic(light:0xEB718D,dark:0xFF8EA4)
             case .devices:return .nexusDynamic(light:0xA18BE9,dark:0xC3ADFF)
             case .ops:return .nexusDynamic(light:0xEAA369,dark:0xFFC28B)
@@ -152,10 +152,10 @@ struct NexusFeatureHub: View {
             case .images: return "图像模板与创作"
             case .health: return "睡眠、心脏、活动与健康趋势"
             case .schedules: return "自动运行与计划"
-            case .skills: return "本地技能与连接器"
+            case .skills: return "查找、安装和管理全局技能"
+            case .connectors: return "连接和管理已授权的服务"
             case .projects: return "GitHub 与跨端任务"
             case .documents: return "本机私有资料与回复收藏"
-            case .search: return "仅批准搜索词与真实来源"
             case .devices: return "设备与在线状态"
             case .ops: return "太医与待办消息"
             case .providers: return "供应商与模型"
@@ -167,10 +167,10 @@ struct NexusFeatureHub: View {
             case .images: return "创作 模板 生成"
             case .health: return "Apple 健康 HealthKit 睡眠 心率 HRV 血氧 步数 体重 腕温 呼吸 运动"
             case .schedules: return "日程 自动化"
-            case .skills: return "插件 GPT 智能体 工具"
+            case .skills: return "技能 SkillHub 智能体 工具"
+            case .connectors: return "连接器 插件 MCP 服务 授权"
             case .projects: return "文件 仓库"
             case .documents: return "资料 收藏 回复 文档 搜索"
-            case .search: return "搜索 网络 来源 引用"
             case .devices: return "服务器 Mac"
             case .ops: return "通知 消息 监控"
             case .providers: return "API Key 供应商"
@@ -188,7 +188,7 @@ struct NexusFeatureHub: View {
         var seen = Set<Tool>()
         // Existing user-set order always wins; new installs start with the
         // document/project/image/schedule sequence in the reference.
-        let initial:[Tool]=[.documents,.projects,.images,.schedules,.skills,.providers,.search,.health,.devices,.ops,.settings]
+        let initial:[Tool]=[.documents,.projects,.images,.schedules,.skills,.connectors,.health,.providers,.devices,.ops,.settings]
         return (saved + initial + available).filter { available.contains($0) && seen.insert($0).inserted }
     }
     private var results: [Tool] {
@@ -372,12 +372,12 @@ struct NexusFeatureHub: View {
             NavigationLink { NexusSchedulesView(model: model).nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }
         case .skills:
             NavigationLink { NexusSkillsView(model: model).nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }
+        case .connectors:
+            NavigationLink { ConnectorManagementView(model:model).nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }
         case .projects:
             Button { model.showFeatureHub = false; model.selectedTab = .projects } label: { tile(tool,geometry:g) }.accessibilityIdentifier("hub.projects")
         case .documents:
             NavigationLink { NexusDocumentsView(model:model).nexusVisibleNavigationBar() } label:{tile(tool,geometry:g)}
-        case .search:
-            NavigationLink { NexusSearchView(model:model).nexusVisibleNavigationBar() } label:{tile(tool,geometry:g)}
         case .devices:
             Button { model.showFeatureHub = false; model.selectedTab = .devices } label: { tile(tool,geometry:g) }
         case .ops:
@@ -441,22 +441,33 @@ struct NexusSchedulesView: View {
         default: return "未知"
         }
     }
-    private var unknownCount: Int {
-        (model.tasksV2?.scheduled ?? []).filter { $0.schedule_scope == nil || $0.schedule_scope == "unknown" }.count
+    private struct ScheduleKey:Hashable {let agent:String;let id:String}
+    private struct ScheduleRow:Identifiable {let id:ScheduleKey;let task:TaskV2}
+    private var hasSourceErrors:Bool {!(model.tasksV2?.errors ?? [:]).isEmpty}
+    private var completeSnapshot:Bool {model.tasksV2 != nil && model.tasksV2Error == nil && !hasSourceErrors}
+    private func canManage(_ task:TaskV2)->Bool {
+        guard task.agent == "hermes",model.tasksV2Error == nil,category(task.status) != "已完成",category(task.status) != "未知" else{return false}
+        guard !(model.tasksV2?.errors ?? [:]).keys.contains(where:{$0.lowercased().contains("hermes") || $0.lowercased().contains("schedule")}) else{return false}
+        return (model.tasksV2?.scheduled ?? []).contains{ $0.agent==task.agent && $0.id==task.id && $0.schedule_scope=="personal" }
     }
-    private var results: [TaskV2] {
-        let base = (model.tasksV2?.scheduled ?? []) + (model.tasksV2?.history ?? []).filter { ($0.kind ?? "").lowercased().contains("schedul") || ($0.kind ?? "").lowercased().contains("cron") }
-        var seen = Set<String>()
+    private var results: [ScheduleRow] {
+        // Current plans supersede old run records for the same source/job.
+        // Only explicitly personal schedules are shown; never infer from a title.
+        let base = (model.tasksV2?.scheduled ?? []) + (model.tasksV2?.history ?? []).filter {
+            let kind=($0.kind ?? "").lowercased()
+            return kind.contains("schedul") || kind.contains("cron") || kind == "job"
+        }
+        var seen=Set<ScheduleKey>()
         return base.filter {
             $0.schedule_scope == "personal" &&
-            seen.insert(($0.agent ?? "") + ":" + $0.id).inserted &&
+            seen.insert(ScheduleKey(agent:$0.agent ?? "",id:$0.id)).inserted &&
             (filter == "全部" || category($0.status) == filter) &&
-            (query.isEmpty || [$0.title, $0.goal, $0.agent, $0.id].compactMap { $0 }.joined(separator: " ").localizedCaseInsensitiveContains(query))
-        }
+            (query.isEmpty || [$0.title, $0.goal, $0.agent, $0.id].compactMap { $0 }.joined(separator: " ").localizedCaseInsensitiveContains(query.trimmingCharacters(in:.whitespacesAndNewlines)))
+        }.map{ScheduleRow(id:ScheduleKey(agent:$0.agent ?? "",id:$0.id),task:$0)}
     }
     var body: some View {
         List {
-            if model.tasksV2Error != nil { ErrorBanner("暂时无法读取定时任务。") { Task { await model.refreshTasksV2() } } }
+            if model.tasksV2Error != nil { ErrorBanner("暂时无法刷新定时任务。现有记录可能已过期。") { Task { await model.refreshTasksV2() } } }
             if let errors = model.tasksV2?.errors {
                 if !errors.isEmpty { DisclosureGroup("部分来源读取不完整") {
                     ForEach(errors.keys.sorted(), id: \.self) { key in Text(key + ": " + (errors[key] ?? "")).font(.caption).foregroundStyle(.secondary) }
@@ -466,20 +477,22 @@ struct NexusSchedulesView: View {
             Picker("状态", selection: $filter) { ForEach(filters, id: \.self) { Text($0).tag($0) } }.pickerStyle(.segmented)
             if model.tasksV2 == nil && model.tasksV2Error == nil {
                 LoadingRow("正在读取定时任务…")
-            } else if results.isEmpty && model.tasksV2Error == nil {
-                Text("当前没有匹配的个人任务").foregroundStyle(.secondary)
+            } else if results.isEmpty {
+                if completeSnapshot {
+                    Text(query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && filter == "全部" ? "暂无个人定时任务":"没有匹配的个人任务").foregroundStyle(.secondary)
+                } else {
+                    Text("尚未取得完整任务列表。").foregroundStyle(.secondary)
+                }
             }
-            if unknownCount > 0 {
-                Label("有 \(unknownCount) 项计划用途待确认，保留在运维计划详情。", systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(Array(results.enumerated()), id: \.offset) { _, task in
+            ForEach(results) { row in
+                let task=row.task
                 Group {
                     if let agent = task.agent, !agent.isEmpty {
                         NavigationLink { TaskDetailV2View(model: model, agent: agent, taskId: task.id) } label: { personalScheduleRow(task) }
                     } else { personalScheduleRow(task) }
                 }
                 .contextMenu {
-                    if task.agent == "hermes" {
+                    if canManage(task) {
                         ForEach(["edit",category(task.status) == "已暂停" ? "resume" : "pause","run","delete"],id:\.self) { key in
                             let change = ScheduleChange(action:key,job:task.id,title:task.title ?? task.id)
                             Button(change.verb,role:key == "delete" ? .destructive : nil) { modifying = change }
@@ -487,10 +500,11 @@ struct NexusSchedulesView: View {
                     }
                 }
             }
-            Section("管理") {
-                Text("长按 Dot 任务可编辑、暂停、恢复、立即执行或删除。").font(.caption)
-                NavigationLink { TasksView(model:model) } label: { Label("工程执行任务", systemImage: "list.bullet.rectangle") }
-                NavigationLink { NexusTechnicalSchedulesView(model:model) } label: { Label("运维及待归类计划",systemImage:"gearshape") }
+            Section {
+                NavigationLink { TasksView(model:model) } label: { Label("工程任务",systemImage:"list.bullet.rectangle") }
+                NavigationLink { NexusTechnicalSchedulesView(model:model) } label: { Label("运维计划",systemImage:"gearshape") }
+            } footer:{
+                Text("个人计划与系统维护独立。长按可管理已确认的 Dot 计划。")
             }
         }
         .toolbar { Button { modifying = ScheduleChange(action:"create",job:"",title:"Dot") } label: { Image(systemName:"plus") }.accessibilityLabel("新增定时任务") }
@@ -505,8 +519,12 @@ struct NexusSchedulesView: View {
             Image(systemName:"calendar.badge.clock").font(.title2).foregroundStyle(Color.nexusAccent)
             VStack(alignment:.leading, spacing:4) {
                 Text(task.title ?? "未命名任务").font(.headline)
-                Text("下次执行：" + (task.next_run_at.map { nexusClock($0) } ?? "时间待确认"))
-                    .font(.caption).foregroundStyle(.secondary)
+                if category(task.status) == "已开启" {
+                    Text(task.next_run_at.map{"下次 "+nexusClock($0)} ?? "下次时间待确认")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if let last=task.last_run_at ?? task.finished_at {
+                    Text("最近执行 "+nexusClock(last)).font(.caption).foregroundStyle(.secondary)
+                }
                 if !(task.timestamp_warnings ?? []).isEmpty {
                     Text("部分时间待核实").font(.caption2).foregroundStyle(Color.nexusWarning)
                 }
@@ -526,10 +544,19 @@ struct NexusTechnicalSchedulesView: View {
     }
     var body: some View {
         List {
+            if model.tasksV2Error != nil {
+                ErrorBanner("暂时无法刷新运维计划。现有记录可能已过期。"){Task{await model.refreshTasksV2()}}
+            } else if model.tasksV2 == nil {
+                LoadingRow("正在读取运维计划…")
+            } else if !(model.tasksV2?.errors ?? [:]).isEmpty {
+                Text("部分计划来源未接通。").font(.caption).foregroundStyle(.secondary)
+            }
             ForEach(["operations", "unknown"], id: \.self) { scope in
                 Section(scope == "operations" ? "系统运维计划" : "用途待确认") {
                     let rows = entries.filter { ($0.schedule_scope ?? "unknown") == scope }
-                    if rows.isEmpty { Text("暂无返回记录").foregroundStyle(.secondary) }
+                    if rows.isEmpty,model.tasksV2 != nil,model.tasksV2Error == nil,(model.tasksV2?.errors ?? [:]).isEmpty {
+                        Text("暂无记录").foregroundStyle(.secondary)
+                    }
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, task in
                         if let agent = task.agent, !agent.isEmpty {
                             NavigationLink { TaskDetailV2View(model:model,agent:agent,taskId:task.id) } label: {
@@ -541,6 +568,7 @@ struct NexusTechnicalSchedulesView: View {
             }
         }
         .navigationTitle("运维计划")
+        .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.refreshTasksV2() }
         .task { await model.refreshTasksV2() }
     }
@@ -651,6 +679,7 @@ enum NexusSkillStore {
 
 struct NexusSkillsView: View {
     @ObservedObject var model: AppModel
+    var managementOnly=false
     @State private var skills = NexusSkillStore.read()
     @State private var query = ""
     @State private var category = "技能"
@@ -676,7 +705,20 @@ struct NexusSkillsView: View {
     @State private var candidates = [NexusLocalSkill]()
     @State private var chosen = Set<UUID>()
     @State private var problem: String?
-    @State private var registry: Registry?
+    @State private var registry: NexusSkillCatalogResponse?
+    @State private var legacyRegistry:Registry?
+    @State private var showArchived=false
+    @State private var catalogBusy=false
+    @State private var catalogError:String?
+    @State private var activeToggle:String?
+    @State private var selectedServer:NexusSkillCatalogResponse.Item?
+    @State private var serverText:String?
+    @State private var serverPreviewError:String?
+    @State private var pendingServerImport:NexusLocalSkill?
+    private var catalogOrigin:String{SharedScope.fence(model,nonce:"installed-skills")}
+    private struct CatalogReadKey:Hashable {let origin:String;let archive:Bool}
+    private var catalogReadKey:CatalogReadKey{.init(origin:catalogOrigin,archive:showArchived)}
+    private struct ToggleReceipt:Decodable {let id:String;let enabled:Bool;let authorization_revision:Int}
     @State private var checkedSkills = [UUID:SkillCheckResult]()
     private struct SkillCheckResult:Decodable {
         struct Check:Decodable {let declaration:String;let status:String}
@@ -699,28 +741,40 @@ struct NexusSkillsView: View {
         } else { skills.append(skill) }
         NexusSkillStore.save(skills)
     }
-    var body: some View { mainList }
+    var body: some View {
+        Group {
+            if managementOnly{mainList}
+            else{NexusSkillMarketView(model:model)}
+        }
+    }
     private var mainList: some View {
         List {
             Section {
-                Picker("技能中心",selection:$category) {
-                    Text("技能").tag("技能")
-                    Text("连接器/插件").tag("连接器")
-                    Text("自定义助手").tag("助手")
-                }.pickerStyle(.menu)
+                if let registry {
+                    Text("全局启用 \(registry.items.filter{$0.global_enabled}.count) · 已发现 \(registry.observed_count-registry.archived_count)")
+                        .font(.subheadline.weight(.medium))
+                    if registry.bounded{Text("当前仅显示返回的有限目录").font(.caption).foregroundStyle(.secondary)}
+                }
+                Toggle("显示归档技能",isOn:$showArchived)
+                if catalogBusy{ProgressView("读取真实技能目录")}
+                if let catalogError{Text(catalogError).font(.caption).foregroundStyle(Color.nexusWarning)}
+                if let problem{Text(problem).font(.caption).foregroundStyle(Color.nexusWarning)}
             }
-            if category=="技能" {
-                Section {NavigationLink{NexusSkillMarketView(model:model)}label:{Label("推荐技能与 GitHub 热榜",systemImage:"sparkles")}}
-                serverSkillSection
-                Section {DisclosureGroup("本机技能与高级导入"){localSkillSection}}
-            }
-            if category=="连接器" {connectionSection}
-            if category=="助手" {Section {NavigationLink("创建、导入与搜索自定义助手"){NexusAssistantsView()}}}
+            serverSkillSection
+            Section {DisclosureGroup("本机文本与高级导入"){localSkillSection}}
         }
-            .searchable(text:$query,prompt:"搜索技能")
-             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("技能与连接")
-            .task { registry = try? await model.client.decode(Registry.self,path:"api/nexus/catalog") }
+            .listStyle(.plain).scrollContentBackground(.hidden).background(Color.nexusBackground)
+            .searchable(text:$query,prompt:"搜索中文名称或技能标识")
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("我的技能")
+            .task(id:catalogReadKey) {
+                registry=nil;legacyRegistry=nil;selectedServer=nil;serverText=nil;pendingServerImport=nil
+                await refreshCatalog()
+            }
+            .refreshable {await refreshCatalog()}
+            .sheet(item:$selectedServer,onDismiss:{
+                if let skill=pendingServerImport{pendingServerImport=nil;edit(skill,existing:false)}
+            }){ item in serverDetail(item) }
             .fileImporter(isPresented:$importing,allowedContentTypes:[.text,.data,.folder],
                           allowsMultipleSelection:true,onCompletion:handleImport)
             .fileImporter(isPresented:$zipImport,allowedContentTypes:[.zip],onCompletion:pickZip)
@@ -765,22 +819,151 @@ struct NexusSkillsView: View {
         }
     }
     @ViewBuilder private var serverSkillSection: some View {
-        Section("我的服务器技能") {
-            if let registry {
-                ForEach(registry.skills.filter{query.isEmpty || $0.localizedCaseInsensitiveContains(query)},id:\.self) { item in serverSkillRow(item) }
-                if registry.skills.isEmpty { Text("服务端未发现可读取技能") }
-            } else { Text("服务端目录不可用，仍可导入本机技能").font(.caption) }
-            if let problem { Text(problem).foregroundStyle(.red) }
+        if let registry {
+            let matches=registry.items.filter{$0.matches(query) && (showArchived || !$0.archived)}
+            let groups=Array(Set(matches.map{$0.archived ? "归档":$0.category})).sorted{$0=="归档" ? false : $1=="归档" ? true : $0<$1}
+            ForEach(groups,id:\.self){group in
+                Section(group){
+                    ForEach(matches.filter{($0.archived ? "归档":$0.category)==group}){item in
+                        serverSkillRow(item)
+                    }
+                }
+            }
+            if matches.isEmpty{Section{Text("本次没有匹配的技能").foregroundStyle(.secondary)}}
+        }else if let legacyRegistry {
+            Section {
+                Text("当前服务只返回旧目录，无法核实中文元数据及全局授权。").font(.subheadline).foregroundStyle(.secondary)
+                DisclosureGroup("查看旧目录与本机导入"){
+                    ForEach(Array(legacyRegistry.skills.filter{
+                        (showArchived || !NexusSkillDisplay.archived($0)) &&
+                        (query.isEmpty || (NexusSkillDisplay.label($0)+" "+$0).localizedCaseInsensitiveContains(query))
+                    }.prefix(200)),id:\.self){id in
+                        Button{Task{await importServer(id)}}label:{
+                            VStack(alignment:.leading,spacing:3){
+                                Text(NexusSkillDisplay.label(id)).foregroundStyle(.primary)
+                                Text("旧目录 · 仅预览/本机导入").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }else if !catalogBusy {
+            Section{Text("服务器目录尚未取得").font(.caption).foregroundStyle(.secondary)}
         }
     }
-    private func serverSkillRow(_ item:String) -> some View {
-        Button { Task { await importServer(item) } } label: { Label(item,systemImage:"checkmark.seal") }
+    private func serverSkillRow(_ item:NexusSkillCatalogResponse.Item) -> some View {
+        HStack(alignment:.center,spacing:10){
+            Button{serverText=nil;serverPreviewError=nil;selectedServer=item}label:{
+                HStack(alignment:.top,spacing:10){
+                    Image(systemName:NexusSkillDisplay.glyph(item.icon)).font(.title3)
+                        .foregroundStyle(Color.nexusAccent).frame(width:42,height:42)
+                        .background(Color.nexusAccent.opacity(0.10),in:RoundedRectangle(cornerRadius:10))
+                    VStack(alignment:.leading,spacing:3){
+                        Text(item.title).font(.headline).foregroundStyle(.primary).lineLimit(2)
+                        Text(item.purpose).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(item.statusLabel).font(.caption2)
+                            .foregroundStyle(item.global_enabled ? Color.nexusSuccess:Color.nexusTextSecondary)
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if item.can_toggle{
+                Button{
+                    Task{await toggleServer(item)}
+                }label:{
+                    Text(item.global_enabled ? "停用":"启用").font(.caption.weight(.medium))
+                        .frame(minWidth:44,minHeight:44)
+                        .background(Color.nexusGroupedFill.opacity(0.55),in:RoundedRectangle(cornerRadius:10))
+                }.buttonStyle(.plain).disabled(activeToggle != nil || catalogBusy)
+                    .accessibilityLabel(item.title+(item.global_enabled ? " 停止全局共享":" 启用全局共享"))
+            }else{
+                Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(.vertical,4)
+    }
+    private func serverDetail(_ item:NexusSkillCatalogResponse.Item)->some View{
+        NavigationStack{
+            List{
+                Section {
+                    Label(item.title,systemImage:NexusSkillDisplay.glyph(item.icon)).font(.headline)
+                    Text(item.purpose)
+                    LabeledContent("可读取",value:item.available ? "是":"未确认")
+                    LabeledContent("全局只读授权",value:item.global_enabled ? "已批准":"未启用")
+                    LabeledContent("实际调用",value:item.call_verified ? "已核实":"尚未验证")
+                    if item.archived{Text("该技能是归档项，不进入全局自动目录。").font(.caption)}
+                    if !item.original_description.isEmpty{Text(item.original_description).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)}
+                }
+                Section("来源") {
+                    DisclosureGroup("查看原始标识"){
+                        Text(item.identifier).textSelection(.enabled)
+                        Text(item.id).font(.caption).textSelection(.enabled)
+                        if let sha=item.sha256{Text("SHA-256 "+sha).font(.caption.monospaced()).textSelection(.enabled)}
+                    }
+                    if let serverPreviewError{Text(serverPreviewError).font(.caption).foregroundStyle(Color.nexusWarning)}
+                    if let serverText{
+                        DisclosureGroup("实际技能文本"){Text(serverText).font(.caption.monospaced()).textSelection(.enabled)}
+                        Button("导入本机文本副本"){
+                            pendingServerImport=NexusSkillStore.candidate(serverText,fallback:item.identifier,source:"Hermes 服务器 · "+item.id,version:item.sha256)
+                            selectedServer=nil
+                        }
+                        Text("本机副本仅供明确选择，不改变服务器权限。").font(.caption).foregroundStyle(.secondary)
+                    }else if item.available{
+                        Button("读取原文"){Task{await readServerText(item)}}
+                    }
+                }
+            }.listStyle(.plain).scrollDismissesKeyboard(.interactively).navigationTitle("技能详情")
+                .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){selectedServer=nil}}}
+        }
+    }
+    @MainActor private func refreshCatalog() async {
+        let key=catalogReadKey
+        guard !key.origin.isEmpty else{return}
+        catalogBusy=true;catalogError=nil
+        defer{if catalogReadKey==key{catalogBusy=false}}
+        do{
+            let value=try await model.client.decode(NexusSkillCatalogResponse.self,path:"api/nexus/skills-catalog/v2?include_archived="+(key.archive ? "true":"false"))
+            guard catalogReadKey==key,!Task.isCancelled else{return}
+            registry=value;legacyRegistry=nil
+        }catch{
+            guard catalogReadKey==key,!Task.isCancelled else{return}
+            registry=nil
+            catalogError="新目录尚不可用，可通过旧目录预览本机文本。"
+            do{
+                let value=try await model.client.decode(Registry.self,path:"api/nexus/catalog")
+                if catalogReadKey==key,!Task.isCancelled{legacyRegistry=value}
+            }catch{if catalogReadKey==key{legacyRegistry=nil;catalogError="服务器技能目录暂不可读取。"}}
+        }
+    }
+    @MainActor private func toggleServer(_ item:NexusSkillCatalogResponse.Item) async {
+        let scope=catalogOrigin
+        guard !scope.isEmpty,activeToggle==nil,item.can_toggle,let sha=item.sha256,let revision=item.market_revision else{return}
+        activeToggle=item.id;problem=nil
+        defer{if scope==catalogOrigin{activeToggle=nil}}
+        do{
+            let result=try await model.decode(ToggleReceipt.self,path:"api/nexus/skills-catalog/toggle",method:"POST",payload:[
+                "id":item.id,"sha256":sha,"expected_revision":revision,"enabled":!item.global_enabled
+            ])
+            guard scope==catalogOrigin,result.id==item.id else{return}
+            await refreshCatalog()
+        }catch{if scope==catalogOrigin{problem="全局状态未确认："+error.localizedDescription}}
+    }
+    @MainActor private func readServerText(_ item:NexusSkillCatalogResponse.Item) async {
+        let scope=catalogOrigin
+        guard !scope.isEmpty,let digest=item.sha256 else{return}
+        do {
+            let value=try await model.client.decode([String:String].self,path:"api/nexus/catalog/skill?name="+nexusQueryEncode(item.id))
+            guard scope==catalogOrigin,selectedServer?.id==item.id else{return}
+            guard value["sha256"]==digest,let text=value["text"] else{serverPreviewError="技能内容已变化，请刷新目录。";return}
+            serverText=text;serverPreviewError=nil
+        }catch{if scope==catalogOrigin,selectedServer?.id==item.id{serverPreviewError="未读取原始技能文本。"}}
     }
     @MainActor private func importServer(_ item:String) async {
+        let scope=catalogOrigin
+        guard !scope.isEmpty else{return}
         do {
             let result=try await model.client.decode([String:String].self,path:"api/nexus/catalog/skill?name="+nexusQueryEncode(item))
-            if let value=result["text"] { edit(NexusSkillStore.candidate(value,fallback:item,source:"Hermes 服务器 · "+item),existing:false) }
-        } catch { problem=error.localizedDescription }
+            guard scope==catalogOrigin else{return}
+            if let value=result["text"] { edit(NexusSkillStore.candidate(value,fallback:NexusSkillDisplay.label(item),source:"Hermes 服务器 · "+item),existing:false) }
+        } catch { if scope==catalogOrigin{problem=error.localizedDescription} }
     }
     private var localSkillSection:some View {
         Section("本机技能 · 明确选择才加载") {
@@ -796,12 +979,12 @@ struct NexusSkillsView: View {
         }
     }
     private func matches(_ skill:NexusLocalSkill) -> Bool {
-        query.isEmpty || (skill.name+" "+(skill.description ?? "")).localizedCaseInsensitiveContains(query)
+        query.isEmpty || (NexusSkillDisplay.label(skill.name)+" "+skill.name+" "+(skill.description ?? "")).localizedCaseInsensitiveContains(query)
     }
     private func skillRow(_ skill:NexusLocalSkill) -> some View {
         VStack(alignment:.leading,spacing:4) {
             HStack {
-                Button(skill.name) {
+                Button(NexusSkillDisplay.label(skill.name)) {
                     guard skill.isEnabled else { return }
                     model.dotDraft += (model.dotDraft.isEmpty ? "" : "\n\n") + skill.instruction
                     model.showFeatureHub=false;model.selectedTab = .dot
@@ -810,11 +993,15 @@ struct NexusSkillsView: View {
                 Toggle("启用",isOn:enabledBinding(skill)).labelsHidden().accessibilityLabel(skill.name+" 启用状态")
                 skillMenu(skill)
             }
-            Text((skill.source ?? "来源未记录")+" · "+(skill.version ?? "版本未声明"))
-                .font(.caption).foregroundStyle(.secondary)
-            if let text=skill.description { Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+            Text("本机文本副本").font(.caption).foregroundStyle(.secondary)
+            if let text=skill.description,text.unicodeScalars.contains(where:{$0.value >= 0x4e00 && $0.value <= 0x9fff}) {
+                Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
             let declarations=skill.declarations
-            DisclosureGroup("适用场景、依赖和权限") {
+            DisclosureGroup("原文、来源、依赖和权限") {
+                Text(skill.source ?? "来源未记录").font(.caption)
+                if let version=skill.version{Text("版本："+version).font(.caption)}
+                if let text=skill.description{Text(text).font(.caption).textSelection(.enabled)}
                 Text("场景："+declarations.scenarios).font(.caption)
                 Text("依赖："+declarations.dependencies).font(.caption)
                 Text("权限声明："+declarations.permissions).font(.caption)
@@ -976,7 +1163,7 @@ struct GitHubSkillImportView: View {
                     if let error { Text(error).foregroundStyle(.red) }
                     Button("读取并审核") { Task { await read() } }.disabled(loading || repo.isEmpty)
                 }
-            }.scrollDismissesKeyboard(.interactively).navigationTitle("GitHub 技能")
+            }.scrollDismissesKeyboard(.interactively).navigationTitle("GitHub 文本导入")
             .toolbar { Button("关闭") { dismiss() } }
         }
     }
@@ -1007,7 +1194,7 @@ struct TrustedSkillDirectoryView:View {
     @State private var error:String?
     @State private var busy=false
     struct Item:Identifiable,Decodable {
-        let name:String;let sha256:String;let status:String;let source:String
+        let name:String;let sha256:String;let status:String;let source:String;let display_name:String?
         var id:String{name+sha256}
     }
     struct Directory:Decodable {let items:[Item];let scope:String}
@@ -1020,15 +1207,15 @@ struct TrustedSkillDirectoryView:View {
                     if let error{Text(error).foregroundStyle(.red)}
                     if items.isEmpty{Text("无获批的可信技能").foregroundStyle(.secondary)}
                 }
-                ForEach(items.filter{query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)}){ item in
+                ForEach(items.filter{!NexusSkillDisplay.archived($0.name) && (query.isEmpty || ($0.name+" "+($0.display_name ?? NexusSkillDisplay.label($0.name))).localizedCaseInsensitiveContains(query))}){ item in
                     VStack(alignment:.leading,spacing:4){
-                        Text(item.name).font(.headline)
+                        Text(item.display_name ?? NexusSkillDisplay.label(item.name)).font(.headline)
                         Text(item.source).font(.caption2)
                         Text(item.status=="approved_installed_text" ? "摘要一致，允许预览":"已变更或不可用").font(.caption)
                         Button("读取已批准文本并审核"){Task{await load(item)}}.disabled(busy || item.status != "approved_installed_text")
                     }
                 }
-            }.navigationTitle("可信技能目录").searchable(text:$query).scrollDismissesKeyboard(.interactively).task{await refresh()}
+            }.listStyle(.plain).navigationTitle("可信技能目录").searchable(text:$query).scrollDismissesKeyboard(.interactively).task{await refresh()}
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}}
         }
     }

@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
 @preconcurrency import AVFoundation
 import Combine
 
@@ -57,6 +58,7 @@ private final class RealtimePhone: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var ready = false
     @Published private(set) var systemStartupFailed = false
+    @Published private(set) var microphoneDenied = false
     @Published private(set) var usingAppAudio=false
     @Published private(set) var speaking = false
     // Values are quantized RMS from the live capture or rendered player bus.
@@ -150,7 +152,9 @@ private final class RealtimePhone: ObservableObject {
     func check(_ client: APIClient) async {
         guard !busy else { return }
         cancelCheck()
-        probe = .checking
+        // A failed or stale probe must not leave an old provider catalogue usable.
+        probe = .checking; voiceChoices=[]; nextVoice=nil; modelChoices=[]; nextModel=nil
+        systemStartupFailed=false;message=""
         guard let cookie = client.cookie, !cookie.isEmpty, let csrf = client.csrf, !csrf.isEmpty,
               let url = DuplexProbe.address(client.baseURL,probe:true) else { probe = .authentication; return }
         let id = UUID()
@@ -233,6 +237,7 @@ private final class RealtimePhone: ObservableObject {
     private var blocked = false
     private var mutedThrough = ContinuousClock.now
     private var lastPacket = ContinuousClock.now
+    private var lastCapture = ContinuousClock.now
 
     func start(_ client: APIClient,visualMeter:Bool=false,useSystemCall:Bool=true) {
         guard !busy,probe == .available,nextModel=="1.2.6.1",
@@ -249,7 +254,7 @@ private final class RealtimePhone: ObservableObject {
         }
         let id = UUID()
         guard NexusAudioLease.claim(id) else { message = "请先结束其他录音或通话"; return }
-        systemStartupFailed=false;usingAppAudio = !useSystemCall
+        systemStartupFailed=false;microphoneDenied=false;usingAppAudio = !useSystemCall
         visualMeterEnabled=visualMeter;requestedModel=nextModel;actualRequestedVoice=selected.id;token = id; busy = true
         message = useSystemCall ? "正在启动系统通话":"正在启动 App 内豆包全双工"
         if !useSystemCall {
@@ -269,6 +274,7 @@ private final class RealtimePhone: ObservableObject {
                 guard let self,self.token==id else{return}
                 self.stop(failure.display)
                 self.systemStartupFailed=failure.allowsAppAudio
+                self.microphoneDenied=failure.stage=="麦克风权限"
             })
         systemCall?.begin()
     }
@@ -278,7 +284,7 @@ private final class RealtimePhone: ObservableObject {
         reader = Task { [weak self] in
             let granted = await AVAudioApplication.requestRecordPermission()
             guard let self, self.token == id else { return }
-            guard granted else { self.stop("请在系统设置中允许麦克风"); return }
+            guard granted else { self.stop("请在系统设置中允许麦克风"); self.microphoneDenied=true; return }
             self.message = "正在连接豆包"
             let configuration = URLSessionConfiguration.ephemeral
             configuration.httpShouldSetCookies = false
@@ -302,6 +308,9 @@ private final class RealtimePhone: ObservableObject {
                 while !Task.isCancelled {
                     try? await Task.sleep(for:.seconds(1))
                     guard let self, self.token == id else { return }
+                    if self.ready && (self.engine?.isRunning != true || self.lastCapture.duration(to:.now) > .seconds(5)) {
+                        self.stop("麦克风采集已中断，请重新拨打。"); return
+                    }
                     if self.lastPacket.duration(to:.now) > .seconds(16) {
                         self.stop("连接超时，通话已结束"); return
                     }
@@ -355,7 +364,7 @@ private final class RealtimePhone: ObservableObject {
         let session = AVAudioSession.sharedInstance()
         guard NexusAudioLease.owns(id) else {throw URLError(.cancelled)}
         if !NexusAudioLease.isSystemManaged(id) {
-            try session.setCategory(.playAndRecord,mode:.voiceChat,options:[.allowBluetooth,.defaultToSpeaker])
+            try session.setCategory(.playAndRecord,mode:.voiceChat,options:[.allowBluetooth])
         }
         // A preference rather than a hard requirement: actual route may
         // negotiate another duration (Bluetooth especially).
@@ -381,6 +390,7 @@ private final class RealtimePhone: ObservableObject {
         installed = true
         engine.prepare()
         try engine.start()
+        lastCapture = .now
         ready = true; message = ""; connectedAt = Date()
         if let connectedAt {systemCall?.connected(at:connectedAt)}
         callModel=acceptedRoute?.model
@@ -399,6 +409,7 @@ private final class RealtimePhone: ObservableObject {
                 if next > .now { try? await Task.sleep(until:next,clock:.continuous) }
                 guard let self, self.token == id, !Task.isCancelled else { return }
                 if !engine.isRunning || !NexusAudioLease.owns(id) { self.stop("音频已中断"); return }
+                self.lastCapture = .now
                 let data = self.muted || self.mutedThrough > .now ? silence : frame
                 if self.visualMeterEnabled && !self.muted {self.meterInput(data)}
                 // Never burst stale audio to catch up. At most 80 ms queued; newest wins.
@@ -453,11 +464,11 @@ private final class RealtimePhone: ObservableObject {
             Task { @MainActor in
                 guard let self, generation == self.epoch else { return }
                 self.queued -= n
+                self.verifiedAudio = true
                 if self.queued == 0 { self.speaking = false; self.outputBin=nil }
             }
         }
         if !player.isPlaying { player.play() }
-        if player.isPlaying {verifiedAudio=true}
         if !speaking { speaking = true }
     }
     private func flush() {
@@ -508,6 +519,7 @@ struct NexusRealtimeVoice: View {
         && phone.canContinueSystemInBackground
     }
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var phase
     @State private var showCaptions = false
     @State private var checkID = UUID()
@@ -629,7 +641,10 @@ struct NexusRealtimeVoice: View {
                 }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                     .disabled(phone.probe != .available || !permitted || model.liveCall != nil)
                     .accessibilityIdentifier("duplex.start")
-                if phone.systemStartupFailed {
+                if phone.microphoneDenied, let settings=URL(string:UIApplication.openSettingsURLString) {
+                    Button("打开系统设置，允许麦克风") { openURL(settings) }.buttonStyle(.bordered)
+                }
+                if phone.systemStartupFailed && phone.probe == .available {
                     Button("继续 App 内豆包全双工（非系统通话）") {
                         if phase == .active && permitted && model.liveCall == nil {phone.start(model.client,visualMeter:true,useSystemCall:false)}
                     }.buttonStyle(.bordered).accessibilityIdentifier("duplex.inapp")
@@ -680,12 +695,14 @@ struct NexusRealtimeVoice: View {
         .onChange(of:model.authenticated) { _,value in if !value { close() } }
         .onChange(of:model.serverURL) { _,_ in close() }
         .onChange(of:model.cookie) { _,_ in close() }
-        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)) { _ in phone.stop("音频中断，通话已结束") }
-        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.routeChangeNotification)) { note in
-            if let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-               AVAudioSession.RouteChangeReason(rawValue:raw) == .oldDeviceUnavailable { phone.stop("播放设备已断开") }
-            else {phone.updateRoute()}
+        .onReceive(NexusAudioDisruption.events) { reason in
+            switch reason {
+            case .interrupted: phone.stop("音频中断，通话已结束")
+            case .deviceLost: phone.stop("播放设备已断开")
+            case .servicesLost, .servicesReset: phone.stop("系统音频服务已重置，请重新拨打。")
+            }
         }
+        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.routeChangeNotification)) { _ in phone.updateRoute() }
     }
 }
 #endif

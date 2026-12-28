@@ -102,18 +102,18 @@ struct NexusLocalDocumentsView:View {
                     } label:{
                         VStack(alignment:.leading,spacing:4){
                             Text(doc.title).font(.headline)
-                            if let id=doc.projectID {Text("工程："+(model.projectsV2.first(where:{$0.id==id})?.displayName ?? id)).font(.caption2).foregroundStyle(.secondary)}
-                            Text(doc.source+" · "+String(doc.text.utf8.count)+" bytes").font(.caption2).foregroundStyle(.secondary)
+                            if let id=doc.projectID {Text("工程："+(model.projectsV2.first(where:{$0.id==id})?.displayName ?? "未取得名称")).font(.caption2).foregroundStyle(.secondary)}
+                            Text(doc.source+" · "+ByteCountFormatter.string(fromByteCount:Int64(doc.text.utf8.count),countStyle:.file)).font(.caption2).foregroundStyle(.secondary)
                             Text(doc.text).font(.caption).lineLimit(2).foregroundStyle(.secondary)
                         }
                     }.swipeActions {Button("删除",role:.destructive){removing=doc;confirmRemove=true}}
                     .contextMenu {Button("编辑或调整所属工程"){edit(doc)}}
                 }
             }
-        }.navigationTitle(projectScope == nil ? "资料空间":"工程文字资料").searchable(text:$query,prompt:"搜索标题与正文")
+        }.scrollDismissesKeyboard(.interactively).navigationTitle(projectScope == nil ? "本机资料":"工程文字资料").searchable(text:$query,prompt:"搜索标题与正文")
             .task(id:model.serverURL){selected=nil;draft=nil;removing=nil;confirmRemove=false;reload()}
             .sheet(item:$selected){doc in
-                NavigationStack{ScrollView{Text(doc.text).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding()}.navigationTitle(doc.title).toolbar{Button("关闭"){selected=nil}}}
+                NavigationStack{NexusReadableText(title:doc.title,text:doc.text).navigationTitle(doc.title).toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){selected=nil}}}}
             }
             .sheet(item:$draft){ doc in
                 NexusDocumentEditor(draft:doc,model:model,onSave:{value in
@@ -176,7 +176,47 @@ struct NexusDocumentEditor:View {
                 if failed{Text("本机保存未成功，保留编辑内容。").foregroundStyle(.red)}
                 Button("确认保存到本机"){if onSave(draft){dismiss()}else{failed=true}}
                     .disabled(draft.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || draft.title.count>160 || draft.text.isEmpty || draft.text.utf8.count>256_000)
-            }.navigationTitle("审核资料").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}}
+            }.scrollDismissesKeyboard(.interactively).navigationTitle("编辑资料").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}}
         }
     }
+}
+
+struct NexusReadableText:View {
+    let title:String
+    let text:String
+    @State private var exporting=false
+    @State private var exportMessage:String?
+    var body:some View {
+        ScrollView{
+            VStack(alignment:.leading,spacing:12){
+                Text(text).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+            }.padding()
+        }.scrollDismissesKeyboard(.interactively)
+        .toolbar{
+            ToolbarItem(placement:.primaryAction){
+                Menu {
+                    ShareLink(item:text){Label("分享正文",systemImage:"square.and.arrow.up")}
+                    Button{exporting=true}label:{Label("存为文本文件",systemImage:"arrow.down.doc")}
+                } label:{Image(systemName:"ellipsis.circle").accessibilityLabel("资料操作")}
+            }
+        }
+        .fileExporter(isPresented:$exporting,document:NexusTextExport(text:text),contentType:.plainText,defaultFilename:safeName){result in
+            switch result{case .success:exportMessage="已保存文本文件";case .failure:exportMessage="未能保存文件，请重试。"}
+        }
+        .alert(exportMessage ?? "",isPresented:Binding(get:{exportMessage != nil},set:{if !$0{exportMessage=nil}})){Button("好的"){exportMessage=nil}}
+    }
+    private var safeName:String {
+        let clean=String(title.unicodeScalars.filter{!CharacterSet.controlCharacters.contains($0)}.map{String($0)}.joined()).replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"\\",with:"_")
+        return clean.isEmpty || clean=="." || clean==".." ? "资料":String(clean.prefix(100))
+    }
+}
+private struct NexusTextExport:FileDocument {
+    static var readableContentTypes:[UTType]{[.plainText]}
+    let text:String
+    init(text:String){self.text=text}
+    init(configuration:ReadConfiguration)throws {
+        guard let data=configuration.file.regularFileContents,let decoded=String(data:data,encoding:.utf8) else{throw URLError(.cannotDecodeContentData)}
+        text=decoded
+    }
+    func fileWrapper(configuration:WriteConfiguration)throws->FileWrapper{FileWrapper(regularFileWithContents:Data(text.utf8))}
 }

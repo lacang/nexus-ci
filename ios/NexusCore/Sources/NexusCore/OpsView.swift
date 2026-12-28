@@ -3,8 +3,11 @@ import SwiftUI
 struct OpsCenterView: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var section: OpsCenterSection = .attention
     @State private var didInit = false
+    @State private var refreshing = false
+    @State private var lastChecked:Date?
     @State private var target: NexusTarget?
     @State private var resolveIncident: Incident?
     @State private var resolveNote = ""
@@ -33,14 +36,14 @@ struct OpsCenterView: View {
     }
     private var attentionTotal: Int { ownerIncidents.count + needsDecision.count }
     private var quiet:Bool {
-        didInit && model.opsError == nil && model.opsQuiet && model.attentionQuiet && openIncidents == 0 && attentionTotal == 0 && observations.isEmpty
+        didInit && model.authenticated && !model.locked && (lastChecked.map { Date().timeIntervalSince($0) <= 90 } ?? false) && model.opsError == nil && model.opsQuiet && model.attentionQuiet && openIncidents == 0 && attentionTotal == 0 && observations.isEmpty
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("", selection: $section) {
-                    Text("需你决定\(attentionTotal > 0 ? " \(attentionTotal)" : "")").tag(OpsCenterSection.attention)
+                    Text("需你决定\(didInit && attentionTotal > 0 ? " \(attentionTotal)" : "")").tag(OpsCenterSection.attention)
                     Text("消息\(model.unread > 0 ? " · \(model.unread)" : "")").tag(OpsCenterSection.messages)
                 }
                 .pickerStyle(.segmented)
@@ -71,6 +74,7 @@ struct OpsCenterView: View {
                     }
                 }
                 .listStyle(.plain)
+                .refreshable { await refreshVisible() }
                 .scrollDismissesKeyboard(.interactively)
                 .scrollContentBackground(.hidden)
             }
@@ -91,10 +95,7 @@ struct OpsCenterView: View {
                         .disabled(model.notifications.isEmpty || model.unread == 0)
                     } else {
                         Button {
-                            Task {
-                                await model.refreshOpsCenter()
-                                await model.refreshNotifications()
-                            }
+                            Task { await refreshVisible() }
                         } label: { Image(systemName: "arrow.clockwise") }
                     }
                 }
@@ -124,14 +125,14 @@ struct OpsCenterView: View {
             } message: {
                 Text("将通过太医真实接口解决，并写入审计。")
             }
-            .task {
-                await model.refreshOpsCenter()
-                await model.refreshNotifications()
-                if !didInit {
-                    didInit = true
-                    if let focus = model.opsFocus {
-                        section = focus
-                    }
+            .task(id:scenePhase) {
+                guard scenePhase == .active else{return}
+                await refreshVisible()
+                // Only refresh this visible foreground page. No background job.
+                while !Task.isCancelled {
+                    do {try await Task.sleep(nanoseconds:30_000_000_000)} catch {return}
+                    guard !Task.isCancelled else{return}
+                    await refreshVisible()
                 }
             }
             .onChange(of: model.opsFocus) { focus in
@@ -147,6 +148,21 @@ struct OpsCenterView: View {
                     model.highlightedNotificationId = nil
                 }
             }
+        }
+    }
+
+    @MainActor private func refreshVisible() async {
+        guard !refreshing,model.authenticated,!model.locked else{return}
+        refreshing=true
+        defer{refreshing=false}
+        let result=await model.refreshOpsCenter()
+        guard !Task.isCancelled,model.authenticated,!model.locked else{return}
+        await model.refreshNotifications()
+        guard !Task.isCancelled,model.authenticated,!model.locked else{return}
+        if result==nil {lastChecked=Date()}
+        if !didInit {
+            didInit=true
+            if let focus=model.opsFocus {section=focus}
         }
     }
 
@@ -177,16 +193,19 @@ struct OpsCenterView: View {
     @ViewBuilder
     private var attentionContent: some View {
         if model.opsError != nil {
-            Section { ErrorBanner("运维状态暂时无法核实") { Task { await model.refreshOpsCenter() } } }
+            Section { ErrorBanner("运维状态暂时无法核实") { Task { await refreshVisible() } } }
         }
         Section {
             HStack(alignment:.top,spacing:10) {
                 Image(systemName: attentionTotal > 0 ? "exclamationmark.circle.fill" : quiet ? "checkmark.shield.fill" : "clock")
                     .font(.title2).foregroundStyle(attentionTotal > 0 ? Color.nexusWarning : quiet ? Color.nexusSuccess : Color.secondary)
                 VStack(alignment:.leading,spacing:5) {
-                    Text(attentionTotal > 0 ? "\(attentionTotal) 项需要你决定" : quiet ? "已接入来源当前无需你处理" : "暂无待你决定 · 状态待核实").font(.headline)
+                    Text(!didInit ? "正在核实运维状态" : attentionTotal > 0 ? "\(attentionTotal) 项需要你决定" : quiet ? "已接入来源当前无需你处理" : "暂无待你决定 · 状态待核实").font(.headline)
                     if !didInit { Text("正在读取太医与通知来源。").font(.caption).foregroundStyle(.secondary) }
-                    else if !automaticIncidents.isEmpty {
+                    else if let lastChecked {
+                        Text("最近核实 "+lastChecked.formatted(.dateTime.hour().minute())).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    if !automaticIncidents.isEmpty {
                         Text("\(automaticIncidents.count) 项太医记录未结案，暂无需你决定的证据。").font(.caption).foregroundStyle(.secondary)
                     } else if !observations.isEmpty {
                         Text("另有 \(observations.count) 条当前观测，尚无明确人工操作要求。").font(.caption).foregroundStyle(.secondary)
@@ -199,7 +218,7 @@ struct OpsCenterView: View {
         if !didInit && model.opsError == nil {
             Section { LoadingRow("正在核实运维状态…") }
         }
-        if !ownerIncidents.isEmpty || !needsDecision.isEmpty {
+        if didInit && (!ownerIncidents.isEmpty || !needsDecision.isEmpty) {
             Section("需要你决定") {
                 ForEach(ownerIncidents) { inc in
                     IncidentRow(model:model,incident:inc,onTarget:handleTarget,onResolve:{

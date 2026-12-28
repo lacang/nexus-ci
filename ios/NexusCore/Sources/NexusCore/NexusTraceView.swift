@@ -38,6 +38,26 @@ struct NexusTraceOperation: Codable, Identifiable, Equatable {
         return (Double(duration_ms)/1000).formatted(.number.precision(.fractionLength(0...2)))+" 秒"
     }
 }
+enum NexusTracePresentation {
+    static func summary(_ rows:[NexusTraceOperation])->String {
+        let search=rows.filter{$0.kind=="search"}.count
+        let command=rows.filter{$0.kind=="command"}.count
+        let list=rows.filter{$0.kind=="list"}.count
+        let other=rows.count-search-command-list
+        let failed=rows.filter{$0.status=="failed"}.count
+        let pending=rows.filter{!["failed","result_received"].contains($0.status)}.count
+        let allReturned=pending==0 && failed==0
+        let parts:[String?]=[
+            search>0 ? (allReturned ? "已执行 \(search) 次搜索":"搜索 \(search) 次"):nil,
+            command>0 ? (allReturned ? "执行了 \(command) 条命令":"命令 \(command) 条"):nil,
+            list>0 ? (allReturned ? "执行了 \(list) 次列表命令":"列表命令 \(list) 次"):nil,
+            other>0 ? "调用 \(other) 次工具":nil,
+            failed>0 ? "\(failed) 次失败":nil,
+            pending>0 ? "\(pending) 次结果未确认":nil
+        ]
+        return parts.compactMap{$0}.joined(separator:" · ")
+    }
+}
 struct NexusTraceSummaryResponse: Decodable {
     let agent:String
     let session_id:String
@@ -137,12 +157,7 @@ struct NexusTraceDetailResponse: Decodable {
         let rows=visibleOperations
         if visibleSnapshot==nil && rows.isEmpty{return state}
         if rows.isEmpty {return "当前可见范围未返回已标识的工具记录"}
-        let commands=rows.filter{$0.kind=="command"}.count
-        let searches=rows.filter{$0.kind=="search"}.count
-        let lists=rows.filter{$0.kind=="list"}.count
-        let other=rows.count-commands-searches-lists
-        let parts=[searches>0 ? "已执行 \(searches) 次搜索":nil,commands>0 ? "执行了 \(commands) 条命令":nil,lists>0 ? "执行了 \(lists) 次列表命令":nil,other>0 ? "调用 \(other) 次工具":nil].compactMap{$0}
-        return parts.joined(separator:" · ")
+        return NexusTracePresentation.summary(rows)
     }
     var body:some View {
         Group {

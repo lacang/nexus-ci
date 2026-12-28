@@ -14,6 +14,17 @@ import UIKit
 import AppKit
 #endif
 
+struct NexusManagedImageRoute:Decodable,Equatable {
+    let configured:Bool
+    let model:String
+    let route_id:String?
+    let can_edit:Bool?
+    var valid:Bool {
+        configured && !model.isEmpty && model.count<=120 && route_id?.count==64 &&
+        route_id?.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}==true
+    }
+}
+
 struct NexusImageOptions: Codable, Equatable, Sendable {
     var size="auto", quality="auto", count=1
     static let sizes=["auto","1024x1024","1536x1024","1024x1536"]
@@ -451,10 +462,19 @@ enum NexusImageService {
         guard !results.isEmpty else {throw NexusImageRequestError.empty}
         return results
     }
-    static func generate(_ request:URLRequest,maximum:Int) async throws -> [Output] {
+    static func managedMetadata(_ request:URLRequest)async throws->NexusManagedImageRoute {
+        try await managedJSON(NexusManagedImageRoute.self,request:request,limit:4096)
+    }
+    static func managedJSON<T:Decodable>(_ type:T.Type,request:URLRequest,limit:Int)async throws->T {
+        let session=Self.session();defer{session.invalidateAndCancel()}
+        let bytes=try await bounded(session,request,limit:limit)
+        return try JSONDecoder().decode(type,from:bytes)
+    }
+    static func generate(_ request:URLRequest,maximum:Int,base64Only:Bool=false) async throws -> [Output] {
         let session=Self.session();defer {session.invalidateAndCancel()}
         let json=try await bounded(session,request,limit:48*1024*1024)
         guard let decoded=try? JSONDecoder().decode(Response.self,from:json) else {throw NexusImageRequestError.malformed}
+        if base64Only && !decoded.data.allSatisfy({$0.b64_json != nil && $0.url==nil}) {throw NexusImageRequestError.malformed}
         return try await normalized(decoded.data,session:session,maximum:maximum,source:request.url)
     }
     static func job(_ request:URLRequest,expectedID:String?=nil)async throws->NexusImageJobReceipt {

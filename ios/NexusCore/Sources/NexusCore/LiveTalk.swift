@@ -21,7 +21,6 @@ struct LiveTalk: View {
     @State private var showCapturePath = false
     @State private var showTiming = false
     @State private var showVoiceChoices=false
-    @State private var consentCloudVoice:String?
     @State private var capturePathMessage = ""
     @AppStorage("dot.face") private var storedPersona = Data()
     @AppStorage("accentIndex") private var voiceThemeIndex=0
@@ -180,21 +179,14 @@ struct LiveTalk: View {
             if let start=call.connectedAt { Text(start,style:.timer).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             Text(call.phase).font(.footnote).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            // Initial TTS 3.0 consent used to be hidden behind the overflow
-            // menu; without it the microphone intentionally never starts.
-            // This button only opens the existing picker and consent dialog.
-            if !call.systemStartupFailed && !call.cloudVoiceReady && !call.voiceCatalogLoading {
-                if !call.cloudVoices.isEmpty {
-                    Text(call.cloudSpeechAllowed ? "请选择本次通话的豆包音色。" : "需选择音色并确认豆包语音合成权限后才能开始语音通话。")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button(call.cloudSpeechAllowed ? "选择通话音色" : "选择音色并授权") {
-                        showVoiceChoices=true
-                    }.buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("livecall.voiceConsent")
-                        .frame(minHeight:44)
+            // Dial action authorizes this call. The server-approved default
+            // starts automatically; no settings or preview step is required.
+            if !call.systemStartupFailed && !call.cloudVoiceReady {
+                if call.voiceCatalogLoading {
+                    Text("正在接通语音服务…").font(.footnote).foregroundStyle(.secondary)
                 } else if !call.voiceChoicesNote.isEmpty {
                     Text(call.voiceChoicesNote).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button("查看豆包语音配置 / 重试") {showVoiceChoices=true}
+                    Button("重试连接") {Task {await call.loadVoiceChoices()}}
                         .buttonStyle(.bordered).accessibilityIdentifier("livecall.voiceConfig")
                         .frame(minHeight:44)
                 }
@@ -410,13 +402,9 @@ struct LiveTalk: View {
                                 Label(model.name,systemImage:call.cloudVoiceModel == model.id ? "checkmark.circle.fill":"waveform")
                             }
                         }
-                        if !call.cloudSpeechAllowed {Text("选择豆包音色后可在本页确认按量语音合成权限。").font(.footnote).foregroundStyle(.secondary)}
                         ForEach(call.cloudVoices) { voice in
-                            Button {if call.cloudSpeechAllowed {call.chooseCloudVoice(voice.id)}else{consentCloudVoice=voice.id}} label: {
-                                VStack(alignment:.leading) {
-                                    Text(voice.name)
-                                    Text(voice.id).font(.caption2).foregroundStyle(.secondary)
-                                }
+                            Button {call.chooseCloudVoice(voice.id)} label: {
+                                Label(voice.name,systemImage:call.nextCloudVoice == voice.id ? "checkmark.circle.fill":"waveform")
                             }
                         }
                         if call.cloudVoices.isEmpty {Text("当前服务器未提供可选择的云端音色。").font(.footnote)}
@@ -427,10 +415,7 @@ struct LiveTalk: View {
                 .navigationTitle("通话音色")
                 .toolbar {ToolbarItem(placement:.confirmationAction){Button("完成"){showVoiceChoices=false}}}
                 .task {await call.loadVoiceChoices()}
-                .confirmationDialog("允许豆包语音合成？",isPresented:Binding(get:{consentCloudVoice != nil},set:{if !$0{consentCloudVoice=nil}}),titleVisibility:.visible) {
-                    Button("允许并选择音色") {if let id=consentCloudVoice {call.grantCloudSpeechConsent(id)};consentCloudVoice=nil}
-                    Button("取消",role:.cancel){consentCloudVoice=nil}
-                }message:{Text("后续语音回复的文字将经服务器交给豆包合成，可能按量计费。聊天模型保持不变。")}
+
             }
         }
         .sheet(isPresented: $showTiming) { timingPanel.presentationDetents([.medium,.large]) }

@@ -36,6 +36,17 @@ enum MobileSite:String,CaseIterable,Identifiable {
         }
     }
 
+    /// Only established original-site routes. Unknown and Codex do not
+    /// invent a web service; callers may independently open the last site.
+    static func workbenchSite(agent:String?) -> MobileSite? {
+        switch agent {
+        case "hermes":return .hermes
+        case "dsh":return .server
+        case "dsh-mac","dshmac":return .mac
+        default:return nil
+        }
+    }
+
     static func configuredHome(_ raw: String) -> URL? {
         guard let url = parse(raw), let host = url.host?.lowercased(),
               host.split(separator: ".").last.map(String.init) != "invalid" else { return nil }

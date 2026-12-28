@@ -71,14 +71,13 @@ struct NexusWorkbenchMessage:Decodable {
     var pictures:[AttachmentItem] {(attachments ?? []).filter{$0.kind=="image"}}
     var visibleBody:String? {
         guard let body else{return nil}
-        if role != "user"{return body.isEmpty ? nil:body}
         let text=NexusWorkbenchDate.withoutLegacyImageMarker(body)
         if text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{return nil}
         if (!pictures.isEmpty || unavailable_image==true) && text=="请查看图片"{return nil}
         return text
     }
     var imageUnavailable:Bool {
-        pictures.isEmpty && (unavailable_image==true || (role=="user" && body.map{NexusWorkbenchDate.containsLegacyImageMarker($0)}==true))
+        pictures.isEmpty && (unavailable_image==true || body.map{NexusWorkbenchDate.containsLegacyImageMarker($0)}==true)
     }
     var identity:String? { scoped_id ?? id?.stringValue }
     var stableKey:String? {identity.map{(role ?? "")+":"+$0}}
@@ -98,7 +97,80 @@ struct NexusWorkbenchMessage:Decodable {
 }
 struct NexusWorkbenchMessagesResponse:Decodable {let messages:[NexusWorkbenchMessage];let complete:Bool?;let reason:String?}
 struct NexusWorkbenchApprovalsResponse: Decodable {let requests:[NexusWorkbenchApproval];let complete:Bool?;let reason:String?}
-struct NexusWorkbenchReceipt:Decodable {let accepted:Bool?;let ok:Bool?;let session:NexusWorkbenchSession?;let message:String?;let status:String?;let task_id:String?}
+struct NexusWorkbenchReceipt:Decodable {
+    let accepted:Bool?;let ok:Bool?;let session:NexusWorkbenchSession?;let message:String?;let status:String?;let task_id:String?
+    let session_id:String?;let request_id:String?;let terminal:Bool?
+}
+struct NexusWorkbenchRouteProof:Equatable {
+    let owner:String,agent:String,session:String
+    let epoch:UUID
+    let taskID:String?
+    let requestID:String?
+}
+/// Private, bounded RAM-only drafts and exact receipt pointers. The owner is
+/// the existing non-reversible server/login scope, not a credential.
+struct NexusNativeWorkbenchDraft:Equatable {
+    var text=""
+    var photos:[NexusWorkbenchPhoto]=[]
+    var held:NexusWorkbenchSubmissionHold?=nil
+    var requestID:String?=nil
+    var taskID:String?=nil
+    var remoteRunAccepted=false
+    var stopStatus:String?=nil
+    var hasContent:Bool {!text.isEmpty || !photos.isEmpty || held != nil || taskID != nil || remoteRunAccepted || stopStatus != nil}
+    var bytes:Int {photos.reduce(text.utf8.count){$0+$1.data.count}}
+}
+@MainActor final class NexusNativeWorkbenchDraftStore {
+    static let shared=NexusNativeWorkbenchDraftStore()
+    private var owner:String?
+    private var values:[String:NexusNativeWorkbenchDraft]=[:]
+    private var order:[String]=[]
+    private var creation:(agent:String,ticket:UUID,inFlight:Bool)?
+    func creationState(owner scope:String)->(agent:String,ticket:UUID,inFlight:Bool)? {owner==scope ? creation:nil}
+    func beginCreation(owner scope:String,agent:String,ticket:UUID)->Bool {
+        guard owner==scope,creation==nil else{return false};creation=(agent,ticket,true);return true
+    }
+    func endCreation(owner scope:String,ticket:UUID,confirmed:Bool) {
+        guard owner==scope,let current=creation,current.ticket==ticket else{return}
+        if confirmed {creation=nil}else{creation=(current.agent,ticket,false)}
+    }
+    static func sessionKey(_ agent:String,_ session:String)->String {"s:\(agent.utf8.count):\(agent)\(session)"}
+    static func newKey(_ agent:String)->String {"new:"+agent}
+    func bind(_ scope:String) {
+        if owner != scope {clear();owner=scope}
+    }
+    func clear(){owner=nil;values=[:];order=[];creation=nil}
+    func clear(owner scope:String){if owner==scope{clear()}}
+    func read(owner scope:String,key:String)->NexusNativeWorkbenchDraft? {
+        guard owner==scope else{return nil};return values[key]
+    }
+    func save(owner scope:String,key:String,value:NexusNativeWorkbenchDraft) {
+        guard owner==scope else{return} // an old view cannot resurrect data after clear
+        order.removeAll{$0==key}
+        if value.hasContent{values[key]=value;order.append(key)}else{values[key]=nil}
+        while order.count>12 || values.values.reduce(0,{$0+$1.bytes})>48*1024*1024 {
+            guard let oldest=order.first else{break};order.removeFirst();values[oldest]=nil
+        }
+    }
+}
+struct NexusWorkbenchTurnReceipt:Decodable {
+    let status:String?
+    let session_id:String?
+    let request_id:String?
+    /// A receipt only establishes upstream lifecycle, never model consumption.
+    func accepted(session:String,request:String)->Bool {
+        guard session_id==session,request_id?.lowercased()==request.lowercased(),let status else{return false}
+        return ["accepted","running","completed","cancelled","stop_pending","stop_acknowledged","stop_failed"].contains(status)
+    }
+}
+struct NexusWorkbenchSubmissionHold:Equatable {
+    let request:String
+    let text:String
+    let photoIDs:Set<UUID>
+    func matches(_ draft:String,_ photos:[NexusWorkbenchPhoto])->Bool {
+        draft.trimmingCharacters(in:.whitespacesAndNewlines)==text && Set(photos.map(\.id))==photoIDs
+    }
+}
 /// Original adapters return ISO dates, numeric seconds or epoch milliseconds.
 enum NexusWorkbenchDate {
     static func parse(_ value:JSONValue?) -> Date? {
@@ -151,6 +223,12 @@ struct NexusWorkbenchRow: Identifiable {
     var id:String { "\(agent.id.count):\(agent.id)\(session.id)" }
     var date:Date? { NexusWorkbenchDate.parse(session.updated_at ?? session.created_at) }
 }
+/// Explicit read phases distinguish first load, genuinely empty history,
+/// upstream capability limits and temporary network errors.
+enum NexusWorkbenchReadPhase:Equatable {
+    case idle, loading, ready, partial, unavailable, failed
+    var awaitingFirstResult:Bool { self == .idle || self == .loading }
+}
 /// Preserve the upstream order on unknown timestamps instead of guessing a reverse chronology.
 enum NexusWorkbenchPresentation {
     static func recent(_ rows:[NexusWorkbenchRow]) -> [NexusWorkbenchRow] {
@@ -158,6 +236,14 @@ enum NexusWorkbenchPresentation {
             let lhs=$0.element.date ?? .distantPast, rhs=$1.element.date ?? .distantPast
             return lhs==rhs ? $0.offset<$1.offset : lhs>rhs
         }.map(\.element)
+    }
+    static let inventoryLimit=100
+    static func projectOrder(_ groups:[String:[NexusWorkbenchRow]])->[String] {
+        groups.keys.sorted { lhs,rhs in
+            let l=groups[lhs]?.compactMap(\.date).max() ?? .distantPast
+            let r=groups[rhs]?.compactMap(\.date).max() ?? .distantPast
+            return l == r ? lhs<rhs:l>r
+        }
     }
     static func chronological(_ rows:[NexusWorkbenchMessage]) -> [NexusWorkbenchMessage] {
         guard rows.allSatisfy({$0.date != nil}) else{return rows}
@@ -329,13 +415,19 @@ enum NexusWorkbenchContract {
 }
 @MainActor final class NexusWorkbenchModel:ObservableObject {
     @Published private(set) var agents=[NexusWorkbenchAgent]()
+    @Published private(set) var agentsPhase:NexusWorkbenchReadPhase = .idle
+    @Published private(set) var historyPhase:NexusWorkbenchReadPhase = .idle
+    @Published private(set) var executionPhase:NexusWorkbenchReadPhase = .idle
     @Published private(set) var sessions=[NexusWorkbenchSession]()
     @Published private(set) var sessionInventory:[String:[NexusWorkbenchSession]]=[:]
     @Published private(set) var listErrors:[String:String]=[:]
+    @Published private(set) var incompleteInventory:Set<String> = []
     @Published private(set) var fetchingInventory=false
     @Published private(set) var pinIDs:[String]=[]
     private var inventoryEpoch=UUID()
+    private var agentsRequestEpoch=UUID()
     private var pinOwner:String?
+    private var draftOwner:String?
     private var pinKey:String? { pinOwner.map {"nexus.workbench.pins.v1."+$0} }
     func rows(_ filter:String?) -> [NexusWorkbenchRow] {
         let rows=agents.filter {filter == nil || $0.id==filter}.flatMap {a in
@@ -368,11 +460,12 @@ enum NexusWorkbenchContract {
             guard inventoryEpoch==token,scope(root)==saved,!Task.isCancelled else{return}
             do {
                 let p=try NexusWorkbenchContract.path(agent:a.id)
-                let r=try await root.client.decode(NexusWorkbenchSessionsResponse.self,path:p+"?limit=100")
+                let r=try await root.client.decode(NexusWorkbenchSessionsResponse.self,path:p+"?limit="+String(NexusWorkbenchPresentation.inventoryLimit))
                 guard inventoryEpoch==token,scope(root)==saved,!Task.isCancelled else{return}
                 var seen=Set<String>()
                 sessionInventory[a.id]=r.sessions.filter{seen.insert($0.id).inserted}
                 listErrors[a.id]=nil
+                if r.complete == true {incompleteInventory.remove(a.id)} else {incompleteInventory.insert(a.id)}
             }catch{
                 if inventoryEpoch==token,scope(root)==saved,!Task.isCancelled {listErrors[a.id]="暂时不能读取，保留上次记录"}
             }
@@ -394,6 +487,13 @@ enum NexusWorkbenchContract {
     @Published private(set) var streamedText=""
     @Published private(set) var pendingReplies=[NexusWorkbenchPendingReply]()
     @Published private(set) var turnIssue:String?
+    @Published private(set) var uncertainSubmission:NexusWorkbenchSubmissionHold?
+    @Published private(set) var sendingTurn=false
+    @Published private(set) var stopStatus:String?
+    @Published private(set) var remoteRunAccepted=false
+    @Published private(set) var unconfirmedCreationAgent:String?
+    private var creationTicket:UUID?
+    @Published private(set) var creationInFlight=false
     private var turnFence:NexusWorkbenchTurnFence?
     @Published private(set) var composerEpoch=UUID()
     var visibleStreamText:String {turnFence?.unrenderedStream(in:messages,stream:streamedText) ?? streamedText}
@@ -403,14 +503,14 @@ enum NexusWorkbenchContract {
         return f.submittedText
     }
     private func retireTranscript() {
-        turnFence=nil;pendingReplies=[];turnIssue=nil;composerEpoch=UUID();draftPhotos=[];pendingPhotos=[]
+        turnFence=nil;pendingReplies=[];turnIssue=nil;uncertainSubmission=nil;sendingTurn=false;stopStatus=nil;remoteRunAccepted=false;composerEpoch=UUID();draftPhotos=[];pendingPhotos=[]
     }
     private func reconcileTranscript() {
         if var current=turnFence,!streamedText.isEmpty {
             if current.reconcile(messages,stream:streamedText){streamedText=""}
             turnFence=current
         }
-        if turnFence?.hasDurableUser(messages)==true{pendingPhotos=[]}
+        if turnFence?.hasDurableUser(messages)==true{pendingPhotos=[];if let held=uncertainSubmission,held.request==turnFence?.requestID {confirmSubmission(held)}}
         pendingReplies=pendingReplies.compactMap{old in
             var next=old
             return next.fence.reconcile(messages,stream:next.text) ? nil:next
@@ -424,7 +524,7 @@ enum NexusWorkbenchContract {
         if let old=turnFence,!old.reconciled,!streamedText.isEmpty {
             pendingReplies.append(NexusWorkbenchPendingReply(fence:old,text:streamedText,receivedAt:Date()))
         }
-        streamedText="";streamStage="";turnIssue=nil;composerEpoch=UUID();pendingPhotos=photos
+        streamedText="";streamStage="";turnIssue=nil;stopStatus=nil;composerEpoch=UUID();pendingPhotos=photos
         turnFence=NexusWorkbenchTurnFence(requestID:request,submittedText:text,history:baseline ?? messages,baselineKnown:known)
     }
     @Published private(set) var streamStage=""
@@ -439,20 +539,73 @@ enum NexusWorkbenchContract {
     private var busyEpoch:UUID?
     private var stateEpoch:UUID?
     var agent:NexusWorkbenchAgent?{agents.first{$0.id==activeAgent}}
-    func reset() {
+    private func persistCurrentDraft() {
+        guard let owner=draftOwner,let agent=activeAgent,let sid=activeSession else{return}
+        let snapshot=NexusNativeWorkbenchDraft(text:draft,photos:draftPhotos,held:uncertainSubmission,requestID:requestID,taskID:taskID,remoteRunAccepted:remoteRunAccepted,stopStatus:stopStatus)
+        NexusNativeWorkbenchDraftStore.shared.save(owner:owner,key:NexusNativeWorkbenchDraftStore.sessionKey(agent,sid),value:snapshot)
+    }
+    private func restoreCurrentDraft() {
+        guard let owner=draftOwner,let agent=activeAgent,let sid=activeSession,
+              let snapshot=NexusNativeWorkbenchDraftStore.shared.read(owner:owner,key:NexusNativeWorkbenchDraftStore.sessionKey(agent,sid)) else{return}
+        draft=snapshot.text;draftPhotos=snapshot.photos;uncertainSubmission=snapshot.held;requestID=snapshot.requestID
+        taskID=snapshot.taskID ?? taskID;remoteRunAccepted=snapshot.remoteRunAccepted;stopStatus=snapshot.stopStatus
+    }
+    func reset(preserveDrafts:Bool=false) {
+        if preserveDrafts {persistCurrentDraft()}else if let draftOwner {NexusNativeWorkbenchDraftStore.shared.clear(owner:draftOwner)}
+        draftOwner=nil
         retireTranscript();epoch=UUID();busyEpoch=nil;stateEpoch=nil;loading=false;writing=false;stopping=false;streamedText="";streamStage="";taskID=nil;requestID=nil
-        inventoryEpoch=UUID();fetchingInventory=false;sessionInventory=[:];listErrors=[:];pinOwner=nil;pinIDs=[]
+        unconfirmedCreationAgent=nil;creationTicket=nil;creationInFlight=false
+        agentsRequestEpoch=UUID();inventoryEpoch=UUID();fetchingInventory=false;sessionInventory=[:];listErrors=[:];incompleteInventory=[];pinOwner=nil;pinIDs=[]
+        agentsPhase = .idle;historyPhase = .idle;executionPhase = .idle
         agents=[];sessions=[];state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[];notice=nil;activeAgent=nil;activeSession=nil;draft="";listNote=nil;approvalNote=nil
     }
     func selectAgent(_ id:String?) {
         guard activeAgent != id else{return}
+        persistCurrentDraft()
         retireTranscript();epoch=UUID();busyEpoch=nil;stateEpoch=nil;loading=false;writing=false;stopping=false;streamedText="";streamStage="";taskID=nil;requestID=nil
+        historyPhase = .idle;executionPhase = .idle
         activeAgent=id;activeSession=nil;sessions=id.flatMap{sessionInventory[$0]} ?? [];approvals=[];state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;draft="";notice=nil;listNote=nil;approvalNote=nil
     }
     func selectSession(_ id:String?) {
         guard activeSession != id else{return}
+        persistCurrentDraft()
         retireTranscript();epoch=UUID();busyEpoch=nil;stateEpoch=nil;loading=false;writing=false;stopping=false;streamedText="";streamStage="";taskID=nil;requestID=nil
-        activeSession=id;state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[];notice=nil;draft="";approvalNote=nil
+        historyPhase = .idle;executionPhase = .idle
+        activeSession=id;taskID=id.flatMap{sid in sessions.first(where:{$0.id==sid})?.task_id};state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[];notice=nil;draft="";approvalNote=nil
+        restoreCurrentDraft()
+    }
+    var retryBlocked:Bool {uncertainSubmission != nil}
+    var canRequestStop:Bool {runInProgress && !stopping && stopStatus==nil}
+    var canRetryOriginal:Bool {uncertainSubmission?.matches(draft,draftPhotos)==true && !writing && !runInProgress}
+    func releaseUnconfirmedDraft(_ root:AppModel,expected:NexusWorkbenchRouteProof) {
+        guard routeProof(root)==expected,!writing,!runInProgress else{return}
+        uncertainSubmission=nil;turnIssue="不再重试上一次请求；原代理是否已执行仍以历史为准。"
+    }
+    var runInProgress:Bool {
+        if sendingTurn || remoteRunAccepted {return true}
+        guard executionPhase == .ready,state?.session?.status_known==true,
+              let status=state?.session?.status?.lowercased() else{return false}
+        return ["running","active","streaming","working","queued","pending","awaiting_approval","needs_approval","waiting_approval","blocked"].contains(status)
+    }
+    func routeProof(_ root:AppModel)->NexusWorkbenchRouteProof? {
+        guard let owner=scope(root),let a=activeAgent,let sid=activeSession,visible(root,agent:a,session:sid) else{return nil}
+        return .init(owner:owner,agent:a,session:sid,epoch:epoch,taskID:taskID,requestID:requestID)
+    }
+    /// For a previously unacknowledged send, reconciliation and exact receipt
+    /// lookup are safe reads. Never resubmit a side-effect merely on timeout.
+    private func confirmSubmission(_ held:NexusWorkbenchSubmissionHold) {
+        guard uncertainSubmission?.request==held.request else{return}
+        if draft.trimmingCharacters(in:.whitespacesAndNewlines)==held.text {draft=""}
+        draftPhotos.removeAll{held.photoIDs.contains($0.id)}
+        uncertainSubmission=nil
+    }
+    private func verifySubmission(_ root:AppModel,_ path:String,_ saved:String,_ token:UUID,_ a:String,_ sid:String) async {
+        guard let held=uncertainSubmission else{return}
+        do {
+            let wire=try await root.client.decode(NexusWorkbenchTurnReceipt.self,path:path+"/turn-status?request_id="+pathSegment(held.request))
+            guard valid(root,saved,token),visible(root,agent:a,session:sid),uncertainSubmission?.request==held.request else{return}
+            if wire.accepted(session:sid,request:held.request){confirmSubmission(held);turnIssue="服务端已确认原请求，等待会话记录更新。"}
+        }catch{/* absent acknowledgement is not proof of rejection */}
     }
     private func scope(_ root:AppModel)->String? {
         guard root.authenticated,!root.locked, let cookie=root.cookie,!cookie.isEmpty else{return nil}
@@ -464,19 +617,24 @@ enum NexusWorkbenchContract {
     }
     private func valid(_ root:AppModel,_ saved:String,_ e:UUID)->Bool {epoch==e && scope(root)==saved && !Task.isCancelled}
     func refreshAgents(_ root:AppModel) async {
-        guard let saved=scope(root) else{return}
-        let token=epoch
+        guard let saved=scope(root),agentsPhase != .loading else{return}
+        NexusNativeWorkbenchDraftStore.shared.bind(saved);draftOwner=saved
+        let prior=NexusNativeWorkbenchDraftStore.shared.creationState(owner:saved)
+        unconfirmedCreationAgent=prior?.agent;creationTicket=prior?.ticket;creationInFlight=prior?.inFlight ?? false
+        let token=UUID();agentsRequestEpoch=token;agentsPhase = .loading
+        defer {if agentsRequestEpoch==token,agentsPhase == .loading {agentsPhase = agents.isEmpty ? .idle:.ready}}
         do {
             let r=try await root.client.decode(NexusWorkbenchAgentsResponse.self,path:NexusWorkbenchContract.root)
-            guard valid(root,saved,token) else{return}
+            guard agentsRequestEpoch==token,scope(root)==saved,!Task.isCancelled else{return}
             var seen=Set<String>()
-            agents=r.agents.filter{seen.insert($0.id).inserted}
+            agents=r.agents.filter{seen.insert($0.id).inserted};agentsPhase = .ready
             loadPins(saved)
-            if let selected=activeAgent,!agents.contains(where:{$0.id==selected}) {retireTranscript();activeAgent=nil;sessions=[];activeSession=nil;state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[]}
-            notice=nil
+            if let selected=activeAgent,!agents.contains(where:{$0.id==selected}) {selectAgent(nil)}
         }catch {
-            guard valid(root,saved,token) else{return}
-            retireTranscript();agents=[];sessions=[];activeSession=nil;activeAgent=nil;state=nil;events=[];after=0;eventNote=nil;messages=[];historyNote=nil;approvals=[];notice="暂时无法读取工作台，请刷新。"
+            guard agentsRequestEpoch==token,scope(root)==saved,!Task.isCancelled else{return}
+            // Keep same-account inventory and transcript during transient discovery failure.
+            // Login/server/lock transitions still call reset() and clear all content.
+            agentsPhase = .failed
         }
     }
     func refreshSessions(_ root:AppModel) async {
@@ -485,9 +643,10 @@ enum NexusWorkbenchContract {
         defer{if busyEpoch==token{loading=false;busyEpoch=nil}}
         do {
             let p=try NexusWorkbenchContract.path(agent:a.id)
-            let r=try await root.client.decode(NexusWorkbenchSessionsResponse.self,path:p+"?limit=60")
+            let r=try await root.client.decode(NexusWorkbenchSessionsResponse.self,path:p+"?limit="+String(NexusWorkbenchPresentation.inventoryLimit))
             guard valid(root,saved,token) else{return}
             var seen=Set<String>();sessions=r.sessions.filter{seen.insert($0.id).inserted};sessionInventory[a.id]=sessions;listErrors[a.id]=nil
+            if r.complete == true {incompleteInventory.remove(a.id)} else {incompleteInventory.insert(a.id)}
             listNote=r.complete == true ? nil : (r.reason ?? "这里只显示服务端已提供的会话，不代表完整历史。")
         }catch{
             if valid(root,saved,token){listNote="暂时不能读取会话，保留上次记录";listErrors[a.id]=listNote}
@@ -495,14 +654,30 @@ enum NexusWorkbenchContract {
     }
     func refreshState(_ root:AppModel) async {
         guard let a=agent,let sid=activeSession,visible(root,agent:a.id,session:sid),let saved=scope(root),stateEpoch==nil else{return}
+        NexusNativeWorkbenchDraftStore.shared.bind(saved);draftOwner=saved
         let token=epoch;stateEpoch=token
         defer {if stateEpoch==token {stateEpoch=nil}}
+        guard let path=try? NexusWorkbenchContract.path(agent:a.id,session:sid) else {
+            historyPhase = .failed;executionPhase = .failed;return
+        }
+        if historyPhase.awaitingFirstResult {historyPhase = .loading}
+        if executionPhase.awaitingFirstResult {executionPhase = .loading}
+        // Load visible conversation first. State and approvals are independent
+        // reads: a missing trace endpoint cannot hide genuine messages.
+        guard valid(root,saved,token),visible(root,agent:a.id,session:sid) else{return}
+        if a.permits("read_messages") {
+                do {
+                    let h=try await root.client.decode(NexusWorkbenchMessagesResponse.self,path:path+"/messages")
+                    guard valid(root,saved,token),visible(root,agent:a.id,session:sid) else{return}
+                    acceptHistory(h.messages);historyPhase = h.complete == true ? .ready:.partial;historyNote=h.complete==true ? nil : h.reason ?? "只显示上游提供的历史范围。"
+                }catch{if valid(root,saved,token),visible(root,agent:a.id,session:sid){historyPhase = .failed;historyNote="历史暂不可读取；保留本会话上次记录。"}}
+            }else{messages=[];historyPhase = .unavailable;historyNote="此连接器未开放原生消息历史。"}
+        guard valid(root,saved,token),visible(root,agent:a.id,session:sid) else{return}
         do {
-            let path=try NexusWorkbenchContract.path(agent:a.id,session:sid)
             let suffix = taskID.flatMap{try? NexusWorkbenchContract.segment($0)}.map{"&task_id="+$0} ?? ""
             let r=try await root.client.decode(NexusWorkbenchState.self,path:path+"/state?after="+String(after)+"&limit=200"+suffix)
             guard valid(root,saved,token),visible(root,agent:a.id,session:sid) else{return}
-            state=r
+            state=r;executionPhase = .ready
             let reset = r.cursor_reset.map { value -> Bool in
                 if value == .null || value == .bool(false) {return false}
                 return true
@@ -522,58 +697,113 @@ enum NexusWorkbenchContract {
                 else {eventNote=nil}
             }
             if let id=r.session?.task_id {taskID=id}
-            if a.permits("read_messages") {
-                do {
-                    let h=try await root.client.decode(NexusWorkbenchMessagesResponse.self,path:path+"/messages")
-                    guard valid(root,saved,token),visible(root,agent:a.id,session:sid) else{return}
-                    acceptHistory(h.messages);historyNote=h.complete==true ? nil : h.reason ?? "只显示上游提供的历史范围。"
-                }catch{if valid(root,saved,token){historyNote="历史暂不可读取；保留本会话上次记录。"}}
-            }else{messages=[];historyNote="此连接器未开放原生消息历史。"}
+            let terminal=["completed","done","succeeded","failed","error","cancelled","canceled","stopped","idle","ready"]
+            let mac=["dsh-mac","dshmac"].contains(a.id)
+            let terminalTask=mac && taskID != nil && events.last(where:{["task.created","task.status","task.stage","task.completed","task.failed","task.cancelled"].contains($0.type)}).map{["task.completed","task.failed","task.cancelled"].contains($0.type) || ($0.type=="task.status" && ["completed","failed","cancelled","canceled","stopped"].contains($0.data?["status"]?.stringValue ?? ""))}==true
+            let terminalSession = !mac && r.session?.status_known==true && terminal.contains(r.session?.status?.lowercased() ?? "")
+            if !sendingTurn && (terminalTask || terminalSession) {
+                remoteRunAccepted=false
+                if stopStatus != nil && stopStatus != "已确认停止" {stopStatus="原代理确认运行已结束。"}
+            }
+        }catch{
+            if valid(root,saved,token),visible(root,agent:a.id,session:sid){executionPhase = .failed}
+        }
+        guard valid(root,saved,token),visible(root,agent:a.id,session:sid) else{return}
+        await verifySubmission(root,path,saved,token,a.id,sid)
+        guard valid(root,saved,token),visible(root,agent:a.id,session:sid) else{return}
             if a.permits("approval_request") {
                 do {
                     let approvalsResult=try await root.client.decode(NexusWorkbenchApprovalsResponse.self,path:path+"/approvals")
                     guard valid(root,saved,token),visible(root,agent:a.id,session:sid) else{return}
                     var ids=Set<String>();approvals=approvalsResult.requests.filter{ids.insert($0.id).inserted}
                     approvalNote=approvalsResult.complete == true ? nil : approvalsResult.reason ?? "审批读取不完整"
-                }catch{guard valid(root,saved,token) else{return};approvals=[];approvalNote=error.localizedDescription}
+                }catch{guard valid(root,saved,token) else{return};approvals=[];approvalNote="审批记录暂不可读取，请刷新。"}
             }else{approvals=[];approvalNote="此智能体未接入原生审批接口。"}
-        }catch{if valid(root,saved,token){notice="无法核对当前执行状态，请刷新。"}}
     }
-    func startNewTask(_ root:AppModel, agent:String, text:String,photos:[NexusWorkbenchPhoto]=[]) async {
+    func releaseUnconfirmedCreation(_ root:AppModel,agent:String) {
+        guard let owner=scope(root),unconfirmedCreationAgent==agent,!writing,!creationInFlight,
+              let ticket=creationTicket else{return}
+        NexusNativeWorkbenchDraftStore.shared.endCreation(owner:owner,ticket:ticket,confirmed:true)
+        unconfirmedCreationAgent=nil;creationTicket=nil;notice=nil
+    }
+    private func createSession(_ root:AppModel,title:String?) async->NexusWorkbenchRouteProof? {
+        guard let a=agent,a.permits("create_session"),let saved=scope(root),activeSession==nil,!writing,unconfirmedCreationAgent==nil,
+              let csrf=root.csrf,!csrf.isEmpty,root.client.baseURL.scheme=="https" else{return nil}
+        let token=epoch,client=root.client,ticket=UUID()
+        let knownSessionIDs=Set((sessionInventory[a.id] ?? sessions).map(\.id))
+        writing=true;notice=nil
+        defer{
+            if epoch==token,scope(root)==saved{writing=false}
+            if creationTicket==ticket{creationInFlight=false}
+            NexusNativeWorkbenchDraftStore.shared.endCreation(owner:saved,ticket:ticket,confirmed:false)
+        }
+        do {
+            let path=try NexusWorkbenchContract.path(agent:a.id)
+            let body=try JSONSerialization.data(withJSONObject:["title":title ?? "新会话"])
+            let request=client.makeRequest(path,method:"POST",body:body,timeout:60)
+            NexusNativeWorkbenchDraftStore.shared.bind(saved);draftOwner=saved
+            guard NexusNativeWorkbenchDraftStore.shared.beginCreation(owner:saved,agent:a.id,ticket:ticket) else{return nil}
+            creationTicket=ticket;unconfirmedCreationAgent=a.id;creationInFlight=true
+            let (data,response)=try await APIClient.plainSession.data(for:request,delegate:NexusWorkbenchNoRedirect())
+            guard scope(root)==saved,NexusNativeWorkbenchDraftStore.shared.creationState(owner:saved)?.ticket==ticket,!Task.isCancelled else{return nil}
+            guard let resp=response as? HTTPURLResponse,resp.url==request.url,(200..<300).contains(resp.statusCode),
+                  let receipt=try? JSONDecoder().decode(NexusWorkbenchReceipt.self,from:data),
+                  receipt.accepted==true,let created=receipt.session,!knownSessionIDs.contains(created.id),
+                  (try? NexusWorkbenchContract.segment(created.id)) != nil,
+                  visible(root,agent:a.id,session:created.id) else{
+                if valid(root,saved,token){notice="新建结果未确认，请刷新会话列表核对，不要重复新建。"};return nil
+            }
+            NexusNativeWorkbenchDraftStore.shared.endCreation(owner:saved,ticket:ticket,confirmed:true)
+            unconfirmedCreationAgent=nil;creationTicket=nil;creationInFlight=false
+            var known=sessionInventory[a.id] ?? []
+            if !known.contains(where:{$0.id==created.id}){known.insert(created,at:0)}
+            sessionInventory[a.id]=known
+            // A late receipt may update the original agent list but must not
+            // navigate away from another session or dispatch the draft there.
+            guard valid(root,saved,token),activeAgent==a.id,activeSession==nil else{return nil}
+            sessions=known;selectSession(created.id)
+            return routeProof(root)
+        }catch{
+            if valid(root,saved,token){notice="新建结果未确认，请刷新会话列表核对，不要重复新建。"}
+            return nil
+        }
+    }
+    @discardableResult func startNewTask(_ root:AppModel, agent:String, text:String,photos:[NexusWorkbenchPhoto]=[],onTransferred:(()->Void)?=nil) async->Bool {
         let trimmed=text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard (!trimmed.isEmpty || !photos.isEmpty),trimmed.count<=20_000,activeSession==nil,!writing,
               let selected=agents.first(where:{$0.id==agent}),selected.permits("create_session"),selected.permits("continue_session"),
-              photos.isEmpty || selected.permits("image_input") else{return}
+              photos.isEmpty || selected.permits("image_input") else{return false}
         selectAgent(agent)
-        let before=scope(root)
         let sensitive = #"(?i)(password|密码|密钥|secret|api[_ -]?key|token)\s*[:=]|\b(?:sk-|ghp_|github_pat_)\S+"#
         let title = trimmed.isEmpty && !photos.isEmpty ? "图片会话" : trimmed.range(of:sensitive,options:.regularExpression)==nil ? String(trimmed.split(separator:"\n").first?.prefix(60) ?? "新任务"):"新任务"
-        await write(root,operation:"create_session",title:title)
-        guard before != nil,before==scope(root),activeAgent==agent,activeSession != nil,!Task.isCancelled else{return}
-        draft=trimmed;draftPhotos=photos
-        await write(root,operation:"continue_session")
+        guard let created=await createSession(root,title:title),created.agent==agent,created==routeProof(root),!Task.isCancelled else{return false}
+        // Only the exact server-confirmed new session can receive this draft.
+        draft=trimmed;draftPhotos=photos;onTransferred?()
+        await write(root,operation:"continue_session",expectedRoute:created)
+        return true
     }
-    func write(_ root:AppModel,operation:String,approval:NexusWorkbenchApproval?=nil,decision:String?=nil,title:String?=nil) async {
+    func write(_ root:AppModel,operation:String,approval:NexusWorkbenchApproval?=nil,decision:String?=nil,title:String?=nil,expectedRoute:NexusWorkbenchRouteProof?=nil,retryRequest:String?=nil) async {
+        if operation=="create_session" {_ = await createSession(root,title:title);return}
+        if let expectedRoute,expectedRoute != routeProof(root){if operation=="stop_session",let current=routeProof(root),current.owner==expectedRoute.owner,current.agent==expectedRoute.agent,current.session==expectedRoute.session{stopStatus="运行已变化，未提交停止请求。"};return}
+        if operation=="continue_session" && (runInProgress || (retryBlocked && retryRequest==nil)){return}
+        if operation=="stop_session" && !runInProgress {stopStatus="当前未确认有正在执行的任务。";return}
         guard let a=agent,a.permits(operation),let saved=scope(root),((operation=="stop_session") ? !stopping : !writing),let csrf=root.csrf,!csrf.isEmpty,root.client.baseURL.scheme=="https" else{
             notice="该操作需要已连接的 HTTPS 环境、当前会话与明确后端能力。";return
         }
         let token=epoch,sid=activeSession,client=root.client
         if let sid,!visible(root,agent:a.id,session:sid){return}
-        if operation=="stop_session" {stopping=true} else {writing=true}
-        defer{if valid(root,saved,token){if operation=="stop_session" {stopping=false}else{writing=false}}}
-        var submittedText:String?
-        var submittedPhotos:[NexusWorkbenchPhoto]=[]
+        if operation=="stop_session" {stopping=true;stopStatus="正在发送停止请求"} else {writing=true}
+        defer{if epoch==token,scope(root)==saved{if operation=="stop_session" {stopping=false}else{writing=false;sendingTurn=false}}}
         do{
             let path:String,payload:[String:Any]
             switch operation{
-            case "create_session":
-                path=try NexusWorkbenchContract.path(agent:a.id);payload=["title":title ?? "新会话"]
             case "continue_session":
                 guard let sid else{return};let text=draft.trimmingCharacters(in:.whitespacesAndNewlines)
                 let photos=draftPhotos
                 guard (!text.isEmpty || !photos.isEmpty),text.count<=20000,photos.count<=4,photos.isEmpty || a.permits("image_input") else{return}
+                if let retryRequest {guard uncertainSubmission?.request==retryRequest,uncertainSubmission?.matches(draft,photos)==true else{return}}
                 path=try NexusWorkbenchContract.path(agent:a.id,session:sid)+"/continue"
-                let request=UUID().uuidString;requestID=request
+                let request=retryRequest ?? UUID().uuidString;requestID=request
                 var outgoing:[String:Any]=["text":text,"request_id":request]
                 if !photos.isEmpty{
                     outgoing["images"]=photos.enumerated().map { index,photo in
@@ -581,7 +811,7 @@ enum NexusWorkbenchContract {
                     }
                     outgoing["retain_history_images"]=true
                 }
-                payload=outgoing;submittedText=draft;submittedPhotos=photos
+                payload=outgoing
                 var baseline:[NexusWorkbenchMessage]?;var baselineKnown=false
                 if a.permits("read_messages") {
                     do {
@@ -592,10 +822,19 @@ enum NexusWorkbenchContract {
                         baselineKnown=true;acceptHistory(current.messages)
                     }catch{if !valid(root,saved,token){return}}
                 }
-                beginTurn(request,text:text.isEmpty ? "请查看图片":text,photos:photos,baseline:baseline,known:baselineKnown)
+                if let retryRequest {
+                    // Exact durable correlation can settle the original while we read baseline.
+                    guard uncertainSubmission?.request==retryRequest,uncertainSubmission?.matches(draft,photos)==true else{return}
+                    if turnFence?.requestID != retryRequest {turnFence=NexusWorkbenchTurnFence(requestID:retryRequest,submittedText:text.isEmpty ? "请查看图片":text,history:baseline ?? messages,baselineKnown:baselineKnown);pendingPhotos=photos}
+                    streamStage="正在核对原请求";turnIssue=nil;stopStatus=nil
+                } else {
+                    beginTurn(request,text:text.isEmpty ? "请查看图片":text,photos:photos,baseline:baseline,known:baselineKnown)
+                    uncertainSubmission = .init(request:request,text:text,photoIDs:Set(photos.map(\.id)))
+                }
+                sendingTurn=true
             case "stop_session":
                 guard let sid else{return};path=try NexusWorkbenchContract.path(agent:a.id,session:sid)+"/stop"
-                if a.id=="dsh-mac" {guard let taskID else{notice="未核到本会话对应的 Mac 任务编号，无法停止。";return};payload=["task_id":taskID]}else{payload=[:]}
+                if ["dsh-mac","dshmac"].contains(a.id) {guard let taskID else{stopStatus="未核到本会话对应的任务编号，无法停止。";return};payload=["task_id":taskID]}else if a.id=="hermes",(sendingTurn || remoteRunAccepted),let requestID{payload=["request_id":requestID]}else{payload=[:]}
             case "approval_submit":
                 guard let sid,let approval,let decision,
                       approvals.contains(where:{$0.id==approval.id && $0.permits(decision)}),["approve","reject"].contains(decision),(decision=="reject" || NexusWorkbenchContract.approvalHasExplicitScope(approval)) else{return}
@@ -606,14 +845,10 @@ enum NexusWorkbenchContract {
             let body=try JSONSerialization.data(withJSONObject:payload)
             if operation=="continue_session",["hermes","dsh","codex"].contains(a.id) {
                 streamStage="等待回复"
-                var terminal=false,received=false,reportedError=false
+                var terminal=false,reportedError=false
                 try await root.streamSSE(path:path,body:body,boundClient:client){event in
                     guard self.valid(root,saved,token),sid.map({self.visible(root,agent:a.id,session:$0)}) ?? false else{return}
-                    received=true
-                    if ["meta","delta","done"].contains(event.type),let text=submittedText{
-                        if self.draft==text {self.draft=""}
-                        let ids=Set(submittedPhotos.map(\.id));self.draftPhotos.removeAll{ids.contains($0.id)}
-                    }
+                    if (event.type=="meta" || event.type=="done" || (event.type=="delta" && event.reasoning != true && !(event.text ?? "").isEmpty)),let held=self.uncertainSubmission {self.confirmSubmission(held)}
                     switch event.type {
                     case "delta":
                         if event.reasoning != true,self.turnFence?.reconciled != true,self.streamedText.count<100000 {self.streamedText += event.text ?? ""}
@@ -638,13 +873,9 @@ enum NexusWorkbenchContract {
                     }
                 }
                 guard valid(root,saved,token) else{return}
-                if received,let text=submittedText{
-                    if draft==text{draft=""}
-                    let ids=Set(submittedPhotos.map(\.id));draftPhotos.removeAll{ids.contains($0.id)}
-                }
                 notice=nil;streamStage="";turnFence?.streamClosed=true;reconcileTranscript()
                 if !terminal && !reportedError {turnIssue="回复中断，可刷新记录，请勿直接重复发送。"}
-                writing=false;await refreshState(root);return
+                writing=false;sendingTurn=false;await refreshState(root);return
             }
             let request=client.makeRequest(path,method:"POST",body:body,timeout:60)
             let (data,response)=try await APIClient.plainSession.data(for:request,delegate:NexusWorkbenchNoRedirect())
@@ -652,25 +883,22 @@ enum NexusWorkbenchContract {
             guard (200..<300).contains(resp.statusCode) else{throw APIError.http(resp.statusCode,APIClient.errorMessage(data,status:resp.statusCode))}
             guard valid(root,saved,token),sid.map({visible(root,agent:a.id,session:$0)}) ?? true else{return}
             if let receipt=try? JSONDecoder().decode(NexusWorkbenchReceipt.self,from:data),receipt.accepted==true || receipt.ok==true {
-                notice=receipt.message ?? "服务端已确认接收；请以会话状态与后续记录为准。"
-                if let text=submittedText{
-                    if draft==text{draft=""}
-                    let ids=Set(submittedPhotos.map(\.id));draftPhotos.removeAll{ids.contains($0.id)}
+                if operation=="stop_session" {
+                    let terminal=receipt.terminal==true || ["cancelled","canceled","stopped"].contains(receipt.status ?? "")
+                    stopStatus=terminal ? "已确认停止":"停止请求已接收，等待原代理确认"
+                    if terminal {remoteRunAccepted=false}
+                } else {
+                    notice="服务端已确认接收；请以会话状态与后续记录为准。"
+                    if let held=uncertainSubmission,operation=="continue_session",receipt.session_id==sid,receipt.request_id?.lowercased()==held.request.lowercased(){confirmSubmission(held);remoteRunAccepted=true}
                 }
-                if let id=receipt.task_id,id != taskID{taskID=id;after=0;events=[];eventNote=nil}
-                if operation=="create_session",let new=receipt.session {
-                    if !sessions.contains(where:{$0.id==new.id}) {sessions.insert(new,at:0)}
-                    sessionInventory[a.id]=sessions
-                    selectSession(new.id)
-                }
+                if operation=="continue_session",receipt.session_id==sid,receipt.request_id?.lowercased()==requestID?.lowercased(),let id=receipt.task_id,id != taskID{taskID=id;after=0;events=[];eventNote=nil}
             }else{
                 // HTTP response alone does not prove the command took effect.
-                notice="服务端返回 \(resp.statusCode)，未收到可确认的操作回执；先刷新状态，不自动重试。"
+                if operation=="stop_session" {stopStatus="未能确认停止结果，正在核对状态。"} else if operation=="continue_session" {turnIssue="发送结果未确认，刷新会话后核对。"} else {notice="服务端返回 \(resp.statusCode)，未收到可确认的操作回执；先刷新状态，不自动重试。"}
             }
-            if operation != "stop_session"{writing=false}
-            if operation=="create_session" {await refreshSessions(root)}
+            if operation != "stop_session"{writing=false;sendingTurn=false}
             await refreshState(root)
-        }catch{if valid(root,saved,token){if operation=="continue_session" {streamStage="";turnFence?.streamClosed=true;reconcileTranscript();turnIssue="回复未确认，可刷新记录，请勿直接重复发送。"}else{notice="未能确认操作结果。请先刷新，不自动重复提交。"}}}
+        }catch{if valid(root,saved,token){if operation=="continue_session" {streamStage="";turnFence?.streamClosed=true;reconcileTranscript();turnIssue="回复未确认，可刷新记录，请勿直接重复发送。"}else if operation=="stop_session"{stopStatus="无法确认是否已停止；请刷新当前状态。"}else{notice="未能确认操作结果。请先刷新，不自动重复提交。"}}}
     }
 }
 

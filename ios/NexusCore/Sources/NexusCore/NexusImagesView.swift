@@ -52,6 +52,17 @@ private struct NexusImageProviderProfile:Codable,Identifiable {
     var limits:NexusImageFeatureLimits?=nil
     var keyName:String {id=="legacy" ? "nexus_image_key":"nexus_image_key."+id}
 }
+private struct NexusManagedImageScope:Equatable {
+    let server:String,cookie:String,csrf:String
+    @MainActor static func read(_ model:AppModel?)->Self? {
+        guard let model,model.authenticated,!model.locked,
+              let cookie=model.client.cookie,!cookie.isEmpty,let csrf=model.client.csrf,!csrf.isEmpty,
+              model.client.baseURL.scheme?.lowercased()=="https",
+              model.client.baseURL==URL(string:model.serverURL.trimmingCharacters(in:.whitespacesAndNewlines)) else{return nil}
+        return .init(server:model.serverURL,cookie:cookie,csrf:csrf)
+    }
+}
+
 struct NexusImagesView: View {
     var model:AppModel?=nil
     @AppStorage("nexus.image.endpoint") private var endpoint=""
@@ -85,12 +96,32 @@ struct NexusImagesView: View {
     @State private var configError:String?
     @State private var query=""
     @State private var category="全部"
-    @State private var filter="全部"
+    @State private var filter="精选"
     @State private var selected:NexusImageTemplate?
     @State private var previous:NexusGeneratedImage?
     @State private var showConfig=false
+    @State private var explicitLocalProvider=false
+    @State private var managedRoute:NexusManagedImageRoute?
+    @State private var managedScope:NexusManagedImageScope?
+    @State private var managedLoading=false
+    private var managedMode:Bool {model != nil && !explicitLocalProvider}
+    private var confirmedManagedRoute:NexusManagedImageRoute? {
+        guard managedScope != nil,managedScope==NexusManagedImageScope.read(model),let managedRoute,managedRoute.valid else{return nil}
+        return managedRoute
+    }
+    @MainActor private func refreshManagedRoute() async {
+        managedRoute=nil;managedScope=nil
+        guard let model,let scope=NexusManagedImageScope.read(model) else{return}
+        managedLoading=true;defer{if scope==NexusManagedImageScope.read(model){managedLoading=false}}
+        do {
+            let route=try await NexusImageService.managedMetadata(model.client.makeRequest("api/images/managed-route",timeout:15))
+            guard !Task.isCancelled,scope==NexusManagedImageScope.read(model) else{return}
+            managedRoute=route;managedScope=scope
+        }catch { }
+    }
     @State private var selectedLocalGIF:NexusImageLibrarySnapshot.GIF?
     @State private var descriptionText=""
+    @State private var showInspiration=false
     #if os(iOS)
     @State private var descriptionDictation:NexusImageDictationTarget?
     #endif
@@ -177,10 +208,30 @@ struct NexusImagesView: View {
     }
     var body:some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:16) {
+            VStack(alignment:.leading,spacing:20) {
+                Text("创作图像").font(.largeTitle.weight(.semibold))
+                Text("从一个想法开始，或找一点灵感。").font(.subheadline).foregroundStyle(.secondary)
+                if managedMode && confirmedManagedRoute==nil {
+                    if managedLoading {ProgressView("正在连接图像服务")}
+                    else {Label("图像服务尚未由服务器接通",systemImage:"info.circle").font(.footnote).foregroundStyle(.secondary)}
+                } else if !managedMode && (NexusImageRequest.endpoint(activeProvider.endpoint)==nil || activeProvider.model.isEmpty || (KeychainStore.load(key:activeProvider.keyName) ?? "").isEmpty) {
+                    Label("高级本机服务未连接",systemImage:"info.circle").font(.footnote).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Button {
+                        previous=nil;selected=NexusImageTemplate(id:"free",category:"创作",name:"自由创作",symbol:"photo",prompt:"")
+                    } label:{Label("开始创作",systemImage:"plus").font(.body.weight(.semibold)).frame(maxWidth:.infinity).frame(height:50)}
+                        .buttonStyle(.plain).foregroundStyle(Color.chatPaper).background(Color.primary,in:Capsule())
+                    Button {filter="历史";showInspiration=true} label:{Image(systemName:"clock").frame(width:50,height:50).background(Color.chatFill,in:Circle())}
+                        .buttonStyle(.plain).accessibilityLabel("历史作品")
+                }
                 if (try? JSONDecoder().decode([String:NexusImagePendingJob].self,from:pendingJobs))?[activeProvider.keyName] != nil {
                     Label("此供应商有未结束或未取回的任务。打开创作方案可主动恢复查询，不会重新提交。",systemImage:"clock.arrow.circlepath").font(.caption).foregroundStyle(.secondary)
                 }
+                Button {withAnimation(.easeInOut(duration:0.2)){showInspiration.toggle()}} label:{
+                    HStack {Text("灵感与作品").font(.headline);Spacer();Image(systemName:showInspiration ? "chevron.up":"chevron.down")}
+                }.buttonStyle(.plain)
+                if showInspiration {
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack {
                         ForEach(["全部","精选","收藏","最近","历史"],id:\.self) { value in
@@ -209,7 +260,8 @@ struct NexusImagesView: View {
                         ForEach(templates) { item in card(item) }
                     }
                 }
-            }.padding(16)
+                }
+            }.padding(20)
         }
         .safeAreaInset(edge:.bottom,spacing:0) {
             HStack {
@@ -229,7 +281,9 @@ struct NexusImagesView: View {
                 // a photographic card showing through the input and reduces contrast loss.
                 .background { Color.chatPaper.ignoresSafeArea(edges:.bottom) }
         }
-        .navigationTitle("图像工坊")
+        .navigationTitle("图像")
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.chatPaper.ignoresSafeArea())
         #if os(iOS)
         .searchable(text:$query,placement:.navigationBarDrawer(displayMode:.automatic),prompt:"搜索创作方案")
         #else
@@ -239,13 +293,15 @@ struct NexusImagesView: View {
             ToolbarItem(placement:.primaryAction) {
                 Button {
                     loadProvider(activeProvider);showConfig=true
-                } label:{ Image(systemName:"slider.horizontal.3") }.accessibilityLabel("配置图像服务")
+                } label:{ Image(systemName:"slider.horizontal.3") }.accessibilityLabel("高级图像设置")
             }
         }
+        .onChange(of:query) { _,value in if !value.isEmpty {showInspiration=true} }
         .task { await refreshLibrary() }
-        .refreshable {await refreshLibrary()}
+        .task(id:NexusManagedImageScope.read(model)) {await refreshManagedRoute()}
+        .refreshable {await refreshLibrary();await refreshManagedRoute()}
         .sheet(item:$selected,onDismiss:{ previous=nil;Task {await refreshLibrary()} }) { item in
-            NexusImageEditor(template:item,endpoint:activeProvider.endpoint,editsEndpoint:activeProvider.edits,modelName:activeProvider.model,initial:descriptionText,defaults:options,previous:previous,model:model,credentialKey:activeProvider.keyName,estimatedUnitPrice:activeProvider.pricePerImage,currency:activeProvider.currency,jobSettings:activeProvider.jobs,featureLimits:activeProvider.limits)
+            NexusImageEditor(template:item,endpoint:managedMode ? "":activeProvider.endpoint,editsEndpoint:managedMode ? "":activeProvider.edits,modelName:managedMode ? (confirmedManagedRoute?.model ?? ""):activeProvider.model,initial:descriptionText,defaults:options,previous:previous,model:model,credentialKey:managedMode ? "managed."+(confirmedManagedRoute?.route_id ?? "unavailable"):activeProvider.keyName,estimatedUnitPrice:managedMode ? nil:activeProvider.pricePerImage,currency:activeProvider.currency,jobSettings:managedMode ? nil:activeProvider.jobs,featureLimits:managedMode ? nil:activeProvider.limits,managedMode:managedMode,managedRoute:confirmedManagedRoute)
         }
         #if os(iOS)
         .sheet(item:$descriptionDictation) { target in
@@ -264,7 +320,14 @@ struct NexusImagesView: View {
     private var configuration: some View {
         NavigationStack {
             Form {
-                Section("图像服务配置") {
+                if model != nil {
+                    Section("创作渠道") {
+                        Button("使用服务器默认服务"){explicitLocalProvider=false;showConfig=false}
+                        Button("显式使用已保存的本机高级服务"){explicitLocalProvider=true;showConfig=false}
+                        Text("正常创作自动使用服务器，无需填写凭据。以下只用于另行选择的高级服务。").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Section("高级本机服务配置") {
                     Menu {
                         ForEach(providers) { provider in Button(provider.name){loadProvider(provider)} }
                         Button("添加新供应商") {newProvider()}.disabled(providers.count>=16)
@@ -450,6 +513,9 @@ struct NexusImageEditor:View {
     let currency:String
     let jobSettings:NexusImageJobSettings?
     let featureLimits:NexusImageFeatureLimits?
+    let managedMode:Bool
+    let managedRoute:NexusManagedImageRoute?
+    private let managedOrigin:NexusManagedImageScope?
     @State private var projectRecord:NexusGeneratedImage?
     @State private var inspected:NexusGeneratedImage?
     @State private var showTemplateExample=false
@@ -473,6 +539,9 @@ struct NexusImageEditor:View {
     @State private var submissionSlot:NexusImageSubmissionJournal.Slot = .empty
     @State private var confirmUnlockSubmission=false
     @State private var confirmGIF=false
+    @State private var showAdvanced=false
+    @State private var confirmGeneration=false
+    @State private var managedQuoteReceipt:NexusImageQuoteReceipt?
     @State private var gifDelay=0.38
     private struct CanvasUndo { let original:Data;let mask:Data?;let size:String }
     private struct CanvasExpansion {let placement:NexusImageCanvas.Placement;let size:String}
@@ -495,9 +564,11 @@ struct NexusImageEditor:View {
     @State private var draftDictation:NexusImageDictationTarget?
     #endif
     @Environment(\.dismiss) private var dismiss
-    init(template:NexusImageTemplate,endpoint:String,editsEndpoint:String="",modelName:String,initial:String="",defaults:NexusImageOptions=NexusImageOptions(),previous:NexusGeneratedImage?=nil,model:AppModel?=nil,credentialKey:String="nexus_image_key",estimatedUnitPrice:Double?=nil,currency:String="CNY",jobSettings:NexusImageJobSettings?=nil,featureLimits:NexusImageFeatureLimits?=nil) {
+    init(template:NexusImageTemplate,endpoint:String,editsEndpoint:String="",modelName:String,initial:String="",defaults:NexusImageOptions=NexusImageOptions(),previous:NexusGeneratedImage?=nil,model:AppModel?=nil,credentialKey:String="nexus_image_key",estimatedUnitPrice:Double?=nil,currency:String="CNY",jobSettings:NexusImageJobSettings?=nil,featureLimits:NexusImageFeatureLimits?=nil,managedMode:Bool=false,managedRoute:NexusManagedImageRoute?=nil) {
         self.template=template;self.endpoint=endpoint;self.editsEndpoint=editsEndpoint;self.modelName=modelName;self.model=model;self.credentialKey=credentialKey;self.estimatedUnitPrice=estimatedUnitPrice;self.currency=currency;self.jobSettings=jobSettings;self.featureLimits=featureLimits?.normalized
-        _subject=State(initialValue:previous?.subject ?? initial);_prompt=State(initialValue:previous?.prompt ?? template.prompt)
+        self.managedMode=managedMode;self.managedRoute=managedRoute;self.managedOrigin=managedMode ? NexusManagedImageScope.read(model):nil
+        _subject=State(initialValue:previous?.subject ?? "")
+        _prompt=State(initialValue:previous?.prompt ?? [initial,template.prompt].filter{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}.joined(separator:"\n"))
         _options=State(initialValue:(previous?.options ?? defaults).normalized);_results=State(initialValue:previous.map{[$0]} ?? [])
     }
     static func legacyFile(_ id:String)->URL {
@@ -558,6 +629,7 @@ struct NexusImageEditor:View {
             }
             .interactiveDismissDisabled(makingGIF)
             .onAppear {restoreRemote();reloadSubmission()}
+            .task(id:managedQuoteDimensions) {await refreshManagedQuote()}
             .onChange(of:pendingJobData) { _ in
                 // A prior editor may have received a verified job ID just after
                 // this editor appeared. Recover its receipt without submitting.
@@ -567,6 +639,10 @@ struct NexusImageEditor:View {
     }
     private var editorDialogs:some View {
         editorNavigation
+            .confirmationDialog("确认创作？",isPresented:$confirmGeneration,titleVisibility:.visible) {
+                Button(referenceImages.isEmpty ? "确认生成":"确认编辑"){start()}
+                Button("取消",role:.cancel){}
+            } message:{Text(costEstimate+"\n仅确认后将描述和已选参考图发送至当前服务。")}
             .confirmationDialog("向服务端发送取消请求？",isPresented:$confirmRemoteCancel,titleVisibility:.visible) {
                 Button("请求取消",role:.destructive){Task{await cancelRemote()}}
                 Button("继续等待",role:.cancel){}
@@ -589,7 +665,7 @@ struct NexusImageEditor:View {
     }
     private var editorNavigation:some View {
         editorScroll
-            .navigationTitle(template.name)
+            .navigationTitle("创作图像")
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) {
                     Button("关闭"){if busy {stop()};dismiss()}.disabled(makingGIF)
@@ -598,51 +674,77 @@ struct NexusImageEditor:View {
     }
     private var editorScroll:some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:14) {
+            VStack(alignment:.leading,spacing:20) {
+                if !results.isEmpty {resultsSection}
+                promptSection
+                referenceSection.disabled(busy)
+                if !providerReady {
+                    Label("图像服务尚未连接",systemImage:"info.circle").font(.subheadline.weight(.medium))
+                    Text(managedMode ? "服务器尚未接通图像生成；已保留你的描述。":"高级本机图像服务未连接。").font(.footnote).foregroundStyle(.secondary)
+                }
+                if !referenceImages.isEmpty && !editReady {
+                    Text("此服务未配置参考图编辑。可移除参考图后生成新图。").font(.footnote).foregroundStyle(.secondary)
+                }
+                if !supportsCurrent {
+                    Text("当前创作设置不受此服务支持，请展开更多设置调整。").font(.footnote).foregroundStyle(.orange)
+                }
+                DisclosureGroup("更多设置",isExpanded:$showAdvanced) {
+                    VStack(alignment:.leading,spacing:14) {
+                        parameters.disabled(busy)
+                        providerSection
+                    }.padding(.top,10)
+                }.font(.subheadline).foregroundStyle(.secondary)
                 if NexusAtlasCell(template.id) != nil {
                     Button{showTemplateExample=true}label:{
-                        HStack(spacing:12){
-                            NexusPreviewImage(request:.template(template.id),fit:false,empty:"无示例").frame(width:76,height:76).clipShape(RoundedRectangle(cornerRadius:12))
-                            VStack(alignment:.leading,spacing:5){Text("创作方案 · "+template.category).font(.headline);Text("查看内置示例（非本次成图）").font(.caption).foregroundStyle(.secondary)}
-                            Spacer();Image(systemName:"arrow.up.right.and.arrow.down.left").font(.subheadline)
-                        }
+                        Label("查看灵感示例",systemImage:"photo").font(.subheadline)
                     }.buttonStyle(.plain)
                 }
-                promptSection
-                parameters.disabled(busy)
-                referenceSection.disabled(busy)
-                resultsSection
                 gifSection
                 remoteSection
                 if !busy && remoteContext==nil {pendingSubmissionSection}
                 generationControls
-                providerSection
-            }.padding(18)
+            }.padding(20)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color.chatPaper.ignoresSafeArea())
+    }
+    private var providerReady:Bool {
+        if managedMode {return managedRoute?.valid==true && managedOrigin != nil && managedOrigin==NexusManagedImageScope.read(model)}
+        return NexusImageRequest.endpoint(endpoint) != nil &&
+        !modelName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
+        !(KeychainStore.load(key:credentialKey) ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+    }
+    private var editReady:Bool {
+        providerReady && (managedMode ? managedRoute?.can_edit==true : (!editsEndpoint.isEmpty && NexusImageRequest.sameOrigin(endpoint,editsEndpoint)))
+    }
+    private var editablePrompt:Binding<String> {
+        Binding(get:{[subject,prompt].filter{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}.joined(separator:"\n")},
+                set:{subject="";prompt=$0})
     }
     private var promptSection:some View {
         VStack(alignment:.leading,spacing:10) {
-            HStack(alignment:.top,spacing:8) {
-                TextField("描述你的主体",text:$subject,axis:.vertical).textFieldStyle(.roundedBorder).disabled(busy)
+            Text("想创作什么？").font(.title2.weight(.semibold))
+            VStack(alignment:.trailing,spacing:4) {
+                ZStack(alignment:.topLeading) {
+                    if editablePrompt.wrappedValue.isEmpty {
+                        Text("描述你想看到的图像").foregroundStyle(.secondary).padding(.leading,5).padding(.top,8)
+                    }
+                    TextEditor(text:editablePrompt)
+                        .scrollContentBackground(.hidden).frame(minHeight:130)
+                        .accessibilityLabel("图像描述").accessibilityIdentifier("image.composer.prompt")
+                }
                 #if os(iOS)
-                Button { draftDictation=NexusImageDictationTarget(.subject,model:model) } label:{Image(systemName:"mic").frame(width:44,height:44)}
-                    .accessibilityLabel("语音添加到主体").accessibilityIdentifier("image.subject.dictation")
+                Button {
+                    let combined=editablePrompt.wrappedValue
+                    subject="";prompt=combined
+                    draftDictation=NexusImageDictationTarget(.prompt,model:model)
+                } label:{Image(systemName:"mic").frame(width:44,height:44)}
+                    .accessibilityLabel("语音添加到图像描述").accessibilityIdentifier("image.prompt.dictation")
                     .disabled(busy || (model.map{!$0.authenticated || $0.locked} ?? false))
                 #endif
-            }
-            HStack {
-                Text("方案提示词").font(.headline)
-                Spacer()
-                #if os(iOS)
-                Button { draftDictation=NexusImageDictationTarget(.prompt,model:model) } label:{Image(systemName:"mic").frame(width:44,height:44)}
-                    .accessibilityLabel("语音添加到提示词").accessibilityIdentifier("image.prompt.dictation")
-                    .disabled(busy || (model.map{!$0.authenticated || $0.locked} ?? false))
-                #endif
-            }
-            TextEditor(text:$prompt).frame(height:145).padding(8).nexusGlass(radius:14).disabled(busy)
-            #if os(iOS)
-            Text("语音只在本机转为文字，确认后追加到对应输入框，不会自动生成。").font(.caption2).foregroundStyle(.secondary)
-            #endif
+            }.padding(12).background(Color.chatFill.opacity(0.45),in:RoundedRectangle(cornerRadius:22))
+              .overlay(RoundedRectangle(cornerRadius:22).strokeBorder(Color.primary.opacity(0.08),lineWidth:1))
+              .disabled(busy)
         }
     }
     @ViewBuilder private var resultsSection:some View {
@@ -673,7 +775,7 @@ struct NexusImageEditor:View {
                 Button {Task {await saveToPhotos(NexusImageHistory.animationURL(record) ?? url)}} label:{Label("存相册",systemImage:"square.and.arrow.down")}.disabled(savingPhotos || busy)
                 #endif
                 Spacer()
-                Button("以此图继续修改"){useReference(url)}.disabled(busy || editsEndpoint.isEmpty || loadingReferences || loadingMask || canvasExpansion != nil)
+                Button("以此图继续修改"){useReference(url)}.disabled(busy || !editReady || loadingReferences || loadingMask || canvasExpansion != nil)
             }.font(.footnote)
             if record.original != nil {
                 if record.original?.extensionName=="gif",record.providerGIFFrames==nil {
@@ -732,7 +834,7 @@ struct NexusImageEditor:View {
     }
     private var generationDisabled:Bool {
         let empty=(subject+prompt).trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
-        return makingGIF || loadingReferences || loadingMask || !supportsCurrent || (canvasExpansion==nil && empty)
+        return makingGIF || loadingReferences || loadingMask || !providerReady || (!referenceImages.isEmpty && !editReady) || !supportsCurrent || (canvasExpansion==nil && empty)
     }
     private var generationTitle:String {
         if !results.isEmpty {return referenceImages.isEmpty ? "重新按当前参数生成":"以当前参考图继续编辑"}
@@ -767,19 +869,37 @@ struct NexusImageEditor:View {
                 Button("停止等待",role:.cancel){stop()}
             }.font(.footnote)
         } else if remoteContext==nil {
-            Button {start()} label:{Text(generationTitle).frame(maxWidth:.infinity)}
-                .buttonStyle(.borderedProminent).disabled(generationDisabled || submissionSlot != .empty)
+            if providerReady {Text(costEstimate).font(.caption).foregroundStyle(.secondary)}
+            Button {confirmGeneration=true} label:{
+                Text(generationTitle).font(.body.weight(.semibold)).frame(maxWidth:.infinity).frame(height:52)
+                    .foregroundStyle(Color.chatPaper).background(Color.primary,in:Capsule())
+            }.buttonStyle(.plain).opacity(generationDisabled || submissionSlot != .empty ? 0.35:1)
+                .disabled(generationDisabled || submissionSlot != .empty)
         }
+    }
+    private var managedQuoteDimensions:NexusImageQuoteDimensions? {
+        guard managedMode,providerReady,let routeID=managedRoute?.route_id else{return nil}
+        return NexusImageQuoteDimensions(managedRouteID:routeID,model:modelName,options:options,references:referenceImages.count,mask:mask != nil)
+    }
+    @MainActor private func refreshManagedQuote() async {
+        managedQuoteReceipt=nil
+        guard let dims=managedQuoteDimensions,let model else{return}
+        do {
+            let body=try JSONEncoder().encode(dims)
+            let receipt=try await NexusImageService.managedJSON(NexusImageQuoteReceipt.self,request:model.client.makeRequest("api/images/quote",method:"POST",body:body,timeout:15),limit:8192)
+            guard !Task.isCancelled,managedOrigin==NexusManagedImageScope.read(model),dims==managedQuoteDimensions else{return}
+            managedQuoteReceipt=receipt
+        }catch{}
     }
     private var providerSection:some View {
         VStack(alignment:.leading,spacing:6) {
             if jobSettings != nil {
                 Text("异步协议仅用于纯文本生成；参考图编辑仍走明确配置的同步编辑入口。").font(.caption2).foregroundStyle(.secondary)
             }
-            Text("目标模型："+modelName+" · "+(NexusImageRequest.endpoint(endpoint)?.host ?? "未配置")).font(.caption2).foregroundStyle(.secondary)
+            Text(managedMode ? (modelName.isEmpty ? "服务器服务尚未接通":"服务器默认模型："+modelName):("目标模型："+modelName+" · "+(NexusImageRequest.endpoint(endpoint)?.host ?? "未配置"))).font(.caption2).foregroundStyle(.secondary)
             Text(costEstimate).font(.caption2).foregroundStyle(.secondary)
             if let model {
-                NexusImageQuoteView(model:model,dimensions:NexusImageQuoteDimensions(
+                NexusImageQuoteView(model:model,dimensions:managedMode ? managedQuoteDimensions : NexusImageQuoteDimensions(
                     endpoint:referenceImages.isEmpty ? endpoint:editsEndpoint,
                     profileID:credentialKey,model:modelName,options:options,references:referenceImages.count,mask:mask != nil))
             }
@@ -804,6 +924,7 @@ struct NexusImageEditor:View {
     }
     private var costEstimate:String {
         let n=options.normalized.count
+        if managedMode,let d=managedQuoteDimensions,let quote=managedQuoteReceipt?.display(for:d,at:Date()){return quote}
         if let price=estimatedUnitPrice,price.isFinite,price>=0,price<=1_000_000,["CNY","USD"].contains(currency) {
             let total=price*Double(n)
             if total==0 {return "手工参考单价为 0 "+currency+"；不代表服务免费或实际扣款为零。"}
@@ -824,7 +945,7 @@ struct NexusImageEditor:View {
             }.disabled(canvasExpansion != nil)
             if canvasExpansion != nil {Text("扩展画布已固定与遮罩相同的尺寸。").font(.caption2).foregroundStyle(.secondary)}
             Picker("清晰度",selection:$options.quality) {
-                ForEach(availableQualities,id:\.self) { Text($0=="auto" ? "服务默认":$0).tag($0) }
+                ForEach(availableQualities,id:\.self) { Text(["auto":"自动","low":"标准","medium":"较高","high":"最高","standard":"标准","hd":"高清"][$0] ?? $0).tag($0) }
                 if !availableQualities.contains(options.quality){Text(options.quality+"（该配置不支持）").tag(options.quality)}
             }
             Stepper("生成数量 \(options.count) 张",value:$options.count,in:1...3)
@@ -839,11 +960,11 @@ struct NexusImageEditor:View {
     }
     private var referenceSection: some View {
         VStack(alignment:.leading,spacing:9) {
-            Text("参考图 / 局部修改").font(.headline)
+            
             #if os(iOS)
-            if !editsEndpoint.isEmpty {
+            if editReady {
                 PhotosPicker(selection:$photoItems,maxSelectionCount:max(1,4-referenceImages.count),selectionBehavior:.ordered,matching:.images) {
-                    Label(referenceImages.isEmpty ? "选择参考图（最多 4 张）":"追加参考图（剩余 \(4-referenceImages.count) 张）",systemImage:"photo.on.rectangle")
+                    Label(referenceImages.isEmpty ? "添加参考图":"添加参考图 · \(referenceImages.count)/4",systemImage:"plus.circle")
                 }.disabled(referenceImages.count>=4 || loadingReferences || loadingMask || canvasExpansion != nil)
                     .onChange(of:photoItems) { _,items in if !items.isEmpty {loadReferences(items)} }
                 if referenceImages.count==1 && canvasExpansion==nil {
@@ -879,9 +1000,9 @@ struct NexusImageEditor:View {
                 }
             }
             #endif
-            if editsEndpoint.isEmpty { Text("尚未配置兼容的 images/edits 接口，文生图仍可使用。").font(.caption).foregroundStyle(.secondary) }
+            
             if loadingReferences || loadingMask { ProgressView("读取所选图片") }
-            if referenceImages.count==1 && !editsEndpoint.isEmpty {
+            if referenceImages.count==1 && editReady {
                 if canvasExpansion==nil {
                     Button {showPaintMask=true} label:{Label("在参考图上画遮罩",systemImage:"paintbrush.pointed")}
                         .disabled(busy || loadingMask || loadingReferences)
@@ -894,7 +1015,7 @@ struct NexusImageEditor:View {
                 if let expansion=canvasExpansion {Text("已准备 \(expansion.placement.rawValue) · \(expansion.size)；透明外缘与8像素以内过渡遮罩待编辑。").font(.caption2).foregroundStyle(.secondary)}
             }
             if !referenceImages.isEmpty {
-                Text("顺序即上传顺序；模型对第1张参考的权重取决于服务商。调整参考图会清除旧遮罩，避免套错图。").font(.caption2).foregroundStyle(.secondary)
+                
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(alignment:.top,spacing:10) {
                         ForEach(Array(referenceImages.enumerated()),id:\.offset) { index,data in
@@ -917,7 +1038,7 @@ struct NexusImageEditor:View {
                 }
                 Button("清除参考图与遮罩") {applyReferences([])}.font(.caption).disabled(busy)
             }
-        }.padding(10).nexusGlass(radius:15)
+        }
     }
     private func applyReferences(_ data:[Data]){
         referenceToken=UUID();loadingReferences=false;loadingMask=false
@@ -1051,7 +1172,7 @@ struct NexusImageEditor:View {
     }
     #endif
     @MainActor private func start() {
-        guard !busy,!makingGIF,!loadingReferences,!loadingMask,remoteContext==nil,supportsCurrent else {return}
+        guard !busy,!generationDisabled,remoteContext==nil else {return}
         reloadSubmission()
         guard submissionSlot == .empty else{error="上一次提交尚未核实，未发起新请求。";return}
         if savedJobs[credentialKey] != nil {restoreRemote();return}
@@ -1068,8 +1189,16 @@ struct NexusImageEditor:View {
                 reloadSubmission()
             }
             do {
-                let key=KeychainStore.load(key:credentialKey) ?? ""
-                var request=try NexusImageRequest.make(generations:endpoint,edits:editsEndpoint,model:modelName,key:key,prompt:full,options:settings,references:refs,mask:selectedMask)
+                let key=managedMode ? "":(KeychainStore.load(key:credentialKey) ?? "")
+                var request:URLRequest
+                if managedMode {
+                    guard let model,let managedRoute,managedRoute.valid,let routeID=managedRoute.route_id,
+                          managedOrigin != nil,managedOrigin==NexusManagedImageScope.read(model) else {throw NexusImageRequestError.configuration}
+                    let body:[String:Any]=["route_id":routeID,"model":modelName,"request_id":token.uuidString,"prompt":full,"size":settings.size,"quality":settings.quality,"count":settings.count,"references":refs.map{$0.base64EncodedString()},"mask":selectedMask.map{$0.base64EncodedString() as Any} ?? NSNull()]
+                    request=model.client.makeRequest("api/images/managed-generate",method:"POST",body:try JSONSerialization.data(withJSONObject:body),timeout:180)
+                } else {
+                    request=try NexusImageRequest.make(generations:endpoint,edits:editsEndpoint,model:modelName,key:key,prompt:full,options:settings,references:refs,mask:selectedMask)
+                }
                 if let jobs=jobSettings,!isEdit,!jobs.valid(for:endpoint){throw NexusImageRequestError.configuration}
                 try Task.checkCancellation()
                 do {_=try NexusImageSubmissionJournal.reserve(credentialKey,id:token,edit:isEdit,count:settings.count)}
@@ -1088,16 +1217,17 @@ struct NexusImageEditor:View {
                     try await watchRemote(context:context,initial:receipt,key:key,token:token)
                     return
                 }
-                let outputs=try await NexusImageService.generate(request,maximum:settings.count)
+                let outputs=try await NexusImageService.generate(request,maximum:settings.count,base64Only:managedMode)
                 try Task.checkCancellation()
-                guard runID==token else {return}
+                guard runID==token,(!managedMode || managedOrigin==NexusManagedImageScope.read(model)) else {return}
                 var made=[NexusGeneratedImage]()
                 for data in outputs {
                     try Task.checkCancellation()
+                    guard !managedMode || managedOrigin==NexusManagedImageScope.read(model) else{return}
                     let record=NexusGeneratedImage(id:UUID(),created:Date(),templateID:template.id,templateName:template.name,subject:subjectText,prompt:promptText,modelName:modelName,options:settings,isEdit:isEdit,canvasPlacement:expansion?.placement.rawValue,canvasSize:expansion?.size,providerGIFFrames:data.animation?.frameCount,original:data.receipt,sentReferenceCount:refs.count,sentMask:selectedMask != nil)
                     try NexusImageHistory.save(data.poster,record:record,animation:data.animation?.bytes,original:data.original);made.append(record);results=made
                 }
-                guard runID==token else {return}
+                guard runID==token,(!managedMode || managedOrigin==NexusManagedImageScope.read(model)) else {return}
                 results=made
                 _=NexusImageSubmissionJournal.settle(credentialKey,id:token)
                 status=made.count==settings.count ? "已保存 \(made.count) 张作品。":"服务商返回 \(made.count) 张，已保存；请求数量 \(settings.count) 张。"
@@ -1106,7 +1236,7 @@ struct NexusImageEditor:View {
                 // Stop never reports a server-side cancellation receipt that we did not receive.
             } catch {
                 guard runID==token else {return}
-                self.error=(error as? NexusImageRequestError)?.errorDescription ?? "图像请求或本机保存未完成，请检查服务配置和网络。"
+                self.error=managedMode ? "图像请求尚未确认，请勿重复提交。":((error as? NexusImageRequestError)?.errorDescription ?? "图像请求或本机保存未完成，请检查服务配置和网络。")
                 if remoteContext != nil {status="保留已确认的任务编号，可恢复查询；未再次提交。"}
                 else if jobSettings != nil && !isEdit {status="提交未收到任务编号；服务端可能仍处理或计费，请勿盲目重试。"}
             }

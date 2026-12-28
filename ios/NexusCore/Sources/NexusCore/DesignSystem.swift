@@ -807,8 +807,8 @@ public struct ChatMessageBubble: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: NexusSpace.xs) {
+                if !message.interrupted,let receipt=message.publicReceipt,NexusProviderReplyReceipt.summary(receipt) != nil {NexusProviderReplyReceipt(receipt:receipt)}
                 styledReplyText
-                if let receipt=message.publicReceipt {NexusProviderReplyReceipt(receipt:receipt)}
                 NexusMessageMedia(message:message,onAttachment:onAttachment)
                 ViewThatFits(in: .horizontal) {
                     replyActions.fixedSize(horizontal: true, vertical: false)

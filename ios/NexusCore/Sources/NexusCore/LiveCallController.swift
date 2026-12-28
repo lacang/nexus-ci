@@ -26,6 +26,7 @@ final class LiveCallController: ObservableObject, Identifiable {
     }
     private struct CloudVoices:Decodable {
         let configured:Bool;let speaker:String;let resource:String?;let voices:[VoiceChoice]?
+        let provider:String?;let premium_call_ready:Bool?
         let resources:[VoiceModelChoice]?
     }
     @Published private(set) var cloudModelChoices=[VoiceModelChoice]()
@@ -35,7 +36,9 @@ final class LiveCallController: ObservableObject, Identifiable {
     @Published private(set) var nextCloudVoice:String?
     @Published private(set) var voiceChoicesNote=""
     @Published private(set) var voiceCatalogLoading=false
-    var cloudSpeechAllowed:Bool { UserDefaults.standard.bool(forKey:"useDoubaoVoice") }
+    // Every call starts from an explicit dial action. Consent is scoped to
+    // that call; no global settings or preview are prerequisites.
+    var cloudSpeechAllowed:Bool { started && active }
     var cloudVoiceReady:Bool {
         cloudSpeechAllowed && !cloudVoiceModel.isEmpty && nextCloudVoice.map{ id in cloudVoices.contains(where:{$0.id==id})} == true
     }
@@ -55,24 +58,26 @@ final class LiveCallController: ObservableObject, Identifiable {
         defer {voiceCatalogLoading=false}
         do {
             let result=try await model.client.decode(CloudVoices.self,path:"api/nexus/speech")
-            guard active,!model.locked,privacyPermits,model.serverURL==serverAtStart,model.cookie==credentialAtStart else{return}
+            guard active,!Task.isCancelled,!model.locked,privacyPermits,model.serverURL==serverAtStart,model.cookie==credentialAtStart else{return}
             // Hermes and model-bound calls have a distinct TTS 3.0 route.
             // An older TTS resource is not a silent compatibility fallback.
             let premium=["seed-tts-3.0","doubao-seed-tts-3.0"]
-            cloudModelChoices=(result.resources ?? []).filter{premium.contains($0.id) && !$0.voices.isEmpty}
+            cloudModelChoices=(result.provider=="doubao" && (result.configured || result.premium_call_ready == true)) ? (result.resources ?? []).filter{premium.contains($0.id) && !$0.voices.isEmpty} : []
             // A server must disclose explicit premium model + speaker pairing.
             // Do not guess an old server's authorization or use system speech.
             if let choice=cloudModelChoices.first(where:{$0.id==cloudVoiceModel}) ?? cloudModelChoices.first {
-                let prior = nextCloudVoice
+                let prior = nextCloudVoice ?? UserDefaults.standard.string(forKey:NexusPremiumVoiceCatalog.preferenceKey)
                 configureVoiceModel(choice)
                 if let prior,choice.voices.contains(where:{$0.id==prior}) {nextCloudVoice=prior}
-                voiceChoicesNote=cloudSpeechAllowed ? "" : "请选择音色并允许豆包按量合成。"
+                if notice == voiceChoicesNote {notice=nil}
+                voiceChoicesNote=""
+                dialAfterVoiceConfiguration()
             } else {
                 cloudVoiceModel="";cloudVoices=[];nextCloudVoice=nil
-                voiceChoicesNote="服务器尚未开通豆包语音合成 3.0。通话不会使用其他模型或系统音色。"
+                voiceChoicesNote="服务器尚未提供已授权的豆包语音合成 3.0，请由服务器管理员接通。不会使用系统音色。"
             }
         } catch {
-            if active {cloudModelChoices=[];cloudVoiceModel="";cloudVoices=[];nextCloudVoice=nil;voiceChoicesNote="无法读取服务器语音配置。请检查连接。"}
+            if active && !Task.isCancelled {cloudModelChoices=[];cloudVoiceModel="";cloudVoices=[];nextCloudVoice=nil;voiceChoicesNote="无法读取服务器语音配置。请检查连接。"}
         }
     }
     private func configureVoiceModel(_ choice:VoiceModelChoice) {
@@ -90,12 +95,12 @@ final class LiveCallController: ObservableObject, Identifiable {
     }
     func grantCloudSpeechConsent(_ id:String) {
         guard active,!model.locked,!inBackground,privacyPermits,cloudVoices.contains(where:{$0.id==id}) else{return}
-        UserDefaults.standard.set(true,forKey:"useDoubaoVoice")
         chooseCloudVoice(id)
     }
     func chooseCloudVoice(_ id:String) {
         guard active,!model.locked,privacyPermits,cloudSpeechAllowed,cloudVoices.contains(where:{$0.id==id}) else{return}
         nextCloudVoice=id
+        UserDefaults.standard.set(id,forKey:NexusPremiumVoiceCatalog.preferenceKey)
         if !cloud.playing {cloud.stop()}
         voiceChoicesNote="下轮使用所选音色。"
         notice=nil
@@ -116,6 +121,7 @@ final class LiveCallController: ObservableObject, Identifiable {
     private let quickThreadAtStart: UUID
     private var subscriptions = Set<AnyCancellable>()
     private var engineTask: Task<Void, Never>?
+    private var voiceCatalogTask: Task<Void,Never>?
     private var systemCall: NexusSystemCall?
     // For CallKit, audio can start only from the system activation callback.
     // An explicit app-only alternative can separately set this start gate.
@@ -367,6 +373,17 @@ final class LiveCallController: ObservableObject, Identifiable {
                 self.paused=true
                 self.notice=text
             })
+        // Do not ask for microphone permission or dial CallKit until an
+        // authenticated catalogue actually advertises a usable premium route.
+        voiceCatalogTask=Task { [weak self] in
+            guard let self else {return}
+            await self.loadVoiceChoices()
+        }
+    }
+
+    private func dialAfterVoiceConfiguration() {
+        guard active,cloudVoiceReady,!inBackground,!model.locked,privacyPermits,modelRouteMatches,
+              !systemStartupFailed,!usingAppAudio,NexusAudioLease.owns(id) else {return}
         systemCall?.begin()
     }
 
@@ -626,7 +643,7 @@ final class LiveCallController: ObservableObject, Identifiable {
         }
         // Only validated cloud audio may play in calls. No local fallback.
         cloud.fallback = nil
-        await loadVoiceChoices()
+        if !cloudVoiceReady {await loadVoiceChoices()}
         while active && !Task.isCancelled {
             guard model.authenticated, model.serverURL == serverAtStart, model.cookie == credentialAtStart else {
                 end(reason: "认证或服务器发生变化", stopRemote: false)
@@ -643,7 +660,8 @@ final class LiveCallController: ObservableObject, Identifiable {
             if !cloudVoiceReady {
                 if cloud.playing {cloud.stop()}
                 if input.active {input.stop(keepSession: true);parkInputForReview()}
-                notice=voiceChoicesNote.isEmpty ? "豆包语音尚未配置或授权；通话不会使用本机音色。":voiceChoicesNote
+                let missing=voiceChoicesNote.isEmpty ? "正在接通豆包语音服务。":voiceChoicesNote
+                if notice != missing {notice=missing}
             }
             refreshRecoveryAvailability()
             if privacyProtected {
@@ -1279,6 +1297,7 @@ final class LiveCallController: ObservableObject, Identifiable {
         backgroundTasks.close()
         agentHandoff.closeDraft()
         clearActivityObservation()
+        voiceCatalogTask?.cancel();voiceCatalogTask=nil
         engineTask?.cancel()
         engineTask = nil
         authorizationTask?.cancel()

@@ -3,8 +3,23 @@ import SwiftUI
 /// A per-turn display only; never part of the reply, quotes, share sheets, or future context.
 struct NexusProviderReplyReceipt:View {
     let receipt:ProviderPublicReceipt
+    static func summary(_ receipt:ProviderPublicReceipt)->String? {
+        var parts=[String]()
+        if let ms=receipt.elapsed_ms,ms>=0,ms<=86_400_000 {
+            let seconds=ms/1000
+            let elapsed=seconds>=60 ? "\(seconds/60) 分钟 \(seconds%60) 秒" : (ms<1000 ? "\(ms) 毫秒":"\(seconds) 秒")
+            parts.append("用时 "+elapsed)
+        }
+        // Receipt has phase records, not distinct call IDs. Do not double count
+        // a started/completed pair or imply success from an attempted start.
+        let starts=(receipt.tool_events ?? []).filter{$0.phase=="started" && !$0.name.isEmpty}.count
+        if starts>0 {parts.append("工具发起记录 \(starts) 条")}
+        else if (receipt.tool_events ?? []).contains(where:{["completed","failed","interrupted"].contains($0.phase) && !$0.name.isEmpty}) {parts.append("工具记录")}
+        return parts.isEmpty ? nil:parts.joined(separator:" · ")
+    }
     var body:some View {
-        DisclosureGroup("本轮生成信息"){
+        if let summary=Self.summary(receipt) {
+        DisclosureGroup(summary){
             VStack(alignment:.leading,spacing:5){
                 if let ms=receipt.elapsed_ms {Text("服务端总耗时：\(ms) ms")}
                 if let ms=receipt.first_text_ms {Text("首个可见文本：\(ms) ms")}
@@ -50,6 +65,7 @@ struct NexusProviderReplyReceipt:View {
                 }
                 Text("此回执仅随当次响应显示，不作为后续对话内容。").foregroundStyle(.secondary)
             }.font(.caption).frame(maxWidth:.infinity,alignment:.leading)
-        }.font(.caption).accessibilityIdentifier("provider.reply.receipt")
+        }.font(.caption).foregroundStyle(.secondary).accessibilityLabel("本轮生成信息："+summary).accessibilityIdentifier("provider.reply.receipt")
+        }
     }
 }

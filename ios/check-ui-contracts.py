@@ -29,6 +29,7 @@ appearance = source("NexusAppearanceValues.swift")
 backdrop = source("Identity.swift")
 web = source("DSHMobileView.swift")
 global_search = source("NexusGlobalSearchView.swift")
+workbench = source("NexusWorkbenchView.swift")
 
 check("noninteractive glass background", "decorativeSurface\n                    .allowsHitTesting(false)" in glass)
 check("noninteractive outline", "shape.strokeBorder" in glass and glass.count(".allowsHitTesting(false)") >= 2)
@@ -45,45 +46,48 @@ def action(case):
     return dock_routes.split("case ."+case+":",1)[1].split("case .",1)[0]
 check("four dock routes in approved order",
       all(f'case .{k}: return "{v}"' in route for k,v in
-          (("agent","Dot"),("home","短会话"),("dsh","网页工作区"),("features","功能中心"))) and
+          (("agent","Dot"),("home","短会话"),("dsh","智能体工作台"),("features","功能中心"))) and
       route.index("case agent =") < route.index("case home =") < route.index("case dsh =") < route.index("case features =") and
       "ForEach(NexusDockDestination.allCases)" in dock and "return Button {" in dock and "select(item)" in dock and
       "NexusGlassDock(selection: dockSelection" in dock_routes and
       "model.openShortConversation()" in action("home") and "selectedTab = .dot; quick = true" in model and
       "model.selectedTab = .dot" in action("agent") and
       "didSet { quick = false; showNativeWorkbench = false }" in model and
-      "model.openDSHWebHub()" in action("dsh") and "model.openNativeWorkbench()" not in action("dsh") and
+      "model.openNativeWorkbench()" in action("dsh") and "model.openDSHWebHub()" not in action("dsh") and
       "model.openFeatureHub()" in action("features") and "workbench: model.showNativeWorkbench" in root)
 check("one selected glass and integrated rail", "Color.clear.nexusControlGlass(radius: 30" not in dock and
       "NexusDockGlassMotion" in dock and "dragStretch" in dock)
 check("short-only drawer and global search",
-      all(f'row("{label}"' in chat for label in ("首页","Dot","工作台","更多")) and
+      all(f'row("{label}"' in chat for label in ("首页","Dot","Agent","更多")) and
       "model.chatSessions[" not in chat.split("struct ChatDrawer: View",1)[1].split("/// Native detail screens",1)[0] and
       "NexusGlobalSearchNavigation.shared.presented=true" in chat and "NexusGlobalSearchView(model:model)" in root)
 check("dock text default off", '@AppStorage("nexus.dockLabels") private var dockLabels = false' in root)
-check("keyboard and independent workbench hide dock",
-      "if !keyboardVisible && !model.showNativeWorkbench { dock.transition(.identity) }" in root and
+check("keyboard hides dock while native Agent workspace retains it",
+      "if !keyboardVisible { dock.transition(.identity) }" in root and "if workbench { return .dsh }" in route and
       "keyboardDidHideNotification" in root and "settled:false" in root and "settled:true" in root and
       "NexusDockKeyboardPolicy.visibility" in root and "keyboardWillHideNotification" not in root)
-check("third tab opens original browser directly with no intermediate page",
+check("third tab opens native Agent workspace and contextual control opens original web cover",
       "MobileWorkspace(model:model)" not in root and ".fullScreenCover(item:$model.webSite)" in root and
-      "MobileWebScreen(model:model,browser:page)" in root and "openWeb(MobileWorkspaceLastSite.last)" in model and
-      "guard webSite==nil else{return}" in model)
+      "NexusWorkbenchView(model:model)" in root and "MobileWebScreen(model:model,browser:page)" in root and
+      "model.openDSHWebHub(agent:filterAgent)" in workbench and "workbench.web" in workbench and
+      "openWeb(MobileSite.workbenchSite(agent:agent) ?? MobileWorkspaceLastSite.last)" in model and
+      "guard webSite==nil else{return}" in model and "if model.showNativeWorkbench && model.webSite != nil {return}" in workbench)
 check("original three-web tab switching and prior-site restoration preserved",
       "ForEach([MobileSite.hermes,.server,.mac])" in web and "MobileWorkspaceLastSite.remember($0)" in web and
       "model.mobile.pages[selected ?? browser.site]" in web and "Button { dismiss() }" in web and
       'Button("其他 DSH 节点")' in web)
-check("sidebar native workbench preserves root and exact global search route",
-      'row("工作台","terminal",active:model.showNativeWorkbench){model.openNativeWorkbench()}' in chat and
-      "nativeWorkbenchReturn=NativeWorkbenchReturn(tab:selectedTab,engine:selectedEngine,quick:quick,featureHub:showFeatureHub)" in model and
-      "func closeNativeWorkbench()" in model and "quick=previous.quick" in model and
-      "showFeatureHub=previous.featureHub" in model and "model.openNativeWorkbench()" in global_search)
+check("sidebar and third dock reach same native workspace; exact global search preserved",
+      'row("Agent","terminal",active:model.showNativeWorkbench){model.openNativeWorkbench()}' in chat and
+      "model.openNativeWorkbench()" in action("dsh") and "selectedTab = .chat\n        nativeWorkbenchInitialAgent=agent\n        showNativeWorkbench=true" in model and
+      "model.openNativeWorkbench()" in global_search and "applyInitialAgent();applySearchTarget()" in workbench)
 check("removed feature hub web duplicate and saved unavailable registry entries",
       'case .hermes:' not in glass and 'model.openWeb(.hermes)' not in glass and
       "available.contains($0)" in glass)
-check("web startup defers to authentication and explicit deep link",
-      "model.openPendingStartupWebIfReady()" in root and
-      "guard showDSHWebHub,authenticated,!locked,!booting,deferredLaunchLink==nil" in model and
+check("DSH and Codex startup open the native filtered workspace; explicit deep link wins",
+      'case .dsh: selectedEngine = .dsh;openNativeWorkbench(agent:"dsh")' in model and
+      'case .dshMac: selectedEngine = .dshmac;openNativeWorkbench(agent:"dsh-mac")' in model and
+      'case .codex: selectedEngine = .codex;openNativeWorkbench(agent:"codex")' in model and
+      "applyInitialAgent();applySearchTarget()" in workbench and
       "showDSHWebHub=false // a valid explicit launch route wins" in model)
 check("native biometric unlock", "model.unlockWithBiometrics()" in root and '"unlock.faceid"' in root)
 check("stable chat editor identity", ".id(streaming)" not in chat and '"composer.text"' in chat)
@@ -107,7 +111,7 @@ check("attachment animation honors Reduce Motion", ".animation((reduceMotion || 
 check("raw audio requires authenticated same-session server whitelist", "allowed_extensions?.contains" in chat and '$0.lowercased() == ".m4a"' in chat and "audioAllowedSession == sid" in chat)
 check("audio preview user-initiated and bounded", 'case "audio":' in shared and "AVAudioPlayer(data: data)" in shared and "size <= 10_000_000" in shared and "stopPlayback()" in shared)
 check("original core glyphs use normalized geometry", "NexusGlyphPath: Shape" in glyph and "min(rect.width, rect.height) / 24" in glyph and "lineCap: .round" in glyph)
-check("dock and reusable 44pt controls use original core glyphs", "NexusGlyph(symbol: item.rawValue" in dock and "NexusGlyph(symbol: symbol" in design and "minWidth: NexusRadius.control" in design)
+check("dock uses measured native symbols and reusable 44pt controls retain normalized glyphs", "Image(systemName: item.rawValue)" in dock and "NexusDockRailGeometry.selectionWidth" in dock and "NexusGlyph(symbol: symbol" in design and "minWidth: NexusRadius.control" in design)
 check("audio append must explicitly acknowledge acceptance", "audioReceiver: ((Data) -> Bool)?" in chat and "return false" in chat and "return true" in chat)
 check("custom theme is validated and reversible", "text.utf8.count == 6" in appearance and
       "color(hex) ?? NexusThemePalette.preset(preset).color" in appearance and "save(\"\")" in appearance and

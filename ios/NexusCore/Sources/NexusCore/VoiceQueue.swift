@@ -1,6 +1,36 @@
 import SwiftUI
 import AVFoundation
 
+
+/// One catalogue for settings, calls and message reading. A configured key alone
+/// is not proof of premium TTS; require an advertised model and an authorized voice.
+struct NexusPremiumVoiceCatalog: Decodable {
+    struct Voice: Decodable, Identifiable, Equatable { let id: String; let name: String }
+    struct Resource: Decodable, Identifiable, Equatable {
+        let id: String; let name: String; let speaker: String; let voices: [Voice]
+    }
+    let configured: Bool
+    let premium_call_ready: Bool?
+    let provider: String?
+    let resources: [Resource]?
+    static let modelIDs = ["seed-tts-3.0", "doubao-seed-tts-3.0"]
+    static let preferenceKey = "nexus.premium.voice.choice"
+    static var replyReadingAllowed: Bool {
+        UserDefaults.standard.object(forKey: "useDoubaoVoice") as? Bool ?? true
+    }
+    var premium: [Resource] {
+        guard provider == "doubao", configured || premium_call_ready == true else { return [] }
+        return (resources ?? []).filter { Self.modelIDs.contains($0.id) && !$0.voices.isEmpty }
+    }
+    func selection(preferred: String?) -> (resource: Resource, voice: Voice)? {
+        if let preferred, let resource = premium.first(where: { $0.voices.contains(where: { $0.id == preferred }) }),
+           let voice = resource.voices.first(where: { $0.id == preferred }) { return (resource, voice) }
+        guard let resource = premium.first,
+              let voice = resource.voices.first(where: { $0.id == resource.speaker }) ?? resource.voices.first else { return nil }
+        return (resource, voice)
+    }
+}
+
 @MainActor final class VoiceQueue: ObservableObject {
     @Published var problem: String?
     @Published private(set) var automaticFallback=false
@@ -44,7 +74,7 @@ import AVFoundation
     var canPlay: (() -> Bool)?
     // Immutable for a started turn, selected explicitly by its owning call.
     var explicitSpeaker:String?
-    // Non-nil only for a call; a changed/old server must fail closed.
+    // Non-nil for every premium request; a changed/old server must fail closed.
     var requiredResource:String?
     var voiceContext:String?
     struct VerifiedVoice:Equatable {let model:String;let speaker:String}
@@ -244,12 +274,12 @@ import AVFoundation
         pausedPlayer = nil
         paused = false
         failed = false
-        if !retainingProblem { problem = nil;automaticFallback=false }
+        if !retainingProblem { problem = nil;automaticFallback=false;verifiedVoice=nil }
     }
 }
 
-/// Local, on-device synthesis preferences apply to message reading and
-/// explicitly selected reading outside calls. Cloud voice selection stays under its existing server
+/// Local, on-device synthesis preferences apply to explicit local auditions only.
+/// Cloud voice selection stays under its existing server
 /// authorization rather than exposing provider credentials in the app.
 enum NexusLocalSpeech {
     static func utterance(_ text: String, persona: Persona? = nil) -> AVSpeechUtterance {
@@ -384,7 +414,7 @@ struct PersonaNativeVoiceSection: View {
                 preview.play("你好，我是" + profile.name + "。", persona: profile)
             }
             if !note.isEmpty { Text(note).font(.caption) }
-            Text("保存形象后用于该形象在通话中的系统朗读和本机回退。普通消息仍用全局音色。声音偏好只留在本机，不随 JSON 或服务器同步，不开启云语音。")
+            Text("仅用于此处主动试听；通话和普通回复朗读不会使用系统音色。声音偏好只留在本机，不随 JSON 或服务器同步，不开启云语音。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .onChange(of: phase) { p in if p != .active { preview.stop() } }
@@ -394,9 +424,12 @@ struct PersonaNativeVoiceSection: View {
 
 struct VoicePreferences:View {
     @ObservedObject var model:AppModel
-    @AppStorage("useDoubaoVoice") var enabled = false
+    @AppStorage("useDoubaoVoice") var enabled = true
     @State var note = ""
     @State private var verifiedPreview: PreviewBinding?
+    @State private var premiumCatalog: NexusPremiumVoiceCatalog?
+    @AppStorage(NexusPremiumVoiceCatalog.preferenceKey) private var preferredVoice = ""
+    @State private var showLocalAudition = false
     @StateObject var voice = VoiceQueue()
     @AppStorage("nexus.voice.local.id") private var localVoice = ""
     @AppStorage("nexus.voice.local.rate") private var localRate = Double(AVSpeechUtteranceDefaultSpeechRate)
@@ -418,18 +451,24 @@ struct VoicePreferences:View {
         return PreviewBinding(server: model.serverURL, cookie: cookie)
     }
     private var canPreviewCloud: Bool {
-        enabled && currentBinding != nil && currentBinding == verifiedPreview
+        enabled && currentBinding != nil && currentBinding == verifiedPreview && premiumCatalog?.selection(preferred: preferredVoice) != nil
     }
-    struct Config:Decodable { let configured:Bool; let speaker:String }
     var body:some View {
         Form {
             Section("回复朗读和通话") {
-                Toggle("豆包语音合成 · 1.0 字符版",isOn:$enabled)
-                Text("开启后只把待朗读的文字交给豆包合成，按字符计费。麦克风在本机识别，对话继续使用你选择的文字模型。关闭后使用系统朗读。").font(.footnote).foregroundStyle(.secondary)
+                Toggle("豆包语音合成 3.0 · 回复朗读",isOn:$enabled)
+                Text("开启后只把待朗读的文字交给豆包合成，按字符计费。麦克风在本机识别，对话继续使用你选择的文字模型。关闭仅停用消息朗读。主动拨打通话使用已授权的豆包音色，不会退回系统音色。").font(.footnote).foregroundStyle(.secondary)
                 Text(note).font(.callout)
+                if let resource = premiumCatalog?.selection(preferred: preferredVoice)?.resource {
+                    Picker("音色", selection: $preferredVoice) {
+                        ForEach(resource.voices) { voice in Text(voice.name).tag(voice.id) }
+                    }
+                    .onChange(of: preferredVoice) { _ in voice.stop(); localPreview.stop() }
+                }
+                if voice.verifiedVoice != nil { Label("已播放所选豆包音色", systemImage: "checkmark.circle").foregroundStyle(.green) }
                 if let problem = voice.problem { Text(problem).foregroundStyle(.red) }
                 Button("试听已配置的云端音色（按字符计费）") {
-                    guard canPreviewCloud, let binding = currentBinding else { note = "请先开启云朗读并核对当前服务器的配置。"; return }
+                    guard canPreviewCloud, let binding = currentBinding, let selected = premiumCatalog?.selection(preferred: preferredVoice) else { note = "请先开启云朗读并核对当前服务器的配置。"; return }
                     #if os(iOS)
                     guard !LiveCallController.ownsAudio else { note = "通话中不能单独试听；请先挂断。"; return }
                     #endif
@@ -440,14 +479,18 @@ struct VoicePreferences:View {
                         guard let host else { return false }
                         return owner?.owns() == true && host.authenticated && !host.locked &&
                             host.serverURL == binding.server && host.cookie == binding.cookie &&
-                            UserDefaults.standard.bool(forKey: "useDoubaoVoice")
+                            NexusPremiumVoiceCatalog.replyReadingAllowed
                     }
                     voice.finished = { [weak owner = localPreview] in owner?.release() }
                     voice.unauthorized = { [weak host = model] in host?.handleUnauthorized() }
+                    voice.explicitSpeaker = selected.voice.id
+                    voice.requiredResource = selected.resource.id
+                    voice.voiceContext = UUID().uuidString.lowercased()
                     voice.append("你好，我是天枢。",client:model.client)
                 }.disabled(!canPreviewCloud)
             }
-            Section("系统本机朗读") {
+            Section {
+                DisclosureGroup("高级 · 本机音色试听（不用于通话或回复）", isExpanded: $showLocalAudition) {
                 Picker("音色", selection: $localVoice) {
                     Text("系统自动").tag("")
                     ForEach(availableVoices, id: \.identifier) { voice in
@@ -467,8 +510,9 @@ struct VoicePreferences:View {
                     guard localPreview.begin() else { note = "其他音频正在使用，无法试听。"; return }
                     localPreview.play("你好，我是天枢。可以选择你喜欢的本机声音。")
                 }
-                Text("这里的音色、语速和语调用于系统朗读；豆包云音色由已授权服务器配置。")
+                Text("这里仅用于主动试听，不应用到通话或回复朗读。")
                     .font(.footnote).foregroundStyle(.secondary)
+            }
             }
         }.navigationTitle("语音与朗读").onDisappear {
             voice.stop()
@@ -491,14 +535,19 @@ struct VoicePreferences:View {
         }
         .task(id: currentBinding) {
             verifiedPreview = nil
+            premiumCatalog = nil
             if voice.playing { voice.stop(); localPreview.release() }
             guard let binding = currentBinding else { note = "前台解锁并登录后可核验云语音配置。"; return }
             note = "正在核验当前服务器的语音配置…"
             do {
-                let config = try await model.client.decode(Config.self,path:"api/nexus/speech")
+                let config = try await model.client.decode(NexusPremiumVoiceCatalog.self,path:"api/nexus/speech")
                 guard !Task.isCancelled, binding == currentBinding else { return }
-                verifiedPreview = config.configured ? binding : nil
-                note = config.configured ? "服务器已配置 · "+config.speaker : "服务端尚未配置豆包语音密钥"
+                premiumCatalog = config
+                if let selected = config.selection(preferred: preferredVoice) {
+                    preferredVoice = selected.voice.id
+                    verifiedPreview = binding
+                    note = "豆包 3.0 · 可试听授权音色，尚未播放"
+                } else { note = "服务器尚未提供豆包 3.0 与授权音色。" }
             } catch {
                 guard !Task.isCancelled, binding == currentBinding else { return }
                 note = "无法读取语音配置，请核对服务端版本和连接。"

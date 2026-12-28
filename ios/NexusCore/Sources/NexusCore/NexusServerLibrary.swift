@@ -38,6 +38,8 @@ struct NexusDocumentsView: View {
     @State private var migrate = false
     @State private var importing = false
     @State private var loaded = false
+    @State private var readTicket=UUID()
+    @State private var editAfterRead:NexusServerDocument?
     private var origin: String { SharedScope.fence(model,nonce:"server-library") }
     struct Draft: Identifiable {
         let id: String
@@ -66,7 +68,7 @@ struct NexusDocumentsView: View {
                         VStack(alignment:.leading,spacing:4) {
                             Text(row.title).font(.headline)
                             Text(row.text).lineLimit(2).font(.caption).foregroundStyle(.secondary)
-                            Text(Date(timeIntervalSince1970:Double(row.updated_at)/1000),style:.date).font(.caption2).foregroundStyle(.secondary)
+                            Text(NexusSkillDisplay.date(row.updated_at) ?? "").font(.caption2).foregroundStyle(.secondary)
                         }
                     }.contextMenu {
                         Button("编辑"){ edit(row) }
@@ -85,20 +87,21 @@ struct NexusDocumentsView: View {
                 Section { NavigationLink("离线草稿"){NexusLocalDocumentsView(model:model,projectScope:projectScope)} }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle(projectScope==nil ? "资料空间":"工程资料")
         .searchable(text:$query,prompt:"搜索资料标题与正文")
-        .task(id:origin){rows=[];loaded=false;draft=nil;read=nil;removing=nil;await refresh()}
+        .task(id:origin){readTicket=UUID();busy=false;rows=[];local=[];loaded=false;draft=nil;read=nil;editAfterRead=nil;removing=nil;await refresh()}
         .refreshable {await refresh()}
-        .sheet(item:$read){ doc in
+        .sheet(item:$read,onDismiss:{if let pending=editAfterRead{editAfterRead=nil;edit(pending)}}){ doc in
             NavigationStack {
-                ScrollView { Text(doc.text).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding() }
+                NexusReadableText(title:doc.title,text:doc.text)
                 .navigationTitle(doc.title)
                 .toolbar {
                     ToolbarItem(placement:.cancellationAction){Button("关闭"){read=nil}}
                     ToolbarItem(placement:.primaryAction){Menu {
-                        Button("编辑"){read=nil;edit(doc)}
-                        ShareLink(item:doc.text){Label("导出文字",systemImage:"square.and.arrow.up")}
-                        NavigationLink("历史版本"){NexusServerDocumentHistory(model:model,id:doc.id)}
+                        Button("编辑"){editAfterRead=doc;read=nil}
+                        
+                        NavigationLink("历史版本"){NexusServerDocumentHistory(model:model,id:doc.id,sourceOrigin:SharedScope.fence(model,nonce:"history"))}
                     } label: {Image(systemName:"ellipsis.circle")}}
                 }
             }
@@ -131,15 +134,16 @@ struct NexusDocumentsView: View {
     @MainActor private func refresh() async {
         let fence=origin
         guard !fence.isEmpty else {rows=[];loaded=false;return}
+        let ticket=UUID();readTicket=ticket
         busy=true;failure=nil
-        defer {if origin==fence{busy=false}}
+        defer {if origin==fence,readTicket==ticket{busy=false}}
         do {
             let path="api/nexus/library"+(projectScope.map{"?project_id="+nexusQueryEncode($0)} ?? "")
             let result=try await model.client.decode(NexusServerDocumentList.self,path:path)
-            guard origin==fence else{return}
+            guard origin==fence,readTicket==ticket else{return}
             rows=result.items;loaded=true
-        } catch {if origin==fence{failure="服务器同步失败，离线原件仍保留。";loaded=false}}
-        guard origin==fence else{return}
+        } catch {if origin==fence,readTicket==ticket{failure="服务器同步失败；已保留此前记录和离线原件。";loaded=false}}
+        guard origin==fence,readTicket==ticket else{return}
         let present=Set(rows.map{$0.id.lowercased()})
         local=((try? NexusDocumentStore.readChecked(model.serverURL)) ?? []).filter{(projectScope==nil || $0.projectID==projectScope) && !present.contains($0.id.uuidString.lowercased())}
     }
@@ -149,11 +153,12 @@ struct NexusDocumentsView: View {
         var body:[String:Any]=["id":value.id,"title":value.title,"text":value.text,"source":value.source,"expected_revision":value.revision]
         if let project=value.project{body["project_id"]=project}
         do{
-            _=try await model.client.decode(NexusServerDocument.self,path:"api/nexus/library",method:"PUT",body:try JSONSerialization.data(withJSONObject:body))
+            let receipt=try await model.client.decode(NexusServerDocument.self,path:"api/nexus/library",method:"PUT",body:try JSONSerialization.data(withJSONObject:body))
             guard origin==fence else{return "服务器已切换。"}
+            guard receipt.id==value.id,receipt.title==value.title,receipt.text==value.text else{return "保存回执与资料不一致，未确认成功。"}
             await refresh()
             return nil
-        }catch{return error.localizedDescription}
+        }catch{return "保存未确认，已保留草稿；请刷新后重试。"}
     }
     @MainActor private func delete(_ row:NexusServerDocument) async {
         let fence=origin
@@ -190,7 +195,7 @@ private struct NexusServerDocumentEditor:View {
                 TextEditor(text:$draft.text).frame(minHeight:220)
                 Picker("所属工程",selection:$draft.project){
                     Text("无").tag(String?.none)
-                    if let id=draft.project,!model.projectsV2.contains(where:{$0.id==id}){Text(id).tag(Optional(id))}
+                    if let id=draft.project,!model.projectsV2.contains(where:{$0.id==id}){Text("未取得工程名称").tag(Optional(id))}
                     ForEach(model.projectsV2){Text($0.displayName).tag(Optional($0.id))}
                 }
                 if let failure{Text(failure).foregroundStyle(.red)}
@@ -202,7 +207,7 @@ private struct NexusServerDocumentEditor:View {
                         dismiss()
                     }catch{failure="无法保存离线草稿，文字仍保留。"}
                 }.disabled(busy || draft.title.isEmpty || draft.text.isEmpty)
-            }.navigationTitle("编辑资料").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(busy)}}
+            }.scrollDismissesKeyboard(.interactively).navigationTitle("编辑资料").toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(busy)}}
         }.interactiveDismissDisabled(busy)
     }
 }
@@ -210,16 +215,19 @@ private struct NexusServerDocumentEditor:View {
 private struct NexusServerDocumentHistory:View {
     @ObservedObject var model:AppModel
     let id:String
+    let sourceOrigin:String
+    private var origin:String{SharedScope.fence(model,nonce:"history")}
     @State private var items:[NexusServerDocument]=[]
     @State private var failure:String?
     var body:some View {
         List{
             if let failure{Text(failure).foregroundStyle(.red)}
             ForEach(items,id:\.revision){item in DisclosureGroup("版本 \(item.revision)"){Text(item.text).textSelection(.enabled)}}
-        }.navigationTitle("历史版本").task{
-            let fence=SharedScope.fence(model,nonce:"history")
-            do{let value=try await model.client.decode(NexusServerDocumentList.self,path:"api/nexus/library/"+id+"/history");if fence==SharedScope.fence(model,nonce:"history"){items=value.items}}
-            catch{failure="无法读取历史版本。"}
+        }.navigationTitle("历史版本").task(id:origin){
+            items=[];failure=nil
+            let fence=origin;guard !fence.isEmpty,fence==sourceOrigin else{failure="资料所属服务器已切换。";return}
+            do{let value=try await model.client.decode(NexusServerDocumentList.self,path:"api/nexus/library/"+id+"/history");if fence==origin{items=value.items.filter{$0.id==id}}}
+            catch{if fence==origin{failure="无法读取历史版本。"}}
         }
     }
 }

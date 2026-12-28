@@ -28,6 +28,8 @@ struct NexusKnowledgeView:View {
     @State private var busy=false
     @State private var selection:Document?
     @State private var generation=UUID()
+    @State private var openingID:String?
+    @State private var openingTicket=UUID()
     private var origin:String {SharedScope.fence(model,nonce:"knowledge")}
     struct Row:Decodable,Identifiable {let id:String;let title:String;let sha256:String;let updated_at:Int}
     struct Index:Decodable {let items:[Row];let matched:Int;let scanned:Int;let bounded:Bool;let next_offset:Int?;let observed_at:Int}
@@ -47,7 +49,7 @@ struct NexusKnowledgeView:View {
                 Section("资料") {
                     ForEach(index.items){row in
                         Button {Task{await open(row)}} label:{
-                            VStack(alignment:.leading){Text(row.title).font(.headline);Text(row.id).font(.caption).foregroundStyle(.secondary)}
+                            HStack{Image(systemName:"doc.text").foregroundStyle(Color.nexusAccent);VStack(alignment:.leading,spacing:4){Text(row.title).font(.headline);if let date=NexusSkillDisplay.date(row.updated_at){Text(date).font(.caption).foregroundStyle(.secondary)}};Spacer();if openingID==row.id{ProgressView().controlSize(.small)}else{Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)}}
                         }
                     }
                     if index.items.isEmpty {Text("未找到匹配资料").foregroundStyle(.secondary)}
@@ -66,7 +68,8 @@ struct NexusKnowledgeView:View {
                 }
             }
         }.navigationTitle("知识库").searchable(text:$query,prompt:"搜索 Markdown 正文")
-        .task(id:origin){index=nil;selection=nil;await refresh()}
+        .scrollDismissesKeyboard(.interactively)
+        .task(id:origin){index=nil;selection=nil;openingTicket=UUID();openingID=nil;await refresh()}
         .task(id:query){do{try await Task.sleep(nanoseconds:300_000_000)}catch{return};await refresh()}
         .refreshable{await refresh()}
         .sheet(item:$selection){ document in
@@ -85,13 +88,15 @@ struct NexusKnowledgeView:View {
             guard generation==token,origin==fence else{return}
             data=status
             index=Index(items:(append ? index?.items ?? [] : [])+result.items,matched:result.matched,scanned:result.scanned,bounded:result.bounded,next_offset:result.next_offset,observed_at:result.observed_at)
-        }catch{guard generation==token,origin==fence else{return};data=status;index=nil;failure="知识库读取失败："+error.localizedDescription}
+        }catch{guard generation==token,origin==fence else{return};data=status;if !append{index=nil};failure="知识库暂不可读取，请下拉刷新。"+(append ? "已保留此前资料。":"")}
     }
     @MainActor private func open(_ row:Row) async {
         let fence=origin
         guard !fence.isEmpty else{return}
-        do{let doc=try await model.client.decode(Document.self,path:"api/nexus/knowledge/document?id="+nexusQueryEncode(row.id));if fence==origin{selection=doc}}
-        catch{if fence==origin{failure=error.localizedDescription}}
+        let ticket=UUID();openingTicket=ticket;openingID=row.id;failure=nil
+        defer{if ticket==openingTicket{openingID=nil}}
+        do{let doc=try await model.client.decode(Document.self,path:"api/nexus/knowledge/document?id="+nexusQueryEncode(row.id));guard fence==origin,ticket==openingTicket else{return};guard doc.id==row.id else{failure="资料回执不匹配，请刷新。";return};selection=doc}
+        catch{if fence==origin,ticket==openingTicket{failure="暂时无法打开这份资料，请重试。"}}
     }
 }
 private struct NexusKnowledgeDocumentView:View {
@@ -108,8 +113,8 @@ private struct NexusKnowledgeDocumentView:View {
             VStack{
                 if let failure{Text(failure).foregroundStyle(.red).padding()}
                 if editing{TextEditor(text:$document.text).padding()}
-                else{ScrollView{Text(document.text).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding()}}
-            }.navigationTitle(document.title)
+                else{NexusReadableText(title:document.title,text:document.text)}
+            }.scrollDismissesKeyboard(.interactively).navigationTitle(document.title)
              .toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(busy)}
                 ToolbarItem(placement:.primaryAction){Button(editing ? "保存":"编辑"){if editing{Task{await save()}}else{editing=true}}.disabled(busy)}
@@ -124,6 +129,6 @@ private struct NexusKnowledgeDocumentView:View {
             let updated=try await model.client.decode(NexusKnowledgeView.Document.self,path:"api/nexus/knowledge/document",method:"PUT",body:body)
             guard origin==SharedScope.fence(model,nonce:"knowledge-edit") else{return}
             document=updated;editing=false;failure=nil;onSaved()
-        }catch{failure=error.localizedDescription}
+        }catch{failure="保存未完成；已保留草稿。请核对是否已被修改或暂不可写。"}
     }
 }

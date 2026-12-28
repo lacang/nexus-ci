@@ -353,7 +353,7 @@ final class NexusDictation: ObservableObject {
             if duplex {
                 // Keep a single voice-chat session through ASR rollovers and
                 // pauses; VPIO performs hardware/OS acoustic echo cancellation.
-                let options: AVAudioSession.CategoryOptions = route == .speaker || route == .automatic
+                let options: AVAudioSession.CategoryOptions = route == .speaker
                     ? [.defaultToSpeaker, .allowBluetooth] : [.allowBluetooth]
                 if session.category != .playAndRecord || session.mode != .voiceChat || session.categoryOptions != options {
                     try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
@@ -734,34 +734,26 @@ struct NexusDictationSheet: View {
 import AVFoundation
 
 @MainActor
-final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+final class NexusReplyReader: NSObject, ObservableObject {
     static let shared = NexusReplyReader()
     @Published private(set) var activeID: UUID?
     @Published private(set) var paused = false
     weak var host:AppModel?
     private let cloud = VoiceQueue()
     @Published var voiceProblem:String?
-    private var synthesizer = AVSpeechSynthesizer()
     #if os(iOS)
     private var disruptionToken: AnyCancellable?
     #endif
-    private var utterance: AVSpeechUtterance?
     private let leaseID = UUID()
     private var playGeneration = UUID()
+    private var catalogueTask: Task<Void,Never>?
     override private init() {
         super.init()
-        synthesizer.delegate = self
         #if os(iOS)
-        disruptionToken = NexusAudioDisruption.events.sink { [weak self] reason in
-            guard let self else { return }
-            if self.activeID != nil {
-                self.stop()
-                self.voiceProblem = "系统音频中断，朗读已停止。需要时请手动重新播放。"
-            }
-            if reason == .servicesReset {
-                self.synthesizer = AVSpeechSynthesizer()
-                self.synthesizer.delegate = self
-            }
+        disruptionToken = NexusAudioDisruption.events.sink { [weak self] _ in
+            guard let self, self.activeID != nil else { return }
+            self.stop()
+            self.voiceProblem = "系统音频中断，朗读已停止。需要时请手动重新播放。"
         }
         #endif
     }
@@ -773,44 +765,77 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
         }
         #endif
         if activeID == message.id {
+            if catalogueTask != nil { stop(); return }
             #if os(iOS)
             guard NexusAudioLease.owns(leaseID) else { stop(); voiceProblem = "朗读资源已释放。"; return }
             #endif
             if cloud.playing { paused.toggle(); cloud.pause(paused); return }
-            if paused { synthesizer.continueSpeaking(); paused = false }
-            else { synthesizer.pauseSpeaking(at: .immediate); paused = true }
-            return
+            stop(); return
         }
         stop()
-        #if os(iOS)
-        guard NexusAudioLease.claim(leaseID) else { voiceProblem = "其他录音或播放正在使用音频，请先停止。"; return }
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [])
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            releaseAudioLease()
-            voiceProblem = "无法启动朗读音频。"
-            return
+        guard NexusPremiumVoiceCatalog.replyReadingAllowed else {
+            voiceProblem = "请在语音与朗读设置中开启豆包 3.0；不会使用系统音色。"; return
         }
-        #endif
-        playGeneration = UUID()
-        let generation = playGeneration
-        voiceProblem = nil
-        if UserDefaults.standard.bool(forKey:"useDoubaoVoice"), let host {
-            activeID = message.id
-            cloud.unauthorized = { [weak host] in host?.handleUnauthorized() }
-            cloud.finished = { [weak self] in
-                guard let self, self.playGeneration == generation else { return }
-                self.activeID = nil; self.paused = false
-                self.voiceProblem = self.cloud.problem
-                self.releaseAudioLease()
+        guard let host, host.authenticated,!host.locked,let cookie=host.cookie,!cookie.isEmpty else {
+            voiceProblem = "请登录并解锁后再朗读。";return
+        }
+        guard !DuplexText.ttsChunks(message.text).isEmpty else {voiceProblem="这条消息没有可朗读文字。";return}
+        let server=host.serverURL
+        let generation=playGeneration
+        activeID = message.id
+        voiceProblem=nil
+        // No lease or mic while checking the catalogue; only real playback
+        // claims audio. A pending check may be cancelled by tapping again.
+        catalogueTask=Task { [weak self, weak host] in
+            guard let self, let host else {return}
+            defer { if self.playGeneration==generation {self.catalogueTask=nil} }
+            do {
+                let catalogue=try await host.client.decode(NexusPremiumVoiceCatalog.self,path:"api/nexus/speech")
+                guard self.playGeneration==generation,!Task.isCancelled else {return}
+                guard host.authenticated,!host.locked,host.serverURL==server,host.cookie==cookie,
+                      NexusPremiumVoiceCatalog.replyReadingAllowed else {self.stop();return}
+                let preferred=UserDefaults.standard.string(forKey:NexusPremiumVoiceCatalog.preferenceKey)
+                guard let selected=catalogue.selection(preferred:preferred) else {
+                    self.stop();self.voiceProblem="服务器未提供豆包 3.0 授权音色。";return
+                }
+                #if os(iOS)
+                guard !LiveCallController.ownsAudio,NexusAudioLease.claim(self.leaseID) else {
+                    self.stop();self.voiceProblem="其他录音或播放正在使用音频，请先停止。";return
+                }
+                do {
+                    try AVAudioSession.sharedInstance().setCategory(.playback,mode:.spokenAudio,options:[])
+                    try AVAudioSession.sharedInstance().setActive(true)
+                } catch {
+                    self.stop();self.voiceProblem="无法启动朗读音频。";return
+                }
+                #endif
+                self.cloud.explicitSpeaker=selected.voice.id
+                self.cloud.requiredResource=selected.resource.id
+                self.cloud.voiceContext=generation.uuidString.lowercased()
+                self.cloud.fallback=nil
+                self.cloud.canPlay={ [weak self, weak host] in
+                    guard let self,let host,self.playGeneration==generation,host.authenticated,!host.locked,
+                          host.serverURL==server,host.cookie==cookie,NexusPremiumVoiceCatalog.replyReadingAllowed else {return false}
+                    #if os(iOS)
+                    return NexusAudioLease.owns(self.leaseID)
+                    #else
+                    return true
+                    #endif
+                }
+                self.cloud.unauthorized={ [weak host] in host?.handleUnauthorized() }
+                self.cloud.finished={ [weak self] in
+                    guard let self,self.playGeneration==generation else {return}
+                    self.activeID=nil;self.paused=false
+                    self.voiceProblem=self.cloud.problem
+                    self.releaseAudioLease()
+                }
+                self.cloud.append(message.text,client:host.client)
+            } catch {
+                guard self.playGeneration==generation,!Task.isCancelled else {return}
+                self.stop();self.voiceProblem="无法读取豆包语音配置，请稍后重试。"
+                if let error=error as? APIError,error.statusCode==401 {host.handleUnauthorized()}
             }
-            cloud.append(message.text,client:host.client)
-            return
         }
-        let next = NexusLocalSpeech.utterance(message.text)
-        utterance = next; activeID = message.id; paused = false
-        synthesizer.speak(next)
     }
     private func releaseAudioLease() {
         #if os(iOS)
@@ -818,24 +843,12 @@ final class NexusReplyReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
         #endif
     }
     func stop() {
-        playGeneration = UUID()
-        utterance = nil; activeID = nil; paused = false
-        cloud.unauthorized = nil
-        cloud.finished = nil
+        playGeneration=UUID()
+        catalogueTask?.cancel();catalogueTask=nil
+        activeID=nil;paused=false
+        cloud.unauthorized=nil;cloud.finished=nil;cloud.canPlay=nil
         cloud.stop()
-        synthesizer.stopSpeaking(at: .immediate)
         releaseAudioLease()
-    }
-    private func finishUtterance(_ value: AVSpeechUtterance) {
-        guard utterance === value else { return }
-        utterance = nil; activeID = nil; paused = false
-        releaseAudioLease()
-    }
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor [weak self] in self?.finishUtterance(utterance) }
-    }
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor [weak self] in self?.finishUtterance(utterance) }
     }
 }
 

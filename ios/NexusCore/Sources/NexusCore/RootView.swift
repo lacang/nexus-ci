@@ -52,6 +52,7 @@ public struct RootView: View {
         .onOpenURL { url in model.handleDeepLink(url) }
         .onChange(of: model.authenticated) { signedIn in
             if !signedIn {
+                NexusNativeWorkbenchDraftStore.shared.clear()
                 model.relockNativeChats()
                 NexusChatPrivacy.shared.clearDrafts()
                 #if os(iOS)
@@ -60,6 +61,10 @@ public struct RootView: View {
                 Task { @MainActor in ConversationScrollMemory.clear(); NexusLocalRatings.clear() }
             }
         }
+        .onChange(of:model.locked){locked in if locked {NexusNativeWorkbenchDraftStore.shared.clear()}}
+        .onChange(of:model.serverURL){_ in NexusNativeWorkbenchDraftStore.shared.clear()}
+        .onChange(of:model.cookie){_ in NexusNativeWorkbenchDraftStore.shared.clear()}
+        .onChange(of:privacy.policy.epoch){_ in NexusNativeWorkbenchDraftStore.shared.clear()}
         .onChange(of: scenePhase) { phase in
             #if os(iOS)
             model.handleLiveCallScene(phase)
@@ -109,7 +114,7 @@ public struct MainTabs: View {
                 #endif
                 // The keyboard's safe-area transition owns the movement. Do not
                 // start a second dock animation during an interactive drag.
-                if !keyboardVisible && !model.showNativeWorkbench { dock.transition(.identity) }
+                if !keyboardVisible { dock.transition(.identity) }
             }.background(NexusSharedBackdrop())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityHidden(model.drawerOpen)
@@ -217,7 +222,7 @@ public struct MainTabs: View {
     private var permitsEdgeOpen: Bool {
         // A pushed native screen owns its interactive back-swipe. The page-level
         // drawer must not steal that same left-edge gesture from NavigationStack.
-        guard !nativeChatPushed, !model.drawerOpen, !model.showFeatureHub, !model.showNativeWorkbench,
+        guard !nativeChatPushed, !model.drawerOpen, !model.showFeatureHub,
               model.selectedTab == .dot || model.selectedTab == .chat else { return false }
         #if os(iOS)
         if model.selectedTab == .chat && model.showDSHWebHub && model.selectedEngine == .dsh { return false }
@@ -361,7 +366,7 @@ public struct MainTabs: View {
                 }
                 model.showFeatureHub = false; model.showDSHWebHub = false; model.selectedTab = .dot
             case .dsh:
-                model.openDSHWebHub()
+                model.openNativeWorkbench()
             case .features:
                 model.openFeatureHub()
             }

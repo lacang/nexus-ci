@@ -1,0 +1,73 @@
+name: Nexus sanitized-client native validation
+on:
+  push:
+    branches: ["build/ios-validation-20261229"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nexus-sanitized-native-validation
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record exact source and toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p validation
+          git rev-parse HEAD | tee validation/source-sha.txt
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          xcodebuild -version | tee validation/toolchain.txt
+          xcrun simctl list devices available -j > validation/available-simulators.json
+      - name: Install pinned XcodeGen
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
+          xcodegen --version
+      - name: Generate native project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Compile unsigned iPhone app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Release -sdk iphoneos -derivedDataPath build-device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee ../validation/device-build.log | awk '/error:|BUILD SUCCEEDED|BUILD FAILED/ {print substr($0,1,500)}'
+          APP=build-device/Build/Products/Release-iphoneos/Nexus.app
+          test -d "$APP"
+          lipo -info "$APP/Nexus" | tee ../validation/device-arch.txt
+          grep -q arm64 ../validation/device-arch.txt
+      - name: Build simulator app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-simulator CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee ../validation/simulator-build.log | awk '/error:|BUILD SUCCEEDED|BUILD FAILED/ {print substr($0,1,500)}'
+      - name: Boot, install, launch and capture real simulator
+        run: |
+          set -euo pipefail
+          DEVICE=$(python3 -c 'import json; d=json.load(open("validation/available-simulators.json"))["devices"]; a=[x for rt,ds in d.items() if "iOS" in rt for x in ds if x.get("isAvailable") and "iPhone" in x["name"]]; assert a,"No available iPhone"; a.sort(key=lambda x:("17 Pro Max" not in x["name"],"17" not in x["name"])); print(a[0]["udid"])')
+          echo "$DEVICE" | tee validation/simulator-udid.txt
+          xcrun simctl boot "$DEVICE" || xcrun simctl list devices | grep "$DEVICE" | grep Booted
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" ios/build-simulator/Build/Products/Debug-iphonesimulator/Nexus.app
+          xcrun simctl launch "$DEVICE" com.tianshu.nexus | tee validation/simulator-launch.txt
+          sleep 10
+          xcrun simctl io "$DEVICE" screenshot validation/simulator-first-screen.png
+          xcrun simctl spawn "$DEVICE" launchctl list | grep 'com.tianshu.nexus' | tee validation/simulator-process.txt
+          xcrun simctl terminate "$DEVICE" com.tianshu.nexus
+      - name: Native unit and regression tests
+        working-directory: ios/NexusCore
+        run: |
+          set -o pipefail
+          swift test --filter '(NexusHealth|NexusWorkbench|NexusNativeWorkspaceRoute|NexusProjectPresentation|NexusTaskScheduleDecoding|NexusDotPixel|NexusAutomaticCapabilities)' 2>&1 | tee ../../validation/swift-tests.log
+      - name: Upload sanitized validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-native-validation
+          path: validation/
+          retention-days: 7

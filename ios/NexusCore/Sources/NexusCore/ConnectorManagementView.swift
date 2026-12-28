@@ -43,195 +43,471 @@ struct SharedConnectorResult: Decodable {
     }
     let authorization:Authorization?
 }
+
+private struct ConnectorHandoffReceipt: Decodable, Identifiable {
+    let target:String
+    let requested_at:Int
+    let status:String
+    var id:String { target }
+}
+private struct ConnectorHandoffDirectory: Decodable { let items:[ConnectorHandoffReceipt] }
+private struct ConnectorHandoffResult: Decodable { let ok:Bool; let handoff:ConnectorHandoffReceipt }
+
+private enum ConnectorStoreBucket:CaseIterable,Hashable {
+    case installed, available, attention
+    var title:String {
+        switch self {
+        case .installed:return "已启用共享"
+        case .available:return "可连接"
+        case .attention:return "需授权与接线"
+        }
+    }
+}
+
+private struct ConnectorStoreGroup: Identifiable {
+    let id:String
+    let title:String
+    let purpose:String
+    let symbol:String
+    let reference:String
+    let items:[SharedConnectorItem]
+    let readinessState:String?
+
+    static func needsOwner(_ item:SharedConnectorItem)->Bool {
+        ["needs_reauth","permission_denied","tool_contract_changed"].contains(item.status)
+    }
+    static func verified(_ item:SharedConnectorItem)->Bool {
+        guard item.registered != false,!item.revoked,item.status=="verified_read",
+              let checked=item.checked_at,checked>0 else {return false}
+        return NexusOperationsPresentation.recent(checked,seconds:24 * 3600) && (item.authorization_changed_at.map {checked >= $0} ?? true)
+    }
+    var verifiedCount:Int {items.filter(Self.verified).count}
+    var enabledCount:Int {items.filter{$0.registered != false && !$0.revoked}.count}
+    var actionable:[SharedConnectorItem] {
+        items.filter { !Self.verified($0) && !Self.needsOwner($0) }
+    }
+    var handoffRequired:Bool {items.isEmpty || items.contains(where:Self.needsOwner)}
+    var bucket:ConnectorStoreBucket {
+        if verifiedCount>0 || items.contains(where:{$0.registered != false && !$0.revoked && !Self.needsOwner($0)}) {return .installed}
+        return actionable.isEmpty ? .attention:.available
+    }
+    var summary:String {
+        if verifiedCount>0 {
+            return verifiedCount==items.count ? "已启用 · 最近验证通过":"\(verifiedCount) / \(items.count) 项最近验证通过"
+        }
+        if items.contains(where:{$0.status=="needs_reauth" || $0.status=="permission_denied"}) {return "需重新核对授权"}
+        if enabledCount>0 {
+            return items.contains(where:{["failed","unavailable","rate_limited"].contains($0.status)}) ? "已启用 · 最近读取失败，按需重试":"已启用 · 按需验证"
+        }
+        if !actionable.isEmpty {return "已有批准范围，可启用"}
+        if !items.isEmpty {return "连接待核对"}
+        switch readinessState {
+        case "configuration_disabled":return "现有配置已停用"
+        case "missing_exact_grant":return "已有配置 · 待批准范围"
+        case "grant_filtered":return "已有配置 · 待核对权限"
+        default:return "待服务器接线"
+        }
+    }
+
+    private struct Seed {
+        let reference:String
+        var items:[SharedConnectorItem]=[]
+        var readiness:String?
+    }
+    private static func validName(_ name:String)->Bool {
+        name.range(of:"^[A-Za-z0-9_.-]{1,64}$",options:.regularExpression) != nil
+    }
+    // Map only identities that actually appear in the server directory.
+    // Symbols are truthful system category icons, not fabricated brand logos.
+    private static func appearance(_ key:String,_ reference:String,_ fallback:Int)->(String,String,String) {
+        if key=="github" {
+            return ("GitHub","查看已批准的仓库提交与指定文件，为工程任务提供上下文。","chevron.left.forwardslash.chevron.right")
+        }
+        let normalized=reference.lowercased().filter{$0.isLetter || $0.isNumber}
+        switch normalized {
+        case "github","mcpgithub":return ("GitHub 服务器工具","从服务器已批准的 GitHub 工具读取指定工程信息。","chevron.left.forwardslash.chevron.right")
+        case "gmail","mcpgmail":return ("Gmail 邮件","在已批准范围内读取邮件相关资料。","envelope")
+        case "outlook","microsoftoutlook":return ("Outlook 邮件","在已批准范围内查看邮件相关信息。","envelope")
+        case "googledrive","gdrive","mcpgoogledrive":return ("Google 云端硬盘","按已批准范围读取指定云端文件与资料。","externaldrive")
+        case "googlecalendar","gcal","applecalendar","calendar":return ("日历","查看已批准的日程与时间信息。","calendar")
+        case "notion","mcpnotion":return ("Notion","读取已批准的笔记与工作资料。","doc.text")
+        case "slack","mcpslack":return ("Slack","在已批准范围内获取团队协作资料。","bubble.left.and.bubble.right")
+        case "teams","microsoftteams":return ("Microsoft Teams","在已批准范围内读取团队协作信息。","person.2")
+        case "linear":return ("Linear","查看已批准的任务与项目资料。","list.bullet.rectangle")
+        case "dropbox":return ("Dropbox","查看已批准的文件与资料。","folder")
+        case "onedrive","microsoftonedrive":return ("OneDrive","查看已批准的云端文件与资料。","externaldrive")
+        case "icloud","icloudmail":return ("iCloud","在已批准范围内读取指定资料。","icloud")
+        case "basicmemory","memory","mcpbasicmemory":return ("知识与记忆","通过已批准的只读工具查询指定知识资料。","books.vertical")
+        case "filesystem","files":return ("文件资料","读取服务器批准的指定文件范围。","folder")
+        case "tavily","bravesearch","search":return ("搜索服务","通过服务器批准的搜索能力获取信息。","magnifyingglass")
+        case "playwright","browser":return ("网页资料","使用服务器已有批准的只读网页工具。","safari")
+        default:return ("服务器连接器 · "+reference,"按服务器批准的具体只读范围获取资料，不会写入第三方数据。","link")
+        }
+    }
+    static func groups(_ directory:SharedConnectorDirectory)->[Self] {
+        var seeds:[String:Seed]=[:]
+        func add(_ key:String,_ reference:String,_ state:String?=nil,_ item:SharedConnectorItem?=nil) {
+            var seed=seeds[key] ?? Seed(reference:reference)
+            if let state {seed.readiness=state}
+            if let item {seed.items.append(item)}
+            seeds[key]=seed
+        }
+        if directory.readiness?.github_credential_present==true {add("github","GitHub")}
+        for config in directory.readiness?.configured_mcp ?? [] where validName(config.name) {
+            add("mcp:"+config.name,config.name,config.state)
+        }
+        for name in directory.discovered where validName(name) {
+            add("mcp:"+name,name)
+        }
+        for item in directory.items {
+            if item.source=="github" || item.source=="github_file" {
+                add("github","GitHub",nil,item)
+            } else if item.source=="mcp" || item.source=="mcp_stdio" {
+                let name=item.label.components(separatedBy:" · ").first ?? ""
+                if validName(name) {add("mcp:"+name,name,nil,item)}
+                else {add("scope:"+item.id,"服务器批准能力",nil,item)}
+            } else {
+                add("scope:"+item.id,"服务器批准能力",nil,item)
+            }
+        }
+        return seeds.keys.sorted().enumerated().compactMap { index,key in
+            guard let seed=seeds[key] else {return nil}
+            let style=appearance(key,seed.reference,index+1)
+            return Self(id:key,title:style.0,purpose:style.1,symbol:style.2,reference:seed.reference,
+                        items:seed.items.sorted{$0.label<$1.label},readinessState:seed.readiness)
+        }
+    }
+    func matches(_ query:String)->Bool {
+        query.isEmpty || title.localizedCaseInsensitiveContains(query) ||
+        purpose.localizedCaseInsensitiveContains(query) || reference.localizedCaseInsensitiveContains(query) ||
+        items.contains{$0.label.localizedCaseInsensitiveContains(query)}
+    }
+}
+
 struct ConnectorManagementView: View {
-    @ObservedObject var model: AppModel
-    @State private var directory: SharedConnectorDirectory?
-    @State private var error: String?
-    @State private var busy = false
-    @State private var directoryOrigin = ""
+    @ObservedObject var model:AppModel
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var searchFocused:Bool
+    @State private var directory:SharedConnectorDirectory?
+    @State private var handoffs:[ConnectorHandoffReceipt]=[]
+    @State private var handoffSupported=false
+    @State private var error:String?
+    @State private var notice:String?
+    @State private var busy=false
+    @State private var directoryOrigin=""
     @State private var generation=UUID()
     @State private var lastReceipt:SharedConnectorResult.Authorization?
-    private var origin:String{SharedScope.fence(model,nonce:"connector-management")}
-    private func clear(){generation=UUID();directory=nil;directoryOrigin="";busy=false;pending=nil;confirmation=false;lastReceipt=nil;error=nil}
-    @State private var query = ""
-    @State private var category = "全部"
-    #if os(iOS)
-    @State private var dictating = false
-    #endif
-    @State private var pending: ConnectorAction?
-    @State private var confirmation = false
-    struct ConnectorAction {
-        let item: SharedConnectorItem
-        let test: Bool
-        var registration:Bool? = nil
+    @State private var query=""
+    @State private var showSearch=false
+    @State private var selectedGroupID:String?
+    @State private var pending:ConnectorAction?
+    @State private var confirmation=false
+
+    private enum Operation {
+        case connect, verify, disable, registration(Bool), handoff
     }
-    func matches(_ name: String) -> Bool { query.isEmpty || name.localizedCaseInsensitiveContains(query) }
+    private struct ConnectorAction {
+        let operation:Operation
+        let groupID:String
+        let item:SharedConnectorItem?
+    }
+    private var origin:String {SharedScope.fence(model,nonce:"connector-management")}
+    private var groups:[ConnectorStoreGroup] {
+        guard let directory,!origin.isEmpty,directoryOrigin==origin else {return []}
+        return ConnectorStoreGroup.groups(directory)
+    }
+    private var selectedGroup:ConnectorStoreGroup? {
+        groups.first{$0.id==selectedGroupID}
+    }
+    private func clear() {
+        generation=UUID();directory=nil;directoryOrigin="";handoffs=[];handoffSupported=false
+        busy=false;pending=nil;confirmation=false;lastReceipt=nil;error=nil;notice=nil
+        selectedGroupID=nil;query="";showSearch=false;searchFocused=false
+    }
+
     var body: some View {
-        List {
-            introSection
-            if category=="全部" || category=="已授权" {approvedSection}
-            if category=="需重授权" {problemStatusSection("needs_reauth")}
-            if category=="暂不可用" {problemStatusSection("unavailable")}
-            if category=="全部" || category=="待接线" {discoveredSection}
-            if category=="推荐" {recommendationSection}
-            if category=="热门" {popularitySection}
-        }
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("连接器与权限")
-            .searchable(text:$query,prompt:"搜索连接器")
+        VStack(spacing:0) {
+            header
+            if showSearch && selectedGroup==nil {searchBar}
+            ScrollView {
+                VStack(alignment:.leading,spacing:20) {
+                    if let error {Label(error,systemImage:"exclamationmark.circle").font(.footnote).foregroundStyle(.red)}
+                    if let notice {Label(notice,systemImage:"checkmark.circle").font(.footnote).foregroundStyle(.secondary)}
+                    if let group=selectedGroup {
+                        detail(group)
+                    } else {
+                        storeContent
+                    }
+                }.padding(.horizontal,20).padding(.vertical,16)
+                    .frame(maxWidth:560)
+                    .frame(maxWidth:.infinity)
+            }.scrollDismissesKeyboard(.interactively)
+                .refreshable {await refresh()}
+        }.background(Color.nexusBackground.ignoresSafeArea())
             #if os(iOS)
-            .toolbar {Button {dictating=true} label:{Image(systemName:"mic")}.accessibilityLabel("语音搜索连接器")}
-            .sheet(isPresented:$dictating) {NexusDictationSheet { query=$0 }}
+            .toolbar(.hidden,for:.navigationBar)
+            .navigationBarBackButtonHidden(true)
             #endif
-            .task(id:origin) { clear();await refresh() }
-            .refreshable { await refresh() }
-            .confirmationDialog("确认操作",isPresented:$confirmation,titleVisibility:.visible) {
+            .task(id:origin) {clear();await refresh()}
+            .confirmationDialog("确认连接器操作",isPresented:$confirmation,titleVisibility:.visible) {
                 if let pending {
-                    Button(actionLabel(pending)) {
-                        Task { await perform(pending) }
+                    Button(actionLabel(pending)) {Task {await perform(pending)}}
+                }
+                Button("取消",role:.cancel){pending=nil}
+            } message:{
+                if let pending {Text(actionMessage(pending))}
+            }
+    }
+
+    private var header:some View {
+        ZStack {
+            Text(selectedGroup?.title ?? "连接器").font(.headline).lineLimit(1)
+                .padding(.horizontal,64)
+            HStack {
+                Button {
+                    if selectedGroupID != nil {
+                        selectedGroupID=nil;notice=nil;error=nil
+                    } else {dismiss()}
+                } label:{
+                    Image(systemName:"chevron.left").font(.system(size:19,weight:.semibold))
+                        .frame(width:46,height:46).nexusControlGlass(radius:23)
+                }.buttonStyle(.plain).accessibilityLabel("返回")
+                Spacer()
+                Button {
+                    if selectedGroupID != nil {
+                        Task {await refresh()}
+                    } else {
+                        showSearch.toggle()
+                        if !showSearch {query="";searchFocused=false}
+                    }
+                } label:{
+                    Image(systemName:selectedGroupID != nil ? "arrow.clockwise" : showSearch ? "xmark":"magnifyingglass")
+                        .font(.system(size:19,weight:.medium))
+                        .frame(width:46,height:46).nexusControlGlass(radius:23)
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(selectedGroupID != nil ? "刷新连接状态" : showSearch ? "关闭搜索":"搜索连接器")
+            }
+        }.padding(.horizontal,20).padding(.vertical,9)
+    }
+    private var searchBar:some View {
+        HStack(spacing:10) {
+            Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+            TextField("搜索连接器",text:$query).focused($searchFocused)
+                .textFieldStyle(.plain).onSubmit{searchFocused=false}
+                .onAppear{searchFocused=true}
+            if !query.isEmpty {
+                Button {query=""} label:{Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)}
+                    .buttonStyle(.plain).accessibilityLabel("清空搜索")
+            }
+        }.padding(13)
+            .background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:18,style:.continuous))
+            .padding(.horizontal,20)
+    }
+    @ViewBuilder private var storeContent:some View {
+        if directory==nil && busy {
+            ProgressView("正在读取服务器连接器…").frame(maxWidth:.infinity,minHeight:120)
+        } else if directory==nil {
+            VStack(spacing:14) {
+                Image(systemName:"link").font(.system(size:34)).foregroundStyle(.secondary)
+                Text("连接器目录暂不可用").font(.headline)
+                Text("当前未核实服务器配置，不展示虚构连接器。").font(.subheadline).foregroundStyle(.secondary)
+                Button("重新读取"){Task {await refresh()}}.buttonStyle(.bordered)
+            }.frame(maxWidth:.infinity,minHeight:160)
+        } else {
+            let visible=groups.filter{$0.matches(query)}
+            if visible.isEmpty {
+                VStack(alignment:.leading,spacing:10) {
+                    Text(query.isEmpty ? "暂无服务器连接器":"未找到匹配连接器").font(.headline)
+                    Text(query.isEmpty ? "服务器尚未返回已有配置或批准范围；待一次性接线后在这里使用。":"试试其他名称或清空搜索。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }.padding(18).frame(maxWidth:.infinity,alignment:.leading)
+                    .background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:20,style:.continuous))
+            }
+            ForEach(ConnectorStoreBucket.allCases,id:\.self) {bucket in
+                let rows=visible.filter{$0.bucket==bucket}
+                if !rows.isEmpty {
+                    VStack(alignment:.leading,spacing:10) {
+                        Text(bucket.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.leading,4)
+                        ForEach(rows) {group in card(group)}
                     }
                 }
-                Button("取消",role:.cancel) {}
-            } message: {
-                if let pending {
-                    Text(pending.registration != nil ? "仅改变天枢本身的注册状态；不安装、卸载或执行外部软件，不变更账号权限。重新注册仍需单独启用。" : (pending.test ? "将使用服务器已有授权执行一次只读操作；不将结果发送给模型、不写入第三方数据。":"仅影响天枢普通模型共享，包括未结束请求的后续传播；已发出的请求不可回收，不会变更第三方账号授权。"))
-                }
             }
-    }
-    private var introSection: some View {
-        Section {
-            Picker("目录",selection:$category) {
-                ForEach(["全部","已授权","待接线","推荐","热门","需重授权","暂不可用"],id:\.self) {Text($0).tag($0)}
-            }.pickerStyle(.menu)
-            Text("服务器批准具体只读工具后，启用共享，并在会话内选择其授权范围；不会自动把全部连接器发给模型。").font(.caption).foregroundStyle(.secondary)
-            if busy { ProgressView("正在读取或测试真实服务…") }
-            if let error { Text(error).foregroundStyle(.red).font(.footnote) }
-            if let lastReceipt,directoryOrigin==origin,!origin.isEmpty {
-                Text("本次操作保存的授权版本 \(lastReceipt.authorization_revision) · "+(lastReceipt.registered && !lastReceipt.revoked ? "已启用共享" : "未启用共享")).font(.footnote).foregroundStyle(.secondary)
-                Text(Date(timeIntervalSince1970:Double(lastReceipt.authorization_changed_at)),style:.time).font(.caption2).foregroundStyle(.secondary)
-            }
-            DisclosureGroup("高级诊断"){NavigationLink("授权及调用记录"){NexusSharedAuditView(model:model)}}
-            Button("刷新真实授权目录") { Task { await refresh() } }.disabled(busy)
+            Text("已启用的只读能力可在普通模型会话中按需自动调用，无需逐次设置。尚未取得权限的服务由服务器统一核对。")
+                .font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
+            DisclosureGroup("高级诊断") {
+                NavigationLink("授权及调用记录"){NexusSharedAuditView(model:model)}.font(.footnote)
+            }.font(.footnote).foregroundStyle(.secondary)
         }
     }
-    @ViewBuilder private var approvedSection: some View {
-        if let directory {
-            Section("已批准的只读工具") {
-                if directory.items.isEmpty {
-                    Text("目前没有可选择的只读工具。服务器须核对现有配置和具体只读授权；此处无需重新填写账号或密钥。").foregroundStyle(.secondary)
-                    if let state=directory.readiness?.grant_state {
-                        switch state {
-                        case "missing": Text("服务器尚未提供具体只读授权清单。").font(.caption)
-                        case "unsafe_permissions": Text("服务器授权清单的保护状态不符合要求。").font(.caption)
-                        case "empty_or_invalid","unreadable": Text("服务器授权清单为空或暂不可读取。").font(.caption)
-                        default: EmptyView()
-                        }
+    private func card(_ group:ConnectorStoreGroup)->some View {
+        HStack(alignment:.center,spacing:13) {
+            icon(group.symbol)
+            VStack(alignment:.leading,spacing:5) {
+                Text(group.title).font(.headline).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
+                Text(group.purpose).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                HStack(spacing:4) {
+                    if group.verifiedCount>0 {Image(systemName:"checkmark.circle.fill")}
+                    Text(group.summary)
+                }.font(.caption).foregroundStyle(group.verifiedCount>0 ? Color.green:Color.secondary)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            if group.bucket == .available {
+                Button {openConnect(group)} label:{
+                    Image(systemName:"plus").font(.system(size:18,weight:.semibold))
+                        .frame(width:44,height:44)
+                        .background(Color.nexusSeparator.opacity(0.14),in:RoundedRectangle(cornerRadius:13,style:.continuous))
+                }.buttonStyle(.plain).foregroundStyle(Color.nexusTextPrimary)
+                    .accessibilityLabel("连接 "+group.title).disabled(busy)
+            } else {
+                Button {
+                    selectedGroupID=group.id;notice=nil;error=nil;searchFocused=false
+                } label:{
+                    Text(group.bucket == .installed ? "管理":"查看")
+                        .font(.subheadline.weight(.medium)).frame(minWidth:44,minHeight:44)
+                }.buttonStyle(.plain).foregroundStyle(Color.nexusTextPrimary)
+                    .accessibilityLabel("查看或管理 "+group.title)
+            }
+        }.padding(14)
+            .background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:20,style:.continuous))
+            .contentShape(RoundedRectangle(cornerRadius:20,style:.continuous))
+    }
+    private func icon(_ name:String)->some View {
+        Image(systemName:name).font(.system(size:25,weight:.medium))
+            .foregroundStyle(Color.nexusTextPrimary)
+            .frame(width:53,height:53)
+            .background(Color.nexusSeparator.opacity(0.12),in:RoundedRectangle(cornerRadius:15,style:.continuous))
+            .accessibilityHidden(true)
+    }
+    private func openConnect(_ group:ConnectorStoreGroup) {
+        searchFocused=false
+        // A service may contain several independently approved tools.
+        // Never treat the service-level + as a blanket grant.
+        if group.actionable.count==1,let item=group.actionable.first {
+            beginConnect(group,item)
+        } else {
+            selectedGroupID=group.id;notice=nil;error=nil
+        }
+    }
+    private func beginConnect(_ group:ConnectorStoreGroup,_ item:SharedConnectorItem) {
+        let op:Operation=item.registered==false ? .registration(true):.connect
+        confirm(.init(operation:op,groupID:group.id,item:item))
+    }
+    private func confirm(_ action:ConnectorAction) {
+        guard !busy,!origin.isEmpty,directoryOrigin==origin else{return}
+        pending=action;confirmation=true
+    }
+    @ViewBuilder private func detail(_ group:ConnectorStoreGroup)->some View {
+        VStack(alignment:.leading,spacing:15) {
+            HStack(alignment:.center,spacing:14) {
+                icon(group.symbol)
+                VStack(alignment:.leading,spacing:6) {
+                    Text(group.title).font(.title3.bold())
+                    Text(group.summary).font(.caption)
+                        .foregroundStyle(group.verifiedCount>0 ? Color.green:Color.secondary)
+                }
+            }
+            Text(group.purpose).foregroundStyle(.secondary).font(.subheadline)
+        }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
+            .background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:20,style:.continuous))
+        if !group.items.isEmpty {
+            Text("服务器已批准的范围").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(group.items){item in scopeRow(group,item)}
+        }
+        if group.handoffRequired {
+            VStack(alignment:.leading,spacing:8) {
+                Text("服务器接线").font(.headline)
+                Text("待服务器统一核对现有配置或授权，日常聊天不需要逐项设置。此处不会请求账号密码或自动扩大第三方权限。")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if let _=handoffs.first(where:{$0.target==group.id && $0.status=="pending"}) {
+                    Label("已提交服务器接线申请 · 等待核对",systemImage:"clock")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if handoffSupported {
+                    Button("申请服务器一次性接线") {
+                        confirm(.init(operation:.handoff,groupID:group.id,item:nil))
+                    }.buttonStyle(.borderedProminent).disabled(busy)
+                } else {
+                    Text("当前服务器尚未提供接线申请入口，需由现有服务器管理员核对。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Button("刷新连接状态"){Task {await refresh()}}.font(.footnote).disabled(busy)
+            }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
+                .background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:20,style:.continuous))
+        }
+        DisclosureGroup("授权详情与调用记录") {
+            if group.id.hasPrefix("mcp:") {Text("服务器配置名称：\(group.reference)").font(.caption).textSelection(.enabled)}
+            if let lastReceipt {
+                Text("已保存授权版本 \(lastReceipt.authorization_revision)").font(.caption)
+            }
+            NavigationLink("查看授权及调用记录"){NexusSharedAuditView(model:model)}
+        }.font(.footnote).foregroundStyle(.secondary)
+    }
+    private func scopeRow(_ group:ConnectorStoreGroup,_ item:SharedConnectorItem)->some View {
+        VStack(alignment:.leading,spacing:10) {
+            Text(item.label).font(.subheadline.weight(.semibold)).textSelection(.enabled)
+            Label(statusText(item),systemImage:ConnectorStoreGroup.verified(item) ? "checkmark.circle.fill":"circle")
+                .font(.caption).foregroundStyle(ConnectorStoreGroup.verified(item) ? Color.green:Color.secondary)
+            DisclosureGroup("具体批准范围") { Text(item.preview).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
+                .font(.caption)
+            if let checked=item.checked_at,checked>0 {
+                Text("最近验证 "+Date(timeIntervalSince1970:Double(checked)).formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute())).font(.caption2).foregroundStyle(.secondary)
+            }
+            HStack(spacing:12) {
+                if item.registered==false {
+                    Button("重新注册"){confirm(.init(operation:.registration(true),groupID:group.id,item:item))}
+                        .buttonStyle(.bordered)
+                } else {
+                    Button(item.revoked ? "启用并验证":"重新验证"){beginConnect(group,item)}
+                        .buttonStyle(.borderedProminent)
+                    if !item.revoked {
+                        Button("停用共享"){confirm(.init(operation:.disable,groupID:group.id,item:item))}
+                            .buttonStyle(.bordered)
                     }
+                    Menu {
+                        Button("移除天枢注册"){confirm(.init(operation:.registration(false),groupID:group.id,item:item))}
+                    } label:{Image(systemName:"ellipsis.circle").frame(minWidth:44,minHeight:44)}
                 }
-                ForEach(directory.items.filter{matches($0.label)}) { item in connectorRow(item) }
-            }
-        }
+            }.font(.footnote).disabled(busy)
+        }.padding(15).frame(maxWidth:.infinity,alignment:.leading)
+            .background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:18,style:.continuous))
     }
-    private func connectorRow(_ item:SharedConnectorItem) -> some View {
-        VStack(alignment:.leading,spacing:8) {
-            Label(item.label,systemImage:item.source.hasPrefix("github") ? "chevron.left.forwardslash.chevron.right":"cable.connector").font(.headline)
-            Text(statusText(item)).font(.subheadline)
-                .foregroundStyle(item.revoked || item.status != "verified_read" ? Color.secondary:Color.green)
-            Text(item.preview).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            DisclosureGroup("权限与详情") {
-                Text(item.preview).textSelection(.enabled).font(.footnote)
-                if let time=item.checked_at {Text(Date(timeIntervalSince1970:TimeInterval(time)),style:.date).font(.caption)}
-                if let delay=item.latency_ms {Text("最近调用 \(delay) ms").font(.caption)}
-            }
-            rowActions(item)
-        }.padding(.vertical,5)
+    private func statusText(_ item:SharedConnectorItem)->String {
+        if item.registered==false {return "未注册"}
+        if item.revoked {return "已停用共享"}
+        switch item.status {
+        case "verified_read":return ConnectorStoreGroup.verified(item) ? "最近真实只读验证通过":"上次验证通过 · 当前待复验"
+        case "needs_reauth":return "需重新授权"
+        case "permission_denied":return "服务权限不足"
+        case "tool_contract_changed":return "服务器工具范围已变化，需核对"
+        case "rate_limited":return "服务限流"
+        case "unavailable","failed":return "最近验证未通过"
+        default:return "已启用 · 等待首次调用"
+        }
     }
     private func actionLabel(_ action:ConnectorAction)->String {
-        if let register=action.registration {return register ? "重新注册已批准能力":"移除天枢注册"}
-        return action.test ? "测试已批准的实际只读范围" : (action.item.revoked ? "启用普通模型共享":"停用普通模型共享")
-    }
-    private func statusText(_ item:SharedConnectorItem) -> String {
-        if item.registered==false {return "已移除天枢注册（服务器原配置未删除）"}
-        if item.revoked { return "已停用共享" }
-        if item.status=="verified_read" { return "上次真实只读调用通过" }
-        if item.status=="failed" { return "上次只读操作失败" }
-        if item.status=="tool_contract_changed" {return "工具输入规则或只读声明待重新核实；未执行"}
-        if item.status=="needs_reauth" {return "上次真实请求 HTTP 401：需核对授权"}
-        if item.status=="permission_denied" {return "上次真实请求 HTTP 403：权限不足或受限"}
-        if item.status=="rate_limited" {return "上次真实请求 HTTP 429：限流"}
-        if item.status=="unavailable" {return "上次真实请求失败：不可用"}
-        return "未验证"
-    }
-    private func rowActions(_ item:SharedConnectorItem) -> some View {
-        HStack {
-            Button("执行只读测试") { pending=ConnectorAction(item:item,test:true);confirmation=true }
-                .disabled(item.revoked || item.registered==false || busy)
-            Spacer()
-            Button(item.revoked ? "重新启用共享":"停用共享") { pending=ConnectorAction(item:item,test:false);confirmation=true }
-                .disabled(busy || item.registered==false)
-            Menu {
-                Button(item.registered==false ? "重新注册":"移除天枢注册") {pending=ConnectorAction(item:item,test:false,registration:item.registered==false);confirmation=true}
-            } label:{Image(systemName:"ellipsis.circle")}.disabled(busy)
-        }.buttonStyle(.borderless).font(.subheadline)
-    }
-    @ViewBuilder private var discoveredSection: some View {
-        if let directory {
-            Section("已发现 · 待服务器核对") {
-                let names=Array(Set(directory.discovered + (directory.readiness?.configured_mcp.map(\.name) ?? []))).sorted()
-                if names.isEmpty { Text("服务器没有返回已发现配置").foregroundStyle(.secondary) }
-                ForEach(names.filter{matches($0)},id:\.self) { name in
-                    VStack(alignment:.leading,spacing:4) {
-                        Label(name,systemImage:"cable.connector").font(.headline)
-                        Text(readinessText(directory.readiness?.configured_mcp.first(where:{$0.name==name})?.state))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
+        switch action.operation {
+        case .connect:return "连接并验证此范围"
+        case .verify:return "执行已批准的只读验证"
+        case .disable:return "停用此范围"
+        case .registration(let val):return val ? "重新注册":"移除注册"
+        case .handoff:return "提交一次接线申请"
         }
     }
-    private func readinessText(_ state:String?)->String {
-        switch state {
-        case "configuration_disabled":return "服务器现有配置已停用"
-        case "missing_exact_grant":return "已有配置；缺少具体只读工具授权"
-        case "grant_filtered":return "已有授权条目；不符合当前安全规则，待核对"
-        case "sharing_disabled":return "只读范围已批准；共享已停用"
-        case "approved_scope":return "已有批准范围；在上方选择并测试"
-        default:return "配置已发现；未验证，暂不可直接使用"
+    private func actionMessage(_ action:ConnectorAction)->String {
+        guard let item=action.item else {
+            return "仅向天枢服务器登记一次现有连接器接线申请；不会安装外部软件、写入第三方数据、请求账号密码或自动授予权限。"
+        }
+        let scope=item.label+"\n"+item.preview
+        switch action.operation {
+        case .connect,.verify:
+            return scope+"\n仅在这个已有批准的范围内先执行一次真实只读验证，成功后才启用共享。支持自动工具的普通模型可按需使用，不会新增其他权限。"
+        case .disable:return scope+"\n停用天枢普通模型共享，不会变更第三方账号授权。"
+        case .registration:return scope+"\n只改变天枢注册状态；重新注册仍需单独启用。"
+        case .handoff:return "仅登记服务器接线申请。"
         }
     }
-    @ViewBuilder private func problemStatusSection(_ status:String)->some View {
-        if let directory{
-            Section(status=="needs_reauth" ? "实际 HTTP 401" : "实际异常或停止共享"){
-                let values=directory.items.filter{item in
-                    matches(item.label) && (status=="needs_reauth" ? item.status=="needs_reauth" : (item.revoked || ["failed","permission_denied","rate_limited","unavailable","tool_contract_changed"].contains(item.status)))
-                }
-                if values.isEmpty {Text("没有相应已观测异常；未测试或缺配置的状态仍未知。").foregroundStyle(.secondary)}
-                ForEach(values){item in connectorRow(item)}
-            }
-        }else{Text("未读取到真实状态").foregroundStyle(.secondary)}
-    }
-    @ViewBuilder private var popularitySection:some View {
-        Section("本服务已观察使用量（不是全网热度）"){
-            if let directory {
-                let ranked=directory.items.filter{($0.model_success_count ?? 0)>0 && matches($0.label)}.sorted{($0.model_success_count ?? 0)>($1.model_success_count ?? 0)}
-                if ranked.isEmpty {Text("尚无真实成功调用记录，热度未知。").foregroundStyle(.secondary)}
-                ForEach(ranked){item in connectorRow(item)}
-            }else{Text("未核实目录，热度未知。").foregroundStyle(.secondary)}
-            Text("仅从新增计数功能上线后成功执行的实际普通模型工具调用统计，手动测试不计；未观测不代表零。").font(.caption2).foregroundStyle(.secondary)
-        }
-    }
-    @ViewBuilder private var recommendationSection:some View {
-        if let directory {
-            Section("基于当前授权状态的操作建议（不是市场热度）") {
-                let needTest=directory.items.filter{!$0.revoked && $0.status != "verified_read" && matches($0.label)}
-                if needTest.isEmpty { Text("当前没有需要复验的已授权工具。").foregroundStyle(.secondary) }
-                ForEach(needTest) {connectorRow($0)}
-                if !directory.discovered.isEmpty {Text("已发现的配置可去待接线列表核对；发现不等于可直接连接，须服务器管理员批准。").font(.caption)}
-            }
-        } else {Text("目录未核实，不生成推荐。").foregroundStyle(.secondary)}
-    }
+
     @MainActor private func refresh() async {
-        guard !busy,!origin.isEmpty else { return }
+        guard !busy,!origin.isEmpty else{return}
         let start=origin,ticket=UUID(),client=model.client
         generation=ticket;busy=true;error=nil
         defer {if generation==ticket{busy=false}}
@@ -240,34 +516,99 @@ struct ConnectorManagementView: View {
             let current=try JSONDecoder().decode(SharedConnectorDirectory.self,from:data)
             guard generation==ticket,origin==start,!Task.isCancelled else{return}
             directory=current;directoryOrigin=start
+            if let selectedGroupID,!groups.contains(where:{$0.id==selectedGroupID}) {self.selectedGroupID=nil}
+            // Optional route: an old backend may still provide the approved
+            // catalogue but not the one-time handoff endpoint.
+            let pendingDirectory:ConnectorHandoffDirectory?
+            do {
+                let pendingData=try await NexusQuickSessionWire.request(client,path:"api/nexus/shared-connectors/handoffs",method:"GET",body:nil)
+                pendingDirectory=try JSONDecoder().decode(ConnectorHandoffDirectory.self,from:pendingData)
+            } catch {pendingDirectory=nil}
+            guard generation==ticket,origin==start,!Task.isCancelled else{return}
+            handoffs=pendingDirectory?.items ?? [];handoffSupported=pendingDirectory != nil
+        } catch {
+            if generation==ticket,origin==start {
+                error="无法核实服务器连接器状态。";directory=nil;directoryOrigin=""
+                handoffs=[];handoffSupported=false
+            }
         }
-        catch {if generation==ticket,origin==start {self.error="无法核实连接器状态，未显示未验证的授权。";directory=nil;directoryOrigin=""}}
     }
+
     @MainActor private func perform(_ action:ConnectorAction) async {
         let start=origin
-        guard !busy,!start.isEmpty,start==directoryOrigin else { return }
+        guard !busy,!start.isEmpty,start==directoryOrigin else{return}
         let ticket=UUID(),client=model.client
-        generation=ticket;busy=true;error=nil;lastReceipt=nil
-        do {
-            let path=action.registration != nil ? "api/nexus/shared-connectors/registration" : (action.test ? "api/nexus/shared-connectors/test":"api/nexus/shared-connectors/enable")
-            var payload:[String:Any]=["id":action.item.id,"confirmed":true]
-            if let revision=action.item.authorization_revision {payload["expected_revision"]=revision}
-            if let registered=action.registration {payload["registered"]=registered}
-            else if !action.test {payload["enabled"]=action.item.revoked}
+        generation=ticket;busy=true;error=nil;notice=nil;lastReceipt=nil;pending=nil
+        defer {if generation==ticket{busy=false}}
+
+        func current()->Bool {generation==ticket && origin==start && !Task.isCancelled}
+        func call(_ path:String,_ payload:[String:Any]) async throws -> SharedConnectorResult {
             let data=try await NexusQuickSessionWire.request(client,path:path,method:"POST",body:model.jsonBody(payload))
-            let result=try JSONDecoder().decode(SharedConnectorResult.self,from:data)
-            guard generation==ticket,origin==start else{return}
-            if action.test {
-                if result.ok {Haptics.success()} else {error="真实只读测试未通过，未标记为已连接。"}
-            } else if result.ok,let receipt=result.authorization,receipt.id==action.item.id,
-                      receipt.authorization_revision > (action.item.authorization_revision ?? -1),
-                      (action.registration.map{receipt.registered==$0 && receipt.revoked} ?? (receipt.revoked != action.item.revoked)) {
-                lastReceipt=receipt;Haptics.success()
-            } else {
-                error="尚未获得匹配的持久化授权回执；重新读取服务器状态。"
+            return try JSONDecoder().decode(SharedConnectorResult.self,from:data)
+        }
+        func scoped(_ item:SharedConnectorItem,_ revision:Int)->[String:Any] {
+            ["id":item.id,"confirmed":true,"expected_revision":revision]
+        }
+        func enable(_ item:SharedConnectorItem,_ value:Bool,_ revision:Int) async throws -> SharedConnectorResult.Authorization {
+            var payload=scoped(item,revision);payload["enabled"]=value
+            let result=try await call("api/nexus/shared-connectors/enable",payload)
+            guard current(),result.ok,let receipt=result.authorization,
+                  receipt.id==item.id,receipt.registered,receipt.revoked == !value,
+                  receipt.authorization_revision==revision+1 else {throw URLError(.cannotParseResponse)}
+            return receipt
+        }
+        do {
+            if case .handoff=action.operation {
+                guard handoffSupported,groups.contains(where:{$0.id==action.groupID && $0.handoffRequired}) else {throw URLError(.cannotParseResponse)}
+                let data=try await NexusQuickSessionWire.request(client,path:"api/nexus/shared-connectors/handoffs",method:"POST",body:model.jsonBody(["target":action.groupID,"confirmed":true]))
+                let result=try JSONDecoder().decode(ConnectorHandoffResult.self,from:data)
+                guard current(),result.ok,result.handoff.target==action.groupID,result.handoff.status=="pending" else {throw URLError(.cannotParseResponse)}
+                notice="已登记一次服务器接线申请，等待核对。"
+                Haptics.success()
+            } else if let item=action.item {
+                // Every mutation retains the exact authorization revision.
+                let revision=item.authorization_revision ?? 0
+                switch action.operation {
+                case .connect,.verify:
+                    guard item.registered != false else {throw URLError(.cannotParseResponse)}
+                    // The backend probes a disabled approved scope without
+                    // granting model access. Only successful verification commits enable.
+                    var payload=scoped(item,revision)
+                    payload["activate"]=item.revoked
+                    let result=try await call("api/nexus/shared-connectors/test",payload)
+                    guard current() else{return}
+                    if result.ok && result.status=="verified_read" {
+                        if item.revoked {
+                            guard let receipt=result.authorization,receipt.id==item.id,
+                                  receipt.registered,!receipt.revoked,
+                                  receipt.authorization_revision==revision+1 else{
+                                throw URLError(.cannotParseResponse)
+                            }
+                            lastReceipt=receipt
+                        }
+                        notice="真实只读验证通过。";Haptics.success()
+                    } else {
+                        error=item.revoked ? "验证未通过，未启用共享。":"验证未通过，当前连接待核实。"
+                    }
+                case .disable:
+                    let receipt=try await enable(item,false,revision)
+                    guard current() else{return}
+                    lastReceipt=receipt;notice="已停用此范围。";Haptics.success()
+                case .registration(let value):
+                    var payload=scoped(item,revision);payload["registered"]=value
+                    let result=try await call("api/nexus/shared-connectors/registration",payload)
+                    guard current(),result.ok,let receipt=result.authorization,
+                          receipt.id==item.id,receipt.registered==value,receipt.revoked,
+                          receipt.authorization_revision==revision+1 else {throw URLError(.cannotParseResponse)}
+                    lastReceipt=receipt;notice=value ? "已注册，请单独连接并验证。":"已移除天枢注册。"
+                    Haptics.success()
+                case .handoff:break
+                }
             }
-        } catch {if generation==ticket,origin==start {self.error="服务器尚未确认操作或授权已更新，请重新核对目录。"}}
-        guard generation==ticket,origin==start else{return}
+        } catch {
+            if current() {error="服务器未确认操作或授权已变化，请重新核对。"}
+        }
+        guard current() else{return}
         busy=false
         let message=error
         await refresh()

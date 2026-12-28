@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(QuickLook)
+import QuickLook
+#endif
 
 private struct ProjectGovernanceEvidence:Decodable {
     struct Commit:Decodable {
@@ -69,6 +72,7 @@ struct NexusGitArtifactDownload:View {
     @ObservedObject var model:AppModel
     let repository:String;let kind:String;let artifactID:Int64;let name:String
     @State private var file:URL?
+    @State private var previewFile:URL?
     @State private var error:String?
     @State private var busy=false
     @State private var nonce=UUID()
@@ -78,12 +82,24 @@ struct NexusGitArtifactDownload:View {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:5){
-            if let file,scope != nil {ShareLink(item:file){Label("保存或分享",systemImage:"square.and.arrow.up")}}
-            else {Button {Task{await download()}} label:{Label(busy ? "正在核对并下载":"下载真实产物",systemImage:"arrow.down.circle")}.disabled(busy || scope==nil)}
+            if let file,scope != nil {
+                Label("已下载到本机",systemImage:"checkmark.circle").font(.caption).foregroundStyle(Color.nexusSuccess)
+                #if canImport(QuickLook) && os(iOS)
+                if ["pdf","txt","md","json","png","jpg","jpeg","gif","heic","docx","xlsx","pptx"].contains(file.pathExtension.lowercased()) {
+                    Button{previewFile=file}label:{Label("打开预览",systemImage:"eye")}
+                }
+                #endif
+                ShareLink(item:file){Label("保存或分享",systemImage:"square.and.arrow.up")}
+            }
+            else {Button {Task{await download()}} label:{Label(busy ? "正在下载…":"下载文件",systemImage:"arrow.down.circle")}.disabled(busy || scope==nil)}
             if let error {Text(error).font(.caption).foregroundStyle(Color.nexusWarning)}
-        }.onChange(of:scope){_ in clear()}.onDisappear{clear()}
+        }
+        #if canImport(QuickLook) && os(iOS)
+        .quickLookPreview($previewFile)
+        #endif
+        .onChange(of:scope){_ in clear()}.onDisappear{if previewFile==nil{clear()}}
     }
-    private func clear(){nonce=UUID();if let file{try? FileManager.default.removeItem(at:file.deletingLastPathComponent())};file=nil;error=nil;busy=false}
+    private func clear(){nonce=UUID();previewFile=nil;if let file{try? FileManager.default.removeItem(at:file.deletingLastPathComponent())};file=nil;error=nil;busy=false}
     private func download() async {
         guard let origin=scope,!busy else{return}
         busy=true;let key=UUID();nonce=key;error=nil
@@ -95,6 +111,7 @@ struct NexusGitArtifactDownload:View {
             let (data,_)=try await model.client.raw("/api/nexus/github/artifact?"+tail,timeout:120)
             guard !Task.isCancelled,nonce==key,scope==origin else{return}
             guard !data.isEmpty,data.count<=50*1024*1024 else{throw URLError(.dataLengthExceedsMaximum)}
+            if kind=="workflow",!data.starts(with:[0x50,0x4b,0x03,0x04]) && !data.starts(with:[0x50,0x4b,0x05,0x06]) {throw URLError(.cannotDecodeContentData)}
             let dir=FileManager.default.temporaryDirectory.appendingPathComponent("nexus-evidence-"+UUID().uuidString,isDirectory:true)
             try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false)
             let clean=name.replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"\\",with:"_")
@@ -107,7 +124,7 @@ struct NexusGitArtifactDownload:View {
             try? FileManager.default.setAttributes([.protectionKey:FileProtectionType.complete],ofItemAtPath:url.path)
             #endif
             file=url
-        }catch {guard nonce==key,scope==origin else{return};self.error=error.localizedDescription}
+        }catch {guard nonce==key,scope==origin else{return};self.error="文件未能下载。可能已过期、无权限或超过 50 MB；请重试或查看来源。"}
     }
 }
 

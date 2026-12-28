@@ -40,6 +40,7 @@ private struct NexusGlobalSearchReply:Decodable {
     let results:[NexusGlobalSearchHit]
     let coverage:[NexusGlobalSearchCoverage]
     let fetched_at:Int?
+    let result_truncated:Bool?
 }
 private struct NexusSearchArchiveManifest:Decodable {let revision:Int}
 struct NexusGlobalSearchView: View {
@@ -56,6 +57,8 @@ struct NexusGlobalSearchView: View {
     @State private var error:String?
     @State private var request=UUID()
     @State private var searched=""
+    @State private var searchedScope=""
+    @State private var serverTruncated=false
     @ObservedObject private var quickStore:QuickStore
     init(model:AppModel){self.model=model;self.quickStore=model.quickStore}
     private var identity:String {model.serverURL+"|"+(model.cookie ?? "")+"|"+String(privacy.policy.epoch)+"|"+String(scene == .active && model.authenticated && !model.locked)}
@@ -63,7 +66,7 @@ struct NexusGlobalSearchView: View {
     private let filters=[("all","全部"),("short","短会话"),("hermes","Hermes"),("dsh","云端 DSH"),("dsh-mac","Mac DSH"),("codex","Codex"),("projects","工程")]
     private var local:[NexusGlobalSearchHit] {
         let needle=query.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard allowed,!needle.isEmpty,["short","all"].contains(scope),quickStore.hasHistory(for:model.serverURL) else{return []}
+        guard allowed,!needle.isEmpty,needle.unicodeScalars.count<=200,["short","all"].contains(scope),quickStore.hasHistory(for:model.serverURL) else{return []}
         var threads:[QuickThread]=[quickStore.current]
         threads.append(contentsOf:quickStore.history.filter {$0.id != quickStore.current.id})
         var output:[NexusGlobalSearchHit]=[]
@@ -105,11 +108,16 @@ struct NexusGlobalSearchView: View {
         return aliases.allSatisfy{model.chatPrivacyPermits($0,sid)}
     }
     private var results:[NexusGlobalSearchHit] {
-        guard searched==query.trimmingCharacters(in:.whitespacesAndNewlines) else{return local}
+        guard searched==query.trimmingCharacters(in:.whitespacesAndNewlines),searchedScope==scope else{return local.filter{visible($0)}}
         var seen=Set<String>()
         return (serverHits+local).filter{ r in
             guard visible(r) else{return false}
-            let key=[r.kind,r.agent ?? "",r.session_id ?? "",r.message_id ?? "",r.project_id ?? "",r.task_id ?? ""].joined(separator:"|").lowercased()
+            let isShort=["short","quick"].contains(r.agent ?? "")
+            let agent=isShort ? "short":(r.agent ?? "")
+            let session=isShort ? (UUID(uuidString:r.session_id ?? "")?.uuidString ?? ""):(r.session_id ?? "")
+            let message=isShort ? (UUID(uuidString:r.message_id ?? "")?.uuidString ?? ""):(r.message_id ?? "")
+            // Non-UUID agent/session identifiers may be case-sensitive.
+            let key=[r.kind,agent,session,message,r.project_id ?? "",r.task_id ?? ""].joined(separator:"|")
             return seen.insert(key).inserted
         }
     }
@@ -131,7 +139,7 @@ struct NexusGlobalSearchView: View {
         Button("关闭") { navigation.presented=false }
     }
     private func resetSearch() {
-        serverHits=[];coverage=[];query=""
+        serverHits=[];coverage=[];query="";searched="";searchedScope="";serverTruncated=false;request=UUID();loading=false;error=nil
         if !allowed {navigation.presented=false}
     }
     private var searchList:some View {
@@ -162,12 +170,26 @@ struct NexusGlobalSearchView: View {
         let tint:Color = id==scope ? Color.nexusAccent : Color.secondary
         return Button(title) {scope=id}
             .buttonStyle(.bordered).tint(tint)
+            .accessibilityAddTraits(id==scope ? .isSelected:[])
     }
     @ViewBuilder private var searchStatus:some View {
-        if loading {ProgressView("搜索中")}
+        let term=query.trimmingCharacters(in:.whitespacesAndNewlines)
+        if term.unicodeScalars.count>200 {
+            Text("搜索词最多 200 个字符，请缩短后再试。").foregroundStyle(.secondary)
+        } else if loading {
+            ProgressView("搜索中")
+        }
         if let error {Text(error).font(.caption).foregroundStyle(.secondary)}
-        if results.isEmpty && !loading && searched==query && !query.isEmpty {
-            Text("当前已检索范围没有匹配项").foregroundStyle(.secondary)
+        if searched==term,searchedScope==scope,!term.isEmpty {
+            if serverTruncated || local.count>=50 {
+                Text("只显示部分匹配项，缩小搜索范围可查看更多。").font(.caption).foregroundStyle(.secondary)
+            }
+            if coverage.contains(where:{$0.state != "complete"}) {
+                Text("部分来源尚未完整搜索。").font(.caption).foregroundStyle(.secondary)
+            }
+            if results.isEmpty && !loading && error==nil {
+                Text("当前已检索范围没有匹配项").foregroundStyle(.secondary)
+            }
         }
     }
     @ViewBuilder private func resultSection(kind:String,title:String)->some View {
@@ -186,7 +208,7 @@ struct NexusGlobalSearchView: View {
                     Text(snippet).font(.callout).lineLimit(3)
                 }
                 if let agent=item.agent {
-                    Text(sourceTitle(agent)).font(.caption).foregroundStyle(.secondary)
+                    Text(sourceTitle(agent)+(item.timestamp_ms.map{" · "+nexusClock($0)} ?? "")).font(.caption).foregroundStyle(.secondary)
                 }
             }.frame(maxWidth:.infinity,alignment:.leading)
         }.disabled(opening)
@@ -196,7 +218,7 @@ struct NexusGlobalSearchView: View {
         return model.agentName(source)
     }
     @ViewBuilder private var coverageSection:some View {
-        if !coverage.isEmpty {
+        if !coverage.isEmpty,searchedScope==scope,searched==query.trimmingCharacters(in:.whitespacesAndNewlines) {
             DisclosureGroup("搜索范围") {
                 ForEach(coverage,id:\.self){entry in coverageRow(entry)}
             }
@@ -216,38 +238,38 @@ struct NexusGlobalSearchView: View {
         }
     }
     @MainActor private func search() async {
-        let term=query.trimmingCharacters(in:.whitespacesAndNewlines),origin=identity,id=UUID()
-        request=id;serverHits=[];coverage=[];searched="";error=nil;loading=false
-        guard allowed,!term.isEmpty else{return}
+        let term=query.trimmingCharacters(in:.whitespacesAndNewlines),origin=identity,id=UUID(),selectedScope=scope
+        request=id;serverHits=[];coverage=[];searched="";searchedScope="";serverTruncated=false;error=nil;loading=false
+        guard allowed,!term.isEmpty,term.unicodeScalars.count<=200 else{return}
         do {try await Task.sleep(nanoseconds:280_000_000)}catch{return}
         guard request==id,identity==origin,!Task.isCancelled else{return}
         loading=true;defer{if request==id{loading=false}}
-        var c=URLComponents();c.queryItems=[URLQueryItem(name:"q",value:String(term.prefix(300))),URLQueryItem(name:"scope",value:scope),URLQueryItem(name:"limit",value:"50")]
+        var c=URLComponents();c.queryItems=[URLQueryItem(name:"q",value:term),URLQueryItem(name:"scope",value:selectedScope),URLQueryItem(name:"limit",value:"50")]
         do {
             let reply=try await model.client.decode(NexusGlobalSearchReply.self,path:"api/nexus/global-search?"+(c.percentEncodedQuery ?? ""))
-            guard request==id,identity==origin,allowed,!Task.isCancelled else{return}
-            serverHits=reply.results;coverage=reply.coverage;searched=term
+            guard request==id,identity==origin,allowed,scope==selectedScope,query.trimmingCharacters(in:.whitespacesAndNewlines)==term,!Task.isCancelled else{return}
+            serverHits=reply.results;coverage=reply.coverage;searched=term;searchedScope=selectedScope;serverTruncated=reply.result_truncated==true
         }catch{
-            guard request==id,identity==origin,!Task.isCancelled else{return}
-            searched=term;self.error="服务器搜索暂不可用；仅显示本机已读取短会话。"
+            guard request==id,identity==origin,scope==selectedScope,query.trimmingCharacters(in:.whitespacesAndNewlines)==term,!Task.isCancelled else{return}
+            searched=term;searchedScope=selectedScope;self.error=selectedScope=="all" || selectedScope=="short" ? "服务器搜索暂不可用；仅显示本机已读取短会话。":"此来源暂不可搜索。请稍后重试。"
         }
     }
     @MainActor private func searchMore(source:String,offset:Int) async {
         let term=query.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard allowed,!loading,!term.isEmpty,searched==term,offset>=0 else{return}
-        let origin=identity,token=request
+        guard allowed,!loading,!term.isEmpty,searched==term,searchedScope==scope,offset>=0 else{return}
+        let origin=identity,token=request,selectedScope=scope
         loading=true;defer{if request==token{loading=false}}
-        var c=URLComponents();c.queryItems=[URLQueryItem(name:"q",value:String(term.prefix(300))),URLQueryItem(name:"scope",value:source),URLQueryItem(name:"session_offset",value:String(offset)),URLQueryItem(name:"limit",value:"50")]
+        var c=URLComponents();c.queryItems=[URLQueryItem(name:"q",value:term),URLQueryItem(name:"scope",value:source),URLQueryItem(name:"session_offset",value:String(offset)),URLQueryItem(name:"limit",value:"50")]
         do {
             let reply=try await model.client.decode(NexusGlobalSearchReply.self,path:"api/nexus/global-search?"+(c.percentEncodedQuery ?? ""))
-            guard request==token,identity==origin,allowed else{return}
-            serverHits.append(contentsOf:reply.results)
+            guard request==token,identity==origin,allowed,scope==selectedScope,query.trimmingCharacters(in:.whitespacesAndNewlines)==term,!Task.isCancelled else{return}
+            serverHits.append(contentsOf:reply.results);serverTruncated=serverTruncated || reply.result_truncated==true
             for item in reply.coverage {
                 if let index=coverage.firstIndex(where:{$0.source==item.source}){coverage[index]=item}
                 else{coverage.append(item)}
             }
         }catch{
-            if request==token,identity==origin {self.error="暂未能继续搜索该来源。"}
+            if request==token,identity==origin,scope==selectedScope,!Task.isCancelled {self.error="暂未能继续搜索该来源。"}
         }
     }
     @MainActor private func open(_ row:NexusGlobalSearchHit) async {
@@ -265,7 +287,8 @@ struct NexusGlobalSearchView: View {
             model.openTarget(NexusTarget(type:"task",id:task,agent:agent));return
         }
         if ["short","quick"].contains(agent) {
-            guard let id=UUID(uuidString:sid),!model.quickStore.busy else{return}
+            guard let id=UUID(uuidString:sid) else{return}
+            guard !model.quickStore.busy else {self.error="短会话正在回复，请结束当前回复后再打开。";return}
             let q=model.quickStore
             await q.activateHistory(model.serverURL)
             var item=([q.current]+q.history).first{$0.id==id && !$0.temporary}

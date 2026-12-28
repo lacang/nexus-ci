@@ -22,7 +22,8 @@ struct SettingsView: View {
     @AppStorage("nexus.startupDestination") private var startup = ""
     @AppStorage("nexus.displayDensity") private var density = 1
     @AppStorage("personal.bio") private var about = "请用简体中文直接回答，区分事实、推测和未验证的内容。"
-    @State private var daysSinceInstall = 0
+    @State private var showConnectionDetails = false
+    @State private var showSigningDetails = false
     @State private var showUnlock = false
     @State private var checkingUpdate = false
     @State private var updateLinkFailed = false
@@ -31,22 +32,22 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Dot 管理设置") {
-                    NavigationLink("Dot 设置助手 · 读写与确认") { NexusDotSettingsView(model:model) }
+                Section("Dot") {
+                    NavigationLink("Dot 设置") { NexusDotSettingsView(model:model) }
                 }
-                Section("健康与隐私") {
-                    NavigationLink("健康看板与数据权限") { NexusHealthDashboardView() }
+                Section("数据与隐私") {
+                    NavigationLink("Apple 健康与权限") { NexusHealthDashboardView() }
                         .accessibilityIdentifier("settings.health")
-                    Text("健康记录仅通过本机系统明确授权读取，不自动共享至聊天、服务器或模型。").font(.footnote).foregroundStyle(.secondary)
+                    Text("健康记录默认仅本机使用。").font(.footnote).foregroundStyle(.secondary)
                 }
-                Section("普通模型共享背景") {
+                Section("个性化与共享") {
                     TextField("我的称呼和偏好",text:$about,axis:.vertical).lineLimit(2...6)
-                    NavigationLink("能力注册表 · 来源与权限") { NexusCapabilityRegistryView(model:model) }
-                    NavigationLink("我的共享记忆 · 长期或限时") { NexusOwnerFactsView(model:model) }
-                    Text("默认不发送个人资料。在普通对话输入框「共享权限」中逐轮明确选择，换供应商或模型需要重新批准。").font(.footnote).foregroundStyle(.secondary)
+                    NavigationLink("共享能力与权限") { NexusCapabilityRegistryView(model:model) }
+                    NavigationLink("记忆") { NexusOwnerFactsView(model:model) }
+                    Text("普通对话默认不发送个人资料；共享范围和接收模型由你逐轮确认。").font(.footnote).foregroundStyle(.secondary)
                     NavigationLink("GitHub 连接与项目") { RepositoryHub(model:model) }
                 }
-                Section("个性化") {
+                Section("聊天与外观") {
                     Toggle("触感反馈", isOn: Binding(get:{ !quiet }, set:{ quiet = !$0; Haptics.tick() }))
                     NavigationLink("语音与朗读") { VoicePreferences(model:model) }
                     #if os(iOS)
@@ -67,7 +68,7 @@ struct SettingsView: View {
                         }
                     }.accessibilityIdentifier("settings.theme")
                     Picker("默认启动页或聊天对象", selection: $startup) {
-                        Text("沿用旧设置").tag("")
+                        Text("沿用当前默认").tag("")
                         ForEach(NexusStartupDestination.fixedOptions.indices, id: \.self) { index in
                             let option = NexusStartupDestination.fixedOptions[index]
                             Text(option.title).tag(option.key)
@@ -81,10 +82,11 @@ struct SettingsView: View {
                             Text("未知旧设置").tag(startup)
                         }
                     }
-                    if startup.isEmpty { Toggle("旧设置：启动时打开 Dot", isOn: $startDot) }
-                    Text("下次冷启动或登录生效。你点击的深链优先，不会自动发送消息。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                    if startup.isEmpty { Toggle("启动时打开 Dot", isOn: $startDot) }
+                    Text("下次启动生效。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                     Stepper("短对话保留最近 \(turns) 轮",value:$turns,in:1...10)
-                    NavigationLink("技能与连接器") { NexusSkillsView(model:model) }
+                    NavigationLink("技能") { NexusSkillsView(model:model) }
+                    NavigationLink("连接器") { ConnectorManagementView(model:model) }
                 }
                 Section("显示与动态") {
                     Picker("玻璃材质", selection: $glassIntensity) {
@@ -100,7 +102,7 @@ struct SettingsView: View {
                     Picker("界面显示密度", selection: $density) {
                         Text("紧凑").tag(0); Text("标准").tag(1); Text("宽松").tag(2)
                     }
-                    Text("系统辅助大字优先；紧凑模式仍保留至少44点操作区域。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                    
                     Picker("聊天正文", selection: $readingSize) {
                         Text("紧凑").tag(-1); Text("标准").tag(0); Text("大字").tag(1)
                     }
@@ -115,16 +117,9 @@ struct SettingsView: View {
                     NavigationLink("其他 DSH 节点") { NexusDSHNodesView(model: model) }
                 }
                 Section("连接与版本") {
-                    KeyValueRow("服务器", model.serverURL, missingIfEmpty: false)
                     KeyValueRow("当前版本", AppModel.observedAppVersion)
                     KeyValueRow("当前构建", AppModel.appBuild)
-                    if let running = model.backendReceipt {
-                        KeyValueRow("后端协议", running.protocolName)
-                        KeyValueRow("运行中源码", (running.loaded_sha256?["server.py"]).map { String($0.prefix(12)) })
-                    } else { KeyValueRow("运行中源码", nil) }
                     if let v = model.versionInfo {
-                        KeyValueRow("分发源版本", v.latest)
-                        KeyValueRow("分发源构建", v.build)
                         if model.updateAvailable {
                             HStack(spacing: NexusSpace.sm) {
                                 StatusPill("有新版本", tone: .warning)
@@ -148,8 +143,12 @@ struct SettingsView: View {
                                 Text("分发源尚未提供可打开的网页下载地址。")
                                     .font(.caption).foregroundStyle(Color.nexusWarning)
                             }
-                            ForEach(Array((v.notes ?? []).enumerated()), id: \.offset) { _,n in
-                                Text("· \(n)").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
+                            if let notes=v.notes, !notes.isEmpty {
+                                DisclosureGroup("更新内容") {
+                                    ForEach(Array(notes.enumerated()),id:\.offset){_,note in
+                                        Text(note).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                                    }
+                                }
                             }
                         } else if v.available != true {
                             Text("分发源未提供新的可安装更新。").font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
@@ -174,6 +173,19 @@ struct SettingsView: View {
                         if checkingUpdate { ProgressView("正在检查分发源…") }
                         else { Label("检查更新", systemImage: "arrow.clockwise") }
                     }.disabled(checkingUpdate || signingOut)
+                    DisclosureGroup("连接详情",isExpanded:$showConnectionDetails) {
+                        KeyValueRow("服务器", model.serverURL, missingIfEmpty:false)
+                        if let running=model.backendReceipt {
+                            KeyValueRow("后端协议",running.protocolName)
+                            KeyValueRow("运行中源码",(running.loaded_sha256?["server.py"]).map{String($0.prefix(12))})
+                        } else {
+                            Text("尚未获得服务端运行记录").font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let v=model.versionInfo {
+                            KeyValueRow("分发源版本",v.latest)
+                            KeyValueRow("分发源构建",v.build)
+                        }
+                    }
                 }
 
                 Section("模型") {
@@ -219,7 +231,7 @@ struct SettingsView: View {
                     NavigationLink {
                         NexusAccountLoginsView(model:model)
                     } label: { Label("天枢登录设备",systemImage:"person.2.badge.gearshape") }
-                    Text("会话 Cookie 与 CSRF 保存在本机 Keychain；退出会清除本机凭据。远端撤销状态以登录设备记录为准。")
+                    Text("退出会清除本机登录凭据；其他设备可在登录设备中管理。")
                         .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                 } header: {
                     Text("本机安全")
@@ -227,15 +239,13 @@ struct SettingsView: View {
                     Text("口令解锁用于设备白名单动作与异常解决，10 分钟内有效，所有动作写入审计。")
                 }
 
-                Section("SideStore 免费签名") {
-                    Text("免费 Apple 账号签名 7 天到期：请每 5–6 天打开 SideStore 刷新应用。")
-                        .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
-                    if daysSinceInstall >= 5 {
-                        Text("距首次安装记录已 \(daysSinceInstall) 天，请尽快在 SideStore 续签。")
-                            .font(NexusFont.caption).foregroundStyle(Color.nexusWarning)
+                Section("安装与签名") {
+                    DisclosureGroup("SideStore 签名",isExpanded:$showSigningDetails) {
+                        Text("如通过 SideStore 免费签名安装，请以 SideStore 显示的签名剩余时间为准；天枢无法确认续签时间。")
+                            .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
+                        Text("如果健康授权无法启动，请到健康与权限 → 高级诊断查看本机签名。")
+                            .font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
                     }
-                    Text("推送、App Groups 等能力需付费开发者账号；当前使用应用内 SSE / 轮询。")
-                        .font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                 }
 
                 Section {
@@ -255,6 +265,7 @@ struct SettingsView: View {
                     Text("退出后需重新登录才能访问服务端内容；第三方会话不会因此自动确认撤销。")
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .nexusGroupedList()
             .nexusNavigationSurface()
             .navigationTitle("设置")
@@ -267,14 +278,7 @@ struct SettingsView: View {
             .sheet(isPresented: $showUnlock) {
                 UnlockSheet(model: model) {}
             }
-            .onAppear {
-                if let d = UserDefaults.standard.object(forKey: "nexus.installDate") as? Date {
-                    daysSinceInstall = Calendar.current.dateComponents([.day], from: d, to: Date()).day ?? 0
-                } else {
-                    UserDefaults.standard.set(Date(), forKey: "nexus.installDate")
-                    daysSinceInstall = 0
-                }
-            }
+
         }
     }
 }

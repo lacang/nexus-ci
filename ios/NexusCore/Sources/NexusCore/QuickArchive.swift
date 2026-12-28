@@ -11,12 +11,17 @@ private struct QuickSavedMessage: Codable {
     var images: [Data]
     var model: String?
     var delivery: NexusDeliveryEvidence?
+    var publicReceipt: ProviderPublicReceipt?
+    var unavailableImage:Bool?
     init(_ message: ChatMessage) {
         id=message.id; role=message.role; text=message.text; ts=message.ts
         interrupted=message.interrupted; attachments=message.attachments; images=message.localImages; model=message.model; delivery=message.delivery
+        publicReceipt=message.publicReceipt;unavailableImage=message.unavailableImage
     }
     var message: ChatMessage {
-        ChatMessage(id:id,role:role,text:text,ts:ts,interrupted:interrupted,attachments:attachments,localImages:images,model:model,delivery:delivery)
+        var result=ChatMessage(id:id,role:role,text:text,ts:ts,interrupted:interrupted,attachments:attachments,localImages:images,model:model,publicReceipt:publicReceipt,delivery:delivery)
+        result.unavailableImage=unavailableImage ?? false
+        return result
     }
 }
 private struct QuickSavedThread: Codable {
@@ -32,14 +37,15 @@ private struct QuickSavedThread: Codable {
     var attachedImages: [Data]
     var failedText: String?
     var failedAttachments: [Data]
+    var routePreference:QuickRoutePreference?
     init(_ thread: QuickThread) {
         id=thread.id; rows=thread.rows.map(QuickSavedMessage.init); draft=thread.draft
         pinned=thread.pinned; archived=thread.archived; title=thread.title; lastProvider=thread.lastProvider
         lastProviderEndpointHash=thread.lastProviderEndpointHash;historyFloor=thread.historyFloor
-        attachedImages=thread.attachedImages; failedText=thread.failedText;failedAttachments=thread.failedAttachments
+        attachedImages=thread.attachedImages; failedText=thread.failedText;failedAttachments=thread.failedAttachments;routePreference=thread.routePreference
     }
     var thread: QuickThread {
-        QuickThread(id:id,rows:rows.map(\.message),draft:draft,pinned:pinned,archived:archived,title:title,lastProvider:lastProvider,lastProviderEndpointHash:lastProviderEndpointHash,historyFloor:historyFloor,attachedImages:attachedImages,failedText:failedText,failedAttachments:failedAttachments)
+        QuickThread(id:id,rows:rows.map(\.message),draft:draft,pinned:pinned,archived:archived,title:title,lastProvider:lastProvider,lastProviderEndpointHash:lastProviderEndpointHash,historyFloor:historyFloor,attachedImages:attachedImages,failedText:failedText,failedAttachments:failedAttachments,routePreference:routePreference)
     }
 }
 private struct QuickArchiveFile: Codable {

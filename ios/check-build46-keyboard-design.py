@@ -23,7 +23,9 @@ chat = src("ChatView")
 feature = src("NexusFeatureHub")
 shared = src("SharedViews")
 web = src("DSHMobileView")
-quick_composer = quick.split("var composer:some View", 1)[1].split("private var composerTools", 1)[0]
+workbench = src("NexusWorkbenchView")
+model = src("AppModel")
+quick_composer = quick.split("var composer:some View", 1)[1].split("private func appendPhoto", 1)[0]
 feed_body = feed.split("struct ConversationFeed: View", 1)[1].split("@MainActor struct ChatInput", 1)[0]
 chat_input = feed.split("@MainActor struct ChatInput", 1)[1].split("private struct DotInput", 1)[0]
 tile = feature.split("private func tile", 1)[1].split("struct NexusSchedulesView", 1)[0]
@@ -31,8 +33,8 @@ router = root.split("private var dock: some View", 1)[1].split("struct LaunchVie
 
 checks = {
     "root inherited native interactive dismissal": root.count(".scrollDismissesKeyboard(.interactively)") >= 3,
-    "native pages retain web shell and sidebar routing": "model.openDSHWebHub()" in router and "model.showNativeWorkbench" in router and "NexusWorkbenchView(model:model)" in router,
-    "dock hides independently of workbench": "if !keyboardVisible && !model.showNativeWorkbench { dock.transition(.identity) }" in root,
+    "native third-tab and sidebar share Agent workspace, contextual web cover remains": "case .dsh:\n                model.openNativeWorkbench()" in router and "NexusWorkbenchView(model:model)" in router and 'row("Agent","terminal",active:model.showNativeWorkbench){model.openNativeWorkbench()}' in feed and "model.openDSHWebHub(agent:filterAgent)" in workbench and "openWeb(MobileSite.workbenchSite(agent:agent) ?? MobileWorkspaceLastSite.last)" in model and ".fullScreenCover(item:$model.webSite)" in root,
+    "dock stays on native Agent workspace and hides for attached keyboard only": "if !keyboardVisible { dock.transition(.identity) }" in root and "if workbench { return .dsh }" in policy,
     "dock prospective vs settled keyboard frame": "settled:false" in root and "settled:true" in root and "NexusDockKeyboardPolicy.visibility" in root,
     "dock waits for confirmed keyboard dismissal": "keyboardDidHideNotification" in root and "keyboardWillHideNotification" not in root,
     "dock visibility pure state policy": "occludesBottom || (!settled && previous)" in policy,
@@ -44,7 +46,8 @@ checks = {
     "shared editor preserves focus binding and single send action": ".focused($inputFocused)" in chat_input and "Button(action: sendOrFinish)" in chat_input and "NexusComposerLayout" in chat_input,
     "composer only one real glass": composer.count(".nexusControlGlass(") == 1 and "NexusComposerOneGlass" in chat_input,
     "composer margins not animated by keyboard events": "composerInset(keyboard:false)" in composer and "keyboardWillHideNotification" not in composer and "keyboardWillShowNotification" not in composer,
-    "quick chat does not nest another glass around composer": ".nexusControlGlass(" not in quick_composer and "composerTools" in quick_composer and quick_composer.index("composerTools") < quick_composer.index("ChatInput("),
+    "quick chat uses one glass and one compact composer with model selection": ".nexusControlGlass(" not in quick_composer and "composerTools" not in quick_composer and "ChatInput(" in quick_composer and "modelPicker:{picker=true}" in quick_composer and "attachmentTray" in chat_input,
+    "quick model and reasoning remain reachable without a permanent technical row": 'accessibilityIdentifier("home.model")' in quick and "ModelPanel(model:model,dot:false,choice:RouteChoice(provider:q.provider,model:q.model,effort:q.effort))" in quick,
     "plain paper across dock and app": "Color.chatPaper.ignoresSafeArea()" in root and ".background(Color.chatPaper)" in dock and "Color.chatPaper" in glass,
     "dock one real native glass with gesture motion": "GlassEffectContainer" in dock and ".glassEffect(.regular" in dock and "NexusDockGlassMotion" in dock,
     "selected dock capsule neutral fallback": "Capsule().fill(selectionColor)" in dock and "selectionWidth" in dock and "selectionHeight" in dock and "nexusAccent.opacity(0.14)" not in dock,

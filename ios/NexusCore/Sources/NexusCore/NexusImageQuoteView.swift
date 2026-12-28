@@ -6,6 +6,11 @@ import CryptoKit
 struct NexusImageQuoteDimensions: Codable, Equatable {
     let route_id:String, model:String, size:String, quality:String, mode:String
     let references:Int, mask:Bool, count:Int
+    init?(managedRouteID:String,model:String,options:NexusImageOptions,references:Int,mask:Bool) {
+        guard managedRouteID.utf8.count==64,managedRouteID.utf8.allSatisfy({(48...57).contains($0)||(97...102).contains($0)}),!model.isEmpty,model.count<=120,(0...4).contains(references),!mask || references==1 else{return nil}
+        route_id=managedRouteID;self.model=model;let q=options.normalized
+        size=q.size;quality=q.quality;mode=references>0 ? "edit":"generate";self.references=references;self.mask=mask;count=q.count
+    }
     init?(endpoint:String,profileID:String,model:String,options:NexusImageOptions,references:Int,mask:Bool) {
         guard let route=NexusImageRequest.endpoint(endpoint),!profileID.isEmpty,
               !model.isEmpty,model.count<=120,model==model.trimmingCharacters(in:.whitespacesAndNewlines),
@@ -18,7 +23,7 @@ struct NexusImageQuoteDimensions: Codable, Equatable {
         self.references=references;self.mask=mask;self.count=q.count
     }
 }
-private struct NexusImageQuoteReceipt:Decodable {
+struct NexusImageQuoteReceipt:Decodable {
     let status:String,request:NexusImageQuoteDimensions
     let basis:String?,source:String?,currency:String?,unit_micros:Int64?,total_micros:Int64?
     let quoted_at:Int64?,expires_at:Int64?,rate_valid_from:Int64?,rate_valid_until:Int64?

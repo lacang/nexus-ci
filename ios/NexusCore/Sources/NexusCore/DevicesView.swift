@@ -122,6 +122,10 @@ struct ServerPanelView: View {
                     receive:p.metrics?.network?.rx_rate,send:p.metrics?.network?.tx_rate,samples:cpuSamples)
                 }
                 Section("当前工作") { NexusDeviceWorkload(model:model,deviceId:"server") }
+                if error != nil || !NexusOperationsPresentation.recent(p.fetched_at) {
+                    Section { Label("下方是最近取得的主机记录，非当前在线证明。",systemImage:"clock")
+                        .font(.caption).foregroundStyle(.secondary) }
+                }
                 agentsSection(p)
                 Section {
                     DisclosureGroup("服务与接口详情") {
@@ -613,6 +617,10 @@ struct MacPanelView: View {
                     NexusRuntimeSignal(online:error == nil ? p.online : nil,fetched:p.fetched_at,values:dashboardMetrics(p), receive:p.metrics?["network"]?["rx_rate"]?.doubleValue,send:p.metrics?["network"]?["tx_rate"]?.doubleValue,samples:cpuSamples)
                 }
                 Section("当前工作") { NexusDeviceWorkload(model:model,deviceId:"mac") }
+                if error != nil || !NexusOperationsPresentation.recent(p.fetched_at) {
+                    Section { Label("下方是最近取得的主机记录，非当前在线证明。",systemImage:"clock")
+                        .font(.caption).foregroundStyle(.secondary) }
+                }
                 runtimeSection(p)
                 projectsSection(p)
                 Section {

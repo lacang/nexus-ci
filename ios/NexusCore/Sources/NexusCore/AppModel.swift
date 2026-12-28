@@ -77,41 +77,33 @@ public final class AppModel: ObservableObject {
     @Published var repoContext = ""
     @Published var quick = false
     @Published var showNativeWorkbench = false
-    // Sidebar workbench is an independent native destination. Preserve the
-    // preceding root route, including the actual short conversation store.
-    private struct NativeWorkbenchReturn {
-        let tab:NexusTab
-        let engine:ChatEngine
-        let quick:Bool
-        let featureHub:Bool
-    }
-    private var nativeWorkbenchReturn:NativeWorkbenchReturn?
+    @Published var nativeWorkbenchInitialAgent:String?
     func openShortConversation() {
-        nativeWorkbenchReturn=nil
+        nativeWorkbenchInitialAgent=nil
         drawerOpen = false; showFeatureHub = false; showDSHWebHub = false
         selectedTab = .dot; quick = true
     }
     func openFeatureHub() {
-        nativeWorkbenchReturn=nil
+        nativeWorkbenchInitialAgent=nil
         drawerOpen=false;showNativeWorkbench=false;showDSHWebHub=false;showFeatureHub=true
     }
-    func openNativeWorkbench() {
-        if !showNativeWorkbench {
-            nativeWorkbenchReturn=NativeWorkbenchReturn(tab:selectedTab,engine:selectedEngine,quick:quick,featureHub:showFeatureHub)
+    /// Both the third dock button and the Agent sidebar row enter this one
+    /// native workspace. A contextual original-site cover leaves it mounted.
+    func openNativeWorkbench(agent:String?=nil) {
+        drawerOpen=false;showFeatureHub=false;showDSHWebHub=false
+        if showNativeWorkbench && selectedTab == .chat {
+            if let agent { nativeWorkbenchInitialAgent=agent }
+            return
         }
-        drawerOpen=false; showFeatureHub=false; showDSHWebHub=false; selectedTab = .dot; showNativeWorkbench=true
+        selectedTab = .chat
+        nativeWorkbenchInitialAgent=agent
+        showNativeWorkbench=true
     }
     func closeNativeWorkbench() {
         guard showNativeWorkbench else{return}
-        let previous=nativeWorkbenchReturn
-        nativeWorkbenchReturn=nil
         drawerOpen=false;showDSHWebHub=false;showFeatureHub=false
-        selectedTab=previous?.tab ?? .dot
-        if let previous {
-            selectedEngine=previous.engine
-            quick=previous.quick
-            showFeatureHub=previous.featureHub
-        }
+        nativeWorkbenchInitialAgent=nil
+        selectedTab = .dot
     }
     @Published var dotRoute = RouteChoice()
     var dotJob: Task<Void,Never>?
@@ -199,15 +191,19 @@ public final class AppModel: ObservableObject {
     @Published var dotSteps = [String]()
     @Published public var selectedTab: NexusTab = .dot { didSet { quick = false; showNativeWorkbench = false } }
     public func openDSHWebHub() {
+        openDSHWebHub(agent:nil)
+    }
+    func openDSHWebHub(agent:String?) {
         guard authenticated,!locked else{return}
         drawerOpen=false;showDSHWebHub=false
         #if os(iOS)
         guard webSite==nil else{return}
         // Keep the underlying Dot/short/feature route intact while the existing
         // three-site browser is presented. Its close button returns to that route.
-        openWeb(MobileWorkspaceLastSite.last)
+        openWeb(MobileSite.workbenchSite(agent:agent) ?? MobileWorkspaceLastSite.last)
         #else
-        showFeatureHub=false;selectedTab = .chat;selectedEngine = .dsh
+        // The retained iOS browser has no desktop counterpart.
+        openNativeWorkbench(agent:agent)
         #endif
     }
     /// Explicit DSH startup preference, once the authenticated root is mounted.
@@ -433,19 +429,20 @@ public final class AppModel: ObservableObject {
         case .home: quick = true
         case .dot: break
         case .hermes: selectedTab = .chat; selectedEngine = .hermes
-        case .dsh:
-            #if os(iOS)
-            showDSHWebHub=true
-            #else
-            selectedTab = .chat;selectedEngine = .dsh
-            #endif
-        case .dshMac: selectedTab = .chat; selectedEngine = .dshmac
-        case .codex: selectedTab = .chat; selectedEngine = .codex
+        case .dsh: selectedEngine = .dsh;openNativeWorkbench(agent:"dsh")
+        case .dshMac: selectedEngine = .dshmac;openNativeWorkbench(agent:"dsh-mac")
+        case .codex: selectedEngine = .codex;openNativeWorkbench(agent:"codex")
         case .provider(let id): selectedTab = .chat; selectedEngine = .provider(id)
         case .lastEngine:
             if let saved = defaults.string(forKey: "nexus.selectedEngine"), let value = ChatEngine(storageKey: saved) {
                 selectedTab = .chat; selectedEngine = value
-                showNativeWorkbench = (value == .dsh || value == .dshmac || value == .codex || value == .hermes)
+                switch value {
+                case .dsh: openNativeWorkbench(agent:"dsh")
+                case .dshmac: openNativeWorkbench(agent:"dsh-mac")
+                case .codex: openNativeWorkbench(agent:"codex")
+                case .hermes: openNativeWorkbench(agent:"hermes")
+                default: break
+                }
             }
         case .tasks: selectedTab = .tasks
         case .projects: selectedTab = .projects
@@ -555,7 +552,7 @@ public final class AppModel: ObservableObject {
         showEngines = false
         showChatHistory = false
         selectedTab = .dot
-        nativeWorkbenchReturn=nil
+        nativeWorkbenchInitialAgent=nil
         #if os(iOS)
         #endif
         #if os(iOS)

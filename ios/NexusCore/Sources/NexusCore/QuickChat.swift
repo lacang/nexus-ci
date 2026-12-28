@@ -4,6 +4,12 @@ import UniformTypeIdentifiers
 import PhotosUI
 #endif
 
+struct QuickRoutePreference:Codable,Equatable {
+    let provider:String
+    let model:String
+    let effort:String
+}
+
 struct QuickThread: Identifiable {
     var id = UUID()
     var rows = [ChatMessage]()
@@ -18,6 +24,7 @@ struct QuickThread: Identifiable {
     var attachedImages = [Data]()
     var failedText: String?
     var failedAttachments = [Data]()
+    var routePreference:QuickRoutePreference?
     var name: String {
         if !title.isEmpty {return title}
         let enabled=UserDefaults.standard.object(forKey:"nexus.autoQuickTitle") as? Bool ?? true
@@ -89,6 +96,7 @@ struct QuickStopWatch:Identifiable {
     var failedImages = [Data]() { didSet { scheduleSave() } }
     var sid: String?
     private var activeClient:APIClient?
+    private var activeRoute:QuickRoutePreference?
     @Published private(set) var stopWatches:[QuickStopWatch]=[]
     var run = UUID()
     private var archiveURL: URL?
@@ -112,6 +120,7 @@ struct QuickStopWatch:Identifiable {
         let token=UUID();historyLoadToken=token;requestedArchiveServer=server;historyLoading=true
         archiveServer=nil;archiveURL=nil;scopeByThread.removeAll()
         current=QuickThread();history=[];images=[];failed=nil;failedImages=[];sharedScope=nil
+        restoreRoute(nil)
         defer {
             if historyLoadToken==token {restoring=false;historyLoading=false;requestedArchiveServer=nil}
         }
@@ -125,6 +134,7 @@ struct QuickStopWatch:Identifiable {
             if let snapshot=loaded.1 {
                 current=snapshot.current;history=snapshot.history;images=snapshot.images
                 failed=snapshot.failed;failedImages=snapshot.failedImages
+                restoreRoute(current.routePreference)
             }
             archiveServer=server;archiveURL=loaded.0;archiveWarning=nil
         } catch {
@@ -168,21 +178,41 @@ struct QuickStopWatch:Identifiable {
         return NexusChatPrivacy.shared.isProtected(key)
     }
 
+    private var activePreference:QuickRoutePreference? {
+        guard !provider.isEmpty,!model.isEmpty else{return nil}
+        return QuickRoutePreference(provider:provider,model:model,effort:effort)
+    }
+    private func restoreRoute(_ route:QuickRoutePreference?) {
+        provider=route?.provider ?? "";model=route?.model ?? "";effort=route?.effort ?? ""
+    }
+    func selectRoute(provider:String,model:String,effort:String) {
+        let route=QuickRoutePreference(provider:provider,model:model,effort:effort)
+        let changed=activePreference != route
+        restoreRoute(route);current.routePreference=activePreference
+        if changed {sharedScope=nil}
+    }
     func change(_ thread:QuickThread) {
         guard !historyLoading,!busy else { return }
+        let inherited=activePreference
         if let scope=sharedScope,!scope.containsHealth{scopeByThread[current.id]=scope}
         else{scopeByThread.removeValue(forKey:current.id)}
         if scopeByThread.count>64{scopeByThread.removeAll()}
         history.removeAll { $0.id == thread.id }
         if !current.temporary && (!current.rows.isEmpty || !current.draft.isEmpty || !images.isEmpty || failed != nil) {
             var old = current
+            old.routePreference=activePreference ?? old.routePreference
             old.attachedImages = images;old.failedText = failed;old.failedAttachments = failedImages
             history.insert(old,at:0)
         }
         current = thread
         current.attachedImages = []; current.failedText = nil; current.failedAttachments = []
         failed = thread.failedText; failedImages = thread.failedAttachments; error = nil; skills = []
-        images = thread.attachedImages; sharedScope = scopeByThread[thread.id]
+        images = thread.attachedImages
+        // Existing threads remember their own chosen route; new/legacy threads inherit
+        // current default. No provider/model is silently substituted for a saved route.
+        restoreRoute(thread.routePreference ?? inherited)
+        current.routePreference=activePreference
+        sharedScope = scopeByThread[thread.id]
     }
     func visibleStops(_ app:AppModel)->[QuickStopWatch] {
         guard app.authenticated,!app.locked,let cookie=app.client.cookie,app.chatPrivacyPermits("quick",current.id.uuidString) else{return []}
@@ -233,7 +263,11 @@ struct QuickStopWatch:Identifiable {
     func cancel(_ app:AppModel) async {
         guard busy else{return}
         let old=run,remote=sid,bound=activeClient,thread=current.id
-        run=UUID();sid=nil;activeClient=nil
+        if app.authenticated,!app.locked,app.chatPrivacyPermits("quick",thread.uuidString),
+           let bound,app.client.baseURL==bound.baseURL,app.client.cookie==bound.cookie {
+            retainInterruptedReply(request:old,routeModel:activeRoute?.model)
+        }
+        run=UUID();sid=nil;activeClient=nil;activeRoute=nil
         busy=false;pending="";status="";Haptics.impact()
         // The main-actor send path only POSTs messages after assigning sid. Without
         // that identity, the pending local create may finish but cannot dispatch.
@@ -245,6 +279,14 @@ struct QuickStopWatch:Identifiable {
             guard let self else{return}
             await self.reconcileStop(watch,app:app,bound:bound,requestStop:true)
         }
+    }
+    private func retainInterruptedReply(request:UUID,routeModel:String?) {
+        // Preserve actual received text only for the matching visible normal turn.
+        // Regeneration has not added a new user row; never attach its partial to an old turn.
+        guard !pending.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              let last=current.rows.last,last.role=="user",last.delivery?.sameRequest(request.uuidString)==true else{return}
+        current.rows.noteConsumed(request.uuidString)
+        current.rows.append(ChatMessage(role:"assistant",text:pending,interrupted:true,model:routeModel,delivery:.init(requestID:request.uuidString,initiated:false,consumed:true)))
     }
     // Build the same bounded text projection used on the wire, including on regeneration.
     private func recentRows(regenerating: Bool)->[ChatMessage] {
@@ -308,8 +350,9 @@ struct QuickStopWatch:Identifiable {
         }
         if usesComposer { failed = nil; failedImages = [] }
         let token = requestID ?? UUID(); run = token
+        current.routePreference=activePreference;activeRoute=activePreference
         busy = true; error = nil; status = "正在思考…"
-        defer { if run == token { busy = false; pending = ""; status = ""; sid = nil; activeClient=nil } }
+        defer { if run == token { busy = false; pending = ""; status = ""; sid = nil; activeClient=nil;activeRoute=nil } }
         let server = app.serverURL, session = current.id, client = app.client, login = app.client.cookie
         func scopeIsCurrent() -> Bool {
             app.authenticated && !app.locked && app.serverURL == server && app.client.cookie == login &&
@@ -393,6 +436,12 @@ struct QuickStopWatch:Identifiable {
                 case "status": status = activityLabel(ev.stage)
                 case "delta": if ev.reasoning != true,let text=ev.text,!text.isEmpty {
                     outbound.delivery?.consumed=true; current.rows.noteConsumed(token.uuidString)
+                    // Actual streamed text proves this recipient received the turn.
+                    // Keep the cross-provider privacy fence even if the user stops or the connection fails.
+                    if original==nil {
+                        current.lastProvider=route;current.lastProviderEndpointHash=target.endpointHash
+                        if wantsOnlyNew || missingFloor {current.historyFloor=outbound.id}
+                    }
                     pending += text; status = ""
                 }
                 case "tool":
@@ -425,6 +474,9 @@ struct QuickStopWatch:Identifiable {
                 if let code=(error as? APIError)?.statusCode,[400,403,404,413,422].contains(code) {serverRejected=true}
                 self.error=nexusStreamTransportError(error)
             }
+        }
+        if token==run,scopeIsCurrent(),error != nil,original==nil {
+            retainInterruptedReply(request:token,routeModel:selection)
         }
         if token==run,scopeIsCurrent(),messagePostAttempted,error != nil,!serverRejected,let remote=sid,let cookie=login {
             // Lost responses cannot be treated as not sent. Query the exact receipt;
@@ -586,7 +638,7 @@ struct QuickChat: View {
         NexusReplyReader.shared.stop()
     }
     private func setEffort(_ strength:String) {
-        q.effort=strength
+        q.selectRoute(provider:q.provider,model:q.model,effort:strength)
         var prefs=ModelPreferences.load()
         prefs.select(ModelIdentity(provider:q.provider,model:q.model),effort:strength,dot:false);prefs.save()
     }
@@ -723,11 +775,15 @@ struct QuickChat: View {
                     let prefs = ModelPreferences.load()
                     if let saved = prefs.quickChoice {
                         if let p = model.providers.first(where:{$0.id == saved.provider && $0.isConfigured && $0.isEnabled && ($0.models ?? []).contains(saved.model)}) {
-                            q.provider = p.id; q.model = saved.model; q.effort = saved.effort
+                            q.selectRoute(provider:p.id,model:saved.model,effort:saved.effort)
                         } else { q.error = "上次选择的供应商或模型不可用，请重新选择，不会自动切换收费渠道。" }
                     } else if let p = model.providers.first(where:{$0.isConfigured && $0.isEnabled && $0.models?.isEmpty == false}) {
-                        q.provider = p.id; q.model = p.selected_model ?? p.models?.first ?? ""
+                        let validModel=p.selected_model.flatMap{(p.models ?? []).contains($0) ? $0:nil} ?? p.models?.first ?? ""
+                        q.selectRoute(provider:p.id,model:validModel,effort:"")
                     }
+                }
+                if !q.model.isEmpty,!(model.providers.contains(where:{$0.id==q.provider && $0.isConfigured && $0.isEnabled && ($0.models ?? []).contains(q.model)})) {
+                    q.error="此对话上次使用的模型当前不可用，未自动切换收费渠道。"
                 }
                 typealias Caps = [String:[String:[String]]]
                 q.caps = (try? await model.client.decode(Caps.self,path:"api/providers/capabilities")) ?? [:]
@@ -739,8 +795,14 @@ struct QuickChat: View {
         HStack {
             Button { model.drawerOpen=true } label: { Image(systemName:"line.3.horizontal").frame(width:44,height:44).contentShape(Rectangle()).nexusControlGlass() }.accessibilityLabel("短对话记录").accessibilityIdentifier("home.history")
             if currentPermits {
-                Text(q.current.temporary ? "临时对话" : (q.provider.isEmpty ? "天枢" : model.providerName(q.provider)))
-                    .font(.headline).lineLimit(1).truncationMode(.tail)
+                Button { Haptics.tick();picker=true } label:{
+                    HStack(spacing:4) {
+                        Text(q.current.temporary ? "临时对话" : (q.model.isEmpty ? "天枢" : (ModelPreferences.load().alias(q.provider,q.model) ?? shortModel(q.model))))
+                            .font(.headline).lineLimit(1).truncationMode(.middle)
+                        Image(systemName:"chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    }.frame(minHeight:44).contentShape(Rectangle())
+                }.disabled(q.busy).accessibilityLabel("当前模型："+(q.model.isEmpty ? "未选择":q.model))
+                  .accessibilityIdentifier("home.model").accessibilityHint("选择模型与推理强度")
             }
             Spacer(minLength:0)
             if currentPermits {
@@ -797,6 +859,10 @@ struct QuickChat: View {
                     }
                     Button("临时对话（不保存本机记录）") { q.change(QuickThread(temporary:true)) }.disabled(q.busy)
                     Button("清除本机短对话历史",role:.destructive) { editOrigin = actionOrigin; confirmClearHistory = editOrigin != nil }.disabled(q.busy || ([q.current] + q.history).contains { !q.privacyPermits($0) })
+                    if currentPermits {
+                        Button("共享权限"){openShared()}.disabled(q.busy || q.model.isEmpty).accessibilityIdentifier("home.shared")
+                        Button("关联 GitHub 项目"){git=true}.disabled(q.busy)
+                    }
                     Button("模型同题对比") { compareModels=true }.disabled(q.busy)
                     Button("设置") { model.showSettings = true }
                 } label: { Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityIdentifier("home.more")
@@ -868,12 +934,11 @@ struct QuickChat: View {
                     Label(mention.label, systemImage:mention.kind == "skill" ? "sparkles":"at")
                 }.font(.caption).padding(.horizontal).disabled(q.busy || q.model.isEmpty)
             }
-            composerTools
             #if os(iOS)
             ChatInput(text:$q.current.draft,streaming:q.busy,hasFiles:!q.images.isEmpty,image:{photoTicket=ticket();album=photoTicket != nil},file:{fileTicket=ticket();importing=fileTicket != nil},camera:{
                 guard let t = ticket() else { return }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) { cameraTicket=t;camera=true } else { q.error="相机不可用" }
-            },skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},microphone:{speechTicket=ticket();dictating=speechTicket != nil},dictationScope:inlineScope,promptText:remoteConfig.chatPlaceholder,pasteImage:{ guard let t=ticket() else {return}; if let image = UIPasteboard.general.image { add(image,origin:t) } else { q.error = "剪贴板没有图片" } },submit:submit)
+            },skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},microphone:{speechTicket=ticket();dictating=speechTicket != nil},dictationScope:inlineScope,promptText:remoteConfig.chatPlaceholder,modelPicker:{picker=true},pasteImage:{ guard let t=ticket() else {return}; if let image = UIPasteboard.general.image { add(image,origin:t) } else { q.error = "剪贴板没有图片" } },submit:submit)
                 .photosPicker(isPresented:$album,selection:$photo,matching:.images)
                 .onChange(of:photo) { item in
                     guard let item, let origin = photoTicket, accepts(origin) else { return }
@@ -893,37 +958,9 @@ struct QuickChat: View {
                 .sheet(isPresented:$camera) { [origin=cameraTicket] in NexusCameraPicker { image in guard origin == cameraTicket, accepts(origin) else { return }; add(image,origin:origin); cameraTicket=nil } }
                 .sheet(isPresented:$dictating) { [origin=speechTicket] in NexusDictationSheet(startInRawMode:true) { words in guard origin == speechTicket, accepts(origin) else { return }; speechTicket=nil; q.current.draft += words } }
             #else
-            ChatInput(text:$q.current.draft,streaming:q.busy,skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},promptText:remoteConfig.chatPlaceholder,submit:submit)
+            ChatInput(text:$q.current.draft,streaming:q.busy,skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},promptText:remoteConfig.chatPlaceholder,modelPicker:{picker=true},submit:submit)
             #endif
         }.padding(.top,5).padding(.bottom,3)
-    }
-    private var composerTools:some View {
-            HStack(spacing:4) {
-            Group {
-                Button { Haptics.tick(); picker = true } label: {
-                    HStack(spacing:5) {
-                        Text(q.model.isEmpty ? "选择模型" : (ModelPreferences.load().alias(q.provider,q.model) ?? shortModel(q.model)))
-                            .font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                        Image(systemName:"chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                    }.padding(.horizontal,6).frame(minWidth:60,minHeight:44).contentShape(Capsule())
-                }.disabled(q.busy).accessibilityIdentifier("home.model")
-                 .accessibilityHint("选择模型和推理强度")
-            }
-            if let pair=NexusBinaryReasoning(q.caps[q.provider]?[q.model] ?? []) {
-                NexusBinaryReasoningControl(pair:pair,value:q.effort,compact:true,change:setEffort).disabled(q.busy)
-            } else if !(q.caps[q.provider]?[q.model] ?? []).isEmpty {
-                Menu {
-                    ForEach([""] + (q.caps[q.provider]?[q.model] ?? []).filter{!$0.isEmpty},id:\.self) { strength in
-                        Button {setEffort(strength)} label: { Label(effortName(strength),systemImage:q.effort == strength ? "checkmark.circle.fill" : "circle") }
-                    }
-                } label: { Text(label).font(.caption).foregroundStyle(.secondary).frame(minHeight:44) }
-                    .disabled(q.busy).accessibilityLabel("当前推理强度 "+label)
-            }
-            Spacer(minLength:0)
-            Button { openShared() } label: { Image(systemName:"lock.doc").frame(width:44,height:44).contentShape(Rectangle()) }.disabled(q.busy || q.model.isEmpty).accessibilityLabel("共享权限").accessibilityIdentifier("home.shared")
-            Button { git = true } label: { Image(systemName:"folder.badge.plus").frame(width:44,height:44).contentShape(Rectangle()) }.accessibilityLabel("关联 GitHub 项目")
-            }.buttonStyle(.plain).padding(.horizontal,18)
-            .foregroundStyle(Color.nexusTextSecondary)
     }
     #if os(iOS)
     private func appendPhoto(_ data:Data, origin:InputTicket?) {

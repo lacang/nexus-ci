@@ -74,7 +74,7 @@ struct ChatDrawer: View {
                     row("Dot","sparkles",active:model.selectedTab == .dot && !model.quick && !model.showNativeWorkbench && !model.showFeatureHub){
                         model.showFeatureHub=false;model.showDSHWebHub=false;model.selectedTab = .dot
                     }
-                    row("工作台","terminal",active:model.showNativeWorkbench){model.openNativeWorkbench()}
+                    row("Agent","terminal",active:model.showNativeWorkbench){model.openNativeWorkbench()}
                     row("更多","circle.grid.2x2.fill",active:model.showFeatureHub){model.openFeatureHub()}
                     HStack {
                         Text("聊天").font(.headline).padding(.leading,12)
@@ -787,6 +787,7 @@ struct ConversationFeed: View {
     @State private var previousCount = 0
     @State private var viewportID = UUID()
     @State private var memoryGeneration = 0
+    @State private var appliedScrollTarget:UUID?
     @GestureState private var readingDragActive = false
 
     private var tailMarker: String {
@@ -827,6 +828,15 @@ struct ConversationFeed: View {
             proxy.scrollTo(visualID(index), anchor: .top)
         } else { following = true; proxy.scrollTo("bottom", anchor: .bottom) }
     }
+    @discardableResult private func applyScrollTarget(_ proxy:ScrollViewProxy,animated:Bool)->Bool {
+        guard let target=scrollTarget,appliedScrollTarget != target,
+              let index=messages.firstIndex(where:{$0.id==target}) else{return false}
+        appliedScrollTarget=target;following=false
+        withAnimation(animated && !reduceMotion && !reduceAppMotion ? .easeOut(duration:0.20):nil) {
+            proxy.scrollTo(visualID(index),anchor:.center)
+        }
+        return true
+    }
     private func followLiveTail(_ proxy:ScrollViewProxy) {
         guard following, !readingDragActive, !restorationPending || messages.isEmpty else { return }
         proxy.scrollTo("bottom",anchor:.bottom)
@@ -866,6 +876,17 @@ struct ConversationFeed: View {
         if messages.indices.contains(index) {
             let message=messages[index]
             VStack(alignment:message.role=="user" ? .trailing:.leading,spacing:4) {
+                if message.role=="assistant",!message.interrupted,message.publicReceipt==nil,
+                   let model=receiptModel,let context=receiptContext,!context.provider,
+                   ["hermes","dsh"].contains(context.scope),
+                   let evidence=message.delivery,evidence.consumed,
+                   UUID(uuidString:evidence.requestID) != nil,
+                   model.chatPrivacyPermits(context.scope,context.privacySession ?? context.session) {
+                    // An assistant row can expose only its own positively associated request.
+                    // Never infer association from the nearest timestamp or a session aggregate.
+                    NexusTracePanel(model:model,scope:context.scope,session:context.session,
+                                    requestID:evidence.requestID,active:false,compact:true)
+                }
                 ChatMessageBubble(message:message,onAttachment:attachment,onEditUserMessage:onEditUserMessage,
                                   ratingKey:NexusLocalRatings.key(session:conversationKey,index:index,message:message),onSaveReply:onSaveReply)
                 if dotGeometry != nil, index == messages.count-1, !streaming,
@@ -900,10 +921,6 @@ struct ConversationFeed: View {
                                                            value: FeedGeometry(rows: [.init(index: index, minY: frame.minY, maxY: frame.maxY)]))
                                 }.allowsHitTesting(false)
                             }
-                    }
-                    if let model=receiptModel,let context=receiptContext,!context.provider,
-                       context.scope == "dsh",!messages.isEmpty {
-                        NexusTracePanel(model:model,scope:context.scope,session:context.session,active:streaming)
                     }
                     Color.clear.frame(height: 2).id("bottom")
                         .background {
@@ -956,18 +973,24 @@ struct ConversationFeed: View {
                     }.buttonStyle(NexusPressStyle()).accessibilityLabel("回到最新消息").accessibilityIdentifier("chat.latest").padding(.bottom, 10)
                 }
             }
-            .onAppear {
-                restore(proxy)
-                if let target=scrollTarget,let index=messages.firstIndex(where:{$0.id==target}) {
-                    following=false;proxy.scrollTo(visualID(index),anchor:.center)
+            .onChange(of: readingDragActive) { active in
+                // An interactive keyboard drag may leave the content position unchanged.
+                // Restore live-tail following only if the measured end remains visible.
+                if !active && atEnd && !restorationPending {
+                    following=true
+                    if let key=conversationKey { ConversationScrollMemory.remove(key) }
                 }
             }
-            .onChange(of: conversationKey) { _ in
-                restorationPending = true; following = true; previousTail = ""; previousCount = 0
+            .onAppear {
                 restore(proxy)
+                applyScrollTarget(proxy,animated:false)
+            }
+            .onChange(of: conversationKey) { _ in
+                restorationPending = true; following = true; atEnd = true; previousTail = ""; previousCount = 0;appliedScrollTarget=nil
+                restore(proxy);applyScrollTarget(proxy,animated:false)
             }
             .onChange(of: tailMarker) { marker in
-                if restorationPending { restore(proxy); return }
+                if restorationPending { restore(proxy);applyScrollTarget(proxy,animated:false); return }
                 // A server refresh that merely replaces transient UUIDs does not
                 // count as a new outbound message or reset a reading position.
                 if marker != previousTail && messages.count > previousCount && messages.last?.role == "user" {
@@ -979,14 +1002,14 @@ struct ConversationFeed: View {
                     }
                 }
                 previousTail = marker; previousCount = messages.count
+                if applyScrollTarget(proxy,animated:false){return}
                 if following && !readingDragActive {
                     withAnimation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration:0.23)) {proxy.scrollTo("bottom",anchor:.bottom)}
                 }
             }
             .onChange(of: scrollTarget) { target in
-                guard let target, let index = messages.firstIndex(where: { $0.id == target }) else { return }
-                following = false
-                withAnimation((reduceMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.20)) { proxy.scrollTo(visualID(index), anchor: .center) }
+                if target==nil {appliedScrollTarget=nil;return}
+                applyScrollTarget(proxy,animated:true)
             }
             // Tool/status-only SSE updates can grow the tail even while
             // pending text is unchanged. Respect the reader's saved/history
