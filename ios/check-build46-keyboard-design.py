@@ -47,7 +47,7 @@ checks = {
     "quick chat does not nest another glass around composer": ".nexusControlGlass(" not in quick_composer and "composerTools" in quick_composer and quick_composer.index("composerTools") < quick_composer.index("ChatInput("),
     "plain paper across dock and app": "Color.chatPaper.ignoresSafeArea()" in root and ".background(Color.chatPaper)" in dock and "Color.chatPaper" in glass,
     "dock one real native glass with gesture motion": "GlassEffectContainer" in dock and ".glassEffect(.regular" in dock and "NexusDockGlassMotion" in dock,
-    "selected dock capsule neutral fallback": "Capsule().fill(Color.chatFill)" in dock and "nexusAccent.opacity(0.14)" not in dock,
+    "selected dock capsule neutral fallback": "Capsule().fill(selectionColor)" in dock and "selectionWidth" in dock and "selectionHeight" in dock and "nexusAccent.opacity(0.14)" not in dock,
     "drawer is plain surface rather than decorative glass": ".nexusControlGlass(radius: 0" not in root,
     "feature tiles no full-glass card": ".nexusGlass(" not in tile and "contentShape(Rectangle())" in tile,
     "shared surface/List keyboard policy": "scrollDismissesKeyboard(.interactively)" in glass and design.count(".scrollDismissesKeyboard(.interactively)") >= 2,

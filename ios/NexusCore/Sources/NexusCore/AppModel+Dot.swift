@@ -291,8 +291,9 @@ extension AppModel {
                     let final = [ev.text, ev.messageText, dotPendingText].compactMap { $0 }.first(where: { !$0.isEmpty }) ?? ""
                     if !final.isEmpty {
                         finished = true
-                        dotMessages.noteConsumed(run.uuidString)
-                        dotMessages.append(ChatMessage(role: "assistant", text: final, model: ev.messageModel, delivery:.init(requestID:run.uuidString,initiated:false,consumed:true)))
+                        let rejected=NexusDotFailureNotice.matches(final)
+                        if !rejected {dotMessages.noteConsumed(run.uuidString)}
+                        dotMessages.append(ChatMessage(role: "assistant", text: final, model: ev.messageModel, delivery:.init(requestID:run.uuidString,initiated:false,consumed:!rejected)))
                     }
                 case "error":
                     streamError = ev.messageText ?? ev.text ?? "运行失败"

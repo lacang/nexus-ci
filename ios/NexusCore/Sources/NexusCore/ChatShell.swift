@@ -145,6 +145,9 @@ struct ChatRootView: View {
     @State private var showFaceStudio = false
     @State private var showActivity = false
     @State private var showProviders = false
+    @State private var showSessionTrace = false
+    @State private var traceOrigin: [String]?
+    @State private var traceLogin: String?
     #if os(iOS)
     @State private var showDotVoiceEntry = false
     @State private var classicVoiceContext:[String]?
@@ -259,9 +262,9 @@ struct ChatRootView: View {
                     }
                 }
             }
-            .background(NexusSharedBackdrop(followPersona: dot))
+            .background { if dot { NexusDotSurface.paper } else { NexusSharedBackdrop(followPersona: false) } }
             .onChange(of: currentPermits) { allowed in
-                if !allowed { findChat = false; showFiles = false; rename = false; renameValue = ""; showBriefing = false; showFaceStudio = false; showActivity = false; archive = false; model.showChatHistory = false }
+                if !allowed { findChat = false; showFiles = false; rename = false; renameValue = ""; showBriefing = false; showFaceStudio = false; showActivity = false; showSessionTrace = false; archive = false; model.showChatHistory = false }
             }
             .navigationDestination(isPresented: $showBriefing) { DotView(model: model).nexusVisibleNavigationBar() }
             .navigationDestination(isPresented: $showActivity) {
@@ -301,6 +304,19 @@ struct ChatRootView: View {
                     guard finderAllowed, currentMessages.contains(where: { $0.id == id }) else { return }
                     findTarget = id; findChat = false
                 }
+            }
+            .sheet(isPresented: $showSessionTrace) {
+                if currentPermits, traceOrigin == findContext, traceLogin == model.cookie,
+                   let sid = currentID, dot || model.selectedEngine == .hermes {
+                    NavigationStack {
+                        ScrollView {
+                            NexusTracePanel(model:model,scope:"hermes",session:sid,active:busy)
+                                .padding()
+                        }.scrollDismissesKeyboard(.interactively)
+                         .navigationTitle("工具执行记录")
+                         .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { showSessionTrace=false } } }
+                    }
+                } else { Text("会话已切换或不可访问") }
             }
             .sheet(isPresented: $showFiles) {
                 if let origin=filesOrigin, let login=filesLogin, login==model.cookie, origin==findContext,
@@ -543,6 +559,9 @@ struct ChatRootView: View {
                 }
             }
             if currentID != nil && currentPermits {
+                if dot || model.selectedEngine == .hermes {
+                    Button { traceOrigin=findContext; traceLogin=model.cookie; showSessionTrace=traceOrigin != nil } label:{Label("工具执行记录",systemImage:"list.bullet")}
+                }
                 Button { actionOrigin = findContext; renameValue = ""; rename = actionOrigin != nil } label: { Label("重命名", systemImage: "pencil") }.disabled(busy)
                 if !currentMessages.isEmpty {
                     ShareLink(item: currentMessages.map { ($0.role == "user" ? "我：" : "回复：") + $0.text }.joined(separator: "\n\n")) { Label("分享会话", systemImage: "square.and.arrow.up") }
@@ -794,7 +813,7 @@ struct ConversationFeed: View {
     private func confirmedReply(_ index:Int)->Bool {
         guard let evidence=messages[index].delivery else{return false}
         return messages.dropFirst(index+1).contains { row in
-            row.role=="assistant" && !row.interrupted && !row.text.isEmpty &&
+            row.role=="assistant" && !row.interrupted && !row.text.isEmpty && !NexusDotFailureNotice.matches(row.text) &&
             row.delivery?.consumed==true && row.delivery?.sameRequest(evidence.requestID)==true
         }
     }
@@ -849,6 +868,11 @@ struct ConversationFeed: View {
             VStack(alignment:message.role=="user" ? .trailing:.leading,spacing:4) {
                 ChatMessageBubble(message:message,onAttachment:attachment,onEditUserMessage:onEditUserMessage,
                                   ratingKey:NexusLocalRatings.key(session:conversationKey,index:index,message:message),onSaveReply:onSaveReply)
+                if dotGeometry != nil, index == messages.count-1, !streaming,
+                   let edit=onEditUserMessage, let original=NexusDotFailureNotice.retryDraft(messages:messages,index:index) {
+                    Button { edit(original) } label:{Label("核对后重新编辑",systemImage:"square.and.pencil").font(.footnote)}
+                        .accessibilityHint("仅恢复原文字草稿，不会重复执行或自动发送")
+                }
                 if message.role=="user" {
                     NexusDeliveryReceiptRow(evidence:message.delivery,model:receiptModel,context:receiptContext,
                                             live:index==latestUserIndex,confirmedReply:confirmedReply(index),onReceipt:rememberReceipt)
@@ -878,7 +902,7 @@ struct ConversationFeed: View {
                             }
                     }
                     if let model=receiptModel,let context=receiptContext,!context.provider,
-                       ["hermes","dsh"].contains(context.scope),!messages.isEmpty {
+                       context.scope == "dsh",!messages.isEmpty {
                         NexusTracePanel(model:model,scope:context.scope,session:context.session,active:streaming)
                     }
                     Color.clear.frame(height: 2).id("bottom")
@@ -987,6 +1011,9 @@ struct ConversationFeed: View {
     var microphone: (() -> Void)? = nil // explicit raw recording only
     var dictationScope: (() -> NexusComposerScope?)? = nil
     var promptText: String = "有问题随便问"
+    var dotCompact = false
+    var attachmentTray: AnyView? = nil
+    var modelPicker: (() -> Void)? = nil
     @FocusState private var inputFocused:Bool
     #if os(iOS)
     @StateObject private var inlineDictation=NexusInlineDictation()
@@ -1015,7 +1042,7 @@ struct ConversationFeed: View {
         return false
         #endif
     }
-    private var composerExpanded:Bool {inputFocused || lineBucket>1 || dynamicTypeSize.isAccessibilitySize || voiceInputActive}
+    private var composerExpanded:Bool {(!dotCompact && inputFocused) || lineBucket>1 || dynamicTypeSize.isAccessibilitySize || voiceInputActive}
     private var showInlineMicrophone:Bool {
         #if os(iOS)
         return !inlineDictation.engaged && !streaming && dictationScope?() != nil
@@ -1046,7 +1073,8 @@ struct ConversationFeed: View {
     var body: some View {
         NexusComposerOneGlass(expanded:composerExpanded,fallbackInset:density.composerInset) {
             VStack(spacing:3) {
-                NexusComposerLayout(expanded:composerExpanded) {
+                if let attachmentTray { attachmentTray }
+                NexusComposerLayout(expanded:composerExpanded,compact:dotCompact) {
                     attachmentControl.disabled(voiceInputActive)
                     messageField
                     trailingControls
@@ -1090,7 +1118,7 @@ struct ConversationFeed: View {
     // A text-only provider can still expose real skills/connectors. Do not
     // require both media pickers just to make these actions reachable.
     private var hasAttachmentActions: Bool {
-        camera != nil || image != nil || file != nil || skills != nil || connectors != nil || pasteImage != nil || microphone != nil || dictationScope != nil
+        camera != nil || image != nil || file != nil || skills != nil || connectors != nil || pasteImage != nil || microphone != nil || dictationScope != nil || modelPicker != nil
     }
 
     @ViewBuilder private var attachmentControl: some View {
@@ -1099,6 +1127,7 @@ struct ConversationFeed: View {
                 if let camera { Button(action: camera) { Label("相机", systemImage: "camera") } }
                 if let image { Button(action: image) { Label("照片", systemImage: "photo") } }
                 if let file { Button(action: file) { Label("文件", systemImage: "paperclip") } }
+                if let modelPicker {Button(action:modelPicker) {Label("模型与推理强度",systemImage:"slider.horizontal.3")} }
                 if let skills { Button(action: skills) { Label("技能", systemImage: "puzzlepiece.extension") } }
                 if let connectors { Button(action: connectors) { Label("连接器", systemImage: "point.3.connected.trianglepath.dotted") } }
                 if let pasteImage { Button(action: pasteImage) { Label("粘贴图片", systemImage: "doc.on.clipboard") } }
@@ -1109,7 +1138,7 @@ struct ConversationFeed: View {
                 Button { expandedEditor = true } label: { Label("展开编辑器", systemImage: "arrow.up.left.and.arrow.down.right") }
             } label: {
                 NexusControlIcon(symbol: "plus", size: 22)
-                    .frame(width: 48, height: 48).contentShape(Rectangle())
+                    .frame(width: dotCompact ? 44:48, height: dotCompact ? 44:48).contentShape(Rectangle())
             }.accessibilityLabel("附件和工具").accessibilityIdentifier("composer.attach")
         } else {
             Button { expandedEditor = true } label: {
@@ -1133,13 +1162,13 @@ struct ConversationFeed: View {
             #else
             editableField
             #endif
-        }.frame(minHeight:48)
+        }.frame(minHeight:dotCompact ? 44:48)
     }
 
     private var trailingControls:some View {
         HStack(spacing:0){
             #if os(iOS)
-            if showInlineMicrophone {
+            if showInlineMicrophone && (!dotCompact || !ready) {
                 Button(action:openInline){NexusControlIcon(symbol:"mic")
                     .frame(minWidth:44,minHeight:44).contentShape(Rectangle())}
                     .accessibilityLabel("开始内联听写").accessibilityIdentifier("composer.mic")
@@ -1153,6 +1182,7 @@ struct ConversationFeed: View {
         TextField(promptText, text: $text, prompt: Text(promptText).foregroundColor(Color.nexusTextSecondary), axis:.vertical)
             .focused($inputFocused)
             .textFieldStyle(.plain).font(draftFont).lineLimit(1...7)
+            .multilineTextAlignment(dotCompact && text.isEmpty ? .center:.leading)
             .padding(.horizontal,composerExpanded ? 12:2).padding(.vertical,10).accessibilityIdentifier("composer.text")
     }
 
@@ -1162,7 +1192,7 @@ struct ConversationFeed: View {
                 .foregroundStyle(streaming ? Color.white : (ready ? Color.nexusOnAccent:Color.nexusTextSecondary))
                 .frame(width:34,height:34)
                 .background(streaming ? Color.nexusDanger : (ready ? Color.nexusUserBubble:Color.clear),in:Circle())
-                .frame(width:48,height:48).contentShape(Rectangle())
+                .frame(width:dotCompact ? 44:48,height:dotCompact ? 44:48).contentShape(Rectangle())
         }
         .disabled(!ready).accessibilityLabel(streaming ? "停止生成" : "发送")
         .accessibilityIdentifier(streaming ? "composer.stop" : "composer.send")
@@ -1217,36 +1247,6 @@ private struct DotInput: View {
         VStack(alignment: .leading, spacing: 0) {
             if let error { Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
             if loading { ProgressView().padding(.horizontal) }
-            if !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(Array(model.dotPhotos.enumerated()), id: \.offset) { index, data in
-                            if let ui = UIImage(data: data) {
-                                Button { model.dotPhotos.remove(at: index) } label: {
-                                    Image(uiImage: ui).resizable().scaledToFill().frame(width: 62, height: 62)
-                                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                                        .overlay(alignment: .topTrailing) { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.multicolor) }
-                                }.accessibilityLabel("移除图片").buttonStyle(NexusPressStyle())
-                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                            }
-                        }
-                        ForEach(model.dotFiles) { file in
-                            Button { model.dotFiles.removeAll { $0.id == file.id } } label: {
-                                Label(file.name, systemImage: "xmark.circle").font(.footnote).padding(10)
-                                    .background(Capsule().fill(Color.chatFill))
-                            }.buttonStyle(NexusPressStyle()).transition(.opacity.combined(with: .scale(scale: 0.96)))
-                        }
-                    }.padding(.horizontal)
-                }
-                .transition(.opacity)
-            }
-            Button { showModelPanel = true } label: {
-                HStack { Text(model.dotRoute.label).font(.subheadline.weight(.semibold)).lineLimit(1); Image(systemName:"chevron.down").font(.caption2) }
-                    .padding(.horizontal,20).frame(minHeight:44).contentShape(Rectangle())
-                    .nexusControlGlass(radius: 22)
-            }.buttonStyle(NexusPressStyle()).disabled(model.dotStreaming || model.dotPreparing)
-            .accessibilityIdentifier("dot.model")
-            .sheet(isPresented:$showModelPanel) { ModelPanel(model:model,dot:true,choice:model.dotRoute) }
             ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing,
                       hasFiles: !model.dotFiles.isEmpty || !model.dotPhotos.isEmpty,
                       image: { guard let scope=mediaScope() else{return};dotMediaScope=scope;error=nil;showPhoto=true }, file: {guard let scope=mediaScope() else{return};dotMediaScope=scope;error=nil;showFile=true },
@@ -1254,13 +1254,15 @@ private struct DotInput: View {
                           if UIImagePickerController.isSourceTypeAvailable(.camera),let scope=mediaScope() {dotMediaScope=scope; showCamera=true}
                           else { error = "相机不可用" }
                       }, skills: { showSkills = true }, microphone: openDictation, dictationScope:composerScope,
-                      pasteImage: {
+                      promptText:"给 Dot 发消息",dotCompact:true,attachmentTray:mediaTray,
+                      modelPicker:{showModelPanel=true},pasteImage: {
                           guard model.dotPhotos.count < 4 else { error = "每次最多选择四张图片。"; return }
                           if let pasted = UIPasteboard.general.image, let data = pasted.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) {
                               model.dotPhotos.append(jpeg); error = nil
                           } else { error = "剪贴板中没有可读取的图片。" }
                       }, submit: submit)
                 .disabled(loading && !model.dotStreaming && !model.dotPreparing)
+                .sheet(isPresented:$showModelPanel) { ModelPanel(model:model,dot:true,choice:model.dotRoute) }
         }
         .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.16), value: model.dotPhotos.count)
         .animation((reduceMotion || reduceAppMotion) ? nil : .easeInOut(duration: 0.16), value: model.dotFiles.count)
@@ -1300,7 +1302,7 @@ private struct DotInput: View {
         }
         .photosPicker(isPresented: $showPhoto, selection: $photo, matching: .images)
         .onChange(of: photo) { item in
-            guard let item,let origin=dotMediaScope,origin==composerScope() else{return}
+            guard let item,let origin=dotMediaScope,origin==mediaScope() else{return}
             guard model.dotPhotos.count < 4 else { error = "每次最多选择四张图片。"; photo = nil; return }
             loading = true
             let sid = model.dotSessionId
@@ -1328,10 +1330,38 @@ private struct DotInput: View {
             model.dotFiles.append(PendingAttachment(name: name, mimeType: nexusMimeType(forFileName: name), data: data))
         }
         #else
-        ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing, submit: submit)
+        ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing,promptText:"给 Dot 发消息",dotCompact:true, submit: submit)
         #endif
     }
     #if os(iOS)
+    private var mediaTray:AnyView? {
+        guard !model.dotPhotos.isEmpty || !model.dotFiles.isEmpty else{return nil}
+        return AnyView(ScrollView(.horizontal,showsIndicators:false) {
+            HStack(spacing:8) {
+                ForEach(Array(model.dotPhotos.enumerated()),id:\.offset) { index,data in
+                    if let ui=UIImage(data:data) {
+                        Image(uiImage:ui).resizable().scaledToFill().frame(width:108,height:108)
+                            .clipShape(RoundedRectangle(cornerRadius:12))
+                            .overlay(alignment:.topTrailing) {
+                                Button {
+                                    if !model.dotStreaming && !model.dotPreparing && model.dotPhotos.indices.contains(index) { model.dotPhotos.remove(at:index) }
+                                } label:{
+                                    Image(systemName:"xmark.circle.fill").font(.title2)
+                                        .symbolRenderingMode(.palette).foregroundStyle(.white,.black.opacity(0.72))
+                                        .frame(width:44,height:44)
+                                }.accessibilityLabel("移除图片 \(index+1)")
+                            }
+                    }
+                }
+                ForEach(model.dotFiles) { file in
+                    Button { if !model.dotStreaming && !model.dotPreparing { model.dotFiles.removeAll{$0.id==file.id} } } label:{
+                        Label(file.name,systemImage:"xmark.circle").lineLimit(2).font(.footnote)
+                            .padding(10).background(Capsule().fill(Color.chatFill))
+                    }.accessibilityLabel("移除文件 "+file.name)
+                }
+            }.padding(.horizontal,7).padding(.top,7)
+        })
+    }
     // Fail closed: only advertise audio for the exact authenticated session
     // after its attachment endpoint acknowledges the extension. A missing list,
     // network error, logout, or session switch leaves text dictation available.

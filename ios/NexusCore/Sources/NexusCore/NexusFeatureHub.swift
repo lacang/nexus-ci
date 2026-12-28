@@ -56,9 +56,40 @@ private struct NexusGlassSurface: ViewModifier {
     }
 }
 
+/// Measured from the user's 943×2048 reference screenshot, in reference
+/// pixels. The conversion follows the actual content width (430pt on a
+/// matching Pro Max), not the exported screenshot's pixel density.
+struct NexusFeatureHubGeometry {
+    let availableWidth: CGFloat
+    let accessibility: Bool
+    var canvasWidth: CGFloat { max(1,min(560,availableWidth.isFinite ? availableWidth:393)) }
+    func points(_ referencePixels:CGFloat)->CGFloat { referencePixels*canvasWidth/943 }
+    var columnCount:Int { accessibility || canvasWidth < 300 ? 1:2 }
+    var cardMargin:CGFloat {points(52)}
+    var columnGap:CGFloat {points(36)}
+    var rowGap:CGFloat {points(36)}
+    var cardHeight:CGFloat {points(251)}
+    var cardRadius:CGFloat {points(42)}
+    var cardTitleInset:CGFloat {points(45)}
+    // A 34px glyph has a few pixels of typographic ascent before visible ink.
+    var titleTop:CGFloat {points(47)}
+    var titleSize:CGFloat {points(35)}
+    var iconSize:CGFloat {points(54)}
+    var iconBottomInset:CGFloat {points(47)}
+    var navMargin:CGFloat {points(41)}
+    var navDiameter:CGFloat {points(97)}
+    var navHitDiameter:CGFloat {max(44,navDiameter)}
+    var navToCardsGap:CGFloat {points(38)}
+    var searchMargin:CGFloat {points(50)}
+    var searchHeight:CGFloat {max(44,points(99))}
+    var searchBottomInset:CGFloat {points(10)}
+}
+
 struct NexusFeatureHub: View {
     @ObservedObject var model: AppModel
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
+    @ScaledMetric(relativeTo:.headline) private var titleScale:CGFloat=1
     @State private var arranging = false
     @State private var orderDraft: [Tool] = []
     @AppStorage("nexus.favoriteTools") private var favoritesRaw = ""
@@ -100,6 +131,22 @@ struct NexusFeatureHub: View {
             case .settings: return "gearshape"
             }
         }
+        // Distinct semantic colors follow the reference's small colored
+        // symbols rather than painting an identical accent tile behind each.
+        var accent:Color {
+            switch self {
+            case .documents:return .nexusDynamic(light:0xF8D65B,dark:0xFFE17A)
+            case .projects,.images:return .nexusDynamic(light:0x6CC5EC,dark:0x8CD9F7)
+            case .schedules:return .nexusDynamic(light:0x728EEC,dark:0x98AEF9)
+            case .skills:return .nexusDynamic(light:0x6ED68E,dark:0x92E6AA)
+            case .providers:return .nexusDynamic(light:0x60CDB0,dark:0x81E8CC)
+            case .search:return .nexusDynamic(light:0x53BBD0,dark:0x7DDBEF)
+            case .health:return .nexusDynamic(light:0xEB718D,dark:0xFF8EA4)
+            case .devices:return .nexusDynamic(light:0xA18BE9,dark:0xC3ADFF)
+            case .ops:return .nexusDynamic(light:0xEAA369,dark:0xFFC28B)
+            case .settings:return .nexusDynamic(light:0x9FA2AA,dark:0xBFC3CC)
+            }
+        }
         var detail: String {
             switch self {
             case .images: return "图像模板与创作"
@@ -139,7 +186,10 @@ struct NexusFeatureHub: View {
     private var ordered: [Tool] {
         let saved = orderRaw.split(separator: ",").compactMap { Tool(rawValue: String($0)) }
         var seen = Set<Tool>()
-        return (saved + available).filter { available.contains($0) && seen.insert($0).inserted }
+        // Existing user-set order always wins; new installs start with the
+        // document/project/image/schedule sequence in the reference.
+        let initial:[Tool]=[.documents,.projects,.images,.schedules,.skills,.providers,.search,.health,.devices,.ops,.settings]
+        return (saved + initial + available).filter { available.contains($0) && seen.insert($0).inserted }
     }
     private var results: [Tool] {
         let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -147,43 +197,50 @@ struct NexusFeatureHub: View {
             value.isEmpty || ($0.title + " " + $0.detail + " " + $0.keywords).localizedCaseInsensitiveContains(value)
         }
     }
-    private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 280 : 145), spacing: NexusSpace.md)]
+    private var visibleTools:[Tool] {
+        guard query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return results}
+        // Favorites stay first without inserting disruptive section headings.
+        return results.filter{favorites.contains($0)}+results.filter{!favorites.contains($0)}
     }
+    private let paper=Color.nexusDynamic(light:0xFBFBFB,dark:0x151517)
+    private let cardBorder=Color.nexusDynamic(light:0xE5E5E5,dark:0x37373B)
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: NexusSpace.lg) {
-                    if !results.isEmpty {
-                        let pinned = results.filter { favorites.contains($0) }
-                        if !pinned.isEmpty && query.isEmpty {
-                            SectionTitle("收藏")
-                            grid(pinned)
-                            SectionTitle("全部工具")
-                        } else if query.isEmpty {
-                            SectionTitle("常用工具")
+            GeometryReader { proxy in
+                let g=NexusFeatureHubGeometry(availableWidth:proxy.size.width,accessibility:dynamicTypeSize.isAccessibilitySize)
+                VStack(spacing:0) {
+                    header(g)
+                        .padding(.bottom,g.navToCardsGap)
+                    ScrollView {
+                        if visibleTools.isEmpty {
+                            EmptyStateView("没有匹配的工具", systemImage:"magnifyingglass",description:"换一个关键词重新搜索。")
+                                .padding(g.cardMargin)
+                        } else {
+                            grid(visibleTools,geometry:g)
+                                .padding(.horizontal,g.cardMargin)
+                                .padding(.bottom,g.rowGap)
                         }
-                        grid(query.isEmpty && !pinned.isEmpty ? results.filter { !favorites.contains($0) } : results)
-                    } else {
-                        EmptyStateView("没有匹配的工具", systemImage: "magnifyingglass", description: "换一个关键词重新搜索。")
                     }
-                }.padding(NexusSpace.lg)
-            }
-            .navigationTitle("功能中心")
-            .searchable(text: $query, prompt: "搜索工具")
-            .scrollDismissesKeyboard(.interactively)
-            #if os(iOS)
-            .scrollBounceBehavior(.always, axes:.vertical)
-            #endif
-            .background(NexusSharedBackdrop())
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        orderDraft = ordered; arranging = true
-                    } label: { NexusControlIcon(symbol: "slider.horizontal.3") }
-                    .accessibilityLabel("排序与收藏").accessibilityIdentifier("hub.arrange")
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .scrollDismissesKeyboard(.interactively)
+                    #if os(iOS)
+                    .scrollBounceBehavior(.always,axes:.vertical)
+                    #endif
+                    searchField(g)
+                        .padding(.horizontal,g.searchMargin)
+                        .padding(.bottom,g.searchBottomInset)
                 }
+                .frame(width:g.canvasWidth)
+                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
             }
+            .background(paper.ignoresSafeArea())
+            .accessibilityIdentifier("hub.root")
+            #if os(iOS)
+            // Only the hub's root replaces its navigation bar. Pushed tools
+            // explicitly restore native navigation so Back continues to work.
+            .toolbar(.hidden,for:.navigationBar)
+            #endif
             .sheet(isPresented: $arranging) {
                 NavigationStack {
                     List {
@@ -231,72 +288,142 @@ struct NexusFeatureHub: View {
         favoritesRaw = value.map(\.rawValue).sorted().joined(separator: ",")
         Haptics.success()
     }
-    private func grid(_ items: [Tool]) -> some View {
-        LazyVGrid(columns: columns, spacing: NexusSpace.md) {
+    private func arrangeTools() {
+        searchFocused=false
+        orderDraft=ordered;arranging=true
+    }
+    private func header(_ g:NexusFeatureHubGeometry)->some View {
+        HStack(spacing:0) {
+            Button {
+                searchFocused=false
+                model.drawerOpen=true
+            } label:{
+                Image(systemName:"line.3.horizontal").font(.system(size:g.points(43),weight:.medium))
+                    .foregroundStyle(Color.nexusTextPrimary)
+                    .frame(width:g.navDiameter,height:g.navDiameter)
+                    .nexusControlGlass(radius:g.navDiameter/2)
+                    .frame(width:g.navHitDiameter,height:g.navHitDiameter).contentShape(Rectangle())
+            }.accessibilityLabel("打开侧栏").accessibilityIdentifier("hub.drawer")
+            Spacer(minLength:0)
+            Button {
+                searchFocused=false
+                model.showSettings=true
+            } label:{
+                Image(systemName:"gearshape").font(.system(size:g.points(43),weight:.medium))
+                    .foregroundStyle(Color.nexusTextPrimary)
+                    .frame(width:g.navDiameter,height:g.navDiameter)
+                    .nexusControlGlass(radius:g.navDiameter/2)
+                    .frame(width:g.navHitDiameter,height:g.navHitDiameter).contentShape(Rectangle())
+            }.accessibilityLabel("设置").accessibilityIdentifier("hub.headerSettings")
+                .contextMenu { Button("排序与收藏",systemImage:"slider.horizontal.3",action:arrangeTools) }
+                .accessibilityAction(named:Text("排序与收藏"), arrangeTools)
+        }
+        .padding(.horizontal,g.navMargin)
+        .frame(height:g.navHitDiameter)
+        .buttonStyle(NexusPressStyle())
+    }
+    private func searchField(_ g:NexusFeatureHubGeometry)->some View {
+        HStack(spacing:0) {
+            Image(systemName:"magnifyingglass").font(.system(size:g.points(40),weight:.medium))
+                .foregroundStyle(Color.nexusTextPrimary)
+                .frame(width:max(44,g.points(100)),height:g.searchHeight)
+                .accessibilityHidden(true)
+            TextField("搜索",text:$query,prompt:Text("搜索").foregroundColor(Color.nexusTextSecondary))
+                .textFieldStyle(.plain).font(.system(size:g.points(38)))
+                .multilineTextAlignment(query.isEmpty ? .center:.leading)
+                .focused($searchFocused).submitLabel(.search)
+                .onSubmit {searchFocused=false}
+                .accessibilityLabel("搜索工具").accessibilityIdentifier("hub.search")
+            if query.isEmpty {
+                Color.clear.frame(width:max(44,g.points(100)),height:g.searchHeight)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            } else {
+                Button {query=""} label:{Image(systemName:"xmark.circle.fill")
+                    .foregroundStyle(Color.nexusTextSecondary)
+                    .frame(width:max(44,g.points(100)),height:g.searchHeight).contentShape(Rectangle())
+                }.accessibilityLabel("清空搜索").buttonStyle(NexusPressStyle())
+            }
+        }
+        .frame(height:g.searchHeight)
+        .nexusControlGlass(radius:g.searchHeight/2,interactive:false)
+    }
+    private func grid(_ items: [Tool],geometry g:NexusFeatureHubGeometry) -> some View {
+        let columns=Array(repeating:GridItem(.flexible(minimum:0),spacing:g.columnGap),count:g.columnCount)
+        return LazyVGrid(columns:columns,spacing:g.rowGap) {
             ForEach(items) { tool in
-                entry(tool)
+                entry(tool,geometry:g)
                     .contextMenu {
                         Button { toggleFavorite(tool) } label: {
                             Label(favorites.contains(tool) ? "取消收藏" : "收藏", systemImage: favorites.contains(tool) ? "star.slash" : "star")
                         }
+                        Button("排序与收藏",systemImage:"slider.horizontal.3",action:arrangeTools)
                     }
+                    .accessibilityAction(named:Text(favorites.contains(tool) ? "取消收藏":"收藏")){toggleFavorite(tool)}
             }
         }.buttonStyle(NexusPressStyle())
     }
-    @ViewBuilder private func entry(_ tool: Tool) -> some View {
+    @ViewBuilder private func entry(_ tool: Tool,geometry g:NexusFeatureHubGeometry) -> some View {
         switch tool {
         case .images:
-            NavigationLink { NexusImagesView(model: model) } label: { tile(tool) }
+            NavigationLink { NexusImagesView(model: model).nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }
         case .health:
-            NavigationLink { NexusHealthDashboardView() } label: { tile(tool) }.accessibilityIdentifier("hub.health")
+            NavigationLink { NexusHealthDashboardView().nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }.accessibilityIdentifier("hub.health")
         case .schedules:
-            NavigationLink { NexusSchedulesView(model: model) } label: { tile(tool) }
+            NavigationLink { NexusSchedulesView(model: model).nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }
         case .skills:
-            NavigationLink { NexusSkillsView(model: model) } label: { tile(tool) }
+            NavigationLink { NexusSkillsView(model: model).nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }
         case .projects:
-            Button { model.showFeatureHub = false; model.selectedTab = .projects } label: { tile(tool) }.accessibilityIdentifier("hub.projects")
+            Button { model.showFeatureHub = false; model.selectedTab = .projects } label: { tile(tool,geometry:g) }.accessibilityIdentifier("hub.projects")
         case .documents:
-            NavigationLink { NexusDocumentsView(model:model) } label:{tile(tool)}
+            NavigationLink { NexusDocumentsView(model:model).nexusVisibleNavigationBar() } label:{tile(tool,geometry:g)}
         case .search:
-            NavigationLink { NexusSearchView(model:model) } label:{tile(tool)}
+            NavigationLink { NexusSearchView(model:model).nexusVisibleNavigationBar() } label:{tile(tool,geometry:g)}
         case .devices:
-            Button { model.showFeatureHub = false; model.selectedTab = .devices } label: { tile(tool) }
+            Button { model.showFeatureHub = false; model.selectedTab = .devices } label: { tile(tool,geometry:g) }
         case .ops:
-            Button { model.presentOps(.attention) } label: { tile(tool) }
+            Button { model.presentOps(.attention) } label: { tile(tool,geometry:g) }
         case .providers:
-            NavigationLink { ProvidersView(model: model) } label: { tile(tool) }
+            NavigationLink { ProvidersView(model: model).nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }
         case .settings:
-            Button { model.showSettings = true } label: { tile(tool) }.accessibilityIdentifier("hub.settings")
+            Button { model.showSettings = true } label: { tile(tool,geometry:g) }.accessibilityIdentifier("hub.settings")
         }
     }
-    private func tile(_ tool: Tool) -> some View {
-        VStack(alignment: .leading, spacing: NexusSpace.sm) {
-            HStack {
-                Image(systemName: tool.icon).font(.system(size: 21, weight: .medium))
-                    .foregroundStyle(Color.nexusAccent)
-                    .frame(width: 42, height: 42)
-                    .background(Color.nexusAccent.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .accessibilityHidden(true)
-                Spacer(minLength: 0)
-                Image(systemName: favorites.contains(tool) ? "star.fill" : "chevron.right")
-                    .font(.caption.weight(.semibold)).foregroundStyle(favorites.contains(tool) ? Color.nexusAccent : Color.nexusTextTertiary)
-                    .accessibilityHidden(true)
-            }
-            Text(tool.title).font(NexusFont.headline).foregroundStyle(Color.nexusTextPrimary)
-            if !query.isEmpty || dynamicTypeSize.isAccessibilitySize {
+    private func tile(_ tool: Tool,geometry g:NexusFeatureHubGeometry) -> some View {
+        let shape=RoundedRectangle(cornerRadius:g.cardRadius,style:.continuous)
+        return VStack(alignment:.leading,spacing:g.points(8)) {
+            Text(tool.title)
+                .font(.system(size:min(g.titleSize*titleScale,g.accessibility ? 42:28),weight:.semibold))
+                .foregroundStyle(Color.nexusTextPrimary)
+                .lineLimit(g.accessibility ? nil:1).minimumScaleFactor(0.75)
+            if g.accessibility {
                 Text(tool.detail).font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
-                    .fixedSize(horizontal:false, vertical:true)
             }
+            Spacer(minLength:g.points(14))
+            Image(systemName:tool.icon)
+                .symbolRenderingMode(.hierarchical)
+                .font(.system(size:g.iconSize,weight:.medium))
+                .foregroundStyle(tool.accent)
+                .frame(width:g.iconSize,height:g.iconSize,alignment:.center)
+                .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-        .padding(NexusSpace.lg)
-        .overlay(alignment:.bottom) {
-            Rectangle().fill(Color.nexusSeparator.opacity(0.32)).frame(height:0.5)
+        .padding(.top,g.titleTop)
+        .padding(.horizontal,g.cardTitleInset)
+        .padding(.bottom,g.iconBottomInset)
+        .frame(maxWidth:.infinity,minHeight:g.cardHeight,maxHeight:g.accessibility ? nil:g.cardHeight,alignment:.topLeading)
+        .background {
+            shape.fill(Color.nexusSurface)
+                .shadow(color:Color.black.opacity(0.035),radius:g.points(8),x:0,y:g.points(3))
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+        .overlay {
+            shape.strokeBorder(cardBorder,lineWidth:0.6)
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children:.combine)
         .accessibilityHint(tool.detail)
+        .accessibilityAddTraits(favorites.contains(tool) ? .isSelected:[])
+        .accessibilityIdentifier("hub.tool."+tool.rawValue)
     }
 }
 

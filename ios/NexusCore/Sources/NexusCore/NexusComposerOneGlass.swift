@@ -8,6 +8,7 @@ import UIKit
 /// view hierarchy when its text wraps, preserving focus, selection and IME composition.
 struct NexusComposerLayout:Layout {
     let expanded:Bool
+    var compact:Bool=false
     var spacing:CGFloat=6
     struct Cache {}
     func makeCache(subviews:Subviews)->Cache{Cache()}
@@ -26,7 +27,7 @@ struct NexusComposerLayout:Layout {
         }
         let available=max(40,width-leftWidth-rightWidth-spacing*2)
         let text=views[1].sizeThatFits(ProposedViewSize(width:available,height:nil))
-        let row=max(48,left.height,right.height,text.height)
+        let row=max(compact ? 44:48,left.height,right.height,text.height)
         return Measure(width:width,height:row,leftWidth:leftWidth,leftHeight:left.height,rightWidth:rightWidth,rightHeight:right.height,textWidth:available,textHeight:text.height,rowHeight:row)
     }
     func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout Cache)->CGSize{

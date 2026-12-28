@@ -462,6 +462,8 @@ public struct MarkdownText: View {
     @AppStorage("nexus.readingSize") private var readingSize = 0
     @AppStorage("nexus.readingSpacing") private var readingSpacing = 1
     @Environment(\.nexusChatGeometry) private var conversationGeometry
+    @Environment(\.colorSchemeContrast) private var chatContrast
+    private var referencePink:Bool { conversationGeometry != nil && NexusDotSurface.usesReferencePink(pigment:NexusThemePalette.activePigment,increasedContrast:chatContrast == .increased) }
     public init(_ text: String, workbenchCompact:Bool=false) { self.text = text; self.workbenchCompact = workbenchCompact }
     public var body: some View {
         let blocks = parseMarkdownBlocks(text)
@@ -712,23 +714,24 @@ public struct ChatMessageBubble: View {
         NexusLocalRatings.store(localRating, key: ratingKey)
     }
     private var replyActions: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: conversationGeometry != nil ? 1:2) {
             if message.interrupted {
                 Text("已中断").font(NexusFont.caption2).foregroundStyle(Color.nexusWarning)
             }
             if !message.text.isEmpty {
                 Button { NexusPlatform.copy(message.text); Haptics.success() } label: {
-                    NexusGlyph(symbol: "doc.on.doc", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
+                    NexusGlyph(symbol: "doc.on.doc", size: conversationGeometry != nil ? 14:19).frame(width: conversationGeometry != nil ? 29:44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("复制回复")
+                if conversationGeometry != nil { NexusReplyReadButton(message: message) }
                 Button { rate(1) } label: {
-                    Image(systemName: localRating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup").frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: localRating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup").frame(width: conversationGeometry != nil ? 29:44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("本机评价：赞").accessibilityValue(localRating == 1 ? "已选" : "未选")
                 Button { rate(-1) } label: {
-                    Image(systemName: localRating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown").frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: localRating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown").frame(width: conversationGeometry != nil ? 29:44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("本机评价：不赞").accessibilityValue(localRating == -1 ? "已选" : "未选")
-                NexusReplyReadButton(message: message)
+                if conversationGeometry == nil { NexusReplyReadButton(message: message) }
                 ShareLink(item: message.text) {
-                    NexusGlyph(symbol: "square.and.arrow.up", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
+                    NexusGlyph(symbol: "square.and.arrow.up", size: conversationGeometry != nil ? 14:19).frame(width: conversationGeometry != nil ? 29:44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("分享回复")
                 Menu {
                     if message.role == "assistant", let save = onSaveReply {
@@ -739,19 +742,19 @@ public struct ChatMessageBubble: View {
                     Text(nexusClock(message.ts))
                     if let name = message.model { Text(name) }
                 } label: {
-                    NexusGlyph(symbol: "ellipsis", size: 19).frame(width: 44, height: 44).contentShape(Rectangle())
+                    NexusGlyph(symbol: "ellipsis", size: conversationGeometry != nil ? 14:19).frame(width: conversationGeometry != nil ? 29:44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("回复信息")
             }
         }
         .buttonStyle(NexusPressStyle())
         .foregroundStyle(Color.nexusTextSecondary)
-        .font(.subheadline)
+        .font(conversationGeometry != nil ? .caption:.subheadline)
     }
     // Use the platform's context menu; its material and lift animation are
     // native. Only completed/presented assistant text gets these actions.
     @ViewBuilder private var replyText: some View {
         if message.role == "assistant", !message.text.isEmpty {
-            MarkdownText(message.text)
+            MarkdownText(conversationGeometry != nil && NexusDotFailureNotice.matches(message.text) ? NexusDotFailureNotice.localized:message.text)
                 .contextMenu {
                     Button { NexusPlatform.copy(message.text); Haptics.success() } label: {
                         Label("复制回复",systemImage:"doc.on.doc")
@@ -770,9 +773,9 @@ public struct ChatMessageBubble: View {
         }
     }
     @ViewBuilder private var styledUserText:some View{
-        let content=Text(message.text).font(NexusFont.body).foregroundStyle(Color.nexusOnAccent)
+        let content=Text(message.text).font(NexusFont.body).foregroundStyle(referencePink ? Color.white:Color.nexusOnAccent)
             .lineSpacing(conversationGeometry?.bodyLineSpacing ?? 3)
-        if let conversationGeometry{content.nexusDotMessageSurface(user:true,geometry:conversationGeometry)}
+        if let conversationGeometry{content.nexusDotMessageSurface(user:true,geometry:conversationGeometry,pinkReference:referencePink)}
         else{content.padding(.horizontal,NexusSpace.lg).padding(.vertical,11)
                 .background(Color.nexusUserBubble,in:RoundedRectangle(cornerRadius:21,style:.continuous))}
     }

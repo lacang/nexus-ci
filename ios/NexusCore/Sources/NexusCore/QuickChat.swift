@@ -363,6 +363,15 @@ struct QuickStopWatch:Identifiable {
                 return
             }
             sid = id
+            // Manual scopes are explicit overrides; otherwise ask the same
+            // authenticated server for its supported owner-approved automatic mode.
+            // An older server cannot receive an unsupported authorization payload.
+            if scope==nil,!voiceChatOnly,NexusAutomaticCapabilities.enabled(),
+               let ad=try? await client.decode(NexusAutomaticCapabilities.Advertisement.self,path:"api/nexus/shared-capabilities?kinds=connector"),
+               ad.supported, token==run, scopeIsCurrent(),!Task.isCancelled {
+                scope=SharedScope.automatic(provider:route,model:selection,baseURL:app.provider(route)?.base_url ?? "",in:app)
+            }
+            guard token==run,scopeIsCurrent(),!Task.isCancelled else{return}
             if let scope, !scope.matches(route,selection,app.provider(route)?.base_url ?? "",in:app) { throw URLError(.userAuthenticationRequired) }
             var body:[String:Any] = ["text":question,"request_id":token.uuidString,"expected_route":target.request]
             if voiceChatOnly {body["voice_chat_only"]=true;body["max_tokens"]=480}
@@ -833,7 +842,7 @@ struct QuickChat: View {
                 ScrollView(.horizontal) { HStack {
                     if let scope = q.sharedScope {
                         ForEach(Array(scope.labels.enumerated()),id:\.offset) { _,label in Button(label) { openShared() }.font(.caption).accessibilityLabel("查看共享 "+label) }
-                        Button("清除共享 ×") { q.sharedScope = nil }.accessibilityLabel("清除本轮共享授权")
+                        Button("恢复默认 ×") { q.sharedScope = nil }.accessibilityLabel("取消本轮覆盖，恢复默认能力")
                     }
                     ForEach(q.imageSlots) { slot in
                         let idx=slot.index, data=slot.data

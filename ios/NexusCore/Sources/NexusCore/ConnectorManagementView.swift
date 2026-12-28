@@ -20,6 +20,18 @@ struct SharedConnectorDirectory: Decodable {
     let items: [SharedConnectorItem]
     let discovered: [String]
     let scope: String
+    var readiness: Readiness? = nil
+    struct Readiness: Decodable {
+        let grant_state: String
+        let configured_mcp: [Configuration]
+        let github_credential_present: Bool
+        struct Configuration: Decodable {
+            let name: String
+            let state: String
+            let accepted: Int
+            let active: Int
+        }
+    }
 }
 struct SharedConnectorResult: Decodable {
     let ok: Bool
@@ -64,6 +76,7 @@ struct ConnectorManagementView: View {
             if category=="推荐" {recommendationSection}
             if category=="热门" {popularitySection}
         }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("连接器与权限")
             .searchable(text:$query,prompt:"搜索连接器")
             #if os(iOS)
@@ -90,7 +103,7 @@ struct ConnectorManagementView: View {
             Picker("目录",selection:$category) {
                 ForEach(["全部","已授权","待接线","推荐","热门","需重授权","暂不可用"],id:\.self) {Text($0).tag($0)}
             }.pickerStyle(.menu)
-            Text("连接后可在已授权会话中使用。").font(.caption).foregroundStyle(.secondary)
+            Text("服务器批准具体只读工具后，启用共享，并在会话内选择其授权范围；不会自动把全部连接器发给模型。").font(.caption).foregroundStyle(.secondary)
             if busy { ProgressView("正在读取或测试真实服务…") }
             if let error { Text(error).foregroundStyle(.red).font(.footnote) }
             if let lastReceipt,directoryOrigin==origin,!origin.isEmpty {
@@ -104,7 +117,17 @@ struct ConnectorManagementView: View {
     @ViewBuilder private var approvedSection: some View {
         if let directory {
             Section("已批准的只读工具") {
-                if directory.items.isEmpty { Text("暂无已批准工具；需要服务器一次性接线。").foregroundStyle(.secondary) }
+                if directory.items.isEmpty {
+                    Text("目前没有可选择的只读工具。服务器须核对现有配置和具体只读授权；此处无需重新填写账号或密钥。").foregroundStyle(.secondary)
+                    if let state=directory.readiness?.grant_state {
+                        switch state {
+                        case "missing": Text("服务器尚未提供具体只读授权清单。").font(.caption)
+                        case "unsafe_permissions": Text("服务器授权清单的保护状态不符合要求。").font(.caption)
+                        case "empty_or_invalid","unreadable": Text("服务器授权清单为空或暂不可读取。").font(.caption)
+                        default: EmptyView()
+                        }
+                    }
+                }
                 ForEach(directory.items.filter{matches($0.label)}) { item in connectorRow(item) }
             }
         }
@@ -153,12 +176,27 @@ struct ConnectorManagementView: View {
     }
     @ViewBuilder private var discoveredSection: some View {
         if let directory {
-            Section("Hermes 已发现的配置（不是已连接证明）") {
-                if directory.discovered.isEmpty { Text("服务器没有返回已发现配置").foregroundStyle(.secondary) }
-                ForEach(directory.discovered.filter{matches($0)},id:\.self) { name in
-                    Label(name,systemImage:"cable.connector").foregroundStyle(.secondary)
+            Section("已发现 · 待服务器核对") {
+                let names=Array(Set(directory.discovered + (directory.readiness?.configured_mcp.map(\.name) ?? []))).sorted()
+                if names.isEmpty { Text("服务器没有返回已发现配置").foregroundStyle(.secondary) }
+                ForEach(names.filter{matches($0)},id:\.self) { name in
+                    VStack(alignment:.leading,spacing:4) {
+                        Label(name,systemImage:"cable.connector").font(.headline)
+                        Text(readinessText(directory.readiness?.configured_mcp.first(where:{$0.name==name})?.state))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
+        }
+    }
+    private func readinessText(_ state:String?)->String {
+        switch state {
+        case "configuration_disabled":return "服务器现有配置已停用"
+        case "missing_exact_grant":return "已有配置；缺少具体只读工具授权"
+        case "grant_filtered":return "已有授权条目；不符合当前安全规则，待核对"
+        case "sharing_disabled":return "只读范围已批准；共享已停用"
+        case "approved_scope":return "已有批准范围；在上方选择并测试"
+        default:return "配置已发现；未验证，暂不可直接使用"
         }
     }
     @ViewBuilder private func problemStatusSection(_ status:String)->some View {

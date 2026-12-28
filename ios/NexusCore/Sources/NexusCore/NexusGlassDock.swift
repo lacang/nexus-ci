@@ -122,7 +122,7 @@ struct NexusGlassDock: View {
             }
             .onChange(of:voiceOverEnabled){enabled in if enabled && dragAttempt{cancelDrag()}}
             .onDisappear {cancelDrag()}
-            .padding(.horizontal, typeSize.isAccessibilitySize ? 10 : 18)
+            .padding(.horizontal, typeSize.isAccessibilitySize ? 10 : 30)
             .padding(.vertical, 5)
             .background(Color.chatPaper)
             .transaction { transaction in
@@ -252,7 +252,9 @@ struct NexusGlassDock: View {
                 railWidth:geometry.size.width,count:count,spacing:spacing)
             ZStack(alignment:.topLeading) {
                 selectionSurface
-                    .frame(width:width,height:geometry.size.height)
+                    .frame(width:NexusDockRailGeometry.selectionWidth(width, showsLabels:showsLabels, accessibility:typeSize.isAccessibilitySize),
+                           height:NexusDockRailGeometry.selectionHeight(geometry.size.height, showsLabels:showsLabels))
+                    .frame(width:width,height:geometry.size.height,alignment:.center)
                     .modifier(motion)
                     .animation(policy.animated && dragSlot==nil ? .spring(response:NexusAppearanceValues.dockSeconds(navMotion),
                         dampingFraction:NexusAppearanceValues.dockDamping(navMotion)) : nil,value:pose)
@@ -266,7 +268,7 @@ struct NexusGlassDock: View {
         #if compiler(>=6.2) && os(iOS)
         if #available(iOS 26.0,*),policy.surface == .liquid {
             GlassEffectContainer(spacing:5) {
-                Color.clear
+                Capsule().fill(selectionColor)
                     .glassEffect(.regular.tint(Color.nexusTextPrimary.opacity(0.035)),in:Capsule())
                     .glassEffectID("nexus.dock.selection",in:selectionGlass)
             }
@@ -280,18 +282,20 @@ struct NexusGlassDock: View {
 
     @ViewBuilder private var fallbackGlass: some View {
         if policy.surface == .opaque {
-            Capsule().fill(Color.chatFill)
-                .overlay { Capsule().strokeBorder(Color.nexusTextSecondary, lineWidth: 1.5) }
+            Capsule().fill(selectionColor)
+                .overlay { Capsule().strokeBorder(Color.nexusTextSecondary.opacity(reduceTransparency ? 0.45 : 0),lineWidth:1) }
         } else {
-            Capsule().fill(.regularMaterial)
-                .overlay { Capsule().fill(Color.nexusTextPrimary.opacity(scheme == .dark ? 0.08 : 0.04)) }
-                .overlay { Capsule().strokeBorder(Color.nexusSeparator, lineWidth: 0.8) }
+            Capsule().fill(selectionColor)
         }
+    }
+
+    private var selectionColor: Color {
+        scheme == .dark ? Color.white.opacity(0.13) : Color(red:233/255,green:232/255,blue:233/255)
     }
 
     private func itemLabel(_ item: NexusDockDestination, active: Bool) -> some View {
         VStack(spacing: 4) {
-            NexusGlyph(symbol: item.rawValue, size: 20, selected: active)
+            Image(systemName: item.rawValue).font(.system(size: 19, weight: active ? .semibold : .medium))
                 .scaleEffect(policy.animated && pressedItem == item ? 0.88 : 1)
                 .animation(policy.animated ? .spring(response:0.25,dampingFraction:0.66) : nil,value:pressedItem)
             if showsLabels {
@@ -302,7 +306,7 @@ struct NexusGlassDock: View {
                     .multilineTextAlignment(.center)
             }
         }
-        .foregroundStyle(active ? Color.nexusAccent : Color.nexusTextSecondary)
+        .foregroundStyle(active ? Color.nexusTextPrimary : Color.nexusTextSecondary)
         .frame(minWidth:0,maxWidth:.infinity,minHeight:showsLabels ? 50 : 44,maxHeight:.infinity)
         .padding(.vertical, 1)
         .contentShape(Rectangle())

@@ -66,6 +66,15 @@ enum NexusDockRailGeometry {
         guard count>0,width.isFinite,spacing.isFinite else{return 0}
         return max(0,(width-CGFloat(count-1)*spacing)/CGFloat(count))
     }
+    /// The selected capsule is narrower than its hit target, like the visual reference.
+    static func selectionWidth(_ slot:CGFloat,showsLabels:Bool,accessibility:Bool)->CGFloat {
+        guard slot.isFinite,slot>0 else{return 0}
+        return min(slot,accessibility || showsLabels ? slot : 64)
+    }
+    static func selectionHeight(_ rail:CGFloat,showsLabels:Bool)->CGFloat {
+        guard rail.isFinite,rail>0 else{return 0}
+        return min(rail,showsLabels ? rail : 39)
+    }
     static func offset(_ fractionalSlot:CGFloat,width:CGFloat,count:Int,spacing:CGFloat)->CGFloat {
         guard fractionalSlot.isFinite,count>0 else{return 0}
         // Bound spring overshoot to the extent of the single glass rail.

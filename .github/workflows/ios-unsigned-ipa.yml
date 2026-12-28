@@ -5,13 +5,13 @@ on:
       version:
         description: "Release version, e.g. 0.3.2"
         required: true
-        default: "0.9.13"
+        default: "0.9.14"
       force:
         description: "Force rebuild even if this version already has a successful build"
         required: false
         default: "false"
   push:
-    branches: ["build/ios-0913-46"]
+    branches: ["build/ios-0914-47"]
 concurrency:
   group: ios-ipa-${{ github.event.inputs.version || github.ref_name }}
   cancel-in-progress: true
@@ -36,7 +36,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.13}"; fi
+          if [ "$REF_TYPE" = "tag" ]; then VER="${REF_NAME#v}"; else VER="${INPUT_VERSION:-0.9.14}"; fi
           VER="${VER#v}"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           SKIP=false
@@ -74,10 +74,11 @@ jobs:
           sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
           xcodegen --version | tee xcodegen-version.txt
           test "$(xcodegen --version | awk '{print $2}')" = "2.49.1"
-      - name: Validate Build46 source contracts
+      - name: Validate Build47 source contracts
         run: |
           set -euo pipefail
           python3 ios/check-build46-keyboard-design.py
+          python3 ios/check-feature-hub-reference.py
           python3 tests/test_nexus46_callkit_startup.py
       - name: Run native Swift self-tests
         working-directory: ios/NexusCore
@@ -93,7 +94,7 @@ jobs:
         working-directory: ios/NexusCore
         run: |
           set -o pipefail
-          swift test --filter '(NexusWorkbenchTests|NexusWorkbenchPresentationTests|NexusWorkbenchReconciliationTests|NexusWorkbenchBuild46Tests|NexusProjectPresentationTests|NexusTaskScheduleDecodingTests)' 2>&1 | tee ../workbench-contract.txt
+          swift test --filter '(NexusWorkbenchTests|NexusWorkbenchPresentationTests|NexusWorkbenchReconciliationTests|NexusWorkbenchBuild46Tests|NexusProjectPresentationTests|NexusTaskScheduleDecodingTests|NexusDotPixel47Tests|NexusAutomaticCapabilities47Tests)' 2>&1 | tee ../workbench-contract.txt
           grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' ../workbench-contract.txt
       - name: Run native dictation state contract
         working-directory: ios
@@ -132,7 +133,7 @@ jobs:
           BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
           BVER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
-          test "$BUILD" = "46"
+          test "$BUILD" = "47"
           test "$BID" = "com.tianshu.nexus"
           test "$BVER" = "$VER"
           test "$(/usr/libexec/PlistBuddy -c "Print :UIBackgroundModes:0" "$APP/Info.plist")" = "audio"

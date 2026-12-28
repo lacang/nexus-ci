@@ -143,3 +143,18 @@ require(resized.release(center(2),railSize:CGSize(width:400,height:50),selection
 var changed=NexusDockDragPolicy.begin(selection:.agent,start:start,current:move,size:rail)!
 require(changed.release(center(2),railSize:rail,selection:.home)==nil,"external selected route change cancels")
 print("Dock glass contracts: \(checked)/\(checked)")
+
+// Reference 943x2048 screenshot: four centres at 168,370,570,773 and a 138x85 capsule.
+let referenceWidth:CGFloat=430
+let pixelRatio:CGFloat=943/referenceWidth
+let refRail=referenceWidth-60
+let refSlot=NexusDockRailGeometry.slotWidth(refRail,count:4,spacing:5)
+for (i,target) in [168,370,570,773].enumerated() {
+    let center=(30+NexusDockRailGeometry.offset(CGFloat(i),width:refRail,count:4,spacing:5)+refSlot/2)*pixelRatio
+    require(abs(center-CGFloat(target))<8,"reference hit centre "+String(i))
+}
+require(abs(NexusDockRailGeometry.selectionWidth(refSlot,showsLabels:false,accessibility:false)*pixelRatio-138)<4,"reference selection width")
+require(abs(NexusDockRailGeometry.selectionHeight(46,showsLabels:false)*pixelRatio-85)<2,"reference selection height")
+require(NexusDockRailGeometry.selectionWidth(42,showsLabels:false,accessibility:false)==42,"small rail clamps selection")
+require(NexusDockRailGeometry.selectionWidth(88,showsLabels:true,accessibility:true)==88,"accessible labels fit")
+print("Dock reference geometries verified")
