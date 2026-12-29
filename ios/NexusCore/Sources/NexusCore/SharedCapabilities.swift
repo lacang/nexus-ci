@@ -93,7 +93,10 @@ enum NexusAutomaticCapabilities {
     static func requiresPersonalMemory(_ question:String)->Bool {
         let compact=question.lowercased().replacingOccurrences(of:"[\\s，。？！、,.!?：:]+",with:"",options:.regularExpression)
         let expression="(?:你(?:还)?(?:认识|记得|了解)我(?:吗|么|嘛)?$|我是谁$|你知道我是谁(?:吗|么)?$|你(?:对我|关于我)(?:知道|了解|记得)(?:什么|多少|哪些)|我的(?:个人)?(?:记忆|偏好)(?:是什么|有哪些|是什么样)?$|^(?:doyou(?:know|remember)me|whoami|whatdoyou(?:know|remember)aboutme)$)"
-        return compact.range(of:expression,options:.regularExpression) != nil
+        let selftest="^(?:请|帮我|现在|你先|你|开始|进行|做)*?(?:自我测试|自检|自测|能力自检|能力自测|测试(?:一下)?(?:你|当前(?:会话|模型)|本轮)(?:的)?能力)"
+        let capabilities="工具|记忆|技能|连接器|tool|memory|skill|connector"
+        return compact.range(of:expression,options:.regularExpression) != nil ||
+            (compact.range(of:selftest,options:.regularExpression) != nil && compact.range(of:capabilities,options:.regularExpression) != nil)
     }
     static func isSecureDestination(_ address:String)->Bool {
         guard let url=URL(string:address),let host=url.host,let scheme=url.scheme,

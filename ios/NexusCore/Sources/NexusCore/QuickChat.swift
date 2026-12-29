@@ -433,7 +433,7 @@ struct QuickStopWatch:Identifiable {
             }
             guard token==run,scopeIsCurrent(),!Task.isCancelled else{return}
             if scope==nil,!voiceChatOnly,NexusAutomaticCapabilities.enabled(),NexusAutomaticCapabilities.requiresPersonalMemory(question) {
-                throw APIError.http(503,"本次没有建立已批准记忆连接，消息未发送；重试即可，不需要逐项配置。")
+                throw APIError.http(503,"本次没有建立已批准能力连接，消息未发送；重试即可，不需要逐项配置。")
             }
             if let scope, !scope.matches(route,selection,app.provider(route)?.base_url ?? "",in:app) { throw URLError(.userAuthenticationRequired) }
             var body:[String:Any] = ["text":question,"request_id":token.uuidString,"expected_route":target.request]

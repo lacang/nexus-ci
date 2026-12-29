@@ -216,7 +216,7 @@ extension AppModel {
                 effectiveScope=SharedScope.automatic(provider:providerId,model:selectedModel,baseURL:endpoint,in:self)
             }
             if effectiveScope==nil,NexusAutomaticCapabilities.requiresPersonalMemory(trimmed) {
-                providerError="本次没有建立已批准记忆连接，消息未发送；重试即可，不需要逐项配置。"
+                providerError="本次没有建立已批准能力连接，消息未发送；重试即可，不需要逐项配置。"
                 return .notDispatched
             }
         }
