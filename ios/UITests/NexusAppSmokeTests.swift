@@ -211,6 +211,27 @@ final class NexusAppSmokeTests:XCTestCase {
         XCTAssertTrue(app.staticTexts["服务器执行器未获确认授权"].waitForExistence(timeout:12),"Fixture must not claim root or Docker")
         attachScreen(app,"audit-operator-unverified")
     }
+    func testDotToolTimelineCollapsesAndExpands() {
+        let app=launchFixture()
+        tap(app,"dock.sparkles")
+        let composer=element(app,"composer.text")
+        XCTAssertTrue(composer.waitForExistence(timeout:15))
+        composer.tap();composer.typeText("audit tool timeline")
+        tap(app,"composer.send")
+        let live=element(app,"chat.toolTrace.row.0")
+        XCTAssertTrue(live.waitForExistence(timeout:12),"A real streamed fixture tool action must appear in the feed")
+        XCTAssertTrue(live.label.contains("读取文件"))
+        attachScreen(app,"audit-live-tool-timeline")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "模拟器工具记录已完成")).firstMatch.waitForExistence(timeout:25))
+        let completed=element(app,"provider.reply.receipt")
+        XCTAssertTrue(completed.waitForExistence(timeout:10),"Completed turn must keep one collapsed receipt")
+        XCTAssertFalse(element(app,"provider.toolTrace.row.0").exists,"Finished details must be collapsed by default")
+        completed.tap()
+        XCTAssertTrue(element(app,"provider.toolTrace.row.0").waitForExistence(timeout:8),"Tap must reveal actual observed tool phases")
+        XCTAssertTrue(element(app,"provider.toolTrace.row.1").exists)
+        attachScreen(app,"audit-expanded-tool-timeline")
+    }
+
     func testOrdinaryChatComposerAndModelPicker() {
         let app=launchFixture()
         tap(app,"dock.house")

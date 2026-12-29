@@ -1023,7 +1023,7 @@ struct ConversationFeed: View {
             // position and follow only when they're already following.
             .onChange(of: pending) { _ in followLiveTail(proxy) }
             .onChange(of: status) { _ in followLiveTail(proxy) }
-            .onChange(of: liveToolRecords.count) { _ in followLiveTail(proxy) }
+            .onChange(of: liveToolRecords) { _ in followLiveTail(proxy) }
             .onChange(of: streaming) { _ in followLiveTail(proxy) }
         }
     }

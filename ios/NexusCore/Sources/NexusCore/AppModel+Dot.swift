@@ -174,7 +174,7 @@ extension AppModel {
         defer {
             if run == dotRun {
                 dotPreparing = false; dotStreaming = false; dotJob = nil
-                dotPendingText = ""; dotPendingStatus = ""
+                dotPendingText = ""; dotPendingStatus = ""; dotSteps=[]; dotStepTextOffsets=[]; dotLiveToolEvents=[]
             }
         }
         let originClient=client
@@ -258,7 +258,7 @@ extension AppModel {
         dotPreparing = false
         dotStreaming = true
         dotPendingText = ""
-        dotSteps = []; dotStepTextOffsets = []
+        dotSteps = []; dotStepTextOffsets = []; dotLiveToolEvents=[]
         dotPendingStatus = "正在思考…"
         dotError = nil
         Haptics.impact()
@@ -302,15 +302,17 @@ extension AppModel {
                     case "interrupted": dotPendingStatus = "本机调用已中断 · " + tool
                     default: dotPendingStatus = "工具状态未确认 · " + tool
                     }
-                    dotStepTextOffsets.append(dotPendingText.count)
-                    dotSteps.append(dotPendingStatus)
+                    var trace=NexusLiveToolLog(records:dotSteps,offsets:dotStepTextOffsets)
+                    trace.record(dotPendingStatus,textCount:dotPendingText.count)
+                    dotSteps=trace.records;dotStepTextOffsets=trace.offsets
+                    dotLiveToolEvents.append(.init(name:tool,phase:ev.phase ?? "unknown"))
                 case "done":
                     let final = [ev.text, ev.messageText, dotPendingText].compactMap { $0 }.first(where: { !$0.isEmpty }) ?? ""
                     if !final.isEmpty {
                         finished = true
                         let rejected=NexusDotFailureNotice.matches(final)
                         if !rejected {dotMessages.noteConsumed(run.uuidString)}
-                        dotMessages.append(ChatMessage(role: "assistant", text: final, model: ev.messageModel, delivery:.init(requestID:run.uuidString,initiated:false,consumed:!rejected)))
+                        dotMessages.append(ChatMessage(role: "assistant", text: final, model: ev.messageModel, publicReceipt:NexusToolTimeline.receipt(ev.public_receipt,events:dotLiveToolEvents), delivery:.init(requestID:run.uuidString,initiated:false,consumed:!rejected)))
                     }
                 case "error":
                     streamError = ev.messageText ?? ev.text ?? "运行失败"

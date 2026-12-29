@@ -303,6 +303,7 @@ extension AppModel {
         discardStoredHermesDraft(agent,sid)
         streaming[agent] = true
         pendingText[agent] = ""
+        legacyLiveTools[agent]=NexusLiveToolLog(session:sid)
         pendingStatus[agent] = "正在思考…"
         Haptics.impact()
         var payload: [String: Any] = ["text": sendText,"request_id":requestID,"retain_history_images":!chatPrivacyProtected(agent,sid)]
@@ -335,6 +336,7 @@ extension AppModel {
                     default:label="工具状态未确认 · "+tool
                     }
                     pendingStatus[agent] = label
+                    if exact {legacyLiveTools[agent,default:NexusLiveToolLog(session:sid)].record(NexusToolTimeline.phase(tool,ev.phase),textCount:(pendingText[agent] ?? "").count,name:tool,phase:ev.phase)}
                 case "deliverable":
                     if let d = nexusDeliverableFrom(ev.deliverable) {
                         dshDeliverables[sid, default: []].append(d)
@@ -345,7 +347,7 @@ extension AppModel {
                     if !completedText.isEmpty {
                         finished = true
                         if exact {messages[agent,default:[]].noteConsumed(requestID)}
-                        messages[agent, default: []].append(ChatMessage(role: "assistant", text: completedText, model: ev.messageModel, delivery:exact ? .init(requestID:requestID,initiated:false,consumed:true):nil))
+                        messages[agent, default: []].append(ChatMessage(role: "assistant", text: completedText, model: ev.messageModel, publicReceipt:exact ? NexusToolTimeline.receipt(ev.public_receipt,events:legacyLiveTools[agent]?.events ?? []):nil, delivery:exact ? .init(requestID:requestID,initiated:false,consumed:true):nil))
                     }
                 case "error":
                     streamError = ev.messageText ?? ev.text ?? "运行失败"

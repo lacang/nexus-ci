@@ -174,12 +174,17 @@ struct NexusTraceDetailResponse: Decodable {
         .onChange(of:key){_ in if !permitted{clear()}}
         .onChange(of:scopeIdentity){_ in clear()}
     }
+    private var completedLabel:String {
+        let hasUnresolved=visibleOperations.contains{$0.status != "result_received"}
+        let title=hasUnresolved ? "已结束 · 有未完成或未确认操作":"已完成"
+        return title+" · "+String(visibleOperations.count)+" 条工具记录"+(elapsed.map{" · "+$0} ?? "")
+    }
     private var disclosure:some View {
         DisclosureGroup(isExpanded:$expanded) {
             details
         }label:{
             VStack(alignment:.leading,spacing:4) {
-                Label(compact ? (elapsed ?? summary):((requestID==nil && turnID==nil) ? "本会话工具记录":"本轮工具记录"),systemImage:compact && elapsed != nil ? "clock":"list.bullet.rectangle")
+                Label(compact && !active && !visibleOperations.isEmpty ? completedLabel : (compact ? (elapsed ?? summary):((requestID==nil && turnID==nil) ? "本会话工具记录":"本轮工具记录")),systemImage:compact && elapsed != nil && visibleOperations.isEmpty ? "clock":"list.bullet.rectangle")
                     .font(compact ? .caption:.subheadline.weight(.semibold))
                     .foregroundStyle(compact ? Color.secondary:Color.primary)
                 if !compact {Text(summary).font(.caption).foregroundStyle(.secondary)}
@@ -199,7 +204,7 @@ struct NexusTraceDetailResponse: Decodable {
                 Text("\(n) 个调用未携带本轮关联，未计入。").font(.caption2)
             }
         }
-        if compact,elapsed != nil {Text(summary).font(.caption).foregroundStyle(.secondary)}
+        if compact {Text(summary).font(.caption).foregroundStyle(.secondary)}
         ForEach(visibleOperations) { op in
             NexusTraceOperationView(model:model,scope:scope,session:session,requestID:requestID,turnID:turnID,summary:op,compact:compact)
                 .id(op.id+":"+keyOwner())
@@ -278,7 +283,7 @@ struct NexusTraceDetailResponse: Decodable {
                 }
             } label:{
                 VStack(alignment:.leading,spacing:3) {
-                    Label(summary.displayName,systemImage:summary.kind=="command" ? "terminal":summary.kind=="search" ? "magnifyingglass":summary.kind=="list" ? "list.bullet":"wrench.and.screwdriver").font(compact ? .caption:.subheadline.weight(.medium))
+                    Label(NexusToolTimeline.presentation(summary.displayName).label,systemImage:summary.kind=="command" ? "terminal":summary.kind=="search" ? "magnifyingglass":summary.kind=="list" ? "list.bullet":NexusToolTimeline.presentation(summary.displayName).icon).font(compact ? NexusFont.callout:.subheadline.weight(.medium)).foregroundStyle(compact ? Color.nexusTextSecondary:Color.primary)
                     Text(summary.statusName+(summary.durationLabel.map{" · "+$0} ?? "")).font(.caption).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity,minHeight:compact ? 30:44,alignment:.leading)
             }

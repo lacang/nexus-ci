@@ -17,7 +17,10 @@ final class NexusSimulatorFixtureProtocol:URLProtocol {
     ]
     override class func canInit(with request:URLRequest)->Bool {enabled}
     override class func canonicalRequest(for request:URLRequest)->URLRequest {request}
-    override func stopLoading() {}
+    private let loadingGate=NSLock()
+    private var stopped=false
+    override func stopLoading() {loadingGate.lock();stopped=true;loadingGate.unlock()}
+    private var stillLoading:Bool {loadingGate.lock();defer{loadingGate.unlock()};return !stopped}
     private func send(_ data:Data,status:Int=200,headers:[String:String]=["Content-Type":"application/json"]) {
         guard let url=request.url,let response=HTTPURLResponse(url:url,statusCode:status,httpVersion:"HTTP/1.1",headerFields:headers) else {
             client?.urlProtocol(self,didFailWithError:URLError(.badServerResponse));return
@@ -134,6 +137,32 @@ final class NexusSimulatorFixtureProtocol:URLProtocol {
         if path=="/nexus/api/agents/hermes/sessions/fixture-hermes/messages" {
             Self.gate.lock();let rows=history("hermes","fixture-hermes");Self.gate.unlock()
             json(["messages":rows]);return
+        }
+        // Explicit fixture-only Dot turn: allow a genuine live-to-collapsed
+        // interaction without any model or network request.
+        if path=="/nexus/api/agents/hermes/sessions/fixture-hermes/message",method=="POST" {
+            let input=payload(),text=input["text"] as? String ?? "",rid=input["request_id"] as? String ?? ""
+            guard text.contains("audit tool timeline"),UUID(uuidString:rid) != nil else{json(["detail":"fixture turn not covered"],status:400);return}
+            let reply="模拟器工具记录已完成"
+            let initial:[[String:Any]]=[["type":"delta","text":"模拟器检查资料。"],["type":"tool","name":"read_file","phase":"started"]]
+            let final:[[String:Any]]=[["type":"tool","name":"read_file","phase":"completed"],["type":"tool","name":"web_search","phase":"started"],["type":"tool","name":"web_search","phase":"completed"],["type":"delta","text":reply],["type":"done","text":reply]]
+            func frames(_ events:[[String:Any]])->Data {
+                Data(events.compactMap{try? JSONSerialization.data(withJSONObject:$0)}.compactMap{String(data:$0,encoding:.utf8)}.map{"data: "+$0+"\n\n"}.joined().utf8)
+            }
+            guard let response=HTTPURLResponse(url:url,statusCode:200,httpVersion:"HTTP/1.1",headerFields:["Content-Type":"text/event-stream"]) else{return}
+            client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+            client?.urlProtocol(self,didLoad:frames(initial))
+            let tail=frames(final)
+            DispatchQueue.global().asyncAfter(deadline:.now()+10){[self] in
+                guard stillLoading else{return}
+                Self.gate.lock()
+                var rows=history("hermes","fixture-hermes")
+                rows.append(["role":"user","id":"u-"+rid,"request_id":rid,"text":text,"ts":1760000002000])
+                rows.append(["role":"assistant","id":"a-"+rid,"request_id":rid,"text":reply,"ts":1760000003000])
+                Self.conversations["hermes:fixture-hermes"]=rows;Self.gate.unlock()
+                client?.urlProtocol(self,didLoad:tail);client?.urlProtocolDidFinishLoading(self)
+            }
+            return
         }
         let prefix="/nexus/api/workbench/v1/agents"
         if path==prefix {

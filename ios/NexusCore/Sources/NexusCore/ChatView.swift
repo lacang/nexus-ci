@@ -213,7 +213,7 @@ struct ModelChatView: View {
             }
             ConversationFeed(messages: messages, pending: model.providerPendingText[providerId] ?? "",
                              status: model.providerPendingStatus[providerId] ?? "", streaming: streaming,
-                             conversationKey:session.map { "provider:"+providerId+":"+$0.id },receiptModel:model,receiptContext:session.map{NexusReceiptContext(scope:"provider:"+providerId,session:$0.id,provider:true)},scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction)
+                             conversationKey:session.map { "provider:"+providerId+":"+$0.id },liveToolRecords:model.providerLiveTools[providerId]?.rows(for:session?.id) ?? [],liveToolTextOffsets:model.providerLiveTools[providerId]?.positions(for:session?.id) ?? [],receiptModel:model,receiptContext:session.map{NexusReceiptContext(scope:"provider:"+providerId,session:$0.id,provider:true)},scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction)
                 .id(model.providerCurrentSession[providerId])
             composer
         }
@@ -671,7 +671,7 @@ struct HermesChatView: View {
                     .padding(.bottom, NexusSpace.sm)
             }
             ConversationFeed(messages: messages, pending: model.pendingText[agent] ?? "",
-                             status: model.pendingStatus[agent] ?? "", streaming: streaming, conversationKey:model.currentSessionId[agent].map { agent+":"+$0 },receiptModel:model,receiptContext:model.currentSessionId[agent].map{NexusReceiptContext(scope:agent,session:$0,provider:false)},scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction) { item in
+                             status: model.pendingStatus[agent] ?? "", streaming: streaming, conversationKey:model.currentSessionId[agent].map { agent+":"+$0 },liveToolRecords:model.legacyLiveTools[agent]?.rows(for:model.currentSessionId[agent]) ?? [],liveToolTextOffsets:model.legacyLiveTools[agent]?.positions(for:model.currentSessionId[agent]) ?? [],receiptModel:model,receiptContext:model.currentSessionId[agent].map{NexusReceiptContext(scope:agent,session:$0,provider:false)},scrollTarget:findTarget,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction) { item in
                 guard let sid=model.currentSessionId[agent],item.session_id==sid,item.agent==agent else{return}
                 selectedAttachment = SelectedAttachment(item:item,agent:agent,sid:sid,loginScope:NexusTaskEventCursor.scope(server:model.serverURL,cookie:model.cookie))
             }.environment(\.historyImageLoader,model.historyImageLoader(agent:agent,sid:model.currentSessionId[agent],dot:false))

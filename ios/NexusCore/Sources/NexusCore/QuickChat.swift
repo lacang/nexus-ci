@@ -74,6 +74,7 @@ struct QuickStopWatch:Identifiable {
     @Published var model = ""
     @Published var effort = ""
     @Published var pending = ""
+    @Published var liveTools=NexusLiveToolLog()
     @Published var status = ""
     @Published var busy = false
     @Published var error: String?
@@ -386,6 +387,7 @@ struct QuickStopWatch:Identifiable {
         let token = requestID ?? UUID(); run = token
         current.routePreference=activePreference;activeRoute=activePreference
         busy = true; error = nil; status = "正在思考…"
+        liveTools=NexusLiveToolLog(session:current.id.uuidString)
         defer { if run == token { busy = false; pending = ""; status = ""; sid = nil; activeClient=nil;activeRoute=nil } }
         let server = app.serverURL, session = current.id, client = app.client, login = app.client.cookie
         func scopeIsCurrent() -> Bool {
@@ -510,6 +512,7 @@ struct QuickStopWatch:Identifiable {
                     default:prefix="工具状态未确认 · "
                     }
                     status=prefix+(ev.name ?? "工具")
+                    liveTools.record(NexusToolTimeline.phase(ev.name ?? "工具",ev.phase),textCount:pending.count,name:ev.name ?? "工具",phase:ev.phase)
                 case "error": error = ev.messageText ?? ev.text ?? "本轮未完成，请核对连接或模型设置。"
                 case "done":
                     let answer = NexusFinalReplyText.resolve(structured:ev.messageText,plain:ev.text,streamed:pending)
@@ -517,7 +520,7 @@ struct QuickStopWatch:Identifiable {
                         outbound.delivery?.consumed=true
                         if original != nil { current.rows.append(outbound) }
                         current.rows.noteConsumed(token.uuidString)
-                        var localReceipt=ev.public_receipt
+                        var localReceipt=NexusToolTimeline.receipt(ev.public_receipt,events:liveTools.events)
                         localReceipt?.current_source?.local_endpoint_fingerprint=target.endpointHash
                         localReceipt?.current_source?.local_thread_id=session.uuidString
                         current.rows.append(ChatMessage(role:"assistant",text:answer,model:ev.messageModel ?? selection,publicReceipt:localReceipt,delivery:.init(requestID:token.uuidString,initiated:false,consumed:true)))
@@ -736,7 +739,7 @@ struct QuickChat: View {
             } else if let key = currentKey, !currentPermits {
                 NexusChatPrivacyGate(key: key, onUnlocked: {})
             } else if currentPermits {
-                ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,conversationKey:"quick:"+q.current.id.uuidString,receiptModel:model,receiptContext:q.sid.map{NexusReceiptContext(scope:"quick",session:$0,provider:true,privacySession:q.current.id.uuidString)},scrollTarget:findTarget ?? globalSearch.quickAnchor(server:model.serverURL,owner:model.cookie,thread:q.current.id),openingText:remoteConfig.shortWelcome,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction)
+                ConversationFeed(messages:q.current.rows,pending:q.pending,status:q.status,streaming:q.busy,conversationKey:"quick:"+q.current.id.uuidString,liveToolRecords:q.liveTools.rows(for:q.current.id.uuidString),liveToolTextOffsets:q.liveTools.positions(for:q.current.id.uuidString),receiptModel:model,receiptContext:q.sid.map{NexusReceiptContext(scope:"quick",session:$0,provider:true,privacySession:q.current.id.uuidString)},scrollTarget:findTarget ?? globalSearch.quickAnchor(server:model.serverURL,owner:model.cookie,thread:q.current.id),openingText:remoteConfig.shortWelcome,onEditUserMessage:draftEditAction,onSaveReply:replySaveAction)
                     .id(q.current.id).frame(maxWidth:.infinity,maxHeight:.infinity).clipped().contentShape(Rectangle())
                 composer.zIndex(1)
             } else { Text("无法确认会话身份，暂不可访问。").foregroundStyle(.secondary) }

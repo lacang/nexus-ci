@@ -905,7 +905,51 @@ public struct ChatMessageBubble: View {
 
 /// Render observed events directly in the conversation, with a readable
 /// action and a semantic icon. The original status is available on tap.
+struct NexusLiveToolLog {
+    var session:String?=nil
+    var records:[String]=[]
+    var offsets:[Int]=[]
+    var events:[ProviderPublicReceipt.ToolEvent]=[]
+    func rows(for session:String?)->[String] { self.session != nil && self.session==session ? records:[] }
+    func positions(for session:String?)->[Int] { self.session != nil && self.session==session ? offsets:[] }
+    mutating func record(_ label:String, textCount:Int, name:String?=nil, phase:String?=nil) {
+        if let name,!name.isEmpty{events.append(.init(name:name,phase:phase ?? "unknown"))}
+        // Only join adjacent phases for an identical name with no intervening
+        // visible text; otherwise retain each observed event in order.
+        let terminalPrefixes=["工具完成 · ","工具失败 · ","本机调用已中断 · ","待你确认 · "]
+        if let prefix=terminalPrefixes.first(where:{label.hasPrefix($0)}),
+           let last=records.last,let offset=offsets.last,offset==textCount,
+           last=="正在调用 "+String(label.dropFirst(prefix.count)) {
+            records[records.count-1]=label
+        } else {records.append(label);offsets.append(textCount)}
+    }
+}
 struct NexusToolTimeline {
+    static func phase(_ name:String,_ phase:String?)->String {
+        switch phase {
+        case "started": return "正在调用 "+name
+        case "completed": return "工具完成 · "+name
+        case "failed": return "工具失败 · "+name
+        case "interrupted": return "本机调用已中断 · "+name
+        case "pending_confirmation": return "待你确认 · "+name
+        case "submitted": return "任务已提交，等待执行 · "+name
+        default: return "工具状态未确认 · "+name
+        }
+    }
+    static func endedTitle(_ phases:[String])->String {
+        if phases.contains("failed") || phases.contains("interrupted") {return "已结束 · 有未完成操作"}
+        if phases.contains("pending_confirmation") || phases.contains("submitted") {return "已结束 · 有待处理操作"}
+        let starts=phases.filter{$0=="started"}.count
+        let finishes=phases.filter{$0=="completed"}.count
+        if starts>finishes || phases.contains("unknown") {return "已结束 · 有未确认操作"}
+        return "已完成"
+    }
+    static func receipt(_ original:ProviderPublicReceipt?,events:[ProviderPublicReceipt.ToolEvent])->ProviderPublicReceipt? {
+        guard !events.isEmpty else{return original}
+        var result=original ?? ProviderPublicReceipt()
+        if result.tool_events?.isEmpty != false {result.tool_events=events}
+        return result
+    }
     static func split(_ text:String, offsets:[Int], count:Int)->(parts:[String],tail:String) {
         let chars=Array(text)
         var previous=0,parts=[String]()
@@ -918,7 +962,7 @@ struct NexusToolTimeline {
         return (parts,String(chars[previous...]))
     }
     static func presentation(_ original:String)->(label:String,icon:String) {
-        let phases:[(String,String)]=[("待你确认 · ","待你确认："),("正在调用 ","正在"),("工具完成 · ","已完成："),("工具失败 · ","未完成："),("本机调用已中断 · ","已中断："),("工具状态未确认 · ","待核实：")]
+        let phases:[(String,String)]=[("待你确认 · ","待你确认："),("正在调用 ","正在"),("工具完成 · ","已完成："),("工具失败 · ","未完成："),("本机调用已中断 · ","已中断："),("任务已提交，等待执行 · ","已提交："),("工具状态未确认 · ","待核实：")]
         let phase=phases.first{original.hasPrefix($0.0)}
         let name=phase.map{String(original.dropFirst($0.0.count))} ?? original
         let lower=name.lowercased()
@@ -927,13 +971,18 @@ struct NexusToolTimeline {
         else if lower.contains("web_search") || lower.contains("web.search") || lower.contains("search_web") || lower.contains("联网搜索"){action=("联网搜索","globe")}
         else if lower.contains("search") || lower.contains("检索") || lower.contains("搜索"){action=("检索资料","magnifyingglass")}
         else if lower.contains("memory") || lower.contains("记忆"){action=("读取记忆","book")}
+        else if lower.contains("read_file") || lower.contains("读取文件"){action=("读取文件","doc.text")}
+        else if lower.contains("write_file") || lower.contains("edit_file") || lower.contains("写入文件") || lower.contains("修改文件"){action=("修改文件","doc.text")}
         else if lower.contains("file") || lower.contains("文件"){action=("处理文件","doc")}
         else if lower.contains("terminal") || lower.contains("command") || lower.contains("exec") || lower.contains("命令"){action=("执行命令","terminal")}
+        else if lower.contains("docker") || lower.contains("容器"){action=("容器操作","shippingbox")}
         else if lower.contains("image") || lower.contains("图片"){action=("处理图像","photo")}
         else if lower.contains("browser") || lower.contains("浏览"){action=("访问网页","globe")}
         else {action=(name.isEmpty ? "工具":name,"wrench.and.screwdriver")}
-        guard let phase else{return (action.0,action.1)}
-        return (phase.1+action.0,action.1)
+        let readable=name.unicodeScalars.contains{(0x4E00...0x9FFF).contains(Int($0.value))}
+        let title=readable && !name.isEmpty ? name:action.0
+        guard let phase else{return (title,action.1)}
+        return (phase.1+title,action.1)
     }
 }
 

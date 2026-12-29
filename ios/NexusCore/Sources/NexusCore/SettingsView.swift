@@ -21,7 +21,7 @@ struct SettingsView: View {
     @AppStorage("startDot") private var startDot = false
     @AppStorage("nexus.startupDestination") private var startup = ""
     @AppStorage("nexus.displayDensity") private var density = 1
-    @AppStorage("personal.bio") private var about = "请用简体中文直接回答，区分事实、推测和未验证的内容。"
+    @AppStorage("personal.bio") private var about = (Bundle.main.object(forInfoDictionaryKey:"NexusDefaultProfileBio") as? String) ?? "请用简体中文直接回答，区分事实、推测和未验证的内容。"
     @State private var showConnectionDetails = false
     @State private var showSigningDetails = false
     @State private var showUnlock = false

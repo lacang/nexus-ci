@@ -1,0 +1,126 @@
+name: Nexus Build49 audited delivery
+on:
+  push:
+    branches: ["build/ios-0916-49"]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15-intel
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record toolchain and select existing Xcode
+        run: |
+          set -euo pipefail
+          mkdir -p validation
+          git rev-parse HEAD > validation/source-sha.txt
+          if [ -d /Applications/Xcode_26.2.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          else
+            XCODE=$(ls -d /Applications/Xcode*.app | tail -1)
+            sudo xcode-select -s "$XCODE/Contents/Developer"
+          fi
+          xcodebuild -version | tee validation/toolchain.txt
+      - name: Install pinned generator
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
+          cd ios
+          xcodegen generate
+      - name: Execute full real iPhone simulator interactions
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > validation/available-simulators.json
+          DEVICE=$(python3 -c 'import json; d=json.load(open("validation/available-simulators.json"))["devices"]; a=[x for rt,ds in d.items() if "iOS" in rt for x in ds if x.get("isAvailable") and "iPhone" in x["name"]]; assert a; a.sort(key=lambda x:("17 Pro Max" not in x["name"],"17" not in x["name"])); print(a[0]["udid"])')
+          xcrun simctl boot "$DEVICE" || xcrun simctl list devices | grep "$DEVICE" | grep Booted
+          xcrun simctl bootstatus "$DEVICE" -b
+          cd ios
+          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build-copy-ui -parallel-testing-enabled NO -resultBundlePath ../validation/copy.xcresult -only-testing:NexusUITests/NexusAppSmokeTests CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test 2>&1 | tee ../validation/copy-ui.log
+      - name: Swift regression
+        if: ${{ !cancelled() }}
+        working-directory: ios/NexusCore
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee ../../validation/swift-tests.log
+      - name: Upload sanitized evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-copy-memory-validation
+          path: validation/
+          retention-days: 3
+
+  device:
+    runs-on: macos-15-intel
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record toolchain and select existing Xcode
+        run: |
+          set -euo pipefail
+          mkdir -p validation
+          git rev-parse HEAD > validation/source-sha.txt
+          if [ -d /Applications/Xcode_26.2.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          else
+            XCODE=$(ls -d /Applications/Xcode*.app | tail -1)
+            sudo xcode-select -s "$XCODE/Contents/Developer"
+          fi
+          xcodebuild -version | tee validation/toolchain.txt
+      - name: Install pinned generator
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          sudo bash /tmp/xcodegen-dist/xcodegen/install.sh /usr/local
+          cd ios
+          xcodegen generate
+      - name: Compile unsigned iPhone app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Release -sdk iphoneos -derivedDataPath build-device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee ../validation/device-build.log | awk '/error:|BUILD SUCCEEDED|BUILD FAILED/ {print substr($0,1,500)}'
+          APP=build-device/Build/Products/Release-iphoneos/Nexus.app
+          test -d "$APP"
+          lipo -info "$APP/Nexus" | tee ../validation/device-arch.txt
+          grep -q arm64 ../validation/device-arch.txt
+      - name: Package verified sanitized IPA
+        if: success()
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          APP=build-device/Build/Products/Release-iphoneos/Nexus.app
+          test -f "$APP/Nexus"
+          test "$( /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" )" = com.tianshu.nexus
+          test "$( /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist" )" = 0.9.16
+          test "$( /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist" )" = 49
+          lipo -info "$APP/Nexus" | grep -q arm64
+          mkdir -p ../delivery/Payload
+          test ! -e "$APP/_CodeSignature/CodeResources"
+          test ! -e "$APP/embedded.mobileprovision"
+          otool -l "$APP/Nexus" > ../delivery/macho-load-commands.txt
+          if grep -q LC_CODE_SIGNATURE ../delivery/macho-load-commands.txt; then echo "Unexpected signature in unsigned IPA"; exit 1; fi
+          ditto "$APP" ../delivery/Payload/Nexus.app
+          cd ../delivery
+          zip -qry Nexus-0.9.16-49-unsigned.ipa Payload
+          unzip -t Nexus-0.9.16-49-unsigned.ipa
+          shasum -a 256 Nexus-0.9.16-49-unsigned.ipa | tee Nexus-0.9.16.sha256
+          git rev-parse HEAD > source-sha.txt
+          rm -rf Payload
+      - name: Upload verified sanitized IPA
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-0.9.16-sanitized-unsigned-ipa
+          path: delivery/
+          retention-days: 7
+      - name: Upload device build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-build49-device-validation
+          path: validation/
+          retention-days: 3

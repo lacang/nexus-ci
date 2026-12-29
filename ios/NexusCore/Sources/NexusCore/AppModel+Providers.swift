@@ -251,6 +251,7 @@ extension AppModel {
         if consumeComposer { setProviderDraft("", for: providerId) }
         providerStreaming[providerId] = true
         providerPendingText[providerId] = ""
+        providerLiveTools[providerId]=NexusLiveToolLog(session:sid)
         providerPendingStatus[providerId] = "正在思考…"
         Haptics.impact()
         var payload: [String: Any] = ["text": sendText, "auto_title_text":trimmed, "expected_route":["provider":providerId,"model":selectedModel,"base_url":targetEndpoint]]
@@ -289,12 +290,13 @@ extension AppModel {
                     default:label="工具状态未确认"
                     }
                     providerPendingStatus[providerId] = label
+                    providerLiveTools[providerId,default:NexusLiveToolLog(session:sid)].record(NexusToolTimeline.phase(toolName,ev.phase),textCount:(providerPendingText[providerId] ?? "").count,name:toolName,phase:ev.phase)
                 case "done":
                     finished = true
                     let answer = NexusFinalReplyText.resolve(structured:ev.messageText,plain:ev.text,streamed:providerPendingText[providerId] ?? "")
                     hasCompleteReply = !answer.isEmpty
                     if hasCompleteReply {providerMessages[providerId,default:[]].noteConsumed(turn.uuidString)}
-                    providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: answer.isEmpty ? "（本轮未产生文本）" : answer, model: ev.messageModel,publicReceipt:ev.public_receipt,delivery:.init(requestID:turn.uuidString,initiated:false,consumed:hasCompleteReply)))
+                    providerMessages[providerId, default: []].append(ChatMessage(role: "assistant", text: answer.isEmpty ? "（本轮未产生文本）" : answer, model: ev.messageModel,publicReceipt:NexusToolTimeline.receipt(ev.public_receipt,events:providerLiveTools[providerId]?.events ?? []),delivery:.init(requestID:turn.uuidString,initiated:false,consumed:hasCompleteReply)))
                     if let u = ev.usage { providerUsage[providerId] = u }
                     providerPendingText[providerId] = ""
                     providerPendingStatus[providerId] = ""

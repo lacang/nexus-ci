@@ -208,6 +208,7 @@ public final class AppModel: ObservableObject {
     private var deferredLaunchLink: NexusDeferredLaunchLink?
     @Published var dotSteps = [String]()
     @Published var dotStepTextOffsets = [Int]()
+    @Published var dotLiveToolEvents:[ProviderPublicReceipt.ToolEvent]=[]
     @Published public var selectedTab: NexusTab = .dot { didSet { quick = false; showNativeWorkbench = false } }
     public func openDSHWebHub() {
         openDSHWebHub(agent:nil)
@@ -313,6 +314,7 @@ public final class AppModel: ObservableObject {
     @Published public var providerStreaming: [String: Bool] = [:]
     @Published public var providerPendingText: [String: String] = [:]
     @Published public var providerPendingStatus: [String: String] = [:]
+    @Published var providerLiveTools:[String:NexusLiveToolLog]=[:]
     @Published public var providerDrafts: [String: String] = [:]
     @Published public var providerError: String?
     @Published public var providerUsage: [String: ChatUsage] = [:]
@@ -324,6 +326,7 @@ public final class AppModel: ObservableObject {
     @Published public var streaming: [String: Bool] = ["hermes": false, "dsh": false]
     @Published public var pendingText: [String: String] = [:]
     @Published public var pendingStatus: [String: String] = [:]
+    @Published var legacyLiveTools:[String:NexusLiveToolLog]=[:]
     @Published public var drafts: [String: String] = [:] {didSet {
         for key in Set(oldValue.keys).union(drafts.keys) where oldValue[key] != drafts[key] {legacyDraftEpochs[key]=UUID()}
     }}
@@ -586,15 +589,15 @@ public final class AppModel: ObservableObject {
         dotPhotos = []; dotFiles = []; dotPreparing = false
         dotStatus = nil; dotBriefing = nil; dotMemory = nil; dotLoaded = false; dotError = nil
         dotJob?.cancel(); dotJob = nil; dotRun = UUID(); dotCompletionStamp = nil; providerTurns.removeAll(); showDSHWebHub = false
-        dotSessionId = nil; dotMessages = []; dotStreaming = false; dotPendingText = ""; dotPendingStatus = ""; dotDraft = ""
+        dotSessionId = nil; dotMessages = []; dotSteps=[]; dotStepTextOffsets=[]; dotLiveToolEvents=[]; dotStreaming = false; dotPendingText = ""; dotPendingStatus = ""; dotDraft = ""
         dotDraftEpoch=UUID();dotDraftScope=nil;drafts=[:];legacyDraftScopes=[:];legacyDraftEpochs=[:];legacySendTurns=[:];legacyPreparing=[];legacyUnconfirmedDrafts=[:]
         providers = []; providerPresets = []; providersError = nil
         quickStore.run = UUID(); quickStore = QuickStore(); quick = !UserDefaults.standard.bool(forKey:"startDot")
         repos = []; repoContext = ""; dotRoute = RouteChoice()
         providerSessions = [:]; providerCurrentSession = [:]; providerMessages = [:]; providerStreaming = [:]
-        providerPendingText = [:]; providerPendingStatus = [:]; providerDrafts = [:]; providerError = nil; providerUsage = [:]
+        providerPendingText = [:]; providerPendingStatus = [:]; providerLiveTools=[:]; providerDrafts = [:]; providerError = nil; providerUsage = [:]
         chatSessions = [:]; currentSessionId = [:]; messages = ["hermes": [], "dsh": []]
-        streaming = ["hermes": false, "dsh": false]; pendingText = [:]; pendingStatus = [:]
+        streaming = ["hermes": false, "dsh": false]; pendingText = [:]; pendingStatus = [:]; legacyLiveTools=[:]
         attachments = [:]; sessionOverlay = [:]; chatError = nil; chatLoadedEngines = []
         dshStatus = nil; dshWorkspaces = []; dshModels = nil; dshSessionConfigs = [:]; dshSchedules = []
         dshUsage = [:]; dshDeliverables = [:]; dshErrors = [:]; dshLoading = false

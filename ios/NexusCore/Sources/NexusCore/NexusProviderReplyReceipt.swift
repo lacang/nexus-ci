@@ -3,6 +3,14 @@ import SwiftUI
 /// A per-turn display only; never part of the reply, quotes, share sheets, or future context.
 struct NexusProviderReplyReceipt:View {
     let receipt:ProviderPublicReceipt
+    @State private var expanded=false
+    @State private var diagnosticsExpanded=false
+    private var toolEvents:[ProviderPublicReceipt.ToolEvent] {(receipt.tool_events ?? []).filter{!$0.name.isEmpty}}
+    private var displayedRows:[String] {
+        var log=NexusLiveToolLog()
+        for event in toolEvents {log.record(NexusToolTimeline.phase(event.name,event.phase),textCount:0)}
+        return log.records
+    }
     static func summary(_ receipt:ProviderPublicReceipt)->String? {
         var parts=[String]()
         if let ms=receipt.elapsed_ms,ms>=0,ms<=86_400_000 {
@@ -12,9 +20,13 @@ struct NexusProviderReplyReceipt:View {
         }
         // Receipt has phase records, not distinct call IDs. Do not double count
         // a started/completed pair or imply success from an attempted start.
-        let starts=(receipt.tool_events ?? []).filter{$0.phase=="started" && !$0.name.isEmpty}.count
-        if starts>0 {parts.append("工具发起记录 \(starts) 条")}
-        else if (receipt.tool_events ?? []).contains(where:{["completed","failed","interrupted","pending_confirmation"].contains($0.phase) && !$0.name.isEmpty}) {parts.append("工具记录")}
+        let events=(receipt.tool_events ?? []).filter{!$0.name.isEmpty}
+        let starts=events.filter{$0.phase=="started"}.count
+        if !events.isEmpty {
+            parts.insert(NexusToolTimeline.endedTitle(events.map{$0.phase}),at:0)
+            if starts>0 {parts.append("\(starts) 次调用发起")}
+            else {parts.append("工具记录")}
+        }
         if let source=receipt.current_source {
             parts.append(source.full_source_forwarded ? "原文已分段提交":"原文已保存 · 尚未完整提交")
         }
@@ -22,8 +34,24 @@ struct NexusProviderReplyReceipt:View {
     }
     var body:some View {
         if let summary=Self.summary(receipt) {
-        DisclosureGroup(summary){
-            VStack(alignment:.leading,spacing:5){
+        VStack(alignment:.leading,spacing:8){
+            Button {expanded.toggle();if !expanded{diagnosticsExpanded=false}} label:{
+                HStack(spacing:6){Text(summary).font(NexusFont.caption);Spacer();Image(systemName:expanded ? "chevron.down":"chevron.right").font(.caption.weight(.semibold))}
+                    .foregroundStyle(Color.nexusTextSecondary).contentShape(Rectangle()).frame(minHeight:28)
+            }.buttonStyle(.plain).accessibilityLabel("本轮生成信息："+summary).accessibilityIdentifier("provider.reply.receipt")
+            if expanded {
+            VStack(alignment:.leading,spacing:10){
+                if !toolEvents.isEmpty {
+                    ForEach(Array(displayedRows.enumerated()),id:\.offset){entry in
+                        let info=NexusToolTimeline.presentation(entry.element)
+                        Label(info.label,systemImage:info.icon).font(NexusFont.callout)
+                            .foregroundStyle(entry.element.hasPrefix("工具失败 · ") ? Color.orange:Color.nexusTextSecondary)
+                            .fixedSize(horizontal:false,vertical:true)
+                            .accessibilityIdentifier("provider.toolTrace.row.\(entry.offset)")
+                    }
+                }
+                DisclosureGroup("详细诊断",isExpanded:$diagnosticsExpanded){
+                VStack(alignment:.leading,spacing:5){
                 if let ms=receipt.elapsed_ms {Text("服务端总耗时：\(ms) ms")}
                 if let ms=receipt.first_text_ms {Text("首个可见文本：\(ms) ms")}
                 if let c=receipt.context_policy,let budget=c.input_budget {
@@ -72,10 +100,9 @@ struct NexusProviderReplyReceipt:View {
                 }
                 if let count=receipt.server_skill_texts,count>0 {Text("已完整装入上游请求的服务器技能文本：\(count) 项")}
                 if let count=receipt.client_skill_selections,count>0 {Text("客户端声明选用的本机技能：\(count) 项（不代表执行）")}
-                ForEach(Array((receipt.tool_events ?? []).prefix(24).enumerated()),id:\.offset){ entry in
-                    let e=entry.element
-                    if ["started","completed","failed","interrupted","pending_confirmation"].contains(e.phase) {
-                        Text((e.phase=="pending_confirmation" ? "等待你确认：" : e.phase=="failed" ? "工具失败：" : e.phase=="interrupted" ? "本机调用已中断：" : e.phase=="completed" ? "工具完成：" : "开始调用：")+e.name).foregroundStyle(e.phase=="failed" ? Color.orange : Color.secondary)
+                if !toolEvents.isEmpty {
+                    ForEach(Array(toolEvents.enumerated()),id:\.offset){entry in
+                        Text(NexusToolTimeline.phase(entry.element.name,entry.element.phase))
                     }
                 }
                 if let text=receipt.summary,!text.isEmpty{
@@ -83,8 +110,11 @@ struct NexusProviderReplyReceipt:View {
                     Text(String(text.prefix(4096))).textSelection(.enabled)
                 }
                 Text("此回执仅随当次响应显示，不作为后续对话内容。").foregroundStyle(.secondary)
-            }.font(.caption).frame(maxWidth:.infinity,alignment:.leading)
-        }.font(.caption).foregroundStyle(.secondary).accessibilityLabel("本轮生成信息："+summary).accessibilityIdentifier("provider.reply.receipt")
+                }.font(.caption).frame(maxWidth:.infinity,alignment:.leading)
+                }.font(.caption).foregroundStyle(.secondary)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }
         }
     }
 }
