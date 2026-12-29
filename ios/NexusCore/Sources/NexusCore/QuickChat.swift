@@ -540,8 +540,9 @@ struct QuickStopWatch:Identifiable {
             if token == run, scopeIsCurrent(), !done, error == nil {error="本轮回复未完整收到；请先核对网络和供应商，不要直接重复发送。"}
         } catch {
             if token == run && scopeIsCurrent() {
+                if error is NexusSessionBusyRejection {serverRejected=true}
                 if let code=(error as? APIError)?.statusCode,[400,403,404,413,422].contains(code) {serverRejected=true}
-                self.error=(error as? NexusVisionInputError)?.message ?? nexusStreamTransportError(error)
+                self.error=(error as? NexusSessionBusyRejection)?.errorDescription ?? (error as? NexusVisionInputError)?.message ?? nexusStreamTransportError(error)
             }
         }
         if token==run,scopeIsCurrent(),error != nil,original==nil {

@@ -127,7 +127,11 @@ extension AppModel {
         let draftEpoch=dotDraftEpoch
         let sentPhotoSlots=consumeComposer && dotPhotos==photos ? Set(dotPhotoSlotIDs):Set<UUID>()
         guard chatPrivacyPermits("hermes", dotSessionId) else { return }
-        guard !Task.isCancelled, !dotStreaming, !dotPreparing, !trimmed.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
+        guard !Task.isCancelled, !trimmed.isEmpty || !photos.isEmpty || !files.isEmpty else { return }
+        guard !dotStreaming,!dotPreparing else {
+            if consumeComposer {dotError="上一轮还在运行，原输入保留。"}
+            return
+        }
         if authenticated,!locked,consumeComposer,requestID==nil,photos.isEmpty,files.isEmpty {
             if ["查看模型供应商","查看供应商设置","查看已配置供应商"].contains(trimmed) {
                 let rows=providers.map{p in p.name+"："+(p.isConfigured && p.isEnabled ? "已配置并启用（连接状态未在此验证）":"未启用或未配置")}
@@ -323,7 +327,10 @@ extension AppModel {
             }
         } catch {
             guard dotRun==run,historyLoginMatches(originClient),dotSessionId==sid,chatPrivacyPermits("hermes",sid),!Task.isCancelled else{return}
-            if let http = (error as? APIError)?.statusCode {
+            if error is NexusSessionBusyRejection {
+                streamError=error.localizedDescription
+                definitelyRejected = !accepted
+            } else if let http = (error as? APIError)?.statusCode {
                 if http == 401 { handleUnauthorized(); return }
                 if !route.model.isEmpty && [404,409,504].contains(http) {
                     streamError = "\(route.label) 未获确认（HTTP \(http)）。可切回「跟随 Hermes」或在首页直接使用该模型。"
@@ -342,8 +349,14 @@ extension AppModel {
         }
         guard historyLoginMatches(originClient),chatPrivacyPermits("hermes",sid),dotSessionId==sid,dotRun==run else{return}
         if !finished && definitelyRejected {
-            if dotMessages.count==baseline+1,consumeComposer,dotDraftEpoch==consumedEpoch,dotDraft.isEmpty {dotMessages.removeLast();dotDraft=trimmed}
-            else if dotMessages.indices.contains(baseline){dotMessages[baseline].interrupted=true}
+            if consumeComposer, dotMessages.count==baseline+1 {
+                dotMessages.removeLast()
+                if !trimmed.isEmpty {
+                    // Never discard a follow-up typed while the rejected request was in flight.
+                    if dotDraftEpoch==consumedEpoch && dotDraft.isEmpty {dotDraft=trimmed}
+                    else {dotDraft=trimmed+(dotDraft.isEmpty ? "" : "\n\n"+dotDraft)}
+                }
+            } else if dotMessages.indices.contains(baseline){dotMessages[baseline].interrupted=true}
             if consumeComposer {
                 let existing=Set(dotFiles.map(\.id));dotFiles += removedFiles.filter{!existing.contains($0.id)}
                 dotPhotos += removedPhotos

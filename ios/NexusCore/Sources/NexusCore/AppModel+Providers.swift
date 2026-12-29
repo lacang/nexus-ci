@@ -329,6 +329,14 @@ extension AppModel {
                 }
                 providerError = msg
             }
+            if error is NexusSessionBusyRejection {
+                preflightRejected=true
+                providerMessages[providerId]?.removeAll{ $0.role=="user" && $0.delivery?.sameRequest(turn.uuidString)==true }
+                if consumeComposer,!trimmed.isEmpty {
+                    let newer=providerDraft(for:providerId)
+                    setProviderDraft(trimmed+(newer.isEmpty ? "" : "\n\n"+newer),for:providerId)
+                }
+            }
             if let e = error as? APIError {
                 if e.statusCode == 401 {handleUnauthorized()}
                 if e.statusCode == 400, let message=e.errorDescription, (message.contains("供应商明确声明此模型不支持") || message.contains("本轮授权资料和问题无法完整放入上下文")) {preflightRejected=true}

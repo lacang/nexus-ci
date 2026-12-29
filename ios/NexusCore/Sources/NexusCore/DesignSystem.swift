@@ -1014,6 +1014,7 @@ struct NexusLiveToolTrace: View {
                         .frame(minHeight:44,alignment:.leading)
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                    .accessibilityLabel(info.label)
                     .accessibilityIdentifier("chat.toolTrace.row.\(row.offset)")
                     .accessibilityHint("点按查看原始工具回执")
                     if expanded.contains(row.offset) {
@@ -1023,7 +1024,7 @@ struct NexusLiveToolTrace: View {
                     }
                 }
             }
-        }.accessibilityIdentifier("chat.toolTrace")
+        } // Keep individual row accessibility identifiers; a parent identifier propagates to descendants.
     }
 }
 

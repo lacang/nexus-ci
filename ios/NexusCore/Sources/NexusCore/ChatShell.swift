@@ -906,7 +906,7 @@ struct ConversationFeed: View {
                 if streaming && !liveToolRecords.isEmpty {
                     let timeline=NexusToolTimeline.split(pending,offsets:liveToolTextOffsets,count:liveToolRecords.count)
                     NexusLiveToolTrace(records:liveToolRecords,currentStatus:status,textChunks:timeline.parts)
-                    NexusGrowingReply(text:timeline.tail,status:status,active:streaming)
+                    NexusGrowingReply(text:timeline.tail,status:liveToolRecords.contains(status) ? "" : status,active:streaming)
                 } else {
                     NexusGrowingReply(text:pending,status:status,active:streaming)
                 }
@@ -1055,6 +1055,7 @@ struct ConversationFeed: View {
     @Environment(\.scenePhase) private var dictationScene
     #endif
     var pasteImage: (() -> Void)? = nil
+    var followUp: (() -> Void)? = nil
     @State private var expandedEditor = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1220,6 +1221,14 @@ struct ConversationFeed: View {
                     .accessibilityLabel("开始内联听写").accessibilityIdentifier("composer.mic")
             }
             #endif
+            if streaming,let followUp,!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                Button(action:followUp) {
+                    NexusGlyph(symbol:"arrow.up",size:20,selected:true)
+                        .foregroundStyle(Color.nexusOnAccent).frame(width:34,height:34)
+                        .background(Color.nexusUserBubble,in:Circle())
+                        .frame(width:44,height:44).contentShape(Rectangle())
+                }.accessibilityLabel("排队发送").accessibilityIdentifier("composer.queue")
+            }
             if ready || !showInlineMicrophone {sendControl}
         }
     }
@@ -1252,6 +1261,21 @@ private struct DotInput: View {
     @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
     @State private var showExperts=false
     @State private var expertOrigin:NexusComposerScope?
+    private struct FollowUp {
+        let server:String
+        let login:String?
+        let session:String
+        let run:UUID
+        let epoch:UUID
+        let privacyEpoch:String
+        let provider:String
+        let model:String
+        let effort:String
+        let photoIDs:[UUID]
+        let files:[PendingAttachment]
+    }
+    @State private var queued:FollowUp?
+    @State private var followUpNotice:String?
     #if os(iOS)
     @State private var photos:[PhotosPickerItem]=[]
     @State private var showPhoto = false
@@ -1285,12 +1309,50 @@ private struct DotInput: View {
         guard let scope=composerScope() else{return nil}
         return NexusComposerScope(server:scope.server,login:scope.login,session:scope.session,turn:model.dotRun.uuidString,privacyEpoch:scope.privacyEpoch)
     }
+    private func enqueueFollowUp() {
+        guard model.dotStreaming,!model.dotPreparing,model.authenticated,!model.locked,
+              let sid=model.dotSessionId,model.chatPrivacyPermits("hermes",sid),
+              !model.dotDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
+        queued=FollowUp(server:model.serverURL,login:model.cookie,session:sid,run:model.dotRun,epoch:model.dotDraftEpoch,
+                       privacyEpoch:String(describing:NexusChatPrivacy.shared.policy.epoch),provider:model.dotRoute.provider,model:model.dotRoute.model,effort:model.dotRoute.effort,photoIDs:model.dotPhotoSlotIDs,files:model.dotFiles)
+        followUpNotice="已排队 · 上一轮完成后发送，原文仍在输入框"
+        Haptics.impact()
+    }
+
+    private func dispatchQueuedFollowUp() {
+        guard let item=queued,!model.dotStreaming,!model.dotPreparing else{return}
+        queued=nil
+        guard model.authenticated,!model.locked,model.dotCompletionStamp != nil,
+              model.dotMessages.last?.delivery?.sameRequest(item.run.uuidString)==true,
+              model.dotMessages.last?.delivery?.consumed==true,
+              model.serverURL==item.server, model.cookie==item.login, model.dotSessionId==item.session,
+              model.dotRun==item.run, model.dotDraftEpoch==item.epoch,
+              String(describing:NexusChatPrivacy.shared.policy.epoch)==item.privacyEpoch,
+              model.dotRoute.provider==item.provider,model.dotRoute.model==item.model,model.dotRoute.effort==item.effort,
+              model.dotPhotoSlotIDs==item.photoIDs,model.dotFiles==item.files,model.chatPrivacyPermits("hermes",item.session) else {
+            followUpNotice="排队未发送，原输入保留";return
+        }
+        followUpNotice=nil
+        submit()
+    }
+
+    private var queueBanner:some View {
+        HStack {
+            if let followUpNotice {Text(followUpNotice).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("composer.queue.notice")}
+            if queued != nil {Button("取消排队"){queued=nil;followUpNotice="已取消排队，输入保留"}.font(.caption)}
+        }.padding(.horizontal)
+    }
+
     private func submit() {
         #if os(iOS)
         guard !loading || model.dotStreaming || model.dotPreparing else{return}
         rawScope=nil;dotMediaScope=nil;dictationCheck=UUID();showDictation=false;loading=false;photos=[]
         #endif
-        if model.dotStreaming || model.dotPreparing { Task { await model.stopDot() }; return }
+        if model.dotStreaming || model.dotPreparing { 
+            if queued != nil {queued=nil;followUpNotice="已取消排队，输入保留"}
+            Task { await model.stopDot() }; return
+        }
+        followUpNotice=nil
         let text = model.dotDraft
         let photos = model.dotPhotos
         let files = model.dotFiles
@@ -1303,6 +1365,7 @@ private struct DotInput: View {
     var body: some View {
         #if os(iOS)
         VStack(alignment: .leading, spacing: 0) {
+            queueBanner
             if let error { Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
             if loading { ProgressView(importProgress).font(.caption).padding(.horizontal) }
             ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing,
@@ -1317,11 +1380,18 @@ private struct DotInput: View {
                           if let pasted = UIPasteboard.general.image, let data = pasted.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) {
                               model.dotPhotos.append(jpeg); error = nil
                           } else { error = "剪贴板中没有可读取的图片。" }
-                      }, submit: submit)
+                      }, followUp:model.dotStreaming && queued==nil ? enqueueFollowUp:nil, submit: submit)
                 .disabled(loading && !model.dotStreaming && !model.dotPreparing)
                 .sheet(isPresented:$showModelPanel) { ModelPanel(model:model,dot:true,choice:model.dotRoute) }
         }
         .sheet(isPresented:$showExperts){expertPicker}
+        .onChange(of:model.dotStreaming || model.dotPreparing) { active in
+            if !active {Task { @MainActor in await Task.yield();dispatchQueuedFollowUp() }}
+        }
+        .onChange(of:model.dotDraftEpoch){_ in
+            if let item=queued,item.epoch != model.dotDraftEpoch {queued=nil;followUpNotice="草稿已修改，排队取消，输入保留"}
+        }
+        .onDisappear {queued=nil;followUpNotice=nil}
         .onChange(of:mediaScope()) { scope in
             if dotMediaScope != scope {dotMediaScope=nil;loading=false;photos=[];showPhoto=false;showFile=false;showCamera=false}
         }

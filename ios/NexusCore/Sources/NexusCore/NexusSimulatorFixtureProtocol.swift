@@ -142,8 +142,12 @@ final class NexusSimulatorFixtureProtocol:URLProtocol {
         // interaction without any model or network request.
         if path=="/nexus/api/agents/hermes/sessions/fixture-hermes/message",method=="POST" {
             let input=payload(),text=input["text"] as? String ?? "",rid=input["request_id"] as? String ?? ""
-            guard text.contains("audit tool timeline"),UUID(uuidString:rid) != nil else{json(["detail":"fixture turn not covered"],status:400);return}
-            let reply="模拟器工具记录已完成"
+            guard UUID(uuidString:rid) != nil else{json(["detail":"fixture turn not covered"],status:400);return}
+            if text.contains("audit busy rejection") {json(["detail":"该会话存在未结束的请求或请求编号已经使用","status":"busy"],status:409);return}
+            let queueFirst=text.contains("audit queue first")
+            let queueSecond=text.contains("audit queue second")
+            guard text.contains("audit tool timeline") || queueFirst || queueSecond else{json(["detail":"fixture turn not covered"],status:400);return}
+            let reply=queueFirst ? "模拟器第一轮已完成" : queueSecond ? "模拟器排队消息已收到" : "模拟器工具记录已完成"
             let initial:[[String:Any]]=[["type":"delta","text":"模拟器检查资料。"],["type":"tool","name":"read_file","phase":"started"]]
             let final:[[String:Any]]=[["type":"tool","name":"read_file","phase":"completed"],["type":"tool","name":"web_search","phase":"started"],["type":"tool","name":"web_search","phase":"completed"],["type":"delta","text":reply],["type":"done","text":reply]]
             func frames(_ events:[[String:Any]])->Data {
@@ -153,7 +157,7 @@ final class NexusSimulatorFixtureProtocol:URLProtocol {
             client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
             client?.urlProtocol(self,didLoad:frames(initial))
             let tail=frames(final)
-            DispatchQueue.global().asyncAfter(deadline:.now()+10){[self] in
+            DispatchQueue.global().asyncAfter(deadline:.now()+(queueFirst ? 65 : queueSecond ? 1 : 40)){[self] in
                 guard stillLoading else{return}
                 Self.gate.lock()
                 var rows=history("hermes","fixture-hermes")

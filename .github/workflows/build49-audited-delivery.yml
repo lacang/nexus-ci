@@ -6,6 +6,11 @@ permissions:
   contents: read
 jobs:
   native:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [targeted, regression]
+    name: native-${{ matrix.suite }}
     runs-on: macos-15-intel
     timeout-minutes: 100
     steps:
@@ -38,18 +43,50 @@ jobs:
           xcrun simctl boot "$DEVICE" || xcrun simctl list devices | grep "$DEVICE" | grep Booted
           xcrun simctl bootstatus "$DEVICE" -b
           cd ios
-          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build-copy-ui -parallel-testing-enabled NO -resultBundlePath ../validation/copy.xcresult -only-testing:NexusUITests/NexusAppSmokeTests CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test 2>&1 | tee ../validation/copy-ui.log
-      - name: Swift regression
-        if: ${{ !cancelled() }}
-        working-directory: ios/NexusCore
-        run: |
-          set -o pipefail
-          swift test 2>&1 | tee ../../validation/swift-tests.log
+          CASES=(testDotToolTimelineCollapsesAndExpands testDotBusyRejectionRetainsDraft testDotFollowUpQueuesThenSends)
+          FILTERS=()
+          if [ "${{ matrix.suite }}" = targeted ]; then
+            for CASE in "${CASES[@]}"; do FILTERS+=("-only-testing:NexusUITests/NexusAppSmokeTests/$CASE"); done
+          else
+            FILTERS+=("-only-testing:NexusUITests/NexusAppSmokeTests")
+            for CASE in "${CASES[@]}"; do FILTERS+=("-skip-testing:NexusUITests/NexusAppSmokeTests/$CASE"); done
+          fi
+          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build-copy-ui -parallel-testing-enabled NO -resultBundlePath ../validation/copy.xcresult "${FILTERS[@]}" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test 2>&1 | tee ../validation/copy-ui.log
       - name: Upload sanitized evidence only
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-copy-memory-validation
+          name: nexus-copy-memory-validation-${{ matrix.suite }}
+          path: validation/
+          retention-days: 3
+
+  swift:
+    runs-on: macos-15-intel
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          mkdir -p validation
+          git rev-parse HEAD > validation/source-sha.txt
+          if [ -d /Applications/Xcode_26.2.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          else
+            XCODE=$(ls -d /Applications/Xcode*.app | tail -1)
+            sudo xcode-select -s "$XCODE/Contents/Developer"
+          fi
+          xcodebuild -version | tee validation/toolchain.txt
+      - name: Swift regression
+        working-directory: ios/NexusCore
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee ../../validation/swift-tests.log
+      - name: Upload Swift regression evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-build49-swift-validation
           path: validation/
           retention-days: 3
 

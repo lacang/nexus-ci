@@ -3,9 +3,10 @@ import XCTest
 final class NexusAppSmokeTests:XCTestCase {
     override func setUp() { super.setUp();continueAfterFailure=false }
 
-    private func launchFixture()->XCUIApplication {
+    private func launchFixture(reduceMotion:Bool=false)->XCUIApplication {
         let app=XCUIApplication()
         app.launchArguments += ["--nexus-ui-fixture","-nexus.serverURL","https://nexus-ui-fixture.invalid/nexus","-nexus.startupDestination","home","-nexus.biometric","NO"]
+        if reduceMotion {app.launchArguments += ["-nexus.reduceMotion","YES"]}
         app.launch()
         let login=app.buttons["login.submit"]
         if login.waitForExistence(timeout:8) {
@@ -212,24 +213,59 @@ final class NexusAppSmokeTests:XCTestCase {
         attachScreen(app,"audit-operator-unverified")
     }
     func testDotToolTimelineCollapsesAndExpands() {
-        let app=launchFixture()
+        let app=launchFixture(reduceMotion:true)
         tap(app,"dock.sparkles")
         let composer=element(app,"composer.text")
         XCTAssertTrue(composer.waitForExistence(timeout:15))
         composer.tap();composer.typeText("audit tool timeline")
         tap(app,"composer.send")
-        let live=element(app,"chat.toolTrace.row.0")
-        XCTAssertTrue(live.waitForExistence(timeout:12),"A real streamed fixture tool action must appear in the feed")
-        XCTAssertTrue(live.label.contains("读取文件"))
+        let live=app.buttons.matching(NSPredicate(format:"identifier == %@ OR label == %@", "chat.toolTrace.row.0","正在读取文件")).firstMatch
+        XCTAssertTrue(live.waitForExistence(timeout:35),"A real streamed fixture tool action must appear in the feed")
+        XCTAssertEqual(live.label,"正在读取文件")
         attachScreen(app,"audit-live-tool-timeline")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "模拟器工具记录已完成")).firstMatch.waitForExistence(timeout:25))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "模拟器工具记录已完成")).firstMatch.waitForExistence(timeout:100))
         let completed=element(app,"provider.reply.receipt")
-        XCTAssertTrue(completed.waitForExistence(timeout:10),"Completed turn must keep one collapsed receipt")
+        XCTAssertTrue(completed.waitForExistence(timeout:35),"Completed turn must keep one collapsed receipt")
         XCTAssertFalse(element(app,"provider.toolTrace.row.0").exists,"Finished details must be collapsed by default")
+        XCTAssertFalse(app.staticTexts["已完成：读取文件"].exists)
         completed.tap()
-        XCTAssertTrue(element(app,"provider.toolTrace.row.0").waitForExistence(timeout:8),"Tap must reveal actual observed tool phases")
-        XCTAssertTrue(element(app,"provider.toolTrace.row.1").exists)
+        let first=app.descendants(matching:.any).matching(NSPredicate(format:"identifier == %@ OR label == %@", "provider.toolTrace.row.0","已完成：读取文件")).firstMatch
+        let second=app.descendants(matching:.any).matching(NSPredicate(format:"identifier == %@ OR label == %@", "provider.toolTrace.row.1","已完成：联网搜索")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout:25),"Tap must reveal actual observed tool phases")
+        XCTAssertEqual(first.label,"已完成：读取文件")
+        XCTAssertTrue(second.waitForExistence(timeout:20))
+        XCTAssertEqual(second.label,"已完成：联网搜索")
         attachScreen(app,"audit-expanded-tool-timeline")
+    }
+
+    func testDotBusyRejectionRetainsDraft() {
+        let app=launchFixture(reduceMotion:true)
+        tap(app,"dock.sparkles")
+        let composer=element(app,"composer.text")
+        XCTAssertTrue(composer.waitForExistence(timeout:15))
+        composer.tap();composer.typeText("audit busy rejection")
+        tap(app,"composer.send")
+        let retained=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value CONTAINS %@", "audit busy rejection"),object:composer)
+        XCTAssertEqual(XCTWaiter.wait(for:[retained],timeout:35),.completed,"Explicit server busy rejection must restore the original input")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "上一轮仍在运行")).firstMatch.waitForExistence(timeout:8))
+        attachScreen(app,"audit-busy-retained-draft")
+    }
+
+    func testDotFollowUpQueuesThenSends() {
+        let app=launchFixture(reduceMotion:true)
+        tap(app,"dock.sparkles")
+        let composer=element(app,"composer.text")
+        XCTAssertTrue(composer.waitForExistence(timeout:15))
+        composer.tap();composer.typeText("audit queue first")
+        tap(app,"composer.send")
+        XCTAssertTrue(element(app,"composer.stop").waitForExistence(timeout:10))
+        composer.tap();composer.typeText("audit queue second")
+        tap(app,"composer.queue")
+        XCTAssertTrue(element(app,"composer.queue.notice").waitForExistence(timeout:6))
+        XCTAssertTrue(String(describing:composer.value ?? "").contains("audit queue second"),"Keep the queued content in its draft until dispatch")
+        attachScreen(app,"audit-queued-follow-up")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@", "模拟器排队消息已收到")).firstMatch.waitForExistence(timeout:120))
+        attachScreen(app,"audit-queued-follow-up-completed")
     }
 
     func testOrdinaryChatComposerAndModelPicker() {

@@ -1,5 +1,19 @@
 import Foundation
 
+// A typed pre-dispatch rejection, not a generic HTTP 409 (duplicates must be reconciled).
+struct NexusSessionBusyRejection: LocalizedError {
+    var errorDescription: String? { "上一轮仍在运行，本轮未发送。原内容已保留，请在上一轮结束后发送。" }
+    static func matches(path:String,status:Int,data:Data)->Bool {
+        guard status==409, data.count<=4096,
+              let body=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else{return false}
+        if path.hasPrefix("api/agents/hermes/sessions/") && (path.hasSuffix("/message") || path.hasSuffix("/routed-message")) {
+            return body["status"] as? String == "busy"
+        }
+        return path.hasPrefix("api/chat/sessions/") && path.hasSuffix("/messages") &&
+            body["detail"] as? String == "该会话正在生成中"
+    }
+}
+
 extension AppModel {
     private func enc(_ value: String) -> String {
         value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value
@@ -43,6 +57,11 @@ extension AppModel {
         if boundClient != nil {
             guard let http=resp as? HTTPURLResponse,http.url==req.url else{throw APIError.invalidResponse}
             guard (200..<300).contains(http.statusCode) else{
+                if http.statusCode==409 {
+                    var rejection=Data()
+                    for try await byte in bytes { rejection.append(byte); if rejection.count>4096 { break } }
+                    if NexusSessionBusyRejection.matches(path:path,status:http.statusCode,data:rejection) {throw NexusSessionBusyRejection()}
+                }
                 throw APIError.http(http.statusCode,http.statusCode==409 ? "接收端已改变，请重新确认本轮目的地。":"本轮请求失败（HTTP \(http.statusCode)），未自动更换供应商。")
             }
         }
@@ -260,7 +279,10 @@ extension AppModel {
     @discardableResult public func send(_ agent: String, text: String, images: [Data] = [], files: [PendingAttachment] = []) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty else { return false }
-        guard authenticated,!locked,streaming[agent] != true,!legacyPreparing.contains(agent) else{return false}
+        guard authenticated,!locked else{return false}
+        guard streaming[agent] != true,!legacyPreparing.contains(agent) else{
+            chatError="上一轮还在运行，原输入保留。";return false
+        }
         let turn=UUID(),bound=client,epoch=legacyDraftEpochs[agent]
         legacySendTurns[agent]=turn;legacyPreparing.insert(agent)
         defer {if legacySendTurns[agent]==turn {legacyPreparing.remove(agent);streaming[agent]=false;pendingText[agent]="";pendingStatus[agent]=""}}
@@ -358,6 +380,7 @@ extension AppModel {
             }
         } catch {
             streamError = nexusStreamTransportError(error)
+            if error is NexusSessionBusyRejection {definitelyRejected=true;streamError=error.localizedDescription}
             if let code=(error as? APIError)?.statusCode,[400,403,404,413,422].contains(code){definitelyRejected=true}
             if currentTurn(),let e = error as? APIError, e.statusCode == 401 { handleUnauthorized() }
         }
@@ -367,6 +390,7 @@ extension AppModel {
         if !finished && definitelyRejected {
             if messages[agent]?.count==baseline+1 {messages[agent]?.removeLast()}
             if legacyDraftEpochs[agent]==consumedDraftEpoch && draft(for:agent).isEmpty{setDraft(trimmed,for:agent)}
+            else if !trimmed.isEmpty {setDraft(trimmed + (draft(for:agent).isEmpty ? "" : "\n\n"+draft(for:agent)),for:agent)}
             chatError=(streamError ?? "原代理拒绝了本轮请求。")+(!visualPhotos.isEmpty ? " 图片仍保留，未发送。":"")
             return false
         }

@@ -47,6 +47,8 @@ struct NexusProviderReplyReceipt:View {
                         Label(info.label,systemImage:info.icon).font(NexusFont.callout)
                             .foregroundStyle(entry.element.hasPrefix("工具失败 · ") ? Color.orange:Color.nexusTextSecondary)
                             .fixedSize(horizontal:false,vertical:true)
+                            .accessibilityElement(children:.ignore)
+                            .accessibilityLabel(info.label)
                             .accessibilityIdentifier("provider.toolTrace.row.\(entry.offset)")
                     }
                 }
