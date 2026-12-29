@@ -99,7 +99,7 @@ struct NexusFeatureHub: View {
     // One authoritative registry for discovery, search, favourites and ordering.
     // IDs remain stable when labels change; new tools append automatically.
     enum Tool: String, CaseIterable, Identifiable {
-        case images, health, schedules, skills, connectors, projects, documents, devices, ops, providers, settings
+        case images, health, schedules, skills, connectors, projects, documents, devices, ops, providers, settings, experts, recorder
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -107,10 +107,12 @@ struct NexusFeatureHub: View {
             case .health: return "健康"
             case .schedules: return "定时任务"
             case .skills: return "技能商店"
+            case .experts: return "召唤专家"
             case .connectors: return "连接器商店"
             case .projects: return "工程"
             case .documents: return "资料空间"
             case .devices: return "设备"
+            case .recorder: return "录音笔"
             case .ops: return "运维中心"
             case .providers: return "模型连接"
             case .settings: return "设置"
@@ -122,10 +124,12 @@ struct NexusFeatureHub: View {
             case .health: return "heart.text.square"
             case .schedules: return "clock.badge.checkmark"
             case .skills: return "puzzlepiece.extension"
+            case .experts: return "person.3.fill"
             case .connectors: return "link.circle.fill"
             case .projects: return "folder"
             case .documents: return "doc.text"
             case .devices: return "desktopcomputer"
+            case .recorder: return "mic.fill"
             case .ops: return "waveform.path.ecg"
             case .providers: return "point.3.connected.trianglepath.dotted"
             case .settings: return "gearshape"
@@ -139,10 +143,12 @@ struct NexusFeatureHub: View {
             case .projects,.images:return .nexusDynamic(light:0x6CC5EC,dark:0x8CD9F7)
             case .schedules:return .nexusDynamic(light:0x728EEC,dark:0x98AEF9)
             case .skills:return .nexusDynamic(light:0x6ED68E,dark:0x92E6AA)
+            case .experts:return .nexusDynamic(light:0xA18BE9,dark:0xC3ADFF)
             case .connectors:return .nexusDynamic(light:0x50BDB2,dark:0x85E4D9)
             case .providers:return .nexusDynamic(light:0x60CDB0,dark:0x81E8CC)
             case .health:return .nexusDynamic(light:0xEB718D,dark:0xFF8EA4)
             case .devices:return .nexusDynamic(light:0xA18BE9,dark:0xC3ADFF)
+            case .recorder:return .nexusDynamic(light:0xE86E76,dark:0xFF939A)
             case .ops:return .nexusDynamic(light:0xEAA369,dark:0xFFC28B)
             case .settings:return .nexusDynamic(light:0x9FA2AA,dark:0xBFC3CC)
             }
@@ -153,10 +159,12 @@ struct NexusFeatureHub: View {
             case .health: return "睡眠、心脏、活动与健康趋势"
             case .schedules: return "自动运行与计划"
             case .skills: return "查找、安装和管理全局技能"
+            case .experts:return "专业角色与多路协作"
             case .connectors: return "连接和管理已授权的服务"
             case .projects: return "GitHub 与跨端任务"
             case .documents: return "本机私有资料与回复收藏"
             case .devices: return "设备与在线状态"
+            case .recorder: return "外接麦克风与本机录音"
             case .ops: return "太医与待办消息"
             case .providers: return "供应商与模型"
             case .settings: return "账户、外观与安全"
@@ -168,10 +176,12 @@ struct NexusFeatureHub: View {
             case .health: return "Apple 健康 HealthKit 睡眠 心率 HRV 血氧 步数 体重 腕温 呼吸 运动"
             case .schedules: return "日程 自动化"
             case .skills: return "技能 SkillHub 智能体 工具"
+            case .experts:return "专家团 角色 协作 顾问"
             case .connectors: return "连接器 插件 MCP 服务 授权"
             case .projects: return "文件 仓库"
             case .documents: return "资料 收藏 回复 文档 搜索"
             case .devices: return "服务器 Mac"
+            case .recorder: return "录音 转写 WAV DJI 大疆 麦克风 USB 蓝牙"
             case .ops: return "通知 消息 监控"
             case .providers: return "API Key 供应商"
             case .settings: return "主题 账户 安全"
@@ -188,7 +198,7 @@ struct NexusFeatureHub: View {
         var seen = Set<Tool>()
         // Existing user-set order always wins; new installs start with the
         // document/project/image/schedule sequence in the reference.
-        let initial:[Tool]=[.documents,.projects,.images,.schedules,.skills,.connectors,.health,.providers,.devices,.ops,.settings]
+        let initial:[Tool]=[.documents,.projects,.images,.schedules,.skills,.connectors,.experts,.health,.providers,.devices,.recorder,.ops,.settings]
         return (saved + initial + available).filter { available.contains($0) && seen.insert($0).inserted }
     }
     private var results: [Tool] {
@@ -372,12 +382,16 @@ struct NexusFeatureHub: View {
             NavigationLink { NexusSchedulesView(model: model).nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }
         case .skills:
             NavigationLink { NexusSkillsView(model: model).nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }
+        case .experts:
+            NavigationLink { NexusExpertCatalogView(model:model,route:"hub"){model.activateExpertInQuick($0)}.nexusVisibleNavigationBar() } label: {tile(tool,geometry:g)}.accessibilityIdentifier("hub.experts")
         case .connectors:
             NavigationLink { ConnectorManagementView(model:model).nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }
         case .projects:
             Button { model.showFeatureHub = false; model.selectedTab = .projects } label: { tile(tool,geometry:g) }.accessibilityIdentifier("hub.projects")
         case .documents:
             NavigationLink { NexusDocumentsView(model:model).nexusVisibleNavigationBar() } label:{tile(tool,geometry:g)}
+        case .recorder:
+            NavigationLink { NexusSmartRecorderView().nexusVisibleNavigationBar() } label: { tile(tool,geometry:g) }.accessibilityIdentifier("hub.recorder")
         case .devices:
             Button { model.showFeatureHub = false; model.selectedTab = .devices } label: { tile(tool,geometry:g) }
         case .ops:
@@ -716,8 +730,8 @@ struct NexusSkillsView: View {
     @State private var serverPreviewError:String?
     @State private var pendingServerImport:NexusLocalSkill?
     private var catalogOrigin:String{SharedScope.fence(model,nonce:"installed-skills")}
-    private struct CatalogReadKey:Hashable {let origin:String;let archive:Bool}
-    private var catalogReadKey:CatalogReadKey{.init(origin:catalogOrigin,archive:showArchived)}
+    private struct CatalogReadKey:Hashable {let origin:String;let archive:Bool;let query:String}
+    private var catalogReadKey:CatalogReadKey{.init(origin:catalogOrigin,archive:showArchived,query:query)}
     private struct ToggleReceipt:Decodable {let id:String;let enabled:Bool;let authorization_revision:Int}
     @State private var checkedSkills = [UUID:SkillCheckResult]()
     private struct SkillCheckResult:Decodable {
@@ -751,9 +765,11 @@ struct NexusSkillsView: View {
         List {
             Section {
                 if let registry {
-                    Text("全局启用 \(registry.items.filter{$0.global_enabled}.count) · 已发现 \(registry.observed_count-registry.archived_count)")
+                    Text("全局启用 \(registry.global_enabled_count ?? registry.items.filter{$0.global_enabled}.count) · 已发现 \(registry.observed_count-registry.archived_count)")
                         .font(.subheadline.weight(.medium))
-                    if registry.bounded{Text("当前仅显示返回的有限目录").font(.caption).foregroundStyle(.secondary)}
+                    if registry.global_scope=="installed_hermes_readonly_text"{Text("所有合规已安装 Hermes 技能全局按需读取 · 无需逐一授权").font(.caption).foregroundStyle(.secondary)}
+                    if let matched=registry.matched_count{Text("已显示 \(registry.items.count) / \(matched)").font(.caption).foregroundStyle(.secondary)}
+                    else if registry.bounded{Text("旧服务目录有上限，待服务更新").font(.caption).foregroundStyle(.secondary)}
                 }
                 Toggle("显示归档技能",isOn:$showArchived)
                 if catalogBusy{ProgressView("读取真实技能目录")}
@@ -769,6 +785,8 @@ struct NexusSkillsView: View {
             .navigationTitle("我的技能")
             .task(id:catalogReadKey) {
                 registry=nil;legacyRegistry=nil;selectedServer=nil;serverText=nil;pendingServerImport=nil
+                try? await Task.sleep(nanoseconds:250_000_000)
+                guard !Task.isCancelled else{return}
                 await refreshCatalog()
             }
             .refreshable {await refreshCatalog()}
@@ -830,6 +848,7 @@ struct NexusSkillsView: View {
                 }
             }
             if matches.isEmpty{Section{Text("本次没有匹配的技能").foregroundStyle(.secondary)}}
+            if registry.next_offset != nil {Section{Button("加载更多技能"){Task{await refreshCatalog(append:true)}}.disabled(catalogBusy)}}
         }else if let legacyRegistry {
             Section {
                 Text("当前服务只返回旧目录，无法核实中文元数据及全局授权。").font(.subheadline).foregroundStyle(.secondary)
@@ -914,17 +933,23 @@ struct NexusSkillsView: View {
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){selectedServer=nil}}}
         }
     }
-    @MainActor private func refreshCatalog() async {
+    @MainActor private func refreshCatalog(append:Bool=false) async {
         let key=catalogReadKey
         guard !key.origin.isEmpty else{return}
+        let previous=append ? registry:nil
+        if append && previous?.next_offset == nil{return}
+        let offset=previous?.next_offset ?? 0
         catalogBusy=true;catalogError=nil
         defer{if catalogReadKey==key{catalogBusy=false}}
         do{
-            let value=try await model.client.decode(NexusSkillCatalogResponse.self,path:"api/nexus/skills-catalog/v2?include_archived="+(key.archive ? "true":"false"))
+            let path="api/nexus/skills-catalog/v2?include_archived="+(key.archive ? "true":"false")+"&query="+nexusQueryEncode(String(key.query.prefix(240)))+"&offset="+String(offset)+"&limit=100"
+            var value=try await model.client.decode(NexusSkillCatalogResponse.self,path:path)
             guard catalogReadKey==key,!Task.isCancelled else{return}
+            if let previous {let seen=Set(previous.items.map{$0.id});value.items=previous.items+value.items.filter{!seen.contains($0.id)}}
             registry=value;legacyRegistry=nil
         }catch{
             guard catalogReadKey==key,!Task.isCancelled else{return}
+            if append{catalogError="下一页暂不可读取，请重试。";return}
             registry=nil
             catalogError="新目录尚不可用，可通过旧目录预览本机文本。"
             do{

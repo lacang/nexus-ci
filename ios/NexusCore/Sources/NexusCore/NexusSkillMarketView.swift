@@ -13,6 +13,7 @@ struct NexusSkillCatalogResponse:Decodable {
             if archived{return "已归档"}
             if !available{return "文本不可读取"}
             switch authorization {
+            case "hermes_global_readonly_text":return "Hermes 全局按需读取 · 非执行凭证"
             case "approved_readonly_text":return "全局只读文本"
             case "changed":return "内容已变化，待审核"
             case "disabled":return "全局已停用"
@@ -24,7 +25,8 @@ struct NexusSkillCatalogResponse:Decodable {
             query.isEmpty || (title+" "+purpose+" "+identifier+" "+id+" "+original_description).localizedCaseInsensitiveContains(query)
         }
     }
-    let status:String;let items:[Item];let observed_count:Int;let archived_count:Int;let bounded:Bool;let observed_at:Int?
+    let status:String;var items:[Item];let observed_count:Int;let archived_count:Int;let bounded:Bool;let observed_at:Int?
+    var global_enabled_count:Int?=nil;var global_scope:String?=nil;var matched_count:Int?=nil;var next_offset:Int?=nil
 }
 
 enum NexusSkillDisplay {
@@ -119,7 +121,7 @@ struct NexusSkillMarketView:View {
     }
     private var featured:[Item] {Array((market?.items ?? []).filter{!$0.active}.prefix(3))}
     private var interacting:Bool{busy || installID != nil}
-    private var visibleCatalogCount:Int{catalog?.items.filter{$0.global_enabled}.count ?? 0}
+    private var visibleCatalogCount:Int{catalog?.global_enabled_count ?? catalog?.items.filter{$0.global_enabled}.count ?? 0}
     var body:some View{
         ScrollView{
             VStack(alignment:.leading,spacing:18){

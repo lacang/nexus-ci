@@ -67,7 +67,8 @@ struct QuickStopWatch:Identifiable {
 }
 @MainActor final class QuickStore: ObservableObject {
     var inlineDraftEpoch=UUID()
-    @Published var current = QuickThread() { didSet {if oldValue.draft != current.draft {inlineDraftEpoch=UUID()};scheduleSave()} }
+    @Published var expertSelection:NexusExpertActivation?
+    @Published var current = QuickThread() { didSet {if oldValue.id != current.id {expertSelection=nil};if oldValue.draft != current.draft {inlineDraftEpoch=UUID()};scheduleSave()} }
     @Published var history = [QuickThread]() { didSet { scheduleSave() } }
     @Published var provider = ""
     @Published var model = ""
@@ -310,6 +311,10 @@ struct QuickStopWatch:Identifiable {
         }
         return snapshot
     }
+    @discardableResult func selectExpert(_ profile:NexusExpertProfile, app:AppModel)->Bool {
+        guard let activation=NexusExpertActivation.make(profile,app:app,q:self) else {error="先选择当前普通模型，再召唤专家。";return false}
+        expertSelection=activation;return true
+    }
     func send(_ app:AppModel, historyGrant: NexusQuickHistoryGrant? = nil, onToolDispatch: ((String) -> Void)? = nil, requestID: UUID? = nil, regenerating answerID: UUID? = nil, standaloneText: String? = nil, voiceChatOnly:Bool=false) async {
         let usesComposer = standaloneText == nil
         guard usesComposer || answerID == nil else { return }
@@ -332,6 +337,11 @@ struct QuickStopWatch:Identifiable {
         if let grant=historyGrant,grant.recipient != target {error="确认后账号、接收端或历史发生了变化，请重新选择。";return}
         if target.needsConsent(lastProvider:current.lastProvider,previousEndpoint:current.lastProviderEndpointHash,hasHistory:original != nil || !target.visibleRows.isEmpty), historyGrant == nil {
             error="请在短对话中确认接收端，以及是否发送之前的对话。";return
+        }
+        let activation = usesComposer && original == nil ? expertSelection : nil
+        if let activation {
+            guard activation.matches(app,self) else {expertSelection=nil;error="专家绑定的会话或模型已变化，请重新召唤。";return}
+            if activation.profile.isTeam && !photos.isEmpty {error="专家团暂只支持文本；图片保留，未发送。";return}
         }
         let wantsOnlyNew = historyGrant?.includeRecent == false
         let missingFloor = current.historyFloor.map { f in !current.rows.contains(where:{$0.id == f}) } ?? false
@@ -374,6 +384,10 @@ struct QuickStopWatch:Identifiable {
         var messagePostAttempted=false
         var serverRejected=false
         do {
+            if let activation {
+                let ad=try await client.decode(NexusExpertAdvertisement.self,path:"api/nexus/experts/capability")
+                guard ad.allows(activation.profile),token==run,scopeIsCurrent(),activation.matches(app,self),!Task.isCancelled else {throw APIError.http(503,"服务器专家能力尚未就绪，未发起专家请求。")}
+            }
             let data = try await NexusQuickSessionWire.request(client,path:"api/chat/sessions",method:"POST",body:app.jsonBody(["provider":route,"model":selection,"title":"短对话"]))
             let r = try JSONDecoder().decode(ChatSessionResponse.self,from:data)
             guard let id = r.session?.id,!id.isEmpty,id.count<=120,
@@ -423,6 +437,10 @@ struct QuickStopWatch:Identifiable {
             }
             if let scope, !scope.matches(route,selection,app.provider(route)?.base_url ?? "",in:app) { throw URLError(.userAuthenticationRequired) }
             var body:[String:Any] = ["text":question,"request_id":token.uuidString,"expected_route":target.request]
+            if let activation {
+                guard activation.matches(app,self) else{throw APIError.http(409,"模型或会话已变化，专家请求未发送。")}
+                body["expert_plan"]=activation.profile.payload
+            }
             if voiceChatOnly {body["voice_chat_only"]=true;body["max_tokens"]=480}
             if let scope { body["shared_scope"] = scope.payload; body["allow_text_tool_fallback"] = true }
             if !instructions.isEmpty { body["system"] = instructions }
@@ -439,6 +457,7 @@ struct QuickStopWatch:Identifiable {
             }
 
             var done = false
+            if let activation,expertSelection==activation {expertSelection=nil}
             messagePostAttempted=true
             try await app.streamSSE(path:"api/chat/sessions/\(id)/messages",body:app.jsonBody(body),boundClient:client) { ev in
                 guard token == run, !done, scopeIsCurrent() else { return }
@@ -542,6 +561,8 @@ struct QuickChat: View {
         let turn: UUID
         let privacyEpoch: UInt64
     }
+    @State private var showExperts=false
+    @State private var expertTicket:InputTicket?
     @State private var fileTicket: InputTicket?
     @State private var photoTicket: InputTicket?
     @State private var cameraTicket: InputTicket?
@@ -561,7 +582,7 @@ struct QuickChat: View {
             t.turn == q.run && t.privacyEpoch == privacy.policy.epoch && q.hasHistory(for:t.server)
     }
     private func invalidatePickers() {
-        fileTicket = nil; photoTicket = nil; cameraTicket = nil; speechTicket = nil; importing = false
+        expertTicket=nil;showExperts=false;fileTicket = nil; photoTicket = nil; cameraTicket = nil; speechTicket = nil; importing = false
         #if os(iOS)
         photos = []; album = false; camera = false; dictating = false;photoLoading=false;photoProgress=""
         #endif
@@ -721,6 +742,12 @@ struct QuickChat: View {
         quickSheets
             .sheet(isPresented:$git) { NavigationStack { RepositoryHub(model:model).toolbar { Button("完成") { git = false } } } }
             .sheet(isPresented:$picker) { selection }
+            .sheet(isPresented:$showExperts) { [origin=expertTicket] in
+                NavigationStack { NexusExpertCatalogView(model:model,route:"quick") { profile in
+                    guard accepts(origin) else{return}
+                    if q.selectExpert(profile,app:model) {showExperts=false;expertTicket=nil} else {showExperts=false;picker=true}
+                }.toolbar { Button("关闭"){showExperts=false} } }
+            }
             .sheet(isPresented:$archive) { threads }
             .sheet(isPresented:$compareModels) { ModelComparisonView(app:model) }
             .sheet(item:$reanswer){value in ModelReanswerView(app:model,sourceProvider:value.provider,sourceModel:value.model,question:value.question,originalAnswer:value.original,permits:{canReanswer(value)})}
@@ -938,12 +965,15 @@ struct QuickChat: View {
                     Label(mention.label, systemImage:mention.kind == "skill" ? "sparkles":"at")
                 }.font(.caption).padding(.horizontal).disabled(q.busy || q.model.isEmpty)
             }
+            if let active=q.expertSelection,active.matches(model,q) {
+                HStack { Label(active.profile.title,systemImage:active.profile.isTeam ? "person.3.fill":"person.crop.circle").font(.subheadline.weight(.semibold));Spacer();Text(active.profile.budget).font(.caption).foregroundStyle(.secondary);Button {q.expertSelection=nil} label:{Image(systemName:"xmark.circle.fill")}.accessibilityLabel("移除专家") }.padding(.horizontal).disabled(q.busy)
+            }
             #if os(iOS)
             if photoLoading {ProgressView(photoProgress).font(.caption).padding(.horizontal)}
             ChatInput(text:$q.current.draft,streaming:q.busy,hasFiles:!q.images.isEmpty,image:{photoTicket=ticket();album=photoTicket != nil},file:{fileTicket=ticket();importing=fileTicket != nil},camera:{
                 guard let t = ticket() else { return }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) { cameraTicket=t;camera=true } else { q.error="相机不可用" }
-            },skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},microphone:{speechTicket=ticket();dictating=speechTicket != nil},dictationScope:inlineScope,promptText:remoteConfig.chatPlaceholder,attachmentTray:quickAttachmentTray,modelPicker:{picker=true},pasteImage:{ guard let t=ticket() else {return}; if let image = UIPasteboard.general.image { add(image,origin:t) } else { q.error = "剪贴板没有图片" } },submit:submit)
+            },skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},experts:{expertTicket=ticket();showExperts=expertTicket != nil},microphone:{speechTicket=ticket();dictating=speechTicket != nil},dictationScope:inlineScope,promptText:remoteConfig.chatPlaceholder,attachmentTray:quickAttachmentTray,modelPicker:{picker=true},pasteImage:{ guard let t=ticket() else {return}; if let image = UIPasteboard.general.image { add(image,origin:t) } else { q.error = "剪贴板没有图片" } },submit:submit)
                 .disabled(photoLoading && !q.busy)
                 .photosPicker(isPresented:$album,selection:$photos,maxSelectionCount:nil,selectionBehavior:.ordered,matching:.images)
                 .onChange(of:photos){items in
@@ -966,7 +996,7 @@ struct QuickChat: View {
                 .sheet(isPresented:$camera) { [origin=cameraTicket] in NexusCameraPicker { image in guard origin == cameraTicket, accepts(origin) else { return }; add(image,origin:origin); cameraTicket=nil } }
                 .sheet(isPresented:$dictating) { [origin=speechTicket] in NexusDictationSheet(startInRawMode:true) { words in guard origin == speechTicket, accepts(origin) else { return }; speechTicket=nil; q.current.draft += words } }
             #else
-            ChatInput(text:$q.current.draft,streaming:q.busy,skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},promptText:remoteConfig.chatPlaceholder,modelPicker:{picker=true},submit:submit)
+            ChatInput(text:$q.current.draft,streaming:q.busy,skills:{openShared(kind:"skill")},connectors:{openShared(kind:"connector")},experts:{expertTicket=ticket();showExperts=expertTicket != nil},promptText:remoteConfig.chatPlaceholder,modelPicker:{picker=true},submit:submit)
             #endif
         }.padding(.top,5).padding(.bottom,3)
     }

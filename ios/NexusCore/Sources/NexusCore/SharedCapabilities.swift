@@ -114,6 +114,8 @@ struct SharedItem: Decodable, Identifiable {
     var member_count:Int?=nil
     var available_count:Int?=nil
     var context_size:Int?=nil
+    var display_name:String?=nil
+    var displayLabel:String {display_name ?? (kind=="skill" && !id.hasPrefix("local.") ? NexusSkillDisplay.label(label):label)}
 }
 struct SharedCatalog: Decodable {
     let items: [SharedItem]
@@ -150,7 +152,7 @@ struct SharedCapabilitiesSheet: View {
     @State private var contextSession=""
     init(app:AppModel,provider:String,modelID:String,prior:SharedScope?,initialSearch:String="",initialKind:String?=nil,apply:@escaping (SharedScope?)->Void){
         self.app=app;self.provider=provider;self.modelID=modelID;self.prior=prior;self.initialSearch=initialSearch;self.initialKind=initialKind;self.apply=apply
-        _individual=State(initialValue:initialKind==nil && prior?.scopeVersion==1)
+        _individual=State(initialValue:initialKind=="skill" || (initialKind==nil && prior?.scopeVersion==1))
     }
 
     private func shareable(_ text:String) -> Bool {
@@ -212,11 +214,11 @@ struct SharedCapabilitiesSheet: View {
     }
     private func section(_ kind: String, _ title: String) -> some View {
         let items=categoryItems(kind)
-        let visible=query.isEmpty || title.localizedCaseInsensitiveContains(query) || items.contains{($0.label+" "+$0.preview).localizedCaseInsensitiveContains(query)}
+        let visible=query.isEmpty || title.localizedCaseInsensitiveContains(query) || items.contains{($0.displayLabel+" "+$0.label+" "+$0.preview).localizedCaseInsensitiveContains(query)}
         return Group {
             if visible && individual {
                 Section(title){
-                    ForEach(items.filter{query.isEmpty || ($0.label+" "+$0.preview).localizedCaseInsensitiveContains(query)}){item in
+                    ForEach(items.filter{query.isEmpty || ($0.displayLabel+" "+$0.label+" "+$0.preview).localizedCaseInsensitiveContains(query)}){item in
                         SharedCapabilityRow(item:item,connector:kind=="connector",isSelected:selected.contains(item.id),toggle:{toggleItem(item)})
                     }
                     if items.isEmpty{emptySectionNotice(kind)}
@@ -319,6 +321,7 @@ struct SharedCapabilitiesSheet: View {
                     if !secureDestination { Text("此供应商未配置安全的 HTTPS 地址，不能共享资料。").foregroundStyle(.red).font(.caption) }
                     Toggle("默认按需使用已授权能力",isOn:$automaticCapabilities)
                     Text("开启后，所有模型在新会话中自动使用服务器已授权的能力；只有实际调用才读取相应内容。新增权限、写入、发送及本机健康数据不自动授权。手动选择可覆盖本次；当前聊天历史仍随上下文发送。").font(.footnote).foregroundStyle(.secondary)
+                    if initialKind=="skill" { Text("Hermes 全局已授权技能日常按需检索，无需逐个选择。此处可精确选取本轮文本。").font(.caption).foregroundStyle(.secondary) }
                     if initialKind != nil { Text("本次定向选择会替换之前的共享授权。").font(.caption).foregroundStyle(.secondary) }
                     Picker("选择方式",selection:$individual){Text("按类别").tag(false);Text("按条目").tag(true)}.pickerStyle(.segmented)
                     Text("按类别快速选择，或者精确勾选单项。源数据、授权或接收模型变化后需要重新确认。").font(.caption).foregroundStyle(.secondary)
@@ -470,7 +473,7 @@ private struct SharedCapabilityRow:View {
         HStack {
             Button(action:toggle) {selectionIcon}
                 .buttonStyle(.plain)
-            Text(item.label).font(.subheadline)
+            Text(item.displayLabel).font(.subheadline)
         }
     }
     private var selectionIcon:some View {

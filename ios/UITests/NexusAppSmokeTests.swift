@@ -192,6 +192,8 @@ final class NexusAppSmokeTests:XCTestCase {
         XCTAssertTrue(app.buttons["文件"].exists)
         XCTAssertTrue(app.buttons["技能"].exists)
         XCTAssertTrue(app.buttons["连接器"].exists)
+        XCTAssertTrue(app.buttons["专家与专家团"].exists)
+        XCTAssertTrue(app.buttons["录音笔"].exists)
         attachScreen(app,"audit-ordinary-chat-attachments")
         // No model selected and no production request is sent.
     }
@@ -214,6 +216,25 @@ final class NexusAppSmokeTests:XCTestCase {
         openHubTool(app,"hub.tool.ops","运维中心")
         XCTAssertTrue(app.navigationBars["运维消息"].waitForExistence(timeout:15))
         attachScreen(app,"audit-ops")
+    }
+
+    func testExpertAndRecorderNavigation() {
+        var app=launchFixture()
+        openHubTool(app,"hub.experts","召唤专家")
+        XCTAssertTrue(app.navigationBars["召唤专家"].waitForExistence(timeout:15))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "我的专家")).firstMatch.waitForExistence(timeout:10))
+        let team=app.buttons["专家团"]
+        XCTAssertTrue(team.waitForExistence(timeout:10));team.tap()
+        attachScreen(app,"audit-expert-teams")
+        app.terminate();app=launchFixture()
+        openHubTool(app,"hub.recorder","录音笔")
+        XCTAssertTrue(app.navigationBars["录音笔"].waitForExistence(timeout:15))
+        XCTAssertTrue(app.buttons["开始录音"].waitForExistence(timeout:10))
+        let deviceFiles=app.buttons["设备文件"]
+        XCTAssertTrue(deviceFiles.waitForExistence(timeout:10));deviceFiles.tap()
+        XCTAssertTrue(app.buttons["导入音频文件"].waitForExistence(timeout:10))
+        attachScreen(app,"audit-recorder-import")
+        // No microphone permission, actual recording, device connection or paid expert calls.
     }
 
 }

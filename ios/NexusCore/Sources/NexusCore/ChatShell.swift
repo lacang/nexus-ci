@@ -1038,6 +1038,7 @@ struct ConversationFeed: View {
     var camera: (() -> Void)? = nil
     var skills: (() -> Void)? = nil
     var connectors: (() -> Void)? = nil
+    var experts: (() -> Void)? = nil
     var microphone: (() -> Void)? = nil // explicit raw recording only
     var dictationScope: (() -> NexusComposerScope?)? = nil
     var promptText: String = "有问题随便问"
@@ -1049,6 +1050,8 @@ struct ConversationFeed: View {
     @StateObject private var inlineDictation=NexusInlineDictation()
     @State private var rawRecording=false
     @State private var rawOrigin:NexusComposerScope?
+    @State private var smartRecorderOpen=false
+    @State private var smartRecorderOrigin:NexusComposerScope?
     @Environment(\.scenePhase) private var dictationScene
     #endif
     var pasteImage: (() -> Void)? = nil
@@ -1122,12 +1125,23 @@ struct ConversationFeed: View {
         .onChange(of:streaming) { value in if value {inlineDictation.invalidate()} }
         .onChange(of:dictationScene) { value in if value == .background {inlineDictation.invalidate()} }
         .onReceive(NexusAudioDisruption.events) { _ in inlineDictation.invalidate() }
-        .onDisappear {inlineDictation.invalidate();rawOrigin=nil;rawRecording=false}
+        .onDisappear {inlineDictation.invalidate();rawOrigin=nil;rawRecording=false;smartRecorderOrigin=nil;smartRecorderOpen=false}
         .sheet(isPresented:$rawRecording,onDismiss:{rawOrigin=nil}) {
             let origin=rawOrigin
             NexusDictationSheet(startInRawMode:true){words in
                 guard let origin,origin==rawOrigin,origin==dictationScope?() else{return}
                 rawOrigin=nil;text += (text.isEmpty ? "" : "\n")+words
+            }
+        }
+        .sheet(isPresented:$smartRecorderOpen,onDismiss:{smartRecorderOrigin=nil}) {
+            let origin=smartRecorderOrigin
+            NavigationStack {
+                NexusSmartRecorderView(onUseTranscript:{ words in
+                    guard let origin, origin == smartRecorderOrigin, origin == dictationScope?(), !streaming else { return }
+                    text += (text.isEmpty ? "" : "\n") + words
+                    smartRecorderOpen=false
+                })
+                .toolbar { ToolbarItem(placement:.confirmationAction) { Button("关闭") { smartRecorderOpen=false } } }
             }
         }
         #endif
@@ -1148,7 +1162,7 @@ struct ConversationFeed: View {
     // A text-only provider can still expose real skills/connectors. Do not
     // require both media pickers just to make these actions reachable.
     private var hasAttachmentActions: Bool {
-        camera != nil || image != nil || file != nil || skills != nil || connectors != nil || pasteImage != nil || microphone != nil || dictationScope != nil || modelPicker != nil
+        camera != nil || image != nil || file != nil || skills != nil || connectors != nil || experts != nil || pasteImage != nil || microphone != nil || dictationScope != nil || modelPicker != nil
     }
 
     @ViewBuilder private var attachmentControl: some View {
@@ -1160,10 +1174,12 @@ struct ConversationFeed: View {
                 if let modelPicker {Button(action:modelPicker) {Label("模型与推理强度",systemImage:"slider.horizontal.3")} }
                 if let skills { Button(action: skills) { Label("技能", systemImage: "puzzlepiece.extension") } }
                 if let connectors { Button(action: connectors) { Label("连接器", systemImage: "point.3.connected.trianglepath.dotted") } }
+                if let experts { Button(action:experts) { Label("专家与专家团",systemImage:"person.3") } }
                 if let pasteImage { Button(action: pasteImage) { Label("粘贴图片", systemImage: "doc.on.clipboard") } }
                 if let microphone {Button(action:microphone){Label("原始录音",systemImage:"waveform")}}
                 #if os(iOS)
                 if microphone == nil,dictationScope?() != nil {Button {rawOrigin=dictationScope?();rawRecording=rawOrigin != nil} label:{Label("原始录音",systemImage:"waveform")}}
+                if dictationScope?() != nil {Button {smartRecorderOrigin=dictationScope?();smartRecorderOpen=smartRecorderOrigin != nil} label:{Label("录音笔",systemImage:"mic.fill")}.disabled(streaming)}
                 #endif
                 Button { expandedEditor = true } label: { Label("展开编辑器", systemImage: "arrow.up.left.and.arrow.down.right") }
             } label: {
@@ -1234,6 +1250,8 @@ private struct DotInput: View {
     @ObservedObject var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
+    @State private var showExperts=false
+    @State private var expertOrigin:NexusComposerScope?
     #if os(iOS)
     @State private var photos:[PhotosPickerItem]=[]
     @State private var showPhoto = false
@@ -1254,6 +1272,14 @@ private struct DotInput: View {
     private func composerScope()->NexusComposerScope? {
         guard model.authenticated,!model.locked,!model.dotStreaming,!model.dotPreparing,model.chatPrivacyPermits("hermes",model.dotSessionId) else{return nil}
         return NexusComposerScope(server:model.serverURL,login:model.cookie,session:model.dotSessionId ?? "new:dot",turn:model.dotRun.uuidString+":"+model.dotDraftEpoch.uuidString,privacyEpoch:NexusChatPrivacy.shared.policy.epoch)
+    }
+    private func openExperts(){expertOrigin=composerScope();showExperts=expertOrigin != nil}
+    private var expertPicker:some View {
+        NavigationStack { NexusExpertCatalogView(model:model,route:"dot"){profile in
+            guard let origin=expertOrigin,origin==composerScope() else{return}
+            showExperts=false;expertOrigin=nil
+            if profile.isTeam {model.activateExpertInQuick(profile)} else {model.dotDraft=profile.singlePrefill+model.dotDraft}
+        }.toolbar {Button("关闭"){showExperts=false}} }
     }
     private func mediaScope()->NexusComposerScope? {
         guard let scope=composerScope() else{return nil}
@@ -1285,7 +1311,7 @@ private struct DotInput: View {
                       camera: {
                           if UIImagePickerController.isSourceTypeAvailable(.camera),let scope=mediaScope() {dotMediaScope=scope; showCamera=true}
                           else { error = "相机不可用" }
-                      }, skills: { showSkills = true }, microphone: openDictation, dictationScope:composerScope,
+                      }, skills: { showSkills = true }, experts:openExperts, microphone: openDictation, dictationScope:composerScope,
                       promptText:"给 Dot 发消息",dotCompact:true,attachmentTray:mediaTray,
                       modelPicker:{showModelPanel=true},pasteImage: {
                           if let pasted = UIPasteboard.general.image, let data = pasted.jpegData(compressionQuality: 0.75), let jpeg = Self.jpeg(data) {
@@ -1295,6 +1321,7 @@ private struct DotInput: View {
                 .disabled(loading && !model.dotStreaming && !model.dotPreparing)
                 .sheet(isPresented:$showModelPanel) { ModelPanel(model:model,dot:true,choice:model.dotRoute) }
         }
+        .sheet(isPresented:$showExperts){expertPicker}
         .onChange(of:mediaScope()) { scope in
             if dotMediaScope != scope {dotMediaScope=nil;loading=false;photos=[];showPhoto=false;showFile=false;showCamera=false}
         }
@@ -1365,7 +1392,7 @@ private struct DotInput: View {
             }
         }
         #else
-        ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing,promptText:"给 Dot 发消息",dotCompact:true, submit: submit)
+        ChatInput(text: $model.dotDraft, streaming: model.dotStreaming || model.dotPreparing,experts:openExperts,promptText:"给 Dot 发消息",dotCompact:true, submit: submit).sheet(isPresented:$showExperts){expertPicker}
         #endif
     }
     #if os(iOS)
