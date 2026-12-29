@@ -224,7 +224,11 @@ struct NexusImagesView: View {
                 } label:{ Image(systemName:"slider.horizontal.3") }.accessibilityLabel("高级图像设置")
             }
         }
+        #if os(macOS)
+        .onChange(of:query) { value in if !value.isEmpty {showInspiration=true} }
+        #else
         .onChange(of:query) { _,value in if !value.isEmpty {showInspiration=true} }
+        #endif
         .task { await refreshLibrary() }
         .task(id:NexusManagedImageScope.read(model)) {await refreshManagedRoute()}
         .refreshable {await refreshLibrary();await refreshManagedRoute()}
