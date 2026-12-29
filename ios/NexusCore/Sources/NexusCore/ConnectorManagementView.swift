@@ -15,6 +15,8 @@ struct SharedConnectorItem: Decodable, Identifiable {
     let last_used_at:Int?
     let authorization_revision:Int?
     let authorization_changed_at:Int?
+    var repo:String?=nil
+    var level:String?=nil
 }
 struct SharedConnectorDirectory: Decodable {
     let items: [SharedConnectorItem]
@@ -25,6 +27,8 @@ struct SharedConnectorDirectory: Decodable {
         let grant_state: String
         let configured_mcp: [Configuration]
         let github_credential_present: Bool
+        var hermes_memory_search:MemorySearch?=nil
+        struct MemorySearch:Decodable { let state:String; let note:String? }
         struct Configuration: Decodable {
             let name: String
             let state: String
@@ -77,21 +81,32 @@ private struct ConnectorStoreGroup: Identifiable {
         ["needs_reauth","permission_denied","tool_contract_changed"].contains(item.status)
     }
     static func verified(_ item:SharedConnectorItem)->Bool {
-        guard item.registered != false,!item.revoked,item.status=="verified_read",
+        let expected=item.level=="write" ? "verified_write":item.level=="settings" ? "verified_settings":"verified_read"
+        guard item.registered != false,!item.revoked,item.status==expected,
               let checked=item.checked_at,checked>0 else {return false}
         return NexusOperationsPresentation.recent(checked,seconds:24 * 3600) && (item.authorization_changed_at.map {checked >= $0} ?? true)
     }
     var verifiedCount:Int {items.filter(Self.verified).count}
+    static func isMemoryReference(_ reference:String)->Bool {
+        let key=reference.lowercased().filter{$0.isLetter || $0.isNumber}
+        return ["basicmemory","memory","mcpbasicmemory"].contains(key)
+    }
+    var isMemoryGroup:Bool { Self.isMemoryReference(reference) }
+    var summaryVerified:Bool { isMemoryGroup ? readinessState=="verified_search" : verifiedCount>0 }
     var enabledCount:Int {items.filter{$0.registered != false && !$0.revoked}.count}
     var actionable:[SharedConnectorItem] {
         items.filter { !Self.verified($0) && !Self.needsOwner($0) }
     }
-    var handoffRequired:Bool {items.isEmpty || items.contains(where:Self.needsOwner)}
+    var handoffRequired:Bool {items.isEmpty || items.contains(where:Self.needsOwner) || (isMemoryGroup && !summaryVerified)}
     var bucket:ConnectorStoreBucket {
+        if isMemoryGroup && !summaryVerified { return .attention }
         if verifiedCount>0 || items.contains(where:{$0.registered != false && !$0.revoked && !Self.needsOwner($0)}) {return .installed}
         return actionable.isEmpty ? .attention:.available
     }
     var summary:String {
+        if isMemoryGroup && !summaryVerified {
+            return readinessState=="configured_unverified" ? "动态记忆检索待实测" : "完整记忆尚未接通"
+        }
         if verifiedCount>0 {
             return verifiedCount==items.count ? "已启用 · 最近验证通过":"\(verifiedCount) / \(items.count) 项最近验证通过"
         }
@@ -121,7 +136,7 @@ private struct ConnectorStoreGroup: Identifiable {
     // Symbols are truthful system category icons, not fabricated brand logos.
     private static func appearance(_ key:String,_ reference:String,_ fallback:Int)->(String,String,String) {
         if key=="github" {
-            return ("GitHub","查看已批准的仓库提交与指定文件，为工程任务提供上下文。","chevron.left.forwardslash.chevron.right")
+            return ("GitHub","管理已批准仓库的独立读取、写入与设置范围；写入和设置必须核对具体操作后执行。","chevron.left.forwardslash.chevron.right")
         }
         let normalized=reference.lowercased().filter{$0.isLetter || $0.isNumber}
         switch normalized {
@@ -137,7 +152,7 @@ private struct ConnectorStoreGroup: Identifiable {
         case "dropbox":return ("Dropbox","查看已批准的文件与资料。","folder")
         case "onedrive","microsoftonedrive":return ("OneDrive","查看已批准的云端文件与资料。","externaldrive")
         case "icloud","icloudmail":return ("iCloud","在已批准范围内读取指定资料。","icloud")
-        case "basicmemory","memory","mcpbasicmemory":return ("知识与记忆","通过已批准的只读工具查询指定知识资料。","books.vertical")
+        case "basicmemory","memory","mcpbasicmemory":return ("知识与记忆","复用 Hermes 已批准的记忆检索。手册工具验证不代表记忆搜索已接通。","books.vertical")
         case "filesystem","files":return ("文件资料","读取服务器批准的指定文件范围。","folder")
         case "tavily","bravesearch","search":return ("搜索服务","通过服务器批准的搜索能力获取信息。","magnifyingglass")
         case "playwright","browser":return ("网页资料","使用服务器已有批准的只读网页工具。","safari")
@@ -160,7 +175,7 @@ private struct ConnectorStoreGroup: Identifiable {
             add("mcp:"+name,name)
         }
         for item in directory.items {
-            if item.source=="github" || item.source=="github_file" {
+            if item.source=="github" || item.source=="github_file" || item.source=="github_access" {
                 add("github","GitHub",nil,item)
             } else if item.source=="mcp" || item.source=="mcp_stdio" {
                 let name=item.label.components(separatedBy:" · ").first ?? ""
@@ -173,8 +188,9 @@ private struct ConnectorStoreGroup: Identifiable {
         return seeds.keys.sorted().enumerated().compactMap { index,key in
             guard let seed=seeds[key] else {return nil}
             let style=appearance(key,seed.reference,index+1)
+            let state:String? = Self.isMemoryReference(seed.reference) ? (directory.readiness?.hermes_memory_search?.state ?? "unconfigured") : seed.readiness
             return Self(id:key,title:style.0,purpose:style.1,symbol:style.2,reference:seed.reference,
-                        items:seed.items.sorted{$0.label<$1.label},readinessState:seed.readiness)
+                        items:seed.items.sorted{$0.label<$1.label},readinessState:state)
         }
     }
     func matches(_ query:String)->Bool {
@@ -236,6 +252,19 @@ struct ConnectorManagementView: View {
                     if let group=selectedGroup {
                         detail(group)
                     } else {
+                        NavigationLink {
+                            DiscoverConnectorStoreView(model:model)
+                        } label:{
+                            HStack(spacing:12) {
+                                icon("square.grid.2x2")
+                                VStack(alignment:.leading,spacing:4) {
+                                    Text("连接器商店").font(.headline).foregroundStyle(Color.nexusTextPrimary)
+                                    Text("发现、搜索官方 MCP 目录").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                            }.padding(14).background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:20,style:.continuous))
+                        }.buttonStyle(.plain).accessibilityIdentifier("connector.market.open")
                         storeContent
                     }
                 }.padding(.horizontal,20).padding(.vertical,16)
@@ -333,7 +362,7 @@ struct ConnectorManagementView: View {
                     }
                 }
             }
-            Text("已启用的只读能力可在普通模型会话中按需自动调用，无需逐次设置。尚未取得权限的服务由服务器统一核对。")
+            Text("已核实并启用的能力可由所有模型按需调用，无需逐次配置。写操作按已批准范围执行，需确认的操作会单独提示。")
                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal,4)
             DisclosureGroup("高级诊断") {
                 NavigationLink("授权及调用记录"){NexusSharedAuditView(model:model)}.font(.footnote)
@@ -347,9 +376,9 @@ struct ConnectorManagementView: View {
                 Text(group.title).font(.headline).foregroundStyle(Color.nexusTextPrimary).lineLimit(2)
                 Text(group.purpose).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 HStack(spacing:4) {
-                    if group.verifiedCount>0 {Image(systemName:"checkmark.circle.fill")}
+                    if group.summaryVerified {Image(systemName:"checkmark.circle.fill")}
                     Text(group.summary)
-                }.font(.caption).foregroundStyle(group.verifiedCount>0 ? Color.green:Color.secondary)
+                }.font(.caption).foregroundStyle(group.summaryVerified ? Color.green:Color.secondary)
             }.frame(maxWidth:.infinity,alignment:.leading)
             if group.bucket == .available {
                 Button {openConnect(group)} label:{
@@ -403,12 +432,19 @@ struct ConnectorManagementView: View {
                 VStack(alignment:.leading,spacing:6) {
                     Text(group.title).font(.title3.bold())
                     Text(group.summary).font(.caption)
-                        .foregroundStyle(group.verifiedCount>0 ? Color.green:Color.secondary)
+                        .foregroundStyle(group.summaryVerified ? Color.green:Color.secondary)
                 }
             }
             Text(group.purpose).foregroundStyle(.secondary).font(.subheadline)
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading)
             .background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:20,style:.continuous))
+        if group.id=="github" {
+            NavigationLink("待确认的 GitHub 写入与仓库设置"){NexusGitHubPendingView(model:model)}
+                .font(.subheadline.weight(.semibold)).padding(15).frame(maxWidth:.infinity,alignment:.leading)
+                .background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:18,style:.continuous))
+            Text("仓库访问范围以既有服务器凭据及本机明确授权为上限；只读探针从不证明写入或管理员权限。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
         if !group.items.isEmpty {
             Text("服务器已批准的范围").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             ForEach(group.items){item in scopeRow(group,item)}
@@ -474,7 +510,11 @@ struct ConnectorManagementView: View {
         if item.registered==false {return "未注册"}
         if item.revoked {return "已停用共享"}
         switch item.status {
-        case "verified_read":return ConnectorStoreGroup.verified(item) ? "最近真实只读验证通过":"上次验证通过 · 当前待复验"
+        case "verified_write":return ConnectorStoreGroup.verified(item) ? "最近真实写入已成功":"上次写入成功 · 当前待复验"
+        case "verified_settings":return ConnectorStoreGroup.verified(item) ? "最近真实仓库设置已成功":"上次设置成功 · 当前待复验"
+        case "verified_read":
+            if item.level=="write" || item.level=="settings" {return "仅读取验证通过 · 写入/设置待实际确认"}
+            return ConnectorStoreGroup.verified(item) ? "最近真实只读验证通过":"上次验证通过 · 当前待复验"
         case "needs_reauth":return "需重新授权"
         case "permission_denied":return "服务权限不足"
         case "tool_contract_changed":return "服务器工具范围已变化，需核对"
@@ -499,7 +539,7 @@ struct ConnectorManagementView: View {
         let scope=item.label+"\n"+item.preview
         switch action.operation {
         case .connect,.verify:
-            return scope+"\n仅在这个已有批准的范围内先执行一次真实只读验证，成功后才启用共享。支持自动工具的普通模型可按需使用，不会新增其他权限。"
+            return scope+"\n仅在已有批准范围内先执行一次真实读取验证，成功后才启用共享。读取可按需直接调用；写入及仓库设置需核对具体待确认操作，读取验证从不证明写入权限。"
         case .disable:return scope+"\n停用天枢普通模型共享，不会变更第三方账号授权。"
         case .registration:return scope+"\n只改变天枢注册状态；重新注册仍需单独启用。"
         case .handoff:return "仅登记服务器接线申请。"
@@ -614,5 +654,95 @@ struct ConnectorManagementView: View {
         await refresh()
         guard origin==start else{return}
         if error==nil {error=message}
+    }
+}
+
+
+// The owner reviews the exact immutable server-staged mutation. A model cannot
+// reach the approval endpoint or provide the approval flag to a tool.
+private struct NexusGitHubPendingAction:Decodable,Identifiable {
+    let id:String
+    let repository:String
+    let level:String
+    let arguments_json:String
+    let digest:String
+    let revision:Int
+    let created:Int
+}
+private struct NexusGitHubPendingList:Decodable {let items:[NexusGitHubPendingAction]}
+private struct NexusGitHubMutationResult:Decodable {let ok:Bool;let status:String}
+private struct NexusGitHubPendingView:View {
+    @ObservedObject var model:AppModel
+    @State private var items:[NexusGitHubPendingAction]=[]
+    @State private var picked:NexusGitHubPendingAction?
+    @State private var confirm=false
+    @State private var busy=false
+    @State private var receipt:String?
+    @State private var error:String?
+    private var origin:String {SharedScope.fence(model,nonce:"github-pending")}
+    var body:some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:16) {
+                Text("只有你确认后，服务器才会执行以下 GitHub 写入或仓库设置。请逐项阅读完整参数。操作过期、授权变更或结果不确定均不会自动重试。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if let receipt {Text(receipt).font(.footnote)}
+                if let error {Text(error).font(.footnote).foregroundStyle(.red)}
+                if busy {ProgressView()}
+                if items.isEmpty && !busy && error==nil {Text("没有待确认的操作").foregroundStyle(.secondary)}
+                ForEach(items){row in
+                    VStack(alignment:.leading,spacing:10) {
+                        Text(row.repository).font(.headline)
+                        Text(row.level=="settings" ? "仓库设置修改":"仓库写入操作").font(.subheadline)
+                        Text(row.arguments_json).font(.system(.caption,design:.monospaced)).textSelection(.enabled)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                        Text("待执行编号："+row.id).font(.caption2).foregroundStyle(.secondary)
+                        HStack {
+                            Button("核对并执行"){picked=row;confirm=true}.buttonStyle(.borderedProminent)
+                            Button("拒绝",role:.destructive){Task{await resolve(row,false)}}.buttonStyle(.bordered)
+                        }.disabled(busy || origin.isEmpty)
+                    }.padding(16).background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:16))
+                }
+            }.padding(20).frame(maxWidth:560).frame(maxWidth:.infinity)
+        }
+        .navigationTitle("GitHub 待确认操作")
+        .toolbar {ToolbarItem(placement:.primaryAction){Button("刷新"){Task{await reload()}}.disabled(busy)}}
+        .task(id:origin){items=[];picked=nil;confirm=false;receipt=nil;error=nil;busy=false;await reload()}
+        .confirmationDialog("确认执行 GitHub 操作",isPresented:$confirm,titleVisibility:.visible){
+            if let picked {Button("确认执行",role:.destructive){Task{await resolve(picked,true)}}}
+            Button("取消",role:.cancel){picked=nil}
+        } message:{
+            if let picked {Text("确认修改 "+picked.repository+"。将严格执行刚刚完整展示的参数，不能自动撤销。")}
+        }
+    }
+    @MainActor private func reload() async {
+        guard !origin.isEmpty,!busy else{return}
+        let fence=origin,client=model.client
+        busy=true;error=nil
+        defer {if origin==fence{busy=false}}
+        do {
+            let data=try await NexusQuickSessionWire.request(client,path:"api/nexus/github/pending",method:"GET",body:nil)
+            guard fence==origin,!Task.isCancelled else{return}
+            items=try JSONDecoder().decode(NexusGitHubPendingList.self,from:data).items
+        } catch {
+            if fence==origin {self.error="待确认操作不可读取；当前服务器可能尚未接线。"}
+        }
+    }
+    @MainActor private func resolve(_ row:NexusGitHubPendingAction,_ approve:Bool) async {
+        guard !busy,!origin.isEmpty,items.contains(where:{$0.id==row.id && $0.digest==row.digest}) else{return}
+        let fence=origin,client=model.client
+        busy=true;error=nil;receipt=nil
+        defer {if origin==fence{busy=false;picked=nil}}
+        do {
+            let body=model.jsonBody(["id":row.id,"digest":row.digest,"revision":row.revision,"approve":approve,"confirmed":true])
+            let data=try await NexusQuickSessionWire.request(client,path:"api/nexus/github/resolve",method:"POST",body:body)
+            guard fence==origin,!Task.isCancelled else{return}
+            let result=try JSONDecoder().decode(NexusGitHubMutationResult.self,from:data)
+            if result.ok && result.status=="completed"{receipt="GitHub 已确认执行成功"}
+            else if result.ok && result.status=="denied"{receipt="已拒绝，本次不会执行"}
+            else{receipt="执行未成功或未能确认结果，请查看仓库实际状态。"}
+            items.removeAll{$0.id==row.id}
+        } catch {
+            if fence==origin {self.error="未取得执行回执，请先刷新并核实仓库实际状态；不要重复执行。"}
+        }
     }
 }

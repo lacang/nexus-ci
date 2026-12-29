@@ -277,7 +277,16 @@ extension AppModel {
                     if ev.reasoning != true,let text=ev.text,!text.isEmpty { providerMessages[providerId,default:[]].noteConsumed(turn.uuidString);providerPendingText[providerId, default: ""] += text; providerPendingStatus[providerId] = "" }
                 case "tool":
                     if ev.phase == "started" { onToolDispatch?(ev.name ?? "工具") }
-                    let label = ev.phase == "started" ? "正在调用 \(ev.name ?? "工具")" : ev.phase == "failed" ? "工具失败 · \(ev.name ?? "工具")" : ev.phase == "interrupted" ? "本机调用已中断" : ev.phase == "completed" ? "工具完成 · \(ev.name ?? "工具")" : "工具状态未确认"
+                    let toolName=ev.name ?? "工具"
+                    let label:String
+                    switch ev.phase {
+                    case "started":label="正在调用 "+toolName
+                    case "pending_confirmation":label="待你确认 · "+toolName
+                    case "failed":label="工具失败 · "+toolName
+                    case "interrupted":label="本机调用已中断"
+                    case "completed":label="工具完成 · "+toolName
+                    default:label="工具状态未确认"
+                    }
                     providerPendingStatus[providerId] = label
                 case "done":
                     finished = true

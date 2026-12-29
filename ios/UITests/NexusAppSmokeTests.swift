@@ -156,10 +156,15 @@ final class NexusAppSmokeTests:XCTestCase {
         let fresh=launchFixture()
         openHubTool(fresh,"hub.tool.connectors","连接器商店")
         XCTAssertTrue(fresh.staticTexts["连接器目录暂不可用"].waitForExistence(timeout:15))
-        fresh.buttons["搜索连接器"].tap()
-        XCTAssertTrue(fresh.textFields["搜索连接器"].waitForExistence(timeout:8))
         attachScreen(fresh,"audit-connector-unavailable")
         // A missing fixture endpoint must remain visibly unavailable.
+        tap(fresh,"connector.market.open")
+        XCTAssertTrue(fresh.staticTexts["公开连接器目录"].waitForExistence(timeout:15))
+        XCTAssertTrue(element(fresh,"connector.market.search").waitForExistence(timeout:10))
+        attachScreen(fresh,"audit-connector-market-unavailable")
+        fresh.buttons["返回连接器管理"].tap()
+        fresh.buttons["搜索连接器"].tap()
+        XCTAssertTrue(fresh.textFields["搜索连接器"].waitForExistence(timeout:8))
     }
     func testSchedulesProjectsAndDevicesNavigation() {
         var app=launchFixture()

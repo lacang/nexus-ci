@@ -918,12 +918,12 @@ struct NexusToolTimeline {
         return (parts,String(chars[previous...]))
     }
     static func presentation(_ original:String)->(label:String,icon:String) {
-        let phases:[(String,String)]=[("正在调用 ","正在"),("工具完成 · ","已完成："),("工具失败 · ","未完成："),("本机调用已中断 · ","已中断："),("工具状态未确认 · ","待核实：")]
+        let phases:[(String,String)]=[("待你确认 · ","待你确认："),("正在调用 ","正在"),("工具完成 · ","已完成："),("工具失败 · ","未完成："),("本机调用已中断 · ","已中断："),("工具状态未确认 · ","待核实：")]
         let phase=phases.first{original.hasPrefix($0.0)}
         let name=phase.map{String(original.dropFirst($0.0.count))} ?? original
         let lower=name.lowercased()
         let action:(String,String)
-        if lower.contains("github"){action=("查看 GitHub","chevron.left.forwardslash.chevron.right")}
+        if lower.contains("github"){action=(lower.contains("设置") ? "GitHub 仓库设置" : lower.contains("写入") ? "GitHub 写入" : "查看 GitHub","chevron.left.forwardslash.chevron.right")}
         else if lower.contains("web_search") || lower.contains("web.search") || lower.contains("search_web") || lower.contains("联网搜索"){action=("联网搜索","globe")}
         else if lower.contains("search") || lower.contains("检索") || lower.contains("搜索"){action=("检索资料","magnifyingglass")}
         else if lower.contains("memory") || lower.contains("记忆"){action=("读取记忆","book")}

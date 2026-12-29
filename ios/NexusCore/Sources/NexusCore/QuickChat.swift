@@ -456,7 +456,16 @@ struct QuickStopWatch:Identifiable {
                 }
                 case "tool":
                     if ev.phase == "started" { onToolDispatch?(ev.name ?? "工具") }
-                    status = (ev.phase == "failed" ? "工具调用失败 · " : ev.phase == "interrupted" ? "本机调用已中断 · " : ev.phase == "completed" ? "工具完成 · " : ev.phase == "started" ? "正在调用 " : "工具状态未确认 · ") + (ev.name ?? "工具")
+                    let prefix:String
+                    switch ev.phase {
+                    case "pending_confirmation":prefix="待你确认 · "
+                    case "failed":prefix="工具失败 · "
+                    case "interrupted":prefix="本机调用已中断 · "
+                    case "completed":prefix="工具完成 · "
+                    case "started":prefix="正在调用 "
+                    default:prefix="工具状态未确认 · "
+                    }
+                    status=prefix+(ev.name ?? "工具")
                 case "error": error = ev.messageText ?? ev.text ?? "本轮未完成，请核对连接或模型设置。"
                 case "done":
                     let answer = NexusFinalReplyText.resolve(structured:ev.messageText,plain:ev.text,streamed:pending)

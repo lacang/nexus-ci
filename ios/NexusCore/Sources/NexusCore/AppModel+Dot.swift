@@ -296,6 +296,7 @@ extension AppModel {
                         dotMessages.noteConsumed(run.uuidString)
                         dotPendingStatus = "正在调用 " + tool
                         if chatPrivacyPermits("hermes", sid), !Task.isCancelled { onToolDispatch?(tool) }
+                    case "pending_confirmation": dotPendingStatus = "待你确认 · " + tool
                     case "completed": dotPendingStatus = "工具完成 · " + tool
                     case "failed": dotPendingStatus = "工具失败 · " + tool
                     case "interrupted": dotPendingStatus = "本机调用已中断 · " + tool

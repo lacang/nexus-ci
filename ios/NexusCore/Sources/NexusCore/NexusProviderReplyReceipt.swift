@@ -14,7 +14,7 @@ struct NexusProviderReplyReceipt:View {
         // a started/completed pair or imply success from an attempted start.
         let starts=(receipt.tool_events ?? []).filter{$0.phase=="started" && !$0.name.isEmpty}.count
         if starts>0 {parts.append("工具发起记录 \(starts) 条")}
-        else if (receipt.tool_events ?? []).contains(where:{["completed","failed","interrupted"].contains($0.phase) && !$0.name.isEmpty}) {parts.append("工具记录")}
+        else if (receipt.tool_events ?? []).contains(where:{["completed","failed","interrupted","pending_confirmation"].contains($0.phase) && !$0.name.isEmpty}) {parts.append("工具记录")}
         return parts.isEmpty ? nil:parts.joined(separator:" · ")
     }
     var body:some View {
@@ -55,8 +55,8 @@ struct NexusProviderReplyReceipt:View {
                 if let count=receipt.client_skill_selections,count>0 {Text("客户端声明选用的本机技能：\(count) 项（不代表执行）")}
                 ForEach(Array((receipt.tool_events ?? []).prefix(24).enumerated()),id:\.offset){ entry in
                     let e=entry.element
-                    if ["started","completed","failed","interrupted"].contains(e.phase) {
-                        Text((e.phase=="failed" ? "工具失败：" : e.phase=="interrupted" ? "本机调用已中断：" : e.phase=="completed" ? "工具完成：" : "开始调用：")+e.name).foregroundStyle(e.phase=="failed" ? Color.orange : Color.secondary)
+                    if ["started","completed","failed","interrupted","pending_confirmation"].contains(e.phase) {
+                        Text((e.phase=="pending_confirmation" ? "等待你确认：" : e.phase=="failed" ? "工具失败：" : e.phase=="interrupted" ? "本机调用已中断：" : e.phase=="completed" ? "工具完成：" : "开始调用：")+e.name).foregroundStyle(e.phase=="failed" ? Color.orange : Color.secondary)
                     }
                 }
                 if let text=receipt.summary,!text.isEmpty{

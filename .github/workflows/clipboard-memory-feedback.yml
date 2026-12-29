@@ -38,7 +38,7 @@ jobs:
           xcrun simctl boot "$DEVICE" || xcrun simctl list devices | grep "$DEVICE" | grep Booted
           xcrun simctl bootstatus "$DEVICE" -b
           cd ios
-          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build-copy-ui -parallel-testing-enabled NO -resultBundlePath ../validation/copy.xcresult -only-testing:NexusUITests/NexusAppSmokeTests/testNativeAgentEntryFiltersAndTranscript CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test 2>&1 | tee ../validation/copy-ui.log
+          xcodebuild -project Nexus.xcodeproj -scheme Nexus -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build-copy-ui -parallel-testing-enabled NO -resultBundlePath ../validation/copy.xcresult -only-testing:NexusUITests/NexusAppSmokeTests/testNativeAgentEntryFiltersAndTranscript -only-testing:NexusUITests/NexusAppSmokeTests/testSkillAndConnectorStoreRoutes CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test 2>&1 | tee ../validation/copy-ui.log
       - name: Swift regression
         if: ${{ !cancelled() }}
         working-directory: ios/NexusCore
