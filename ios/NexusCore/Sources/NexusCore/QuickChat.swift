@@ -346,6 +346,27 @@ struct QuickStopWatch:Identifiable {
         let wantsOnlyNew = historyGrant?.includeRecent == false
         let missingFloor = current.historyFloor.map { f in !current.rows.contains(where:{$0.id == f}) } ?? false
         let tail = wantsOnlyNew ? [] : recentRows(regenerating:original != nil)
+        var replay:[String:Any]?=nil
+        var replayOriginal:UUID?=nil
+        if ["继续读取原文","继续读取下一段原文","继续处理下一段原文"].contains(question) {
+            guard usesComposer,original==nil,!voiceChatOnly,activation==nil,!wantsOnlyNew,!missingFloor,photos.isEmpty else {
+                error="本次不允许跨历史隐私边界续读原文；未发送。";return
+            }
+            let rows=current.rows
+            let floorIndex=current.historyFloor.flatMap{ f in rows.firstIndex(where:{$0.id==f})} ?? 0
+            let eligible=rows.dropFirst(floorIndex)
+            guard let receipt=eligible.reversed().compactMap({$0.publicReceipt?.current_source}).first,
+                  receipt.persistent_session==false,receipt.terminal_response,!receipt.full_source_forwarded,
+                  receipt.local_thread_id==current.id.uuidString,receipt.local_endpoint_fingerprint==target.endpointHash,
+                  receipt.source_provider==target.provider,receipt.source_model==target.model,
+                  receipt.source_endpoint_sha256==NexusQuickRecipient.hash(target.base),
+                  let digest=receipt.source_sha256,receipt.sequential_cursor>0,receipt.sequential_cursor<receipt.source_chars,
+                  let originalRow=eligible.reversed().first(where:{$0.role=="user" && $0.text.unicodeScalars.count==receipt.source_chars && NexusQuickRecipient.hash($0.text)==digest})
+            else {error="本机未找到同一接收线路、同一线程的完整原文和有效末次回执；未发送，也没有重复提交。";return}
+            replayOriginal=originalRow.id
+            replay=["source_text":originalRow.text,"offset":receipt.sequential_cursor,"sha256":digest,"provider":target.provider,"model":target.model,"endpoint_sha256":NexusQuickRecipient.hash(target.base)]
+            if let tail=receipt.tail_start {replay?["tail_start"]=tail}
+        }
         guard app.client.baseURL == URL(string:app.serverURL.trimmingCharacters(in:.whitespacesAndNewlines)) else {error="服务器地址未确认。";return}
         if !effort.isEmpty && !(caps[provider]?[model] ?? []).contains(effort) {
             error="此模型没有声明支持所选推理档位。请重新选择，或改为自动；消息尚未发送。";return
@@ -436,7 +457,8 @@ struct QuickStopWatch:Identifiable {
                 throw APIError.http(503,"本次没有建立已批准能力连接，消息未发送；重试即可，不需要逐项配置。")
             }
             if let scope, !scope.matches(route,selection,app.provider(route)?.base_url ?? "",in:app) { throw URLError(.userAuthenticationRequired) }
-            var body:[String:Any] = ["text":question,"request_id":token.uuidString,"expected_route":target.request]
+            var body:[String:Any] = ["text":question,"request_id":token.uuidString,"expected_route":target.request,"ephemeral_session":true]
+            if let replay {body["source_replay"]=replay}
             if let activation {
                 guard activation.matches(app,self) else{throw APIError.http(409,"模型或会话已变化，专家请求未发送。")}
                 body["expert_plan"]=activation.profile.payload
@@ -448,7 +470,7 @@ struct QuickStopWatch:Identifiable {
             // question distinct and send only correctly attributed, bounded text rows.
             let expandedHistory=(ad?.history_capacity ?? 0)>=NexusQuickRecipient.historyRows && (ad?.history_byte_limit ?? 0)>=NexusQuickRecipient.historyBytes
             let wireRows=expandedHistory ? tail : Array(tail.suffix(20))
-            body["context"] = wireRows.filter{$0.role=="user" || $0.role=="assistant"}.map {
+            body["context"] = wireRows.filter{($0.role=="user" || $0.role=="assistant") && $0.id != replayOriginal}.map {
                 ["role":$0.role, "content":expandedHistory ? NexusQuickRecipient.historyText($0.text) : String($0.text.prefix(20000))]
             }
             if !level.isEmpty && (caps[route]?[selection] ?? []).contains(level) { body["reasoning_effort"] = level }
@@ -480,6 +502,7 @@ struct QuickStopWatch:Identifiable {
                     let prefix:String
                     switch ev.phase {
                     case "pending_confirmation":prefix="待你确认 · "
+                    case "submitted":prefix="任务已提交，等待执行 · "
                     case "failed":prefix="工具失败 · "
                     case "interrupted":prefix="本机调用已中断 · "
                     case "completed":prefix="工具完成 · "
@@ -494,7 +517,10 @@ struct QuickStopWatch:Identifiable {
                         outbound.delivery?.consumed=true
                         if original != nil { current.rows.append(outbound) }
                         current.rows.noteConsumed(token.uuidString)
-                        current.rows.append(ChatMessage(role:"assistant",text:answer,model:ev.messageModel ?? selection,publicReceipt:ev.public_receipt,delivery:.init(requestID:token.uuidString,initiated:false,consumed:true)))
+                        var localReceipt=ev.public_receipt
+                        localReceipt?.current_source?.local_endpoint_fingerprint=target.endpointHash
+                        localReceipt?.current_source?.local_thread_id=session.uuidString
+                        current.rows.append(ChatMessage(role:"assistant",text:answer,model:ev.messageModel ?? selection,publicReceipt:localReceipt,delivery:.init(requestID:token.uuidString,initiated:false,consumed:true)))
                         current.lastProvider = route;current.lastProviderEndpointHash=target.endpointHash
                         if wantsOnlyNew || missingFloor {current.historyFloor=outbound.id}
                         done = true;cleanRemote=true

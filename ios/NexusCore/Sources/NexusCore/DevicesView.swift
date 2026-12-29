@@ -46,7 +46,7 @@ struct DevicesView: View {
                                     Text(d.subtitle).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary).lineLimit(2)
                                 }
                             }
-                        }
+                        }.accessibilityIdentifier("device.catalog."+d.id)
                     }
                 } footer: {
                     Text("每台设备独立面板；不可用能力显示原因；白名单动作需二次确认与口令解锁并写入审计。")
@@ -105,6 +105,11 @@ struct ServerPanelView: View {
 
     var body: some View {
         List {
+            Section("模型服务器能力") {
+                NavigationLink("能力索引"){NexusCapabilityIndexView(model:model)}
+                    .accessibilityIdentifier("device.capability.index")
+                NavigationLink("统一执行器与任务审批"){ServerOperatorView(model:model)}.accessibilityIdentifier("device.server.operator")
+            }
             if let err = error {
                 Section { ErrorBanner(err) { Task { await load() } } }
             }

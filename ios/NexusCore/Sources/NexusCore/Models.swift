@@ -213,6 +213,23 @@ public struct ProviderPublicReceipt: Codable, Equatable {
         public var tool_reserve:Int?
     }
     public var context_policy:ContextPolicy?
+    public struct SourceScan:Codable,Equatable {public var source_messages:Int;public var local_candidates:Int;public var local_omitted_messages:Int}
+    public var history_source_scan:SourceScan?
+    public struct CurrentSource:Codable,Equatable {
+        public var source_message_id:String;public var source_chars:Int;public var forwarded_ranges:[[Int]];public var forwarded_chars:Int
+        public var sequential_cursor:Int;public var next_offset:Int;public var terminal_response:Bool;public var source_retained:Bool;public var full_source_forwarded:Bool
+        public var note:String?
+        public var source_sha256:String?
+        public var tail_start:Int?
+        public var source_provider:String?
+        public var source_model:String?
+        public var source_endpoint_sha256:String?
+        public var persistent_session:Bool?
+        public var prior_cursor_client_attested:Bool?
+        public var local_endpoint_fingerprint:String?
+        public var local_thread_id:String?
+    }
+    public var current_source:CurrentSource?
     public struct HTTPRound:Codable,Equatable { public var status:Int; public var stage:String; public var elapsed_ms:Int }
     public var upstream_http_rounds:[HTTPRound]?
 }

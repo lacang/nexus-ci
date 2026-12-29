@@ -282,6 +282,7 @@ extension AppModel {
                     switch ev.phase {
                     case "started":label="正在调用 "+toolName
                     case "pending_confirmation":label="待你确认 · "+toolName
+                    case "submitted":label="任务已提交，等待执行 · "+toolName
                     case "failed":label="工具失败 · "+toolName
                     case "interrupted":label="本机调用已中断"
                     case "completed":label="工具完成 · "+toolName

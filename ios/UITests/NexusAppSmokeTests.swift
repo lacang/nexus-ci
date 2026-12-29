@@ -179,6 +179,17 @@ final class NexusAppSmokeTests:XCTestCase {
         openHubTool(app,"hub.tool.devices","设备")
         XCTAssertTrue(app.navigationBars["设备"].waitForExistence(timeout:15))
         attachScreen(app,"audit-devices")
+        tap(app,"device.catalog.server")
+        tap(app,"device.capability.index")
+        XCTAssertTrue(app.navigationBars["能力索引"].waitForExistence(timeout:12))
+        XCTAssertTrue(element(app,"capability.index.row.model:fixture").waitForExistence(timeout:15))
+        XCTAssertTrue(app.staticTexts["已配置 · 未实测"].firstMatch.exists,"Configuration must not appear verified")
+        attachScreen(app,"audit-capability-index")
+        app.navigationBars["能力索引"].buttons.firstMatch.tap()
+        tap(app,"device.server.operator")
+        XCTAssertTrue(app.navigationBars["服务器统一执行器"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.staticTexts["服务器执行器未获确认授权"].waitForExistence(timeout:12),"Fixture must not claim root or Docker")
+        attachScreen(app,"audit-operator-unverified")
     }
     func testOrdinaryChatComposerAndModelPicker() {
         let app=launchFixture()

@@ -15,6 +15,9 @@ struct NexusProviderReplyReceipt:View {
         let starts=(receipt.tool_events ?? []).filter{$0.phase=="started" && !$0.name.isEmpty}.count
         if starts>0 {parts.append("工具发起记录 \(starts) 条")}
         else if (receipt.tool_events ?? []).contains(where:{["completed","failed","interrupted","pending_confirmation"].contains($0.phase) && !$0.name.isEmpty}) {parts.append("工具记录")}
+        if let source=receipt.current_source {
+            parts.append(source.full_source_forwarded ? "原文已分段提交":"原文已保存 · 尚未完整提交")
+        }
         return parts.isEmpty ? nil:parts.joined(separator:" · ")
     }
     var body:some View {
@@ -32,6 +35,16 @@ struct NexusProviderReplyReceipt:View {
                 if let h=receipt.history_compaction {
                     Text("本轮候选旧消息：\(h.candidate_messages) 条；完整发送 \(h.full_messages) 条，原文节选 \(h.excerpt_messages) 条，未发 \(h.omitted_messages) 条。")
                     Text("旧上下文估算 token：\(h.estimated_candidate_tokens) → \(h.estimated_forwarded_tokens)（不含本轮问题，不代表计费 token，不是全部历史）。").foregroundStyle(.secondary)
+                }
+                if let source=receipt.current_source {
+                    Text((source.persistent_session==false ? "短对话原文保留于本机，服务器临时会话将清理：" : "完整原文已保存：")+"\(source.source_chars) 字符；本轮发起提交 \(source.forwarded_chars) 字符。")
+                    Text((source.prior_cursor_client_attested==true ? "含本机上一轮回执的连续位置：" : "连续已确认提交至 ")+"\(source.sequential_cursor) / \(source.source_chars) 字符。仅为请求提交记录，不代表模型逐字理解。").foregroundStyle(.secondary)
+                    if !source.full_source_forwarded {
+                        Text(source.persistent_session==false ? "还没完整提交。同一短会话、同一接收线路且本机拥有有效原文与回执时，可说「继续读取原文」。" : "还没完整提交。直接说「继续读取原文」，不需要重复上传。").foregroundStyle(.orange)
+                    }
+                }
+                if let scan=receipt.history_source_scan,scan.local_omitted_messages>0 {
+                    Text("同会话共 \(scan.source_messages) 条历史；本次本地候选 \(scan.local_candidates) 条；未选旧消息保留原文，不代表已送模型。").foregroundStyle(.secondary)
                 }
                 if let rounds=receipt.upstream_http_rounds,!rounds.isEmpty {
                     ForEach(Array(rounds.prefix(16).enumerated()),id:\.offset){ entry in

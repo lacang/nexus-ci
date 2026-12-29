@@ -83,6 +83,20 @@ final class NexusSimulatorFixtureProtocol:URLProtocol {
             json(["agents":Self.agents.map{["id":$0.id,"name":$0.name,"status":"online"]}]);return
         }
         if path=="/nexus/api/providers" {json(["providers":[]]);return}
+        if path=="/nexus/api/nexus/capability-index" && method=="GET" {
+            let params=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
+            let kind=params.first{$0.name=="kind"}?.value ?? "model"
+            let items:[[String:Any]]=kind=="model" ? [
+                ["id":"model:fixture","kind":"model","name":"模拟器模型线路","source":"隔离测试","status":"configured_unverified","provider_name":"模拟器供应商"],
+                ["id":"model:fixture2","kind":"model","name":"模拟器未授权线路","source":"隔离测试","status":"not_authorized"]
+            ] : []
+            json(["schema_version":1,"revision":"fixture-index","items":items,"total":items.count,"catalog_count":items.count,"next_offset":NSNull(),"warnings":[]])
+            return
+        }
+        if path=="/nexus/api/nexus/server-operator/status" && method=="GET" {
+            json(["state":"not_authorized","runner_uid":501,"runner_is_root":false]);return
+        }
+        if path=="/nexus/api/nexus/server-operator/tasks" && method=="GET" {json(["items":[]]);return}
         if path=="/nexus/api/nexus/experts/catalog" && method=="GET" {
             let params=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
             func param(_ name:String)->String {params.first{$0.name==name}?.value ?? ""}
