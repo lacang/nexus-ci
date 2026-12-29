@@ -305,7 +305,7 @@ struct NexusTraceDetailResponse: Decodable {
         VStack(alignment:.leading,spacing:6) {
             HStack {Text(label).font(.caption.weight(.semibold));Spacer()
                 Button {if allowed,rawShown,rawOwner==rawIdentity {NexusPlatform.copy(value)}} label:{Label("复制",systemImage:"doc.on.doc").font(.caption)}
-                    .buttonStyle(.bordered)
+                    .buttonStyle(NexusPressStyle(hapticOnPress:false))
             }
             // No truncation, masking, translation, or assistant inference.
             Text(verbatim:value).font(.system(.caption,design:.monospaced))

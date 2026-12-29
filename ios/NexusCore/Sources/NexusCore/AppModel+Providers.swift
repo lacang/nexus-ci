@@ -198,6 +198,23 @@ extension AppModel {
         guard chatPrivacyPermits("provider:" + providerId, sid) else { return .notDispatched }
         let selectedModel = providerCurrentSessionInfo(providerId)?.model ?? provider(providerId)?.selected_model ?? provider(providerId)?.models?.first ?? ""
         if let sharedScope, !sharedScope.matches(providerId,selectedModel,provider(providerId)?.base_url ?? "",in:self) { providerError = "共享授权已失效，请重新选择"; return .notDispatched }
+        var effectiveScope=sharedScope
+        if effectiveScope==nil,NexusAutomaticCapabilities.enabled() {
+            let endpoint=provider(providerId)?.base_url ?? ""
+            let ad=try? await client.decode(NexusAutomaticCapabilities.Advertisement.self,path:"api/nexus/shared-capabilities?kinds=connector")
+            guard !Task.isCancelled,authenticated,!locked,serverURL==targetServer,cookie==targetCookie,
+                  providerCurrentSession[providerId]==sid,providerStreaming[providerId] != true,
+                  chatPrivacyPermits("provider:"+providerId,sid),
+                  (provider(providerId)?.base_url ?? "")==endpoint,
+                  (providerCurrentSessionInfo(providerId)?.model ?? provider(providerId)?.selected_model ?? provider(providerId)?.models?.first ?? "")==selectedModel else{return .notDispatched}
+            if ad?.supported==true {
+                effectiveScope=SharedScope.automatic(provider:providerId,model:selectedModel,baseURL:endpoint,in:self)
+            }
+            if effectiveScope==nil,NexusAutomaticCapabilities.requiresPersonalMemory(trimmed) {
+                providerError="本次没有建立已批准记忆连接，消息未发送；重试即可，不需要逐项配置。"
+                return .notDispatched
+            }
+        }
         let textFiles=files.filter{!NexusVisionInput.imageFile($0)}
         guard textFiles.allSatisfy({providerCanInlineFile($0)}) else {
             providerError="当前接口只支持可内联的 UTF-8 文本附件，不支持原生二进制文件。附件未发送。";return .notDispatched
@@ -222,6 +239,9 @@ extension AppModel {
             return .notDispatched
         }
         guard !Task.isCancelled,serverURL==targetServer,cookie==targetCookie,providerCurrentSession[providerId]==sid,providerTurns[providerId]==turn,(provider(providerId)?.base_url ?? "")==targetEndpoint,chatPrivacyPermits("provider:"+providerId,sid),!locked else{if providerTurns[providerId]==turn{providerStreaming[providerId]=false;providerPendingStatus[providerId]=""};return .notDispatched}
+        if let scope=effectiveScope,!scope.matches(providerId,selectedModel,targetEndpoint,in:self) {
+            providerStreaming[providerId]=false;providerPendingStatus[providerId]="";providerError="共享授权已变化，消息未发送。";return .notDispatched
+        }
         providerMessages[providerId, default: []].append(ChatMessage(role: "user", text: localText, localImages: localImages, delivery:.init(requestID:turn.uuidString)))
         if consumeComposer { setProviderDraft("", for: providerId) }
         providerStreaming[providerId] = true
@@ -229,9 +249,10 @@ extension AppModel {
         providerPendingStatus[providerId] = "正在思考…"
         Haptics.impact()
         var payload: [String: Any] = ["text": sendText, "auto_title_text":trimmed, "expected_route":["provider":providerId,"model":selectedModel,"base_url":targetEndpoint]]
-        if let sharedScope {
-            payload["shared_scope"] = sharedScope.payload
-            if !sharedScope.instructions.isEmpty { payload["system"] = sharedScope.instructions }
+        if let scope=effectiveScope {
+            payload["shared_scope"] = scope.payload
+            if scope.scopeVersion==3 { payload["allow_text_tool_fallback"] = true }
+            if !scope.instructions.isEmpty { payload["system"] = scope.instructions }
         }
         payload.merge(plan.fields){_,new in new}
         providerTurns[providerId] = turn

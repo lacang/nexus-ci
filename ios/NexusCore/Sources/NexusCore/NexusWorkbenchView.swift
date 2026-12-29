@@ -1011,7 +1011,7 @@ struct NexusWorkbenchView:View {
     private func messageFooter(_ row:NexusWorkbenchMessage)->some View {
         HStack(spacing:12){
             if let body=row.visibleBody {
-                Button{NexusPlatform.copy(body)}label:{Image(systemName:"doc.on.doc").frame(minWidth:28,minHeight:30)}.buttonStyle(.plain).accessibilityLabel("复制消息")
+                Button{NexusPlatform.copy(body)}label:{Image(systemName:"doc.on.doc").frame(minWidth:28,minHeight:30)}.buttonStyle(NexusPressStyle(hapticOnPress:false)).accessibilityLabel("复制消息")
             }
             if let date=row.date{Text(NexusWorkbenchDate.format(date,timeOnly:true))}
         }.font(.caption2).foregroundStyle(.secondary)

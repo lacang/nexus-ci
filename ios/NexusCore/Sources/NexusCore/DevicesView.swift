@@ -191,7 +191,7 @@ struct ServerPanelView: View {
                             .background(Color.nexusCodeBackground)
                             .clipShape(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous))
                         }
-                        Section { Button("复制日志") { NexusPlatform.copy(logsText) } }
+                        Section { Button("复制日志") { NexusPlatform.copy(logsText) }.buttonStyle(NexusPressStyle(hapticOnPress:false)) }
                     } else if logsError == nil {
                         Section { LoadingRow("正在读取容器日志…") }
                     }

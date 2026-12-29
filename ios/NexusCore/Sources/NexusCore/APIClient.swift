@@ -264,6 +264,8 @@ public enum NexusPlatform {
     public static func copy(_ text: String) {
         #if canImport(UIKit) && os(iOS)
         UIPasteboard.general.string = text
+        Haptics.impact()
+        NexusCopyToast.shared.present()
         #elseif canImport(AppKit)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)

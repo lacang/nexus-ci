@@ -90,6 +90,11 @@ enum NexusAutomaticCapabilities {
     static func enabled(in defaults:UserDefaults = .standard)->Bool {
         defaults.object(forKey:settingKey)==nil || defaults.bool(forKey:settingKey)
     }
+    static func requiresPersonalMemory(_ question:String)->Bool {
+        let compact=question.lowercased().replacingOccurrences(of:"[\\s，。？！、,.!?：:]+",with:"",options:.regularExpression)
+        let expression="(?:你(?:还)?(?:认识|记得|了解)我(?:吗|么|嘛)?$|我是谁$|你知道我是谁(?:吗|么)?$|你(?:对我|关于我)(?:知道|了解|记得)(?:什么|多少|哪些)|我的(?:个人)?(?:记忆|偏好)(?:是什么|有哪些|是什么样)?$|^(?:doyou(?:know|remember)me|whoami|whatdoyou(?:know|remember)aboutme)$)"
+        return compact.range(of:expression,options:.regularExpression) != nil
+    }
     static func isSecureDestination(_ address:String)->Bool {
         guard let url=URL(string:address),let host=url.host,let scheme=url.scheme,
               url.user==nil,url.password==nil,url.query==nil,url.fragment==nil else{return false}

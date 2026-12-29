@@ -185,16 +185,94 @@ public enum Haptics {
     }
 }
 
+
+// MARK: - 复制成功反馈
+#if canImport(UIKit) && os(iOS)
+/// The one visible, non-blocking confirmation for custom clipboard actions.
+/// It contains no copied content and works over sheets as well as native pages.
+@MainActor
+final class NexusCopyToast {
+    static let shared = NexusCopyToast()
+    private weak var toast: UIView?
+    private var dismissal: Task<Void,Never>?
+
+    func present() {
+        dismissal?.cancel()
+        toast?.removeFromSuperview()
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }),
+              let window = scene.windows.first(where: { $0.isKeyWindow }) else { return }
+
+        let container = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.layer.cornerRadius = 20
+        container.layer.cornerCurve = .continuous
+        container.clipsToBounds = true
+        container.isUserInteractionEnabled = false
+        container.isAccessibilityElement = true
+        container.accessibilityLabel = "已复制"
+        container.accessibilityIdentifier = "clipboard.toast"
+        container.accessibilityTraits = .staticText
+
+        let icon = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+        icon.tintColor = .label
+        icon.contentMode = .scaleAspectFit
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        let title = UILabel()
+        title.text = "已复制"
+        title.font = .preferredFont(forTextStyle: .subheadline)
+        title.adjustsFontForContentSizeCategory = true
+        title.textColor = .label
+
+        let row = UIStackView(arrangedSubviews: [icon,title])
+        row.axis = .horizontal
+        row.spacing = 8
+        row.alignment = .center
+        row.translatesAutoresizingMaskIntoConstraints = false
+        container.contentView.addSubview(row)
+        window.addSubview(container)
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant:18),
+            icon.heightAnchor.constraint(equalToConstant:18),
+            row.leadingAnchor.constraint(equalTo:container.contentView.leadingAnchor,constant:15),
+            row.trailingAnchor.constraint(equalTo:container.contentView.trailingAnchor,constant:-15),
+            row.topAnchor.constraint(equalTo:container.contentView.topAnchor,constant:10),
+            row.bottomAnchor.constraint(equalTo:container.contentView.bottomAnchor,constant:-10),
+            container.centerXAnchor.constraint(equalTo:window.safeAreaLayoutGuide.centerXAnchor),
+            container.topAnchor.constraint(equalTo:window.safeAreaLayoutGuide.topAnchor,constant:10),
+            container.leadingAnchor.constraint(greaterThanOrEqualTo:window.safeAreaLayoutGuide.leadingAnchor,constant:12),
+            container.trailingAnchor.constraint(lessThanOrEqualTo:window.safeAreaLayoutGuide.trailingAnchor,constant:-12)
+        ])
+        toast = container
+        let reduce = UIAccessibility.isReduceMotionEnabled || UserDefaults.standard.bool(forKey:"nexus.reduceMotion")
+        if !reduce {
+            container.alpha = 0
+            UIView.animate(withDuration:0.15) { container.alpha = 1 }
+        }
+        UIAccessibility.post(notification:.announcement, argument:"已复制")
+        dismissal = Task { @MainActor [weak self, weak container] in
+            do { try await Task.sleep(nanoseconds:2_400_000_000) } catch { return }
+            guard let self, let container, self.toast === container else { return }
+            if reduce { container.removeFromSuperview() }
+            else { UIView.animate(withDuration:0.15,animations:{ container.alpha = 0 },completion:{ _ in container.removeFromSuperview() }) }
+            self.toast = nil
+        }
+    }
+}
+#endif
+
 // MARK: - 触控样式
 // Decorative glass does not own any gesture. Apply this style to controls instead:
 // one selection feedback on touch-down, accessible 44-point targets at call sites,
 // and no spring motion when Reduce Motion is enabled.
 struct NexusPressStyle: ButtonStyle {
+    var hapticOnPress = true
     func makeBody(configuration: Configuration) -> some View {
-        PressedLabel(configuration: configuration)
+        PressedLabel(configuration: configuration, hapticOnPress: hapticOnPress)
     }
     private struct PressedLabel: View {
         let configuration: ButtonStyle.Configuration
+        let hapticOnPress: Bool
         @Environment(\.accessibilityReduceMotion) private var reducedMotion
         @AppStorage("nexus.reduceMotion") private var reduceAppMotion = false
         @Environment(\.isEnabled) private var enabled
@@ -204,7 +282,7 @@ struct NexusPressStyle: ButtonStyle {
                 .scaleEffect(configuration.isPressed && enabled && !(reducedMotion || reduceAppMotion) ? 0.96 : 1)
                 .animation((reducedMotion || reduceAppMotion) ? nil : .easeOut(duration: 0.13), value: configuration.isPressed)
                 .onChange(of: configuration.isPressed) { pressed in
-                    if pressed && enabled { Task { @MainActor in Haptics.tick() } }
+                    if pressed && enabled && hapticOnPress { Task { @MainActor in Haptics.tick() } }
                 }
         }
     }
@@ -403,11 +481,10 @@ public struct CopyButton: View {
     public var body: some View {
         Button {
             NexusPlatform.copy(text)
-            Haptics.impact()
         } label: {
             Label(label, systemImage: "doc.on.doc").font(NexusFont.caption)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(NexusPressStyle(hapticOnPress:false))
     }
 }
 
@@ -479,7 +556,7 @@ public struct MarkdownText: View {
                         HStack {
                             Text(lang.isEmpty ? "代码" : lang).font(NexusFont.caption2).foregroundStyle(Color.nexusTextSecondary)
                             Spacer()
-                            Button("复制") { NexusPlatform.copy(code) }.font(NexusFont.caption2).buttonStyle(.borderless)
+                            Button("复制") { NexusPlatform.copy(code) }.font(NexusFont.caption2).buttonStyle(NexusPressStyle(hapticOnPress:false))
                         }
                         .padding(.horizontal, NexusSpace.md)
                         .padding(.vertical, NexusSpace.xs)
@@ -719,9 +796,9 @@ public struct ChatMessageBubble: View {
                 Text("已中断").font(NexusFont.caption2).foregroundStyle(Color.nexusWarning)
             }
             if !message.text.isEmpty {
-                Button { NexusPlatform.copy(message.text); Haptics.success() } label: {
+                Button { NexusPlatform.copy(message.text) } label: {
                     NexusGlyph(symbol: "doc.on.doc", size: conversationGeometry != nil ? 14:19).frame(width: conversationGeometry != nil ? 29:44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("复制回复")
+                }.buttonStyle(NexusPressStyle(hapticOnPress:false)).accessibilityLabel("复制回复")
                 if conversationGeometry != nil { NexusReplyReadButton(message: message) }
                 Button { rate(1) } label: {
                     Image(systemName: localRating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup").frame(width: conversationGeometry != nil ? 29:44, height: 44).contentShape(Rectangle())
@@ -756,7 +833,7 @@ public struct ChatMessageBubble: View {
         if message.role == "assistant", !message.text.isEmpty {
             MarkdownText(conversationGeometry != nil && NexusDotFailureNotice.matches(message.text) ? NexusDotFailureNotice.localized:message.text)
                 .contextMenu {
-                    Button { NexusPlatform.copy(message.text); Haptics.success() } label: {
+                    Button { NexusPlatform.copy(message.text) } label: {
                         Label("复制回复",systemImage:"doc.on.doc")
                     }
                     if let save=onSaveReply {
@@ -766,7 +843,7 @@ public struct ChatMessageBubble: View {
                     }
                 }
                 .accessibilityAction(named:Text("复制回复")) {
-                    NexusPlatform.copy(message.text); Haptics.success()
+                    NexusPlatform.copy(message.text)
                 }
         } else {
             MarkdownText(message.text)
@@ -793,7 +870,7 @@ public struct ChatMessageBubble: View {
                         styledUserText
                             .textSelection(.enabled)
                             .contextMenu {
-                                Button { NexusPlatform.copy(message.text); Haptics.success() } label: { Label("复制", systemImage: "doc.on.doc") }
+                                Button { NexusPlatform.copy(message.text) } label: { Label("复制", systemImage: "doc.on.doc") }
                                 if let edit = onEditUserMessage {
                                     Button { edit(message.text) } label: { Label("复制文字到草稿", systemImage: "square.and.pencil") }
                                 }

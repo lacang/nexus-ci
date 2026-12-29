@@ -161,7 +161,7 @@ struct AttachmentPreviewSheet: View {
                     }
                     Section {
                         if let text = pv.text, !text.isEmpty {
-                            Button("复制文本") { NexusPlatform.copy(text) }
+                            Button("复制文本") { NexusPlatform.copy(text) }.buttonStyle(NexusPressStyle(hapticOnPress:false))
                         }
                         if let exported {
                             ShareLink(item: exported) { Label("保存或分享文件", systemImage: "square.and.arrow.up") }
@@ -410,7 +410,7 @@ struct DeliverablePreviewSheet: View {
                 }
                 if !selection.text.isEmpty {
                     Section {
-                        Button("复制文本") { NexusPlatform.copy(selection.text) }
+                        Button("复制文本") { NexusPlatform.copy(selection.text) }.buttonStyle(NexusPressStyle(hapticOnPress:false))
                     }
                 }
             }
@@ -828,7 +828,7 @@ struct FileContentView: View {
                 .clipShape(RoundedRectangle(cornerRadius: NexusRadius.md, style: .continuous))
             }
             Section {
-                Button("复制全文") { NexusPlatform.copy(content.content ?? "") }
+                Button("复制全文") { NexusPlatform.copy(content.content ?? "") }.buttonStyle(NexusPressStyle(hapticOnPress:false))
             }
         }
         .navigationTitle(content.name ?? "文件")
