@@ -202,11 +202,16 @@ extension AppModel {
         if effectiveScope==nil,NexusAutomaticCapabilities.enabled() {
             let endpoint=provider(providerId)?.base_url ?? ""
             let ad=try? await client.decode(NexusAutomaticCapabilities.Advertisement.self,path:"api/nexus/shared-capabilities?kinds=connector")
-            guard !Task.isCancelled,authenticated,!locked,serverURL==targetServer,cookie==targetCookie,
-                  providerCurrentSession[providerId]==sid,providerStreaming[providerId] != true,
-                  chatPrivacyPermits("provider:"+providerId,sid),
-                  (provider(providerId)?.base_url ?? "")==endpoint,
-                  (providerCurrentSessionInfo(providerId)?.model ?? provider(providerId)?.selected_model ?? provider(providerId)?.models?.first ?? "")==selectedModel else{return .notDispatched}
+            let refreshedProvider=provider(providerId)
+            let refreshedSessionModel=providerCurrentSessionInfo(providerId)?.model
+            let refreshedDefaultModel=refreshedProvider?.selected_model
+            let refreshedFirstModel=refreshedProvider?.models?.first
+            let refreshedModel=refreshedSessionModel ?? refreshedDefaultModel ?? refreshedFirstModel ?? ""
+            guard !Task.isCancelled,authenticated,!locked else{return .notDispatched}
+            guard serverURL==targetServer,cookie==targetCookie else{return .notDispatched}
+            guard providerCurrentSession[providerId]==sid,providerStreaming[providerId] != true else{return .notDispatched}
+            guard chatPrivacyPermits("provider:"+providerId,sid) else{return .notDispatched}
+            guard (refreshedProvider?.base_url ?? "")==endpoint,refreshedModel==selectedModel else{return .notDispatched}
             if ad?.supported==true {
                 effectiveScope=SharedScope.automatic(provider:providerId,model:selectedModel,baseURL:endpoint,in:self)
             }
