@@ -98,12 +98,32 @@ final class NexusAppSmokeTests:XCTestCase {
     private func openHubTool(_ app:XCUIApplication,_ id:String,_ label:String) {
         if !element(app,"hub.root").exists { tap(app,"dock.circle.grid.2x2.fill") }
         XCTAssertTrue(element(app,"hub.root").waitForExistence(timeout:10))
-        let direct=element(app,id),fallback=app.buttons.matching(NSPredicate(format:"label CONTAINS %@",label)).firstMatch
-        for _ in 0..<8 {
-            if direct.exists && direct.isHittable {direct.tap();return}
-            if fallback.exists && fallback.isHittable {fallback.tap();return}
-            app.swipeUp()
+        let direct=app.buttons[id],fallback=app.buttons.matching(NSPredicate(format:"label CONTAINS %@",label)).firstMatch
+        let hub=app.scrollViews["hub.root"].firstMatch
+        // The hub can exist during the tab animation before its cards have
+        // stable hit points. Wait for a tappable button, not just existence.
+        func tryTap(_ timeout:TimeInterval)->Bool {
+            let predicate=NSPredicate { _,_ in
+                (direct.exists && direct.isHittable) || (fallback.exists && fallback.isHittable)
+            }
+            let expectation=XCTNSPredicateExpectation(predicate:predicate,object:nil)
+            guard XCTWaiter.wait(for:[expectation],timeout:timeout) == .completed else{return false}
+            if direct.exists && direct.isHittable{direct.tap();return true}
+            if fallback.exists && fallback.isHittable{fallback.tap();return true}
+            return false
         }
+        if tryTap(8){return}
+        // Recover both scroll directions: a restored scroll offset must
+        // not cause the test to skip a card above the visible viewport.
+        for _ in 0..<3 {
+            if hub.exists && hub.isHittable{hub.swipeDown()}else{app.swipeDown()}
+            if tryTap(3){return}
+        }
+        for _ in 0..<8 {
+            if hub.exists && hub.isHittable{hub.swipeUp()}else{app.swipeUp()}
+            if tryTap(3){return}
+        }
+        attachScreen(app,"hub-action-unreachable")
         XCTFail("Hub action not reachable: "+label)
     }
     private func attachScreen(_ app:XCUIApplication,_ name:String) {

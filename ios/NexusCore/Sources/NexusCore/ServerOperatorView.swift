@@ -188,7 +188,7 @@ struct ServerOperatorView:View {
             status=value;tasks=rows.items;loadedOrigin=start
         }catch{
             guard generation==ticket,origin==start else{return}
-            error="无法核实执行器状态或任务记录。";status=nil;tasks=[];loadedOrigin=""
+            self.error="无法核实执行器状态或任务记录。";status=nil;tasks=[];loadedOrigin=""
         }
     }
     @MainActor private func resolve(_ task:ServerOperatorTask,_ decision:Bool) async {
@@ -203,7 +203,7 @@ struct ServerOperatorView:View {
             notice=result.statusText;loading=false;await load()
         }catch{
             guard generation==ticket,origin==start else{return}
-            error="未取得批准回执；先刷新服务器任务状态，勿重复执行。"
+            self.error="未取得批准回执；先刷新服务器任务状态，勿重复执行。"
         }
     }
     @MainActor private func cancel(_ task:ServerOperatorTask) async {
@@ -217,7 +217,7 @@ struct ServerOperatorView:View {
             notice="已请求取消；以实际状态为准。";loading=false;await load()
         }catch{
             guard generation==ticket,origin==start else{return}
-            error="无法确认取消回执；请刷新任务状态。"
+            self.error="无法确认取消回执；请刷新任务状态。"
         }
     }
 }
