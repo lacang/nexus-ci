@@ -83,6 +83,32 @@ final class NexusSimulatorFixtureProtocol:URLProtocol {
             json(["agents":Self.agents.map{["id":$0.id,"name":$0.name,"status":"online"]}]);return
         }
         if path=="/nexus/api/providers" {json(["providers":[]]);return}
+        if path=="/nexus/api/nexus/experts/catalog" && method=="GET" {
+            let params=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
+            func param(_ name:String)->String {params.first{$0.name==name}?.value ?? ""}
+            let teams=param("kind")=="team",offset=max(0,Int(param("offset")) ?? 0)
+            let limit=max(1,min(60,Int(param("limit")) ?? 40))
+            let query=param("q"),category=param("category")
+            let revision="simulator-fixture-experts"
+            if !param("revision").isEmpty && param("revision") != revision {json(["detail":"fixture revision mismatch"],status:409);return}
+            let n=teams ? 3 : 45
+            var records:[[String:Any]]=[]
+            for i in 1...n {
+                let name=teams ? "验收专家团 \(i)" : "验收专家 \(i)"
+                let group=teams ? "团队验收" : "角色验收"
+                if (!query.isEmpty && !name.contains(query)) || (!category.isEmpty && category != group) {continue}
+                let roles:[ [String:String] ]=teams
+                    ? [["name":"验收研究员","method":"独立检查测试资料"],["name":"验收审阅员","method":"独立核对测试结果"]]
+                    : [["name":name,"method":"仅检查模拟器验收资料"]]
+                let sha=String(repeating:"a",count:40)
+                let source:[String:Any]=["repo":"fixture/experts","path":"fixture.md","revision":sha,"license":"MIT","url":"https://github.com/fixture/experts/blob/"+sha+"/fixture.md","kind":teams ? "team_template":"role_template","note":"模拟器专用虚拟记录，不代表真实项目"]
+                records.append(["id":"gh:fixture-"+(teams ? "team":"expert")+"-\(i)","title":name,"category":group,"icon":teams ? "person.3.fill":"person.fill","summary":"模拟器验收用例","roles":roles,"tags":["验收"],"source":source])
+            }
+            let chunk=Array(records.dropFirst(offset).prefix(limit))
+            let next=offset+chunk.count
+            json(["schema_version":1,"revision":revision,"experts":45,"teams":3,"rejected":0,
+                  "categories":[teams ? "团队验收":"角色验收"],"total":records.count,"items":chunk,"next_offset":next<records.count ? next as Any:NSNull()]);return
+        }
         if path=="/nexus/api/events/stream" {
             // Keep the authenticated event stream open, without polling any host.
             if let response=HTTPURLResponse(url:url,statusCode:200,httpVersion:"HTTP/1.1",headerFields:["Content-Type":"text/event-stream"]) {

@@ -223,8 +223,22 @@ final class NexusAppSmokeTests:XCTestCase {
         openHubTool(app,"hub.experts","召唤专家")
         XCTAssertTrue(app.navigationBars["召唤专家"].waitForExistence(timeout:15))
         XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "我的专家")).firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["45 位专家 · 3 个专家团"].waitForExistence(timeout:15))
+        XCTAssertTrue(element(app,"expert.card.gh:fixture-expert-1").waitForExistence(timeout:15))
+        attachScreen(app,"audit-expert-catalog")
+        let search=app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout:10));search.tap();search.typeText("45")
+        XCTAssertTrue(element(app,"expert.card.gh:fixture-expert-45").waitForExistence(timeout:15),"Search must find a record not on the first page")
+        if app.buttons["Cancel"].exists {app.buttons["Cancel"].tap()}
+        else if app.buttons["取消"].exists {app.buttons["取消"].tap()}
+        else {search.tap();let clear=search.buttons.firstMatch;if clear.exists {clear.tap()}}
         let team=app.buttons["专家团"]
         XCTAssertTrue(team.waitForExistence(timeout:10));team.tap()
+        let card=element(app,"expert.card.gh:fixture-team-1")
+        XCTAssertTrue(card.waitForExistence(timeout:15));card.tap()
+        XCTAssertTrue(app.navigationBars["专家详情"].waitForExistence(timeout:15))
+        XCTAssertTrue(app.staticTexts["验收研究员"].firstMatch.waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["验收审阅员"].firstMatch.exists)
         attachScreen(app,"audit-expert-teams")
         app.terminate();app=launchFixture()
         openHubTool(app,"hub.recorder","录音笔")

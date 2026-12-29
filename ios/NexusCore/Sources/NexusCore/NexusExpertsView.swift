@@ -7,6 +7,26 @@ struct NexusExpertRole:Codable,Hashable,Identifiable {
     var method:String
     var id:String {name}
 }
+struct NexusExpertSource:Codable,Equatable,Hashable {
+    let repo:String
+    let path:String
+    let revision:String
+    let license:String
+    let url:String
+    let kind:String
+    let note:String
+}
+private struct NexusExpertCatalogPage:Decodable {
+    let schema_version:Int
+    let revision:String
+    let experts:Int
+    let teams:Int
+    let rejected:Int
+    let categories:[String]
+    let total:Int
+    let items:[NexusExpertProfile]
+    let next_offset:Int?
+}
 struct NexusExpertProfile:Codable,Identifiable,Equatable {
     var id:String
     var title:String
@@ -14,6 +34,9 @@ struct NexusExpertProfile:Codable,Identifiable,Equatable {
     var icon:String
     var summary:String
     var roles:[NexusExpertRole]
+    var tags:[String]? = nil
+    var source:NexusExpertSource? = nil
+    var sources:[NexusExpertSource]? = nil
     var isTeam:Bool {roles.count>1}
     var maxCalls:Int {isTeam ? roles.count*3+1 : 3}
     var maxOutputTokens:Int {isTeam ? roles.count*3*1200+1800 : 3*4096}
@@ -82,27 +105,15 @@ private enum NexusExpertLibrary {
         guard let owner,!owner.isEmpty else{return}
         if let data=try? JSONEncoder().encode(rows.filter{$0.valid}.prefix(100).map{$0}) {UserDefaults.standard.set(data,forKey:key(server,owner))}
     }
-    private static func role(_ name:String,_ method:String)->NexusExpertRole {.init(name:name,method:method)}
-    private static func profile(_ id:String,_ name:String,_ category:String,_ icon:String,_ summary:String,_ roles:[NexusExpertRole])->NexusExpertProfile {
-        .init(id:"built:"+id,title:name,category:category,icon:icon,summary:summary,roles:roles)
+    static func favorites(_ server:String,owner:String?)->[NexusExpertProfile] {
+        guard let owner,!owner.isEmpty,let data=UserDefaults.standard.data(forKey:key(server,owner)+".favorites"),let rows=try? JSONDecoder().decode([NexusExpertProfile].self,from:data) else{return []}
+        return Array(rows.filter{$0.valid && $0.source != nil}.prefix(500))
     }
-    static let builtins:[NexusExpertProfile] = [
-        profile("live","直播运营顾问","电商运营","waveform","把销售、转化与投放数据拆成可执行的优化计划。",[role("直播运营","围绕直播目标、投放ROI、转化、客单及商品结构分析，列数据缺口，给出优先级和验证方法。")]),
-        profile("creative","商业内容策划","电商运营","megaphone","针对受众、商品特点，形成有依据的传播和内容策略。",[role("内容策划","先提炼真实产品卖点，设计表达结构和验证方案，不虚构背书，不作违规功效承诺。")]),
-        profile("architect","系统架构师","技术工程","cpu","从现状、约束与可靠性出发，拆解架构和验收。",[role("架构师","先读取可授权的真实证据；明确边界、接口、数据流、故障域、迁移与可回滚验收。不虚报执行。")]),
-        profile("review","工程审计师","技术工程","checkmark.shield","找出代码、交互与验收的实质风险。",[role("质量审计","先列事实与证据，检查边界条件、错误处理、权限隔离、回归测试，区分静态与真实验证。")]),
-        profile("product","产品体验设计师","产品设计","rectangle.on.rectangle","帮助把功能变成符合用户实际需要的体验。",[role("体验设计","按目标和真实场景分析任务流程、信息架构、视觉层级与可访问性，列可执行验收标准。")]),
-        profile("study","学习研究助教","学习研究","book.closed","从资料中构建事实、概念、问题与可验证理解。",[role("学习研究","引用现有实际资料，区分事实、解释、争议和待核实事项，设计可检测理解的问题。")]),
-        profile("decide","生活决策助手","生活决策","scale.3d","面向长期使用、时间和成本给出具体取舍。",[role("决策分析","澄清需求和硬限制，核对证据，比较生命周期成本和风险，给结论及下一步，不替代专业资质。")]),
-        profile("editor","文字编辑","内容创作","text.quote","从用户意图出发优化表达、结构和语气。",[role("文字编辑","保留原意、事实和风格，优先可读性，避免捏造细节，指出重要信息缺口。")]),
-        profile("delivery","软件交付专家团","技术工程","person.3.fill","产品、架构、工程及质量四路独立分析，团长汇总验收。",[
-            role("产品负责人","拆真实需求、用户旅程、优先级与验收标准。"),role("架构师","分析架构、依赖与风险，提出可回滚方案。"),
-            role("工程师","制定可执行实现步骤，检查真实代码与约束，不声称未做的修改。"),role("质量负责人","给出测试矩阵、安全、异常恢复与验收证据要求。")]),
-        profile("operations","直播增长专家团","电商运营","chart.bar.xaxis","运营、数据、内容分工，汇总可验证的增长方案。",[
-            role("运营策略","拆解渠道、商品、用户转化和目标。"),role("数据分析","只依据实际数据，核查ROI、转化和统计口径，列缺失。"),role("内容创意","针对真实产品设计口播与创意，提出实验方案。")]),
-        profile("research","资料研究专家团","学习研究","books.vertical.fill","研究、批判性审阅和编辑分别工作，交付有证据的结论。",[
-            role("研究员","找证据与背景，保留来源和日期。"),role("审阅员","挑战推理、查证据矛盾和不确定性。"),role("编辑","按用户目标整合结构和行动清单。")])
-    ]
+    static func saveFavorites(_ rows:[NexusExpertProfile],server:String,owner:String?) {
+        guard let owner,!owner.isEmpty else{return}
+        if let data=try? JSONEncoder().encode(Array(rows.prefix(500))) {UserDefaults.standard.set(data,forKey:key(server,owner)+".favorites")}
+    }
+
 }
 
 struct NexusExpertCatalogView:View {
@@ -110,6 +121,17 @@ struct NexusExpertCatalogView:View {
     var route:String
     var onPick:(NexusExpertProfile)->Void
     @State private var custom:[NexusExpertProfile]=[]
+    @State private var favorites:[NexusExpertProfile]=[]
+    @State private var remote:[NexusExpertProfile]=[]
+    @State private var categories:[String]=[]
+    @State private var revision:String?
+    @State private var nextOffset:Int?
+    @State private var expertCount:Int?
+    @State private var teamCount:Int?
+    @State private var total=0
+    @State private var rejected=0
+    @State private var generation=UUID()
+    @State private var loading=false
     @State private var search=""
     @State private var category="全部"
     @State private var teams=false
@@ -119,73 +141,80 @@ struct NexusExpertCatalogView:View {
     @State private var removing:NexusExpertProfile?
     @State private var confirm=false
     @State private var problem:String?
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicSize
+    private var queryKey:String { [model.serverURL,model.cookie ?? "",String(model.authenticated),String(model.locked),String(teams),category,search].joined(separator:"\u{0}") }
     private var rows:[NexusExpertProfile] {
-        let all=mine ? custom : custom+NexusExpertLibrary.builtins
-        return all.filter{item in
-            item.isTeam==teams && (category=="全部" || category==item.category) &&
-            (search.isEmpty || (item.title+" "+item.category+" "+item.summary+" "+item.roles.map{$0.name}.joined(separator:" ")).localizedCaseInsensitiveContains(search))
-        }
+        if !mine{return remote}
+        let local=custom+favorites
+        return local.filter{item in item.isTeam==teams && (category=="全部" || category==item.category) &&
+            (search.isEmpty || (item.title+" "+item.category+" "+item.summary+" "+item.roles.map{$0.name}.joined(separator:" ")).localizedCaseInsensitiveContains(search))}
     }
+    private var categoryChoices:[String] { ["全部"] + (mine ? Array(Set((custom+favorites).map{$0.category})).sorted() : categories) }
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 Button {mine.toggle();category="全部"} label:{
                     HStack(spacing:12){
                         Image(systemName:"person.crop.rectangle.stack").font(.system(size:25)).frame(width:44,height:44)
-                        VStack(alignment:.leading,spacing:4){Text(mine ? "全部专家":"我的专家").font(.headline);Text("已创建专家与专家团").font(.caption).foregroundStyle(.secondary)}
+                        VStack(alignment:.leading,spacing:4){Text(mine ? "返回专家目录":"我的专家").font(.headline);Text("收藏 \(favorites.count) · 自建 \(custom.count)").font(.caption).foregroundStyle(.secondary)}
                         Spacer();Image(systemName:"chevron.right")
                     }.padding(14).frame(maxWidth:.infinity,alignment:.leading).background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:20))
                 }.buttonStyle(.plain)
-                if !mine && search.isEmpty {
-                    ScrollView(.horizontal,showsIndicators:false){
-                        HStack(spacing:10){
-                            ForEach(Array(NexusExpertLibrary.categories.dropFirst()),id:\.self){group in
-                                Button {category=group} label:{
-                                    VStack(alignment:.leading,spacing:7){
-                                        Text(group).font(.headline)
-                                        ForEach(Array(NexusExpertLibrary.builtins.filter{$0.category==group}.prefix(3))){p in
-                                            Label(p.title,systemImage:p.icon).font(.caption).lineLimit(1)
-                                        }
-                                    }.padding(14).frame(width:204,alignment:.leading).background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:18))
-                                }.buttonStyle(.plain)
+                if !mine {
+                    HStack(alignment:.firstTextBaseline){
+                        if let expertCount,let teamCount {Text("\(expertCount) 位专家 · \(teamCount) 个专家团").font(.headline)} else {Text("GitHub 来源目录").font(.headline)}
+                        Spacer();Button {Task{await load(reset:true)}} label:{Image(systemName:"arrow.clockwise").accessibilityLabel("刷新专家目录")}.disabled(loading)
+                    }
+                    if search.isEmpty && !categories.isEmpty {
+                        ScrollView(.horizontal,showsIndicators:false){
+                            HStack(spacing:10){
+                                ForEach(categories,id:\.self){group in
+                                    Button {category=group} label:{
+                                        VStack(alignment:.leading,spacing:8){
+                                            Image(systemName:"square.stack.3d.up").font(.system(size:23))
+                                            Text(group).font(.headline)
+                                            Text("查看专业角色").font(.caption).foregroundStyle(.secondary)
+                                        }.padding(14).frame(width:160,alignment:.leading).background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:18))
+                                    }.buttonStyle(.plain)
+                                }
                             }
                         }
                     }
                 }
                 Picker("类型",selection:$teams){Text("专家").tag(false);Text("专家团").tag(true)}.pickerStyle(.segmented)
                 ScrollView(.horizontal,showsIndicators:false){
-                    HStack(spacing:8){ForEach(NexusExpertLibrary.categories,id:\.self){name in
+                    HStack(spacing:8){ForEach(categoryChoices,id:\.self){name in
                         Button(name){category=name}.font(.subheadline).padding(.horizontal,12).padding(.vertical,8)
                             .background(category==name ? Color.nexusTextSecondary.opacity(0.17):Color.clear,in:Capsule())
                     }}.buttonStyle(.plain)
                 }
-                if rows.isEmpty {
-                    VStack(spacing:10){Image(systemName:"person.2.slash").font(.largeTitle).foregroundStyle(.secondary);Text(mine ? "暂无自建角色":"没有匹配的角色");Button("创建"+(teams ? "专家团":"专家")){create()}}
+                if !mine && loading && remote.isEmpty {ProgressView("加载来源目录…").frame(maxWidth:.infinity).padding(30)}
+                if !mine,let problem {VStack(alignment:.leading,spacing:8){Text(problem).foregroundStyle(.secondary);Button("重新加载"){Task{await load(reset:true)}}}.padding()}
+                if rows.isEmpty && (!loading || mine) {
+                    VStack(spacing:10){Image(systemName:"person.2.slash").font(.largeTitle).foregroundStyle(.secondary);Text(mine ? "暂无收藏或自建角色":"没有匹配的角色");Button("创建"+(teams ? "专家团":"专家")){create()}}
                         .frame(maxWidth:.infinity).padding(32)
                 } else {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:dynamicSize.isAccessibilitySize ? 1:2),spacing:10){
                         ForEach(rows){item in
-                            Button {selected=item} label:{card(item)}.buttonStyle(.plain)
+                            Button {selected=item} label:{card(item)}.buttonStyle(.plain).accessibilityIdentifier("expert.card."+item.id)
                                 .contextMenu {
-                                    if !item.id.hasPrefix("built:"){
-                                        Button("编辑"){editor=item}
-                                        Button("删除",role:.destructive){removing=item}
-                                    }
+                                    if item.source != nil {Button(favorites.contains(where:{$0.id==item.id}) ? "取消收藏":"收藏"){toggleFavorite(item)}}
+                                    else {Button("编辑"){editor=item};Button("删除",role:.destructive){removing=item}}
                                 }
                         }
                     }
                 }
-                Text("专家是 AI 角色模板；沿用已授权的记忆、技能和模型。专家团独立调用后再汇总，费用按供应商实际计量，不是人工专业服务。").font(.caption).foregroundStyle(.secondary)
+                if !mine && nextOffset != nil {
+                    Button(loading ? "加载中…":"加载更多 · 已展示 \(remote.count) / \(total)") {Task {await load(reset:false)}}.disabled(loading).frame(maxWidth:.infinity).padding().accessibilityIdentifier("expert.loadMore")
+                }
+                if !mine && rejected>0 {Text("\(rejected) 条不符合来源要求的记录已排除。").font(.caption).foregroundStyle(.secondary)}
+                Text("来源只证明模板出处，不代表已接通第三方软件。召唤沿用当前已授权的记忆、技能和模型；专家团真实独立请求，按供应商实际计费。").font(.caption).foregroundStyle(.secondary)
             }.padding(.horizontal,16).padding(.vertical,12)
         }
         .navigationTitle("召唤专家")
-        .searchable(text:$search,prompt:"名称、专业、标签")
+        .searchable(text:$search,prompt:"搜索名称、专业、标签或项目")
         .toolbar{ToolbarItem(placement:.primaryAction){Button{create()}label:{Image(systemName:"plus").accessibilityLabel("创建专家或专家团")}}}
-        .sheet(item:$selected){item in
-            NavigationStack { detail(item) }
-        }
+        .sheet(item:$selected){item in NavigationStack { detail(item) }}
         .sheet(item:$editor){item in NexusExpertEditView(profile:item){saved in
             if model.authenticated && !model.locked {
                 if let index=custom.firstIndex(where:{$0.id==saved.id}){custom[index]=saved}else if custom.count<100{custom.append(saved)}
@@ -199,33 +228,108 @@ struct NexusExpertCatalogView:View {
                 removing=nil
             }
         }
-        .onAppear{custom=NexusExpertLibrary.read(model.serverURL,owner:model.cookie)}
-        .onChange(of:model.serverURL){_ in custom=NexusExpertLibrary.read(model.serverURL,owner:model.cookie);selected=nil;editor=nil;confirm=false}
-        .onChange(of:model.cookie){_ in custom=NexusExpertLibrary.read(model.serverURL,owner:model.cookie);selected=nil;editor=nil;confirm=false}
-        .onChange(of:model.locked){value in if value{selected=nil;editor=nil;confirm=false}}
+        .onAppear{restoreLocal()}
+        .onChange(of:model.serverURL){_ in invalidate()}
+        .onChange(of:model.cookie){_ in invalidate()}
+        .onChange(of:model.locked){value in if value{invalidate()}else{restoreLocal()}}
+        .onChange(of:teams){_ in category="全部"}
+        .task(id:queryKey){try? await Task.sleep(nanoseconds:220_000_000);if !Task.isCancelled{await load(reset:true)}}
+    }
+    private func restoreLocal(){
+        guard model.authenticated,!model.locked else{return}
+        custom=NexusExpertLibrary.read(model.serverURL,owner:model.cookie)
+        favorites=NexusExpertLibrary.favorites(model.serverURL,owner:model.cookie)
+    }
+    private func invalidate(){
+        generation=UUID();custom=[];favorites=[];remote=[];categories=[];revision=nil;nextOffset=nil;selected=nil;editor=nil;confirm=false;loading=false;expertCount=nil;teamCount=nil;problem=nil
+        restoreLocal()
+    }
+    @MainActor private func load(reset:Bool) async {
+        guard model.authenticated,!model.locked else{return}
+        if !reset && (loading || nextOffset==nil){return}
+        let token=UUID();generation=token;let identity=queryKey
+        let offset=reset ? 0 : (nextOffset ?? 0)
+        if reset {remote=[];nextOffset=nil;problem=nil;revision=nil}
+        loading=true
+        defer{if token==generation{loading=false}}
+        var parts=URLComponents()
+        parts.queryItems=[URLQueryItem(name:"kind",value:teams ? "team":"single"),URLQueryItem(name:"q",value:search),
+                         URLQueryItem(name:"category",value:category=="全部" ? "":category),URLQueryItem(name:"offset",value:String(offset)),URLQueryItem(name:"limit",value:"40")]
+        if !reset,let revision {parts.queryItems?.append(URLQueryItem(name:"revision",value:revision))}
+        do {
+            let data=try await model.client.decode(NexusExpertCatalogPage.self,path:"api/nexus/experts/catalog?"+(parts.percentEncodedQuery ?? ""))
+            guard token==generation,identity==queryKey,model.authenticated,!model.locked,!Task.isCancelled else{return}
+            guard data.schema_version==1,data.items.allSatisfy({$0.source != nil && $0.valid}) else{problem="服务器目录版本或来源不匹配。";return}
+            var seen=Set(remote.map{$0.id});remote += data.items.filter{seen.insert($0.id).inserted}
+            categories=data.categories;revision=data.revision;nextOffset=data.next_offset;total=data.total;expertCount=data.experts;teamCount=data.teams;rejected=data.rejected
+            problem=nil
+        } catch {
+            if token==generation,identity==queryKey,!Task.isCancelled {problem="专家目录暂不可用。请刷新或查看已收藏模板。"}
+        }
+    }
+    private func toggleFavorite(_ item:NexusExpertProfile){
+        guard model.authenticated,!model.locked,item.source != nil else{return}
+        if favorites.contains(where:{$0.id==item.id}){favorites.removeAll{$0.id==item.id}}
+        else if favorites.count<500{favorites.append(item)}
+        NexusExpertLibrary.saveFavorites(favorites,server:model.serverURL,owner:model.cookie)
     }
     private func create(){
         guard model.authenticated,!model.locked else{return}
         let roles=teams ? [NexusExpertRole(name:"角色一",method:""),.init(name:"角色二",method:"")]:[.init(name:"",method:"")]
         editor=NexusExpertProfile(id:UUID().uuidString,title:"",category:category=="全部" ? "技术工程":category,icon:teams ? "person.3.fill":"person.crop.circle",summary:"",roles:roles)
     }
+    private func accent(_ category:String)->Color {
+        let palette:[Color]=[.blue,.teal,.indigo,.orange,.purple,.green,.cyan,.mint]
+        let index=category.unicodeScalars.reduce(0){($0+Int($1.value)) % palette.count}
+        return palette[index]
+    }
     private func card(_ item:NexusExpertProfile)->some View {
         VStack(alignment:.leading,spacing:9){
             HStack(alignment:.top,spacing:9){
-                Image(systemName:item.icon).font(.system(size:23,weight:.medium)).foregroundStyle(Color.nexusTextPrimary)
-                    .frame(width:38,height:38).background(Color.nexusTextSecondary.opacity(0.11),in:Circle())
+                Image(systemName:item.icon).font(.system(size:23,weight:.medium)).foregroundStyle(accent(item.category))
+                    .frame(width:38,height:38).background(accent(item.category).opacity(0.12),in:Circle())
                 Text(item.title).font(.headline).lineLimit(2).frame(maxWidth:.infinity,alignment:.leading)
+                if favorites.contains(where:{$0.id==item.id}){Image(systemName:"star.fill").font(.caption).foregroundStyle(.orange)}
             }
             Text(item.summary.isEmpty ? item.roles.map{$0.name}.joined(separator:"、"):item.summary)
                 .font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
             Spacer(minLength:0)
             Text(item.category+(item.isTeam ? " · \(item.roles.count) 位角色":"")).font(.caption2)
                 .padding(.horizontal,8).padding(.vertical,5).background(Color.nexusTextSecondary.opacity(0.12),in:Capsule())
-        }.padding(14).frame(maxWidth:.infinity,minHeight:142,alignment:.leading).background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:21))
+            Text(item.source?.repo ?? "自建模板").lineLimit(1).font(.caption2).foregroundStyle(.secondary)
+        }.padding(14).frame(maxWidth:.infinity,minHeight:166,alignment:.leading).background(Color.nexusSurface,in:RoundedRectangle(cornerRadius:21))
+    }
+    private func flow(_ item:NexusExpertProfile)->some View {
+        VStack(spacing:10){
+            Label("你的任务",systemImage:"text.bubble").font(.headline).frame(maxWidth:.infinity).padding(10).background(Color.nexusTextSecondary.opacity(0.10),in:RoundedRectangle(cornerRadius:12))
+            Image(systemName:"arrow.down").foregroundStyle(.secondary)
+            Text("独立分工 · 最多同时4路").font(.caption).foregroundStyle(.secondary)
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:dynamicSize.isAccessibilitySize ? 1:2),spacing:8){
+                ForEach(item.roles){role in VStack(alignment:.leading,spacing:5){Label(role.name,systemImage:"person.fill").font(.subheadline.weight(.medium));Text(role.method).font(.caption).foregroundStyle(.secondary).lineLimit(3)}.frame(maxWidth:.infinity,alignment:.leading).padding(10).background(Color.nexusTextSecondary.opacity(0.10),in:RoundedRectangle(cornerRadius:12))}
+            }
+            Image(systemName:"arrow.down").foregroundStyle(.secondary)
+            Label("团长汇总真实成员结果",systemImage:"rectangle.3.group.bubble.left").font(.headline).frame(maxWidth:.infinity).padding(10).background(Color.nexusTextSecondary.opacity(0.10),in:RoundedRectangle(cornerRadius:12))
+        }.accessibilityElement(children:.contain).accessibilityIdentifier("expert.team.flow")
+    }
+    private func sourceRow(_ source:NexusExpertSource)->some View {
+        VStack(alignment:.leading,spacing:6){
+            Text(source.repo).font(.headline)
+            Text(source.note).font(.subheadline)
+            Text("版本：\(source.revision.prefix(12)) · 许可证：\(source.license)").font(.caption).foregroundStyle(.secondary)
+            Text(source.path).font(.caption).foregroundStyle(.secondary)
+            if let url=URL(string:source.url),url.scheme=="https",url.host=="github.com"{Link("查看固定版本源码",destination:url)}
+        }
     }
     private func detail(_ item:NexusExpertProfile)->some View {
         List{
             Section{Label(item.title,systemImage:item.icon).font(.title2.bold());Text(item.summary)}
+            if let source=item.source {
+                Section("GitHub 来源与许可"){sourceRow(source);ForEach(item.sources ?? [],id:\.self){sourceRow($0)}
+                    Text("该模板为 Nexus 角色配置，不表示第三方项目已部署。").font(.caption).foregroundStyle(.secondary)
+                    Button(favorites.contains(where:{$0.id==item.id}) ? "取消收藏":"收藏专家"){toggleFavorite(item)}
+                }
+            }
+            if item.isTeam {Section("协作流程"){flow(item)}}
             Section("角色与方法"){ForEach(item.roles){r in VStack(alignment:.leading,spacing:5){Text(r.name).font(.headline);Text(r.method).font(.subheadline).foregroundStyle(.secondary)}}}
             Section("本轮使用方式"){
                 Text(route=="dot" && !item.isTeam ? "沿用当前 Dot 会话与模型，角色方法会作为可编辑草稿加入。不会自动发送。":"普通模型："+(model.quickStore.model.isEmpty ? "尚未选择":model.quickStore.model))
@@ -235,20 +339,15 @@ struct NexusExpertCatalogView:View {
                 } else {Text("不会创建新记忆或自动增加权限。").foregroundStyle(.secondary)}
             }
             Section{
-                Button(route=="dot" && item.isTeam ? "前往短对话召唤":"召唤 · 加入本轮") { confirm=true }
-                    .disabled(!model.authenticated || model.locked)
+                Button(route=="dot" && item.isTeam ? "前往短对话召唤":"召唤 · 加入本轮") {confirm=true}.disabled(!model.authenticated || model.locked)
             }
-            if let problem{Text(problem).foregroundStyle(.red)}
         }.navigationTitle("专家详情").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){selected=nil}}}
         .confirmationDialog("确认加入本轮？",isPresented:$confirm,titleVisibility:.visible){
             Button("确认，不立即发送"){
                 guard model.authenticated,!model.locked else{return}
-                selected=nil
-                onPick(item)
+                selected=nil;onPick(item)
             }
-        } message:{
-            Text(item.isTeam ? "仅使用已选模型；发送时可能产生多次计费。确认只加入本轮任务，未发送任何请求。":"加入当前对话的角色方法，不增加工具权限。")
-        }
+        } message:{Text(item.isTeam ? "仅使用已选模型；发送时可能产生多次计费。确认只加入本轮任务，未发送任何请求。":"加入当前对话的角色方法，不增加工具权限。")}
     }
 }
 private struct NexusExpertEditView:View {
@@ -260,7 +359,7 @@ private struct NexusExpertEditView:View {
             Form{
                 Section("基本信息"){
                     TextField("名称",text:$profile.title)
-                    Picker("专业分类",selection:$profile.category){ForEach(Array(NexusExpertLibrary.categories.dropFirst()),id:\.self){Text($0).tag($0)}}
+                    Picker("专业分类",selection:$profile.category){ForEach(Array(Set(NexusExpertLibrary.categories.dropFirst()).union([profile.category])).sorted(),id:\.self){Text($0).tag($0)}}
                     TextField("简介",text:$profile.summary,axis:.vertical).lineLimit(2...4)
                 }
                 Section("角色与工作方法"){
