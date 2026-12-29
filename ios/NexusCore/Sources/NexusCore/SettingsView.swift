@@ -17,7 +17,7 @@ struct SettingsView: View {
     @AppStorage("nexus.readingSize") private var readingSize = 0
     @AppStorage("nexus.readingSpacing") private var readingSpacing = 1
     @AppStorage("nexus.dockLabels") private var dockLabels = false
-    @AppStorage("quickTurns") private var turns = 5
+    @AppStorage("quickTurns") private var turns = 0
     @AppStorage("startDot") private var startDot = false
     @AppStorage("nexus.startupDestination") private var startup = ""
     @AppStorage("nexus.displayDensity") private var density = 1
@@ -84,7 +84,10 @@ struct SettingsView: View {
                     }
                     if startup.isEmpty { Toggle("启动时打开 Dot", isOn: $startDot) }
                     Text("下次启动生效。").font(NexusFont.caption).foregroundStyle(Color.nexusTextSecondary)
-                    Stepper("短对话保留最近 \(turns) 轮",value:$turns,in:1...10)
+                    Picker("短对话上下文",selection:$turns) {
+                        Text("自动适应模型").tag(0)
+                        ForEach(1...10,id:\.self){n in Text("最近 \(n) 轮").tag(n)}
+                    }
                     NavigationLink("技能") { NexusSkillsView(model:model) }
                     NavigationLink("连接器") { ConnectorManagementView(model:model) }
                 }

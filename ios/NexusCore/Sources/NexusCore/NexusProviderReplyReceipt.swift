@@ -23,6 +23,12 @@ struct NexusProviderReplyReceipt:View {
             VStack(alignment:.leading,spacing:5){
                 if let ms=receipt.elapsed_ms {Text("服务端总耗时：\(ms) ms")}
                 if let ms=receipt.first_text_ms {Text("首个可见文本：\(ms) ms")}
+                if let c=receipt.context_policy,let budget=c.input_budget {
+                    if c.source=="upstream_declared",let declared=c.declared_context {
+                        Text("模型已声明上下文：\(declared) token；本轮文字预算：\(budget) token。")
+                    } else {Text("本轮文字预算：\(budget) token（供应商未确认容量或本轮为受限专用模式）。")}
+                    if let reserve=c.output_reserve {Text("已为模型输出预留 \(reserve) token（本地估算，不是计费）。").foregroundStyle(.secondary)}
+                }
                 if let h=receipt.history_compaction {
                     Text("本轮候选旧消息：\(h.candidate_messages) 条；完整发送 \(h.full_messages) 条，原文节选 \(h.excerpt_messages) 条，未发 \(h.omitted_messages) 条。")
                     Text("旧上下文估算 token：\(h.estimated_candidate_tokens) → \(h.estimated_forwarded_tokens)（不含本轮问题，不代表计费 token，不是全部历史）。").foregroundStyle(.secondary)

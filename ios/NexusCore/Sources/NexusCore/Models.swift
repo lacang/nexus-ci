@@ -204,6 +204,15 @@ public struct ProviderPublicReceipt: Codable, Equatable {
         public var estimated_forwarded_tokens:Int
     }
     public var history_compaction:HistoryCompaction?
+    public struct ContextPolicy:Codable,Equatable {
+        public var source:String?
+        public var input_budget:Int?
+        public var history_rows:Int?
+        public var declared_context:Int?
+        public var output_reserve:Int?
+        public var tool_reserve:Int?
+    }
+    public var context_policy:ContextPolicy?
     public struct HTTPRound:Codable,Equatable { public var status:Int; public var stage:String; public var elapsed_ms:Int }
     public var upstream_http_rounds:[HTTPRound]?
 }

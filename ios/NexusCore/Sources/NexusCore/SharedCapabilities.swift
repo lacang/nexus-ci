@@ -85,6 +85,8 @@ enum NexusAutomaticCapabilities {
     static let version=3
     struct Advertisement:Decodable {
         let automatic_scope_version:Int?
+        let history_capacity:Int?
+        let history_byte_limit:Int?
         var supported:Bool {automatic_scope_version==NexusAutomaticCapabilities.version}
     }
     static func enabled(in defaults:UserDefaults = .standard)->Bool {

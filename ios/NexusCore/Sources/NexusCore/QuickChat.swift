@@ -292,7 +292,7 @@ struct QuickStopWatch:Identifiable {
     // Build the same bounded text projection used on the wire, including on regeneration.
     private func recentRows(regenerating: Bool)->[ChatMessage] {
         let eligible = Array(current.rows.dropLast(regenerating ? 2 : 0))
-        return NexusQuickRecipient.bounded(eligible,floor:current.historyFloor,turns:UserDefaults.standard.integer(forKey:"quickTurns"),id:{$0.id}).filter { $0.role == "user" || $0.role == "assistant" }
+        return NexusQuickRecipient.projected(eligible,floor:current.historyFloor,turns:UserDefaults.standard.integer(forKey:"quickTurns"),id:{$0.id},text:{$0.text}).filter { $0.role == "user" || $0.role == "assistant" }
     }
     func recipient(_ app:AppModel, regenerating: Bool)->NexusQuickRecipient? {
         guard app.authenticated,!app.locked, let login=app.client.cookie,!login.isEmpty,
@@ -302,7 +302,7 @@ struct QuickStopWatch:Identifiable {
               parts.user==nil,parts.password==nil,parts.query==nil,parts.fragment==nil,
               ["http","https"].contains(parts.scheme?.lowercased() ?? "") else{return nil}
         let tail=recentRows(regenerating:regenerating)
-        var snapshot=NexusQuickRecipient(thread:current.id,server:app.serverURL,provider:provider,model:model,base:base,ownerHash:NexusQuickRecipient.hash(login),visibleRows:tail.map(\.id),contentMarks:tail.map{NexusQuickRecipient.hash($0.role+"\n"+String($0.text.prefix(20000)))},host:host)
+        var snapshot=NexusQuickRecipient(thread:current.id,server:app.serverURL,provider:provider,model:model,base:base,ownerHash:NexusQuickRecipient.hash(login),visibleRows:tail.map(\.id),contentMarks:tail.map{NexusQuickRecipient.hash($0.role+"\n"+NexusQuickRecipient.historyText($0.text))},host:host)
         // Freeze the specific user turn the decision concerned, not just its destination.
         if regenerating,let previous=current.rows.dropLast().last {
             snapshot.outgoingMark=NexusQuickRecipient.hash(previous.id.uuidString+"\n"+previous.text)
@@ -426,9 +426,9 @@ struct QuickStopWatch:Identifiable {
             // Manual scopes are explicit overrides; otherwise ask the same
             // authenticated server for its supported owner-approved automatic mode.
             // An older server cannot receive an unsupported authorization payload.
+            let ad:NexusAutomaticCapabilities.Advertisement? = voiceChatOnly ? nil : (try? await client.decode(NexusAutomaticCapabilities.Advertisement.self,path:"api/nexus/shared-capabilities?kinds=connector"))
             if scope==nil,!voiceChatOnly,NexusAutomaticCapabilities.enabled(),
-               let ad=try? await client.decode(NexusAutomaticCapabilities.Advertisement.self,path:"api/nexus/shared-capabilities?kinds=connector"),
-               ad.supported, token==run, scopeIsCurrent(),!Task.isCancelled {
+               ad?.supported == true, token==run, scopeIsCurrent(),!Task.isCancelled {
                 scope=SharedScope.automatic(provider:route,model:selection,baseURL:app.provider(route)?.base_url ?? "",in:app)
             }
             guard token==run,scopeIsCurrent(),!Task.isCancelled else{return}
@@ -446,8 +446,10 @@ struct QuickStopWatch:Identifiable {
             if !instructions.isEmpty { body["system"] = instructions }
             // Context permissions do not depend on model-metadata discovery. Keep the
             // question distinct and send only correctly attributed, bounded text rows.
-            body["context"] = tail.suffix(20).filter{$0.role=="user" || $0.role=="assistant"}.map {
-                ["role":$0.role, "content":String($0.text.prefix(20000))]
+            let expandedHistory=(ad?.history_capacity ?? 0)>=NexusQuickRecipient.historyRows && (ad?.history_byte_limit ?? 0)>=NexusQuickRecipient.historyBytes
+            let wireRows=expandedHistory ? tail : Array(tail.suffix(20))
+            body["context"] = wireRows.filter{$0.role=="user" || $0.role=="assistant"}.map {
+                ["role":$0.role, "content":expandedHistory ? NexusQuickRecipient.historyText($0.text) : String($0.text.prefix(20000))]
             }
             if !level.isEmpty && (caps[route]?[selection] ?? []).contains(level) { body["reasoning_effort"] = level }
             if !photos.isEmpty {
