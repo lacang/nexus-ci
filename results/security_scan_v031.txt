@@ -1,5 +1,0 @@
-tracked_files=83
-forbidden_path_hits=[]
-history_commits=4
-secret_hits=[]
-result=PASS

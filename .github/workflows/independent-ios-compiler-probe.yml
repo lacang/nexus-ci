@@ -1,0 +1,36 @@
+name: Independent iOS compiler probe
+on:
+  push:
+    branches: [dot/cloud-ios-toolchain-probe-20270101]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - name: Identify Apple toolchain
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphonesimulator --show-sdk-version
+      - name: Compile and link actual UIKit program for device and simulator
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP"
+          cat > main.swift <<'SWIFT'
+          import UIKit
+          let text = UILabel()
+          text.text = "Compiler probe"
+          print(text.text ?? "")
+          SWIFT
+          xcrun --sdk iphoneos swiftc -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios17.0 main.swift -o ios-device
+          xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target arm64-apple-ios17.0-simulator main.swift -o ios-simulator
+          file ios-device ios-simulator
+          xcrun vtool -show-build ios-device
+          xcrun vtool -show-build ios-simulator
+          xcrun simctl list devices available
